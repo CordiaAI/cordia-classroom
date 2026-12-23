@@ -186,15 +186,22 @@ test('hostile input: markers nested 5,000 deep render as text without slowing do
     const took = performance.now() - started;
     assert.ok(took < 250, `${input.slice(0, 20)}... took ${took.toFixed(0)} ms`);
   }
-  // Twice the input costs about twice the time, never the square.
+  // Four times the input costs about four times the time, never the square (16 times). Each size keeps its fastest of ten
+  // runs, taken in turns: a busy CI machine only adds time, and one slow run used to fail this check (main, b4615faf).
   const time = size => {
+    const text = '**a *'.repeat(size);
     const started = performance.now();
-    for (let n = 0; n < 5; n += 1) inlineParts('**a *'.repeat(size));
+    inlineParts(text);
     return performance.now() - started;
   };
   time(2000);
-  const ratio = time(16000) / Math.max(1, time(8000));
-  assert.ok(ratio < 3.5, `16,000 vs 8,000: ${ratio.toFixed(2)}x`);
+  let small = Infinity;
+  let large = Infinity;
+  for (let n = 0; n < 10; n += 1) {
+    small = Math.min(small, time(4000));
+    large = Math.min(large, time(16000));
+  }
+  assert.ok(large / small < 8, `16,000 vs 4,000: ${(large / small).toFixed(2)}x`);
 });
 
 test('a crisis reply shows no "Based on" label, saved or reloaded, and any other reply keeps its label', () => {

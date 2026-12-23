@@ -102,7 +102,7 @@ async function ready(page, url, selector = '.chat-home') { await page.goto(BASE 
       await page.waitForURL(/\/home/, { timeout: 30000 }).catch(() => {});
       await page.waitForTimeout(400);
       expect(path_(page) === '/home', 'delete goes home');
-      expect((await text(page, '.c-chat-toast')).includes('Undo'), 'toast with Undo');
+      expect((await text(page, '.c-toast-host')).includes('Undo'), 'toast with Undo');
       await page.click('.c-chat-toast button');
       await page.waitForTimeout(600);
       expect((await rows(page)).some(row => row.startsWith('Career')), 'Undo puts it back');
@@ -212,13 +212,20 @@ async function ready(page, url, selector = '.chat-home') { await page.goto(BASE 
     await context.close();
   });
 
-  await check('phones send a chat to the Tutor page with it open, and the Dashboard when it is gone', async () => {
-    for (const [api, id, wanted] of [[undefined, SAVED, '/tutor'], ['full', SAVED, '/tutor'], ['full', 'missing-chat', '/dashboard']]) {
+  await check('phones open a chat on the chat page, with its own header and no bars, and say so when it is gone', async () => {
+    for (const [api, id] of [[undefined, SAVED], ['full', SAVED], ['full', 'missing-chat']]) {
       const { page, context } = await session(browser, api, { width: 390, height: 844 });
       await page.goto(`${BASE}/chat/${id}`);
-      await page.waitForURL(url => !url.pathname.startsWith('/chat/'), { timeout: 40000 }).catch(() => {});
+      await page.waitForSelector(id === SAVED ? '.chat-home-title' : '.chat-home-missing', { timeout: 40000 });
       await page.waitForTimeout(500);
-      expect(path_(page) === wanted, `${api} ${id}: ${path_(page)}`);
+      expect(path_(page).startsWith('/chat/'), `${api} ${id}: ${path_(page)}`);
+      const bars = await page.$$eval('.c-topbar, .c-tabbar', all => all.filter(element => getComputedStyle(element).display !== 'none').length);
+      expect(bars === 0, `${api} ${id}: the app's bars are hidden`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
+      if (id === SAVED) {
+        await page.click('.chat-home-back');
+        await page.waitForURL(url => url.pathname === '/home', { timeout: 15000 });
+      }
       await context.close();
     }
   });
@@ -533,7 +540,8 @@ async function ready(page, url, selector = '.chat-home') { await page.goto(BASE 
     await phone.page.keyboard.press('Enter');
     await phone.page.waitForTimeout(1800);
     expect(await phone.page.$('.chat-home-title') !== null, 'the chat header is there');
-    expect(await phone.page.$eval('.chat-home-menu', element => getComputedStyle(element).display) === 'none', 'no ⋯ on a phone');
+    expect(await phone.page.$eval('.chat-home-menu', element => getComputedStyle(element).display) !== 'none', '⋯ on a phone too');
+    expect(await phone.page.$$eval('.chat-home-top button, .chat-home-top a', all => all.every(element => element.offsetWidth >= 44 && element.offsetHeight >= 44)), 'header buttons are 44px');
     await phone.context.close();
   });
 

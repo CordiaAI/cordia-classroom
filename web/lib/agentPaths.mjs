@@ -93,7 +93,7 @@ export function destinationLabel(destination) {
 
 // The chat's line when the student stopped a walk (any stop by them, their turn included), or null: none when they
 // did their turn (reason 'turn') or a new reply took over ('superseded').
-const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(/^Starting /, 'started ').replace(/^Closing /, 'closed ');
+const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(/^Starting /, 'started ').replace(/^Closing /, 'closed ').replace(/^Leaving /, 'left ');
 export function stopNote(result, destination) {
   if (!result || result.status !== 'stopped' || ['turn', 'superseded'].includes(result.reason)) return null;
   const done = result.done?.length ? ' Done: ' + result.done.map(past).join(', ') + '.' : ' Nothing was opened yet.';
@@ -181,7 +181,7 @@ function guideSteps(destination, state) {
 export const LIBRARY_UNFILED_WAYS = ['library.misc', 'library.class-toggle:none'];
 
 // resolvePath(destination, state) -> { steps: [{ target, caption, turn? }], direct: bool, reason }
-// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, folded, tutorOpen }
+// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, folded, tutorOpen, chatOpen }
 // `direct` (no steps): open it without the cursor (already there, or no path through the UI yet).
 // A folded sidebar keeps its places and class icons (styles/system.css), so a fold changes no row here. An open
 // pane changes nothing either: the walk leaves the chat for the real page whatever the pane shows.
@@ -191,6 +191,10 @@ export function resolvePath(destination, state = {}) {
   // (a real click on a registered target), then walks in the open (M1).
   if (!plan.direct && state.tutorOpen && (state.layout || 'shell') === 'phone') {
     return { ...plan, steps: [step('tutor.close', 'Closing the Tutor'), ...plan.steps] };
+  }
+  // A phone's chat page is full screen too, with no tab bar: its own Back first, to the home, which has the bar.
+  if (!plan.direct && state.chatOpen && (state.layout || 'shell') === 'phone') {
+    return { ...plan, steps: [step('chat.back', 'Leaving the chat'), ...plan.steps] };
   }
   return plan;
 }

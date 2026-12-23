@@ -28,7 +28,7 @@ import { LoadingArea, Reveal, useLoadGate } from './CordiaLoader';
 import { COVER_ICON_COMPONENTS } from './CoverArt';
 import { sidebarClasses } from './Sidebar';
 import Composer, { buildGuideFrom } from './Composer';
-import TutorMessages from './TutorMessages';
+import TutorMessages, { UnsentMessages } from './TutorMessages';
 import SegmentedControl from './SegmentedControl';
 import Menu from './Menu';
 import ProgressRing from './ProgressRing';
@@ -959,6 +959,7 @@ export default function ClassProject() {
         </header>
 
         <div className="cls-composer">
+          <UnsentMessages tutor={tutor} />
           <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" showError />
           {/* The class's own study tools: each opens on this class's sets. */}
           {guides.length > 0 && (

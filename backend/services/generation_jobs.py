@@ -136,6 +136,7 @@ def _run(job: dict) -> None:
     from routers.materials import build_materials
     from services import url_fetch
     from services.entitlements import LimitReached, release, reserve
+    from services.llm_calls import ModelBusy
     job_id, user_id = job["id"], job["user_id"]
     try:
         fields, text, build = _request_for(job)
@@ -156,6 +157,13 @@ def _run(job: dict) -> None:
         extra = {"origin": "mcp", "origin_client": job.get("client_name")} if job.get("source") == "mcp" else None
         guide = create_guide(user_id, SaveGuideRequest(**fields, notes=built["notes"], study_guide=built["study_guide"], flashcards=built["flashcards"]), extra)
         _update(job_id, {"status": "done", "progress": 1, "study_set_id": guide["id"], "finished_at": _now(), "input": None, "error": None})
+    except ModelBusy:
+        # Every model slot stayed taken for the whole wait: back in the queue (its charge was given back above), or
+        # failed once it has had its tries.
+        if (job.get("attempts") or 0) < MAX_ATTEMPTS:
+            _update(job_id, {"status": "queued", "progress": 0})
+        else:
+            fail(job_id, GENERIC_ERROR)
     except LimitReached as error:
         fail(job_id, error.detail.get("message") if isinstance(error.detail, dict) else str(error.detail))
     except url_fetch.UnsafeUrl as error:
