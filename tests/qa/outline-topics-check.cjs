@@ -120,9 +120,28 @@ async function behavior(page) {
   await page.screenshot({ path: path.join(SHOTS, 'found.png') });
 }
 
+// A guide with no outline yet: its questions show while the outline is written, and still show once it arrives.
+async function firstOpen(browser) {
+  const state = makeState();
+  state.guides.find(item => item.id === GUIDE).notes = '';
+  const { context, page } = await openCell(browser, { base, device: 'desktop', scheme: 'light', bg: 'clouds', state });
+  let write;
+  const written = new Promise(resolve => { write = resolve; });
+  await page.route('**/api/guide-notes', async route => { await written; await route.fulfill({ json: { notes: NOTES } }); });
+  await page.goto(`${base}/guide/${GUIDE}`);
+  await page.waitForSelector('.guide-questions .group');
+  const shown = () => page.locator('.guide-questions .guide-question').count();
+  expect(await page.locator('.oe-page').count() === 0 && await shown() === QUESTIONS.length, 'questions show while the outline is being written');
+  write();
+  await page.waitForSelector('.oe-page h2'); await page.waitForTimeout(300);
+  expect(await page.locator('.guide-questions .group').count() > 1 && await shown() === QUESTIONS.length, 'and stay open, by topic, when it arrives');
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
   const cells = ['desktop', 'phone'].flatMap(d => ['light', 'dark'].flatMap(s => ['clouds', 'wallpaper'].map(b => [d, s, b]))).filter(c => !process.env.ONLY || c.join('-') === process.env.ONLY);
   for (let i = 0; i < cells.length; i += 2) await Promise.all(cells.slice(i, i + 2).map(c => cell(browser, ...c).catch(error => expect(false, `${c.join('-')}: ${error.message}`))));
+  if (!process.env.ONLY || process.env.ONLY === 'first') await firstOpen(browser).catch(error => expect(false, `first open: ${error.message}`));
   await browser.close();
 })();

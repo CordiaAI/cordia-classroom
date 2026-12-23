@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { gotCount, questionTopics } from '../lib/guideQuestions.mjs';
 import GuideQuestion from './GuideQuestion';
@@ -8,6 +8,13 @@ import GuideQuestion from './GuideQuestion';
 export default function GuideQuestions({ guide, pairs, got, progress = 0, onGot, style, aids, onAsk }) {
   const groups = useMemo(() => questionTopics(guide.notes, pairs), [guide.notes, guide.study_guide]);
   const [open, setOpen] = useState(() => new Set(groups.length === 1 ? [groups[0].topic] : []));
+  // The outline arrived (or got its first headings) while every question was showing in one group: keep them showing.
+  const ungrouped = useRef(false);
+  useLayoutEffect(() => {
+    const topics = groups.map(group => group.topic);
+    if (ungrouped.current && topics.some(Boolean)) setOpen(current => (current.has('') ? new Set(topics) : current));
+    ungrouped.current = !topics.some(Boolean);
+  }, [groups]);
   // By topic name, so the same one stays open when the outline is edited.
   const toggle = topic => setOpen(current => { const next = new Set(current); if (!next.delete(topic)) next.add(topic); return next; });
 
@@ -23,7 +30,7 @@ export default function GuideQuestions({ guide, pairs, got, progress = 0, onGot,
           const total = group.indexes.length;
           const shown = open.has(group.topic);
           return (
-            <li key={at}>
+            <li key={`${group.topic}:${groups.slice(0, at).filter(other => other.topic === group.topic).length}`}>
               <h3>
                 <button type="button" className="group" aria-expanded={shown} aria-controls={`guide-questions-${at}`} onClick={() => toggle(group.topic)}>
                   <span className="group-name">{group.topic || (groups.length === 1 ? 'All questions' : 'More questions')}</span>

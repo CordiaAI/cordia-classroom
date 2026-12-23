@@ -58,7 +58,7 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
     line.classList.add('oe-found');
     const done = setTimeout(() => line.classList.remove('oe-found'), FOUND_MS);
     return () => { clearTimeout(done); line.classList.remove('oe-found'); };
-  }, [find?.at, version]);
+  }, [find?.at]);
 
   // The first highlight does what "Highlight to explain" teaches (lib/tips.js), so that tip closes for good.
   useEffect(() => { if (selection && !editing) { walkthroughEvent('selection'); finishTip('highlight'); } }, [selection, editing]);

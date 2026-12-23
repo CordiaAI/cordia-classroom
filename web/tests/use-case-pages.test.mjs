@@ -13,7 +13,7 @@ const FORBIDDEN = [/unlimited/i, /\$29/, /per semester/i, /pro trial/i, /testimo
 const web = new URL('../', import.meta.url);
 const sentences = text => text.split(/(?<=[.!?])\s+/).filter(Boolean);
 const allText = page => [
-  page.h1, ...page.lede, ...page.steps, ...page.scenarios,
+  page.h1, ...page.lede, ...page.steps.map(step => (typeof step === 'string' ? step : step.action + step.then)), ...page.scenarios,
   ...(page.screenshots || []).flatMap(shot => [shot.alt, shot.caption]),
   ...page.sections.flatMap(section => [section.question, section.answer, ...(section.paragraphs || []), ...(section.bullets || [])]),
   ...page.faq.flatMap(item => [item.question, item.answer]),

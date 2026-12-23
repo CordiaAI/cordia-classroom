@@ -187,6 +187,9 @@ export default function GuidePage() {
     if (index >= 0) setAsked({ index, explain: false });
   }, [query.find, guide?.id]);
 
+  // Show in outline is over once the outline is written again: the new one opens where the student is.
+  useEffect(() => { setAsked(current => (current?.show ? { ...current, show: 0 } : current)); }, [notesVersion, making]);
+
   // ?learn=1 opens Explain on the first question.
   useEffect(() => {
     if (query.learn !== '1' || !guide || !learningStyle?.enabled) return;
