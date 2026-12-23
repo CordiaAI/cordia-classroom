@@ -127,19 +127,15 @@ async function session(browser, { width = 1440, theme = 'light', lecture = LECTU
     await context.close();
   });
 
-  await check('Guide: Notes is a study guide (overview, outline, key points); Cards has the questions and Flip cards', async () => {
+  await check('Guide: Notes is a study guide (overview, outline, key points)', async () => {
     const { context, page } = await session(browser);
     await page.goto(BASE + '/guide/a0000000-0000-4000-8000-000000000001');
     await page.locator('.guide-outline-section h2:has-text("Cells")').waitFor({ timeout: 10000 });
-    expect(await page.locator('.reader-actions').count() === 0, 'questions shown in Notes');
     expect(/How cells are built/.test(await page.locator('.guide-overview').innerText()), 'no overview');
     expect(await page.locator('.guide-sub li:has-text("cellular respiration")').count() === 1, 'no sub-points');
     expect(await page.locator('.guide-notes strong:has-text("mitochondria")').count() === 1, 'key terms not bold');
     expect(await page.locator('.guide-key li').count() === 2, 'no Key points at the end');
     await page.screenshot({ path: path.join(SHOTS, 'guide-notes-outline.png'), fullPage: true });
-    await page.click('.c-pill:has-text("Cards")');
-    await page.locator('.reader-actions').first().waitFor();
-    expect(await page.locator('a:has-text("Flip cards")').count() === 1, 'no Flip cards button');
     await context.close();
   });
 

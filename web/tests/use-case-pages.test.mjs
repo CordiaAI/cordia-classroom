@@ -13,7 +13,7 @@ const FORBIDDEN = [/unlimited/i, /\$29/, /per semester/i, /pro trial/i, /testimo
 const web = new URL('../', import.meta.url);
 const sentences = text => text.split(/(?<=[.!?])\s+/).filter(Boolean);
 const allText = page => [
-  page.h1, ...page.lede, ...page.steps, ...page.scenarios,
+  page.h1, ...page.lede, ...page.steps.map(step => (typeof step === 'string' ? step : step.action + step.then)), ...page.scenarios,
   ...(page.screenshots || []).flatMap(shot => [shot.alt, shot.caption]),
   ...page.sections.flatMap(section => [section.question, section.answer, ...(section.paragraphs || []), ...(section.bullets || [])]),
   ...page.faq.flatMap(item => [item.question, item.answer]),
@@ -126,6 +126,9 @@ test('the extension page keeps its URL and sends its button to the Chrome Web St
   assert.equal(useCasePath(extension), '/install-extension');
   assert.equal(extension.cta.href, EXTENSION_STORE_URL);
   assert.equal(extension.cta.event, 'extension-opened'); // the onboarding walkthrough waits for it
+  const layout = await readFile(new URL('components/UseCasePage.js', web), 'utf8');
+  assert.ok(layout.indexOf('className="uc-get"') < layout.indexOf('id="uc-how"'), 'the button is at the top of the page, not only at the end');
+  assert.equal(extension.screenshots.length, 1);
   assert.equal(PUBLIC_PAGES.filter(page => page.path === '/install-extension').length, 1);
   for (const page of USE_CASES.filter(other => other !== extension)) assert.equal(page.cta, undefined, page.slug);
 });
