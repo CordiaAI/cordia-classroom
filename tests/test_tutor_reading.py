@@ -132,18 +132,29 @@ class LectureTextTests(unittest.TestCase):
 
 
 class OlderReadingTests(Base):
+    def fill(self, count):
+        for n in range(count):
+            self.db.rows("lectures").append({"id": uid(200 + n), "user_id": ME, "title": f"Session {n:02d} " + "on wages and prices " * 3,
+                                             "folder_id": HIST, "transcript": "words", "lecture_date": f"2026-{9 - n // 28:02d}-{28 - n % 28:02d}",
+                                             "analysis": {}})
+
     def test_a_lecture_too_old_for_the_prompt_is_found_by_class_or_title_and_can_be_read(self):
-        for n in range(200, 225):
-            self.db.rows("lectures").append({"id": uid(n), "user_id": ME, "title": f"Session {n}", "folder_id": HIST, "transcript": "words",
-                                             "lecture_date": f"2026-09-{n - 199:02d}", "analysis": {}})
+        self.fill(29)  # with the one already there, exactly as many as one list shows
         shown = library_index.render_reading(ME, library_index.load(ME), HIST)
-        self.assertNotIn("Session 200", shown)
+        self.assertNotIn("Session 28", shown)
         self.assertRegex(shown, r"- and \d+ more lectures: list_guides")
-        for args in ({"class_name": "HIST 201"}, {"contains": "session 200"}):
-            listed = self.tools().tool_list_guides(args)
-            self.assertIn(f"{uid(200)} | Session 200 | HIST 201 | 2026-09-01", listed["lectures"])
-            self.assertIn("Session 200", tutor_agent._result_text(listed), "the whole list reaches the model")
+        whole = tutor_agent._result_text(self.tools().tool_list_guides({"class_name": "HIST 201"}))
+        self.assertGreater(len(whole), tutor_agent.RESULT_CHARS, "longer than any other result may be")
+        self.assertIn(uid(228), whole, "and the oldest still reaches the model")
+        self.assertIn(uid(228), str(self.tools().tool_list_guides({"contains": "session 28"})["lectures"]))
+        self.assertIn("part 1 of 1", self.tools().tool_read_material({"id": uid(228)}))
         self.assertNotIn("Their lecture", str(self.tools().tool_list_guides({})))
+
+    def test_more_than_one_list_shows_says_how_many_more(self):
+        self.fill(33)
+        listed = self.tools().tool_list_guides({"class_name": "HIST 201"})["lectures"]
+        self.assertEqual(len(listed), chat.LIST_READINGS + 1)
+        self.assertEqual(listed[-1], "and 4 more: narrow it by class or words")
 
 
 class UsingChipTests(Base):

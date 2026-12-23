@@ -1287,11 +1287,13 @@ def answer_question(
     full_history: bool = False,
     tools: Optional[list] = None,
     library: str = "",
+    panel: bool = False,
 ) -> Union[str, ToolRequest]:
     """
     Answer a question using the provided context.
     Modes: short, detailed, example. rich_text asks for the side panel's readable format;
     full_history keeps the whole conversation (the caller has checked it fits the model).
+    panel=True says what the extension's side panel can't do.
     tools (TUTOR_TOOLS, or PANEL_TOOLS for the side panel): the model may call one; that comes back as a ToolRequest, with the
     text it wrote beside the call. library: the student's guides (services/library_index.render), as data the model may name.
     """
@@ -1347,10 +1349,12 @@ def answer_question(
         system_prompt += RICH_TEXT_FORMAT
         feature = "tutor_rich"
 
-    if tools == PANEL_TOOLS:
+    if panel:
         system_prompt += (
-            "\nFrom this side panel you can answer and link to guides; you can't rename, move, create, change or delete anything. "
-            "Asked to, say in one line that nothing was changed here and that the Tutor on the Cordia Classroom website does it."
+            "\nThis chat can't rename, move, edit or delete the student's saved guides, classes or notes. Asked to do that, say in "
+            "one line that nothing was changed here and that the Tutor on the Cordia Classroom website does it. Writing or "
+            "rewording anything in your answer (questions, flashcards, explanations) is fine. To save a study guide of the open "
+            "page, they press Make study guide above this chat."
         )
     if library:
         system_prompt += (

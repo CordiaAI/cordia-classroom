@@ -900,6 +900,7 @@ def _tutor_reply(body: ChatRequest, user_id: str, question: str, material: Mater
             full_history=bool(history),
             tools=tools,
             library=_panel_library(user_id) if panel else "",
+            panel=panel,
         )
         if isinstance(answer, ToolRequest):
             if answer.name == "offer_guides":  # the side panel: its answer, and an Open in Cordia link for the guide that fits
@@ -928,7 +929,7 @@ def _panel_offer(user_id: str, request: ToolRequest, material: Material, questio
     without tools, so the student always gets one."""
     text = (request.text or "").strip()
     if not text:
-        text = answer_question(question=question, context=material.content, allow_clarification=True)
+        text = answer_question(question=question, context=material.content, allow_clarification=True, panel=True)
     named = [item for item in dict.fromkeys(str(item) for item in (request.arguments.get("guides") or []))][:2]
     links = []
     for row in filter(None, (library_index.owned_guide(user_id, item) for item in named)):
@@ -1621,11 +1622,11 @@ class TurnTools:
             rows = [row for row in rows if all(word in str(row.get("title") or "").casefold() for word in words)]
             reading = {kind: [row for row in found if all(word in str(row.get("title") or "").casefold() for word in words)]
                        for kind, found in reading.items()}
-        names = {row["id"]: row.get("name") for row in self.classes()}
+        names = {row["id"]: _text(row.get("name"), 60) for row in self.classes()}
         listed = {kind.lower(): [library_index.reading_line(row, names) for row in found[:LIST_READINGS]]
                   + ([f"and {len(found) - LIST_READINGS} more: narrow it by class or words"] if len(found) > LIST_READINGS else [])
                   for kind, found in reading.items() if found}
-        return tutor_agent.Listing({"guides": [{"id": row["id"], "title": row.get("title") or "Untitled guide", "class": names.get(row.get("folder_id"))}
+        return tutor_agent.Listing({"guides": [{"id": row["id"], "title": _text(row.get("title"), library_index.TITLE_CHARS) or "Untitled guide", "class": names.get(row.get("folder_id"))}
                            for row in rows[:LIST_GUIDES]], "total": len(rows), **listed})
 
     def spent_reading(self, item_id) -> bool:
