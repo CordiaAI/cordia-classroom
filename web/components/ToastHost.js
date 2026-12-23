@@ -195,7 +195,7 @@ export default function ToastHost() {
               data-leaving={item.leaving || undefined} inert={item.leaving || undefined} aria-hidden={item.leaving || undefined}>
               <span className="c-toast-text">{item.text}</span>
               {item.kind === 'problem' && (
-                <button type="button" className="c-toast-dismiss" aria-label="Dismiss" onClick={() => toasts.dismiss(item.id)}>
+                <button type="button" className="c-icon-btn c-toast-dismiss" aria-label="Dismiss" onClick={() => toasts.dismiss(item.id)}>
                   <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
                 </button>
               )}

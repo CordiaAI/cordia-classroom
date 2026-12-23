@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { X } from 'lucide-react';
 import { useRouter } from 'next/router';
 import CordiaLoader from './CordiaLoader';
 import { openUpgrade } from '../lib/api';
@@ -48,7 +49,7 @@ export default function GuideJobIndicator() {
           {job.status === 'error' && job.upgrade && (
             <button type="button" className="guide-job-open" onClick={() => { dismissGuideJob(job.id); openUpgrade({ feature: 'guide' }); }}>View plans</button>
           )}
-          <button type="button" className="guide-job-dismiss" onClick={() => dismissGuideJob(job.id)} aria-label="Dismiss">×</button>
+          <button type="button" className="c-icon-btn guide-job-dismiss" onClick={() => dismissGuideJob(job.id)} aria-label="Dismiss"><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>
         </div>
       ))}
       <style jsx>{`
@@ -59,8 +60,8 @@ export default function GuideJobIndicator() {
         .guide-job-running :global(.cordia-loader svg) { filter: none; }
         .guide-job-error span { color: var(--error); }
         .guide-job-open { flex: 0 0 auto; padding: 5px 11px; border: 0; border-radius:999px; background: var(--olive); color: var(--on-olive); font: inherit; font-size: 0.8125rem; cursor: pointer; }
-        .guide-job-dismiss { flex: 0 0 auto; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: none; color: var(--muted-ink); font-size:1.0625rem; line-height:1; cursor: pointer; }
-        .guide-job-dismiss:hover { background: var(--lift-pane); color: var(--ink); }
+        .guide-job .guide-job-dismiss { position: relative; width: 32px; height: 32px; }
+        .guide-job .guide-job-dismiss::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
         @media (max-width: 720px) { .guide-jobs { top: auto; bottom: calc(var(--tabbar-h, 0px) + 80px); left: 16px; right: 16px; width: auto; max-width: none; } }
       `}</style>
     </div>

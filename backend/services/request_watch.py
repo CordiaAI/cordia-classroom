@@ -17,7 +17,7 @@ short window, see docs/ops/LOGS.md):
     failed on this machine since the last line, L1b: normally 0).
 
   * one line when a request ENDS (O2, 2026-12-11), for the same requests plus a failed or slow Tutor read:
-      Request end request_id=... method=POST path=/chat status=200 duration_ms=34512 model_ms=33901 model_calls=3 server_ms=611
+      Request end request_id=... method=POST path=/chat status=200 duration_ms=34512 model_ms=33901 model_calls=3 server_ms=611 db_calls=14 db_ms=980
     (see "The end line" below; model calls are timed from services.llm_calls.chat through model_call()).
 
 The end line (O2). Written exactly once per request, for: every request that got a start line (all POSTs, /chat,
@@ -29,7 +29,9 @@ The end line (O2). Written exactly once per request, for: every request that got
   * duration_ms is from the request's arrival here to that last byte. model_ms is the wall-clock time during which at
     least one model call was running for this request, counted as a UNION: two calls that overlap in threads count
     their overlap once, so model_ms never exceeds duration_ms. model_calls counts every call started. server_ms is
-    duration_ms - model_ms: everything that was not waiting on a model (database, our code, queueing).
+    duration_ms - model_ms: everything that was not waiting on a model (database, our code, queueing). db_calls counts
+    the request's database round trips and db_ms sums their time (SCALE1; parallel queries each count, so db_ms can
+    exceed server_ms).
   * the calls are those made through services.llm_calls.chat, found by the request's context variable, so worker
     threads started with copy_context() (title, memory, status lines, guide batches) count. A model call that is
     still running (or starts) after the last byte is not in the end line; when it finishes it writes its own line:
@@ -74,8 +76,8 @@ _patched = False
 
 class _Request:
     __slots__ = ("request_id", "method", "path", "started", "task", "loop", "threads", "reported", "model_lock",
-                 "model_active", "model_since", "model_total", "model_calls", "status", "disconnected", "ended_at",
-                 "end_logged")
+                 "model_active", "model_since", "model_total", "model_calls", "db_calls", "db_total", "status",
+                 "disconnected", "ended_at", "end_logged")
 
     def __init__(self, request_id: str, method: str, path: str, task, loop=None):
         self.request_id = request_id
@@ -92,6 +94,8 @@ class _Request:
         self.model_since = 0.0  # when model_active went from 0 to 1
         self.model_total = 0.0  # seconds with at least one model call running (the UNION: overlapping calls count once)
         self.model_calls = 0  # calls started
+        self.db_calls = 0  # database round trips (PostgREST/RPC over HTTP), counted in database.RetryOnceTransport
+        self.db_total = 0.0  # their summed seconds (a sum, not a union: parallel queries each count)
         self.status: Optional[int] = None  # from the response start
         self.disconnected = False  # the server told us the client left (http.disconnect)
         self.ended_at: Optional[float] = None  # set once, when the end line is decided
@@ -166,6 +170,18 @@ def model_call(feature: str):
                         safe(feature), round((done - began) * 1000), max(0, round((done - record.ended_at) * 1000)))
 
 
+def db_call(seconds: float) -> None:
+    """Note one database round trip of `seconds` for the request this code runs for (SCALE1). Outside a request it does
+    nothing. db_calls and db_ms on the end line say how much of server_ms is waiting on the database, which is what the
+    distance between the API and the database multiplies."""
+    record = _current.get()
+    if record is None:
+        return
+    with record.model_lock:
+        record.db_calls += 1
+        record.db_total += seconds
+
+
 def _finish(record: _Request, status: Optional[int], error: str = "") -> None:
     """Decides the end line, once per request. status None means the app returned without answering (a 500)."""
     now = time.monotonic()
@@ -174,6 +190,7 @@ def _finish(record: _Request, status: Optional[int], error: str = "") -> None:
             return
         record.ended_at = now
         calls = record.model_calls
+        db_calls, db_ms = record.db_calls, round(record.db_total * 1000)
         model_s = record.model_total + (now - record.model_since if record.model_active else 0.0)
     if record.disconnected:
         status = CLIENT_GONE
@@ -185,8 +202,8 @@ def _finish(record: _Request, status: Optional[int], error: str = "") -> None:
         return
     record.end_logged = True
     logger.info("Request end request_id=%s method=%s path=%s status=%d duration_ms=%d model_ms=%d model_calls=%d "
-                "server_ms=%d%s", record.request_id, safe(record.method), record.path, status, duration_ms, model_ms,
-                calls, duration_ms - model_ms, f" error={safe(error)}" if error else "")
+                "server_ms=%d db_calls=%d db_ms=%d%s", record.request_id, safe(record.method), record.path, status,
+                duration_ms, model_ms, calls, duration_ms - model_ms, db_calls, db_ms, f" error={safe(error)}" if error else "")
 
 
 def _patch_threadpool() -> None:
