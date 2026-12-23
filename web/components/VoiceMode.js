@@ -102,7 +102,7 @@ export default function VoiceMode({ tutor, onClose }) {
   function onKeyDown(event) {
     event.stopPropagation();
     if (event.key === 'Escape') { event.preventDefault(); end(); return; }
-    if (event.key === ' ' && !event.target.closest?.('button, a, input, textarea')) { event.preventDefault(); interrupt(); return; }
+    if (event.key === ' ' && !event.target.closest?.('button, a, input, textarea')) { event.preventDefault(); if (!event.repeat) interrupt(); return; } // holding Space is one press: it never stops a crisis reply and then turns the microphone on
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     // The captions scroll from the keyboard too (focus stays on the view, so Space keeps interrupting).
     const step = { ArrowDown: 60, ArrowUp: -60, PageDown: 240, PageUp: -240 }[event.key];

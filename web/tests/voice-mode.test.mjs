@@ -322,6 +322,7 @@ test('the microphone goes on only in start(), after the student opens voice mode
 test('the view: dialog, Space and tap interrupt, Escape ends, live state, indicator, privacy line, T4b captions', () => {
   assert.match(view, /role="dialog" aria-modal="true"/);
   assert.match(view, /event\.key === ' '/);
+  assert.match(view, /if \(!event\.repeat\) interrupt\(\)/);
   assert.match(view, /event\.key === 'Escape'/);
   assert.match(view, /onClick=\{onClick\}/);
   assert.match(view, /aria-live="polite"/);

@@ -463,6 +463,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     const s = live.current;
     s.muted = false;
     setMuted(false);
+    setNote(line => (line === MIC_AGAIN_NOTE ? '' : line));
     const mic = ++s.mic;
     s.opening = true;
     if (!duringReply) {
