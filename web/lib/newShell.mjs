@@ -1,4 +1,4 @@
-// The new app shell (docs/redesign: the sidebar and tool rail, the chat home as the signed-in
+// The new app shell (docs/redesign: the sidebar, the chat home as the signed-in
 // landing route, the composer) sits behind one switch, decided on the server. Pure, so it can be
 // tested in Node (web/tests/new-shell.test.mjs); lib/useNewShell.js uses it in the browser and
 // pages/_document.js applies it before the first paint.
@@ -20,7 +20,8 @@
 // on the same device never uses it, sign-out clears it, and every page load asks again in the
 // background so turning the switch off takes effect on the next visit. With no answer yet, the page
 // shows today's navigation until the server answers.
-// Whatever the switch says, phones (under 768px) keep today's layout and navigation.
+// Phones (under 768px) keep the top bar and tab bar whatever the switch says; with it on, their chats open on the same
+// chat page as desktop (/home and /chat/<id>).
 
 export const HOME_ROUTE = '/home';
 export const WIDE_QUERY = '(min-width: 768px)';

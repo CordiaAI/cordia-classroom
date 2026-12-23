@@ -38,10 +38,8 @@ test('Ask why is one control: the card button, with no floating hint repeating i
 });
 
 test('selected chips and Learn way tiles draw no side bar against their label', () => {
-  const css = read('styles/glass.css');
-  assert.match(css, /\.c-chip \{[^}]*--current-mark-size: 0 0;/);
-  assert.match(css, /\.learn-way \{ --current-mark-size: 0 0; \}/);
-  assert.doesNotMatch(css, /\.c-chip \{[^}]*--current-mark-at: left 7px/);
+  // No selected control draws a bar any more (tests/shared-controls.test.mjs has the whole list).
+  assert.doesNotMatch(read('styles/glass.css'), /--current-mark/);
 });
 
 test('Learn saves go straight to the database, so they clear the cached guide list', async () => {

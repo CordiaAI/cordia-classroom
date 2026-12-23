@@ -1,32 +1,47 @@
-// The app shell (DESIGN-SPEC 3.2 and 3.4): which tools the rail shows, where each one goes, and
-// which sidebar item and rail button are the current place. Pure, so the rules can be tested in
-// Node (web/tests/app-shell.test.mjs); components/Sidebar.js and components/ToolRail.js render it.
+// The app shell: what the sidebar lists besides classes and chats, where each place goes, which item is the
+// current place, and the tabs on a guide. Pure, so the rules can be tested in Node (web/tests/app-shell.test.mjs);
+// components/Sidebar.js and components/GuideTabs.js render it. To reorder or rename the navigation, change these
+// lists: nothing else holds an order.
 
-// The rail, top to bottom (DESIGN-SPEC 3.4). `icon` names a lucide icon (ToolRail maps it).
-export const RAIL_TOOLS = [
-  { key: 'make', label: 'Make guide', icon: 'FilePlus', line: 'Turn slides, PDFs, links or a lecture into a study guide.' },
-  { key: 'learn', label: 'Learn', icon: 'GraduationCap', line: 'Master every idea before the test, one round at a time.' },
-  { key: 'flashcards', label: 'Flashcards', icon: 'Layers', line: 'Review cards when they’re due, so they stick.' },
-  { key: 'quiz', label: 'Quiz', icon: 'ListChecks', line: 'Test yourself. Misses come back until you get them right.' },
-  { key: 'practice', label: 'Practice', icon: 'PencilLine', line: 'Work problems on a drawing board and get each one graded.' },
-  { key: 'library', label: 'Library', icon: 'BookOpen', line: 'Every guide, note and lecture, sorted by class.' },
-  { key: 'calendar', label: 'Calendar', icon: 'Calendar', line: 'Canvas deadlines and your study blocks in one week.' },
-  { key: 'week', label: 'Plan my week', icon: 'CalendarCheck', line: 'Fit what’s due into the free time you have.' },
-  { key: 'progress', label: 'Progress', icon: 'ChartLine', line: 'Your streak, study time and what you know.' },
+// The sidebar's places, top to bottom. `icon` names a lucide icon (Sidebar maps it). `flag` shows a place only
+// where that site switch is on.
+export const SIDEBAR_PLACES = [
+  { key: 'dashboard', label: 'Dashboard', icon: 'House', href: '/dashboard' },
+  { key: 'library', label: 'Library', icon: 'BookOpen', href: '/library' },
+  { key: 'calendar', label: 'Calendar', icon: 'Calendar', href: '/calendar' },
+  { key: 'week', label: 'Plan my week', icon: 'CalendarCheck', href: '/week' },
+  { key: 'progress', label: 'Progress', icon: 'ChartLine', href: '/progress' },
+  { key: 'discover', label: 'Discover', icon: 'Compass', href: '/explore', flag: 'discover' },
 ];
-export const MORE_TOOL = { key: 'more', label: 'More tools', icon: 'Ellipsis', line: 'Record a lecture, NCLEX practice, Study now, Dashboard and the Assistant.' };
 
-// More tools: every other tool in the feature map (docs/redesign/PLAN.md) that lives under
-// "Rail › More tools". NCLEX shows only when the student has nursing material.
+export function sidebarPlaces({ discover = false } = {}) {
+  return SIDEBAR_PLACES.filter(item => item.flag !== 'discover' || discover);
+}
+
+// The sidebar's More menu: every other tool in the feature map (docs/redesign/PLAN.md). NCLEX shows only when the
+// student has nursing material.
 export const MORE_TOOLS = [
-  { key: 'new', label: 'New', icon: 'Plus', meta: 'Upload, paste, a link or a recording' },
   { key: 'write', label: 'Write cards', icon: 'PenLine', meta: 'Your own cards, or import a set', href: '/create' },
   { key: 'record', label: 'Record lecture', icon: 'Mic', meta: 'Notes write themselves in class' },
   { key: 'nclex', label: 'NCLEX', icon: 'Stethoscope', meta: 'Nursing questions, NCLEX style', nursing: true },
   { key: 'study', label: 'Study now', icon: 'Zap', meta: 'Due cards from every guide', href: '/session' },
-  { key: 'dashboard', label: 'Dashboard', icon: 'House', meta: 'Class updates and course work', href: '/dashboard' },
   { key: 'assistant', label: 'Assistant', icon: 'MessageCircle', meta: 'Cordia Assistant settings', href: '/assistant' },
 ];
+
+// The tabs on a guide, in order: the outline and each way to study it. The guide page and every study screen show
+// the same strip in the same place (components/GuideTabs.js), so the tools are inside the guide.
+export const GUIDE_TABS = [
+  { key: 'outline', label: 'Guide', icon: 'NotebookText' },
+  { key: 'learn', label: 'Learn', icon: 'GraduationCap' },
+  { key: 'flashcards', label: 'Flashcards', icon: 'Layers' },
+  { key: 'quiz', label: 'Quiz', icon: 'ListChecks' },
+  { key: 'practice', label: 'Practice', icon: 'PencilLine' },
+  { key: 'nclex', label: 'NCLEX', icon: 'Stethoscope', nursing: true },
+];
+
+export function guideTabs({ nursing = false } = {}) {
+  return GUIDE_TABS.filter(tab => !tab.nursing || nursing);
+}
 
 export function moreTools({ nursing = false } = {}) {
   return MORE_TOOLS.filter(item => !item.nursing || nursing);
@@ -42,12 +57,11 @@ export function pageGuideId(pathname, query = {}) {
 }
 
 // With no guide open, Learn, Flashcards, Quiz and Practice open the Library as a picker for that
-// tool (/library?for=<tool>): its own URL, heading and list, and the rail lights that tool, so a
-// click from the Library always goes somewhere (it used to only flip a filter on the same page).
+// tool (/library?for=<tool>), on one class with &class=<id> (the class page's own tools).
 export const LIBRARY_PICKS = {
   learn: { filter: 'learn', title: 'Choose a set to learn' },
   flashcards: { filter: 'flashcards', title: 'Choose a set to flip' },
-  quiz: { filter: 'quiz', title: 'Choose a guide to quiz' },
+  quiz: { filter: 'quiz', title: 'Choose a set to quiz' },
   practice: { filter: 'practice', title: 'Choose a set to practice' },
 };
 
@@ -57,53 +71,59 @@ export function libraryPick(query = {}) {
   return Object.prototype.hasOwnProperty.call(LIBRARY_PICKS, key) ? key : '';
 }
 
-// Where a tool goes outside a chat: its own page, on the page's guide when there is one, otherwise
-// the Library picker for it. Make guide and New open the New sheet (null).
-export function toolHref(key, pathname = '', query = {}) {
-  const guide = encodeURIComponent(pageGuideId(pathname, query));
+// Where a guide's tab goes.
+export function guideTabHref(key, guideId) {
+  const guide = encodeURIComponent(guideId);
   switch (key) {
-    case 'learn': return guide ? `/learn/${guide}` : '/library?for=learn';
-    case 'flashcards': return guide ? `/flashcards/study?guideId=${guide}` : '/library?for=flashcards';
-    case 'quiz': return guide ? `/quiz/${guide}` : '/library?for=quiz';
-    case 'practice': return guide ? `/practice/${guide}` : '/library?for=practice';
-    case 'nclex': return guide ? `/nclex/${guide}` : '/library?filter=guides';
-    case 'library': return '/library';
-    case 'calendar': return '/calendar';
-    case 'week': return '/week';
-    case 'progress': return '/progress';
-    default: return MORE_TOOLS.find(item => item.key === key)?.href || null;
+    case 'learn': return `/learn/${guide}`;
+    case 'flashcards': return `/flashcards/study?guideId=${guide}`;
+    case 'quiz': return `/quiz/${guide}`;
+    case 'practice': return `/practice/${guide}`;
+    case 'nclex': return `/nclex/${guide}`;
+    default: return `/guide/${guide}`;
   }
 }
 
-const MORE_PATHS = ['/dashboard', '/assistant', '/session', '/create', '/nclex/[guideId]'];
-const LIBRARY_PAGES = ['/library', '/guide/[id]', '/smartnotes', '/lecture/[id]'];
+// The tab a page is, or '' (a page with no guide has no strip).
+const TAB_ROUTES = { '/guide/[id]': 'outline', '/learn/[guideId]': 'learn', '/flashcards/study': 'flashcards', '/quiz/[guideId]': 'quiz', '/practice/[guideId]': 'practice', '/nclex/[guideId]': 'nclex' };
+export function guideTabCurrent(pathname, query = {}) {
+  return pageGuideId(pathname, query) ? TAB_ROUTES[pathname] || '' : '';
+}
 
-// The one rail button for this page, or '' (DESIGN-SPEC 3.4: the tool whose page is open). The
-// Library picking a set for a tool lights that tool.
-export function railCurrent(pathname, query = {}) {
-  if (pathname === '/library' && libraryPick(query)) return libraryPick(query);
-  if (pathname === '/learn/[guideId]') return 'learn';
-  if (pathname === '/flashcards/study') return 'flashcards';
-  if (pathname === '/quiz/[guideId]') return 'quiz';
-  if (pathname === '/practice' || pathname === '/practice/[guideId]') return 'practice';
+// A class's own tools: the Library picker for that tool, on that class's sets.
+export function classToolHref(key, classId) {
+  return `/library?for=${key}&class=${encodeURIComponent(classId)}`;
+}
+
+// Where a More item goes. Record opens the New sheet (null). NCLEX opens on the page's guide when there is one.
+export function moreHref(key, pathname = '', query = {}) {
+  const guide = pageGuideId(pathname, query);
+  if (key === 'nclex') return guide ? guideTabHref('nclex', guide) : '/library?filter=guides';
+  return MORE_TOOLS.find(item => item.key === key)?.href || null;
+}
+
+// The place in the sidebar this page is under, or ''. A guide and its study screens are in the Library.
+const LIBRARY_PAGES = ['/library', '/smartnotes', '/lecture/[id]', '/practice', ...Object.keys(TAB_ROUTES)];
+const MORE_PAGES = ['/assistant', '/session', '/create'];
+export function placeCurrent(pathname) {
   if (LIBRARY_PAGES.includes(pathname)) return 'library';
   if (pathname === '/calendar' || pathname.startsWith('/calendar/')) return 'calendar';
-  if (pathname === '/week') return 'week';
-  if (pathname === '/progress') return 'progress';
-  if (MORE_PATHS.includes(pathname)) return 'more';
-  return '';
+  if (pathname === '/explore') return 'discover';
+  if (MORE_PAGES.includes(pathname)) return 'more';
+  return ['/dashboard', '/week', '/progress'].includes(pathname) ? pathname.slice(1) : '';
 }
 
 // The one sidebar item for this page, or '': 'new' (the chat home, or a new Tutor chat), 'chat:<id>' (the
 // open chat: /chat/<id>, or the Tutor page's live conversation, liveChatId), 'class:<id>' (a class
-// listed in the sidebar), 'account' (Settings, Billing).
+// listed in the sidebar), 'account' (Settings, Billing), 'place:<key>' (Dashboard, Library and so on, or More).
 export function sidebarCurrent(pathname, query = {}, { classIds = [], liveChatId = '' } = {}) {
   if (pathname === '/home') return 'new';
   if (pathname === '/chat/[id]') return one(query.id) ? 'chat:' + one(query.id) : 'new';
   if (pathname === '/tutor') return liveChatId ? 'chat:' + liveChatId : 'new';
   if (pathname === '/folder/[id]' && classIds.includes(String(one(query.id) || ''))) return 'class:' + one(query.id);
   if (pathname === '/settings' || pathname.startsWith('/settings/') || pathname === '/billing') return 'account';
-  return '';
+  const place = placeCurrent(pathname);
+  return place ? 'place:' + place : '';
 }
 
 // What a chat is called before the server has named it (V8d). The server writes the title: the model's, else a
@@ -122,6 +142,3 @@ export function recentChats(chats, limit = 30) {
     href: '/chat/' + encodeURIComponent(chat.id), live: Boolean(chat.live), classId: chat.class_id || null,
   }));
 }
-
-// Classes in the sidebar: up to five, by course code (DESIGN-SPEC 3.2).
-export const MAX_CLASSES = 5;

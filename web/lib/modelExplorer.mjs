@@ -15,6 +15,8 @@ export function partAsks(part, title = '') {
   return [
     { key: 'cards', label: 'Make flashcards', text: `Make flashcards on the ${part}${of}.` },
     { key: 'quiz', label: 'Quiz me', text: `Quiz me on the ${part}${of}.` },
-    { key: 'model', label: 'Model this part', text: `Make a 3D model of just the ${part}${of}, with its own parts labeled.` },
+    // make: the press draws this exact message (the server never leaves it to the model, which once answered
+    // "Here's a visual" with none drawn).
+    { key: 'model', label: 'Model this part', text: `Make a 3D model of just the ${part}${of}, with its own parts labeled.`, make: 'visual' },
   ];
 }

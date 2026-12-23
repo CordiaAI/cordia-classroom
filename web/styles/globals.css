@@ -509,12 +509,12 @@ input::placeholder { color: var(--text-muted); }
 .create-input { padding: 11px 14px; }
 .create-select { padding: 11px 14px; }
 .create-textarea { padding: 13px 14px; min-height: 280px; resize: none; line-height:1.5; }
-.create-input:focus, .create-select:focus, .create-textarea:focus {
+.create-input:focus, .create-select:focus-visible, .create-textarea:focus {
   border-color: var(--olive);
   box-shadow: var(--shadow-glow);
 }
 [data-theme="light"] .create-input:focus,
-[data-theme="light"] .create-select:focus,
+[data-theme="light"] .create-select:focus-visible,
 [data-theme="light"] .create-textarea:focus {
   border-color: var(--olive);
   box-shadow: var(--shadow-glow);
@@ -802,7 +802,7 @@ input::placeholder { color: var(--text-muted); }
   font-size:0.8125rem;
   cursor: pointer;
 }
-.sort-select:focus {
+.sort-select:focus-visible {
   outline: none;
   border-color: var(--olive);
 }
@@ -893,7 +893,7 @@ input::placeholder { color: var(--text-muted); }
   flex-direction: column;
   gap: 8px;
 }
-.cordia-tutor-messages > p { align-self: flex-start; margin: 0; padding: 10px 12px; border-radius:12px; background: var(--sand); color: var(--ink); font-size: 0.8125rem; font-weight:600; line-height:1.5; }
+.cordia-tutor-messages > p, .cordia-tutor-messages > .tutor-thread-root > p { align-self: flex-start; margin: 0; padding: 10px 12px; border-radius:12px; background: var(--sand); color: var(--ink); font-size: 0.8125rem; font-weight:600; line-height:1.5; }
 .cordia-tutor-message { max-width: 90%; padding: 8px 10px; border-radius:12px; font-size: 0.8125rem; line-height:1.5; }
 .cordia-tutor-message.user { align-self: flex-end; background: var(--olive, var(--accent)); color: var(--on-olive); }
 .cordia-tutor-message.ai { align-self: flex-start; background: var(--surface-muted, var(--bg-tertiary)); border: 1px solid var(--line, var(--border-subtle)); }
@@ -1279,7 +1279,7 @@ button, a, input, textarea, select { transition: color var(--motion-fast), backg
 .btn-gray, .btn-outline { border: 1px solid var(--line); border-radius: var(--r-input); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
 @media (hover: hover) { .btn-gray:hover, .btn-outline:hover { transform: translateY(-1px); } }
 input, textarea, select { border: 1px solid var(--line); border-radius: var(--r-input); background: var(--surface); color: var(--ink); box-shadow:none; }
-input:focus, textarea:focus, select:focus { border-color: var(--olive); box-shadow: 0 0 0 3px color-mix(in srgb, var(--olive) 18%, transparent); }
+input:focus, textarea:focus, select:focus-visible { border-color: var(--olive); box-shadow: 0 0 0 3px color-mix(in srgb, var(--olive) 18%, transparent); }
 .modal-overlay, .sn-modal-overlay { background: var(--scrim) !important; backdrop-filter: blur(3px); }
 .modal, .sn-modal, .feedback-modal { border: 1px solid var(--line) !important; border-radius: var(--r-card) !important; box-shadow: var(--shadow-float) !important; }
 
@@ -2116,7 +2116,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--olive); box-shad
 .study-aid-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
 .study-aid-seg { flex-wrap: wrap; }
 .study-aid-seg .study-aid-tab { height: max(34px, 2.125rem); padding: 0 14px; font: 600 0.8125rem/2.125rem var(--font-sans); }
-.study-aid-close { margin-left: auto; border: 0; background: transparent; color: var(--text-muted); font-size:1.25rem; cursor: pointer; }
+.study-aid-close { margin-left: auto; }
 .study-aid-diagram { overflow-x: auto; margin: 8px 0 12px; }
 .study-aid-diagram svg { max-width: 100%; height: auto; }
 .study-aid-diagram-fallback { white-space: pre-wrap; font-size: 0.8125rem; color: var(--text-secondary); }
@@ -2318,7 +2318,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--olive); box-shad
 .cv-3d-labels { transition: opacity 160ms var(--ease); }
 .cv-3d:not(.is-drawn) .cv-3d-labels { opacity: 0; }
 /* A model that can be explored (components/visuals/ModelExplorer.js): its part labels open the part, in the chat card too. */
-.cv-3d[data-explorable] .cv-3d-label:not(.is-measure) { pointer-events: auto; cursor: pointer; }
+.cv-3d.is-drawn[data-explorable] .cv-3d-label:not(.is-measure) { pointer-events: auto; cursor: pointer; }
+/* Labels hidden while the frame isn't drawn yet never catch a drag or a click. */
 .cv-3d[data-explorable] .cv-3d-label:not(.is-measure):hover { box-shadow: var(--glass-shadow-rest), 0 0 0 2px color-mix(in srgb, var(--olive) 45%, transparent); }
 .cv-3d--blank { display: grid; place-items: center; padding: 24px; aspect-ratio: auto; min-height: 240px; max-height: none; }
 .cv-3d-blank { display: grid; justify-items: start; gap: 10px; max-width: 46ch; }

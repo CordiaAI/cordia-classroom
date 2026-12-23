@@ -24,8 +24,8 @@ from routers import (
     nclex, practice, quiz, search, smart_notes, stats, tutor,
 )
 from routers import canvas, classes, admin, public_forms, connectors, drive, plans, workspace, apps, mcp, jobs
-from routers import notifications, profiles, social, guide_sharing, guide_moves, guide_save, study, classrooms, discover, reports, crisis_screen
-from services import ai_budget, log_scrub, request_watch, tutor_deadline
+from routers import notifications, profiles, social, guide_sharing, guide_moves, guide_save, study, classrooms, discover, reports, crisis_screen, voice_quiz
+from services import ai_budget, llm_calls, log_scrub, request_watch, tutor_deadline
 from services.tutor_limits import friendly_errors
 
 # Load environment variables
@@ -47,6 +47,18 @@ app = FastAPI(
     docs_url="/docs" if os.getenv("ENVIRONMENT") != "production" else None,
     redoc_url=None,
 )
+
+# Sync routes run in anyio's worker-thread pool (40 threads by default). A Tutor turn holds a thread for its whole model
+# call and every database round trip holds one too, so a small pool makes page reads wait behind Tutor turns.
+# WORKER_THREADS sets the pool (SCALE1; measure with scripts/loadtest).
+WORKER_THREADS = max(40, int(os.getenv("WORKER_THREADS", "200")))
+
+
+@app.on_event("startup")
+async def _size_worker_pool() -> None:
+    import anyio.to_thread
+    anyio.to_thread.current_default_thread_limiter().total_tokens = WORKER_THREADS
+
 
 @app.on_event("startup")
 def _start_sync_worker() -> None:
@@ -79,6 +91,20 @@ async def claude_error(request: Request, error: anthropic.APIError):
     if isinstance(error, anthropic.RateLimitError) or status == 529:
         return JSONResponse(status_code=503, content={"detail": "Cordia's AI is busy right now. Please try again in a minute."})
     return JSONResponse(status_code=502, content={"detail": "Cordia's AI service had a problem. Please try again."})
+
+
+@app.exception_handler(llm_calls.ModelBusy)
+async def model_busy(request: Request, error: llm_calls.ModelBusy):
+    """Every model slot on this server stayed taken (services.llm_calls.admitted): ask the student to try again shortly."""
+    return JSONResponse(status_code=503, headers={"Retry-After": str(llm_calls.RETRY_AFTER_SECONDS)},
+                        content={"detail": "Cordia is busy right now. Please try again in a moment."})
+
+
+@app.exception_handler(llm_calls.ModelDeadline)
+async def model_deadline(request: Request, error: llm_calls.ModelDeadline):
+    logger.error("Model call ran past its deadline request_id=%s path=%s %s", request.state.request_id,
+                 request_watch.safe(request.url.path), error)
+    return JSONResponse(status_code=504, content={"detail": "Cordia's AI took too long to answer. Please try again."})
 
 
 @app.exception_handler(RequestValidationError)
@@ -222,6 +248,7 @@ app.include_router(connectors.router)
 app.include_router(tutor.router)
 app.include_router(chat.router)
 app.include_router(crisis_screen.router)  # hotfix C2: the full-chat crisis screen
+app.include_router(voice_quiz.router)  # voice mode: a spoken quiz, every turn crisis-screened
 app.include_router(chats.router)
 app.include_router(materials.router)
 app.include_router(practice.router)

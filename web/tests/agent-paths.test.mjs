@@ -40,25 +40,24 @@ test('agent paths: every study tool on a guide, from every place', () => {
       const path = resolvePath(dest, place);
       if (path.direct) { assert.ok(alreadyThere(dest, place), `${tool} from ${name}`); continue; }
       const shell = (place.layout || 'shell') === 'shell';
-      const want = tool === 'quiz' ? (shell ? 'rail.quiz' : 'learn.quiz')
-        : place.pathname !== '/guide/[id]' && shell && (place.query?.guideId === G) ? 'rail.' + tool : 'guide.tab.' + tool;
+      const want = tool === 'quiz' && !shell ? 'learn.quiz' : 'guide.tab.' + tool;
       assert.equal(path.steps.at(-1).target, want, `${tool} from ${name}`);
     }
   }
-  // Quiz (round 5): the guide page has no Quiz tab outside a walkthrough, so the walk goes through the rail in the
-  // shell and through Learn's "Test yourself › Quiz" elsewhere.
+  // Quiz: the guide's own tab in the shell; Learn's "Test yourself › Quiz" elsewhere, where the guide page has no Quiz
+  // tab outside a walkthrough.
   const quiz = { kind: 'tool', tool: 'quiz', guideId: G, classId: C };
-  assert.deepEqual(ids(resolvePath(quiz, HOME)), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'rail.quiz']);
-  assert.deepEqual(ids(resolvePath(quiz, { ...HOME, pathname: '/guide/[id]', query: { id: G } })), ['rail.quiz']);
+  assert.deepEqual(ids(resolvePath(quiz, HOME)), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.quiz']);
+  assert.deepEqual(ids(resolvePath(quiz, { ...HOME, pathname: '/guide/[id]', query: { id: G } })), ['guide.tab.quiz']);
   assert.deepEqual(ids(resolvePath(quiz, PHONE)), ['tabbar.library', `library.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn', 'learn.quiz']);
   assert.deepEqual(ids(resolvePath(quiz, LEGACY)), ['nav.library', `library.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn', 'learn.quiz']);
   assert.deepEqual(ids(resolvePath(quiz, { ...LEGACY, pathname: '/learn/[guideId]', query: { guideId: G } })), ['learn.quiz']);
-  // From Quiz on the same guide, the rail opens Learn on it (lib/shellTools.mjs toolHref).
-  assert.deepEqual(ids(resolvePath(learn, { ...HOME, pathname: '/quiz/[guideId]', query: { guideId: G } })), ['rail.learn']);
-  // A guide in no class: Library's own row. A class past the sidebar's five (TU4a-fix8: it used to shortcut to Library's
+  // From Quiz on the same guide, the guide's strip opens Learn on it (components/GuideTabs.js).
+  assert.deepEqual(ids(resolvePath(learn, { ...HOME, pathname: '/quiz/[guideId]', query: { guideId: G } })), ['guide.tab.learn']);
+  // A guide in no class: Library's own row. A class the sidebar has not loaded (TU4a-fix8: it used to shortcut to Library's
   // row for the guide and skip the class and its Guides tab): Library's link to the class, then its Guides tab, the row, the tool.
-  assert.deepEqual(ids(resolvePath({ ...learn, classId: '' }, HOME)), ['rail.library', `library.row:guide:${G}`, 'guide.tab.learn']);
-  assert.deepEqual(ids(resolvePath({ ...learn, classId: OTHER_C }, HOME)), ['rail.library', `library.class:${OTHER_C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn']);
+  assert.deepEqual(ids(resolvePath({ ...learn, classId: '' }, HOME)), ['sidebar.library', `library.row:guide:${G}`, 'guide.tab.learn']);
+  assert.deepEqual(ids(resolvePath({ ...learn, classId: OTHER_C }, HOME)), ['sidebar.library', `library.class:${OTHER_C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn']);
   assert.deepEqual(ids(resolvePath({ ...learn, classId: OTHER_C }, { ...HOME, pathname: '/library' })), [`library.class:${OTHER_C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn']);
   assert.deepEqual(ids(resolvePath({ ...learn, classId: '' }, { ...HOME, pathname: '/library' })), [`library.row:guide:${G}`, 'guide.tab.learn']);
 });
@@ -69,18 +68,18 @@ test('round 5: a reply that would open a pane is walked to the tool\'s real page
     const dest = destinationFromReply({ action: 'navigate', pane: { tool, guide_id: G, class_id: C } }, pane);
     assert.equal(dest.kind, 'tool', tool);
     assert.equal(dest.href, pageForPane(pane));
-    // From the chat: sidebar class -> Guides -> the guide -> the tool's tab (Quiz: the rail on the guide's page).
-    assert.deepEqual(ids(resolvePath(dest, PANE)), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, tool === 'quiz' ? 'rail.quiz' : 'guide.tab.' + tool], tool);
+    // From the chat: sidebar class -> Guides -> the guide -> the tool's tab (Quiz too).
+    assert.deepEqual(ids(resolvePath(dest, PANE)), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.' + tool], tool);
   }
   // Outline is the guide's own page; Plan my week is its page.
   assert.deepEqual(destinationFromReply({}, { tool: 'outline', guideId: G, classId: C }), { kind: 'guide', guideId: G, classId: C, href: `/guide/${G}` });
   assert.deepEqual(destinationFromReply({}, { tool: 'week', guideId: '' }), { kind: 'page', page: 'week', href: '/week' });
   assert.deepEqual(ids(resolvePath({ kind: 'guide', guideId: G, classId: C }, PANE)), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`]);
-  assert.deepEqual(ids(resolvePath({ kind: 'page', page: 'week' }, PANE)), ['rail.week']);
+  assert.deepEqual(ids(resolvePath({ kind: 'page', page: 'week' }, PANE)), ['sidebar.week']);
   // The learn query (test date, check-in) rides along to the page.
   assert.equal(pageForPane({ tool: 'learn', guideId: G, query: { checkin: '1' } }), `/learn/${G}?checkin=1`);
-  // On another tool's page of the same guide the rail's link is a real page change: it is the step.
-  assert.deepEqual(ids(resolvePath(learn, { ...PANE, pathname: '/quiz/[guideId]', query: { guideId: G } })), ['rail.learn']);
+  // On another tool's page of the same guide the strip's link is a real page change: it is the step.
+  assert.deepEqual(ids(resolvePath(learn, { ...PANE, pathname: '/quiz/[guideId]', query: { guideId: G } })), ['guide.tab.learn']);
 });
 
 // Every starting place, every destination the Tutor can open, every layout: real navigation only.
@@ -112,7 +111,7 @@ test('round 5: every destination from every starting place resolves to real-navi
 
 test('round 5: the guard fails on a chat card or pane id, and nothing in the chat\'s cards or the pane is registered', () => {
   for (const id of ['pane.card:learn:g1', 'pane.close', 'pane.full', 'tool-card', 'chat.card:quiz']) assert.ok(CHAT_AND_PANE_IDS.test(id), id);
-  for (const id of ['sidebar.class:c1', 'class.tab.guides', 'guide.row:g1', 'guide.tab.learn', 'rail.week', 'tabbar.library']) assert.ok(!CHAT_AND_PANE_IDS.test(id), id);
+  for (const id of ['sidebar.class:c1', 'class.tab.guides', 'guide.row:g1', 'guide.tab.learn', 'sidebar.week', 'tabbar.library']) assert.ok(!CHAT_AND_PANE_IDS.test(id), id);
   for (const entry of [...AGENT_TARGETS, ...AGENT_TARGET_PATTERNS]) {
     const id = entry.id || entry.pattern;
     assert.ok(!CHAT_AND_PANE_IDS.test(id), `${id} may not be registered`);
@@ -131,16 +130,16 @@ test('agent paths: a guide, a class and the pages', () => {
   const cls = { kind: 'class', classId: C };
   for (const place of [HOME, GUIDE, LEARN, FOLDED, PANE]) assert.deepEqual(ids(resolvePath(cls, place)), [`sidebar.class:${C}`]);
   assert.equal(resolvePath(cls, CLASS).direct, true);
-  assert.deepEqual(ids(resolvePath({ kind: 'class', classId: OTHER_C }, HOME)), ['rail.library', `library.class:${OTHER_C}`]);
+  assert.deepEqual(ids(resolvePath({ kind: 'class', classId: OTHER_C }, HOME)), ['sidebar.library', `library.class:${OTHER_C}`]);
   assert.deepEqual(ids(resolvePath(cls, PHONE)), ['tabbar.library', `library.class:${C}`]);
   assert.deepEqual(ids(resolvePath(cls, LEGACY)), ['nav.library', `library.class:${C}`]);
 
   const page = name => ({ kind: 'page', page: name });
-  assert.deepEqual(ids(resolvePath(page('library'), HOME)), ['rail.library']);
-  assert.deepEqual(ids(resolvePath(page('calendar'), LEARN)), ['rail.calendar']);
+  assert.deepEqual(ids(resolvePath(page('library'), HOME)), ['sidebar.library']);
+  assert.deepEqual(ids(resolvePath(page('calendar'), LEARN)), ['sidebar.calendar']);
   assert.deepEqual(ids(resolvePath(page('progress'), FOLDED)).length, 0, 'already on Progress');
-  assert.deepEqual(ids(resolvePath(page('dashboard'), PANE)), ['rail.more', 'rail.dashboard']);
-  assert.deepEqual(ids(resolvePath(page('assistant'), GUIDE)), ['rail.more', 'rail.assistant']);
+  assert.deepEqual(ids(resolvePath(page('dashboard'), PANE)), ['sidebar.dashboard']);
+  assert.deepEqual(ids(resolvePath(page('assistant'), GUIDE)), ['sidebar.more', 'sidebar.assistant']);
   assert.deepEqual(ids(resolvePath(page('library'), PHONE)), ['tabbar.library']);
   assert.equal(resolvePath(page('dashboard'), PHONE).direct, true, 'already on the Dashboard');
   assert.deepEqual(ids(resolvePath(page('calendar'), PHONE)), ['tabbar.calendar']);
@@ -152,14 +151,14 @@ test('agent paths: a guide, a class and the pages', () => {
 
 test('agent paths: Plan my week and Record lecture', () => {
   const week = { kind: 'page', page: 'week' };
-  for (const place of [HOME, CLASS, GUIDE, LEARN, FOLDED, PANE]) assert.deepEqual(ids(resolvePath(week, place)), ['rail.week']);
+  for (const place of [HOME, CLASS, GUIDE, LEARN, FOLDED, PANE]) assert.deepEqual(ids(resolvePath(week, place)), ['sidebar.week']);
   assert.deepEqual(ids(resolvePath(week, PHONE)), ['tabbar.calendar', 'calendar.week']);
   assert.deepEqual(ids(resolvePath(week, LEGACY)), ['nav.calendar', 'calendar.week']);
   assert.equal(resolvePath(week, { ...HOME, pathname: '/week' }).direct, true);
 
   for (const place of [HOME, CLASS, GUIDE, LEARN, FOLDED, PANE]) {
     const path = resolvePath(RECORD_DESTINATION, place);
-    assert.deepEqual(ids(path), ['rail.more', 'rail.record', 'record.start']);
+    assert.deepEqual(ids(path), ['sidebar.more', 'sidebar.record', 'record.start']);
     assert.deepEqual(path.steps.at(-1).turn, ['wait.record.consent.check', 'wait.record.consent', 'wait.record.mic', 'wait.upgrade.record'], 'consent and the microphone are the student\'s turn');
   }
   assert.deepEqual(ids(resolvePath(RECORD_DESTINATION, PHONE)), ['tabbar.new', 'newsheet.mode:record', 'record.start']);
@@ -233,6 +232,26 @@ test('M1: on phones with the Tutor open, the walk first closes it with its own r
   assert.equal(resolvePath({ kind: 'page', page: 'library', href: '/library' }, { ...phone, pathname: '/library' }).direct, true);
 });
 
+test('on phones a chat is full screen with no tab bar, so the walk first goes Back to the home', () => {
+  const chat = { pathname: '/chat/[id]', query: { id: 'k1' }, layout: 'phone', chatOpen: true };
+  for (const destination of [
+    { kind: 'page', page: 'library', href: '/library' },
+    { kind: 'class', classId: 'c1', href: '/folder/c1' },
+    { kind: 'guide', guideId: 'g1', classId: 'c1', href: '/guide/g1' },
+    { kind: 'tool', tool: 'learn', guideId: 'g1', classId: 'c1', href: '/learn/g1' },
+    { kind: 'record' },
+  ]) {
+    const steps = resolvePath(destination, chat).steps.map(item => item.target);
+    assert.equal(steps[0], 'chat.back', destination.kind);
+    assert.match(steps[1], /^tabbar\./, destination.kind);
+    assert.deepEqual(steps.slice(1), resolvePath(destination, { ...chat, chatOpen: false }).steps.map(item => item.target));
+  }
+  assert.ok(isAgentTarget('chat.back'));
+  // No way through the navigation opens it straight away, and wide windows keep their sidebar beside the chat.
+  assert.equal(resolvePath({ kind: 'page', page: 'progress', href: '/progress' }, chat).direct, true);
+  assert.notEqual(resolvePath({ kind: 'page', page: 'library', href: '/library' }, { ...chat, layout: 'shell' }).steps[0].target, 'chat.back');
+});
+
 test('L2/M4: the ring lands on the destination\'s own registered element (a tool, a guide, a class, Settings)', () => {
   for (const layout of ['shell', 'legacy', 'phone']) {
     const tool = arrivalTargets({ kind: 'tool', tool: 'learn', guideId: 'g1' }, layout);
@@ -247,11 +266,12 @@ test('L2/M4: the ring lands on the destination\'s own registered element (a tool
   }
   assert.deepEqual(arrivalTargets({ kind: 'page', page: 'canvas', href: '/canvas' }, 'shell'), [], 'Canvas has nothing to ring yet (Settings copy says "most")');
   assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'phone'), []);
-  assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'shell'), ['rail.progress']);
+  assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'shell'), ['sidebar.progress']);
 });
 
 test('the stop note: every stop by the student; none for their own turn or a reply that took over', () => {
   assert.equal(stopNote({ status: 'stopped', reason: 'esc', done: ['Opening your class'], at: 'Opening Guides' }, { kind: 'guide' }), 'Stopped while opening Guides. Done: opened your class.');
+  assert.equal(stopNote({ status: 'stopped', reason: 'esc', done: ['Leaving the chat'], at: 'Opening Library' }, { kind: 'page', page: 'library' }), 'Stopped while opening Library. Done: left the chat.');
   assert.equal(stopNote({ status: 'stopped', reason: 'click', done: [], at: '' }, { kind: 'class' }), 'Stopped while opening your class. Nothing was opened yet.');
   assert.equal(stopNote({ status: 'stopped', reason: 'turn', done: [], at: 'x' }), null);
   assert.equal(stopNote({ status: 'stopped', reason: 'superseded', done: [], at: 'x' }), null);
@@ -274,7 +294,7 @@ test('fix8: a guide in a class is never opened from a shortcut: every plan walks
       assert.ok(!list.some(id => id === `library.row:guide:${G}`), `${where}: no shortcut through Library's guide row: ${list}`);
       const row = list.indexOf(`guide.row:${G}`);
       const onGuide = place.pathname === '/guide/[id]' && place.query?.id === G;
-      const sameToolFamily = list.length === 1; // the rail's link on the guide's own pages
+      const sameToolFamily = list.length === 1; // the strip's tab on the guide's own pages
       if (!onGuide && !sameToolFamily) {
         assert.ok(row > 0, `${where}: the guide's row is a step: ${list}`);
         const tab = list.indexOf('class.tab.guides');

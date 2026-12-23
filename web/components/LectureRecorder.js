@@ -113,6 +113,8 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   const voiceRef = useRef(null);     // { stream, context, release } from roomVoice
   const meterOff = useRef(null);
   const reconnecting = useRef(false);
+  const attempt = useRef(0);         // the latest press of Record; closing the recorder ends it too
+  const gone = useRef(false);        // the recorder was closed: nothing still in progress may build or save
   const active = ['recording', 'paused', 'finishing', 'stuck'].includes(phase);
   const shown = useMemo(() => mergedSegments(segments), [segments]);
 
@@ -125,7 +127,8 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
       .then(response => (response.ok ? response.json() : null))
       .then(data => { if (data && typeof data.minutes_left === 'number') setUsage(data); })
       .catch(() => {});
-    return () => stopEverything();
+    gone.current = false;
+    return () => { gone.current = true; attempt.current += 1; stopEverything(); };
   }, []);
 
   // Class name and its guide titles help the speech model with names and jargon.
@@ -232,15 +235,24 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   }
 
   // `ticked`: the box was just ticked on the consent screen (it counts for this recording even when it can't be kept).
+  // Only a real `true` counts: anything else a caller passes, such as a click event, still needs the saved answer.
   async function begin(ticked = false) {
     setError('');
-    if (!ticked && !hasConsent()) { setConsentChecked(false); setPhase('consent'); return; }
-    if ((await micPermission()) === 'denied') { setPhase('denied'); return; }
+    if (ticked !== true && !hasConsent()) { setConsentChecked(false); setPhase('consent'); return; }
+    // The student can close the recorder (or press Record twice) while the browser asks: only the latest press that is
+    // still on screen may record, and a microphone that opens for any other is let go.
+    const mine = attempt.current += 1;
+    const over = () => attempt.current !== mine;
+    const permission = await micPermission();
+    if (over()) return;
+    if (permission === 'denied') { setPhase('denied'); return; }
     setPhase('asking');
     let stream;
     try {
       stream = await openMicrophone();
+      if (over()) { stream.getTracks().forEach(track => track.stop()); return; }
     } catch (caught) {
+      if (over()) return;
       const blocked = caught?.name === 'NotAllowedError' || caught?.name === 'SecurityError';
       setPhase(blocked ? 'denied' : 'start');
       if (!blocked) setError('No microphone was found.');
@@ -256,6 +268,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
     uploader.current = useBrowser ? null : makeUploader(newRecordingId());
     // The teacher's voice, lifted for a room, is what's recorded and what the meter shows.
     const voice = await roomVoice(stream);
+    if (over()) { voice.release(); return; }
     watchMic(stream, voice);
     recorder.current = new ChunkedRecorder(voice.stream, { onChunk: chunk => uploader.current?.add(chunk), release: voice.release, onProblem });
     recorder.current.start();
@@ -378,11 +391,13 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
     setPhase('finishing');
     setStep('Transcribing the last part');
     const result = await uploader.current?.drained({ timeoutMs });
+    if (gone.current) return;
     if (result && !result.ok) { setPhase('stuck'); return; }
     await build();
   }
 
   async function build() {
+    if (gone.current) return;
     const recordingId = uploader.current?.recordingId || '';
     uploader.current?.dispose();
     const transcript = transcriptText(segmentsRef.current);
@@ -393,6 +408,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
     }
     setStep('Naming your lecture');
     const named = await postJson('/api/lectures/title', { text: transcript.slice(0, 6000) }, 10000);
+    if (gone.current) return;
     const timed = mergedSegments(segmentsRef.current);
     onDone?.({
       title: named?.title || fallbackTitle(),
@@ -412,6 +428,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
     if (!file) return;
     setError('');
     if (!fileKind(file)) { setError('Use an mp3, m4a, wav or webm recording.'); return; }
+    attempt.current += 1; // a microphone prompt still up no longer counts
     setPhase('finishing');
     setStep('Reading the recording');
     let pieces;
@@ -422,6 +439,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
       setError("This file couldn't be read here. Try an mp3 or wav.");
       return;
     }
+    if (gone.current) return;
     segmentsRef.current = [];
     setSegments([]);
     source.current = 'upload';
@@ -467,7 +485,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
         <p className="rec-note">Click the icon left of the address, then set Microphone to Allow.</p>
         <div className="rec-row">
           <button type="button" className="c-btn c-btn--secondary" onClick={() => setPhase('start')}>Back</button>
-          <button type="button" className="c-btn c-btn--primary" onClick={begin}>Try again</button>
+          <button type="button" className="c-btn c-btn--primary" onClick={() => begin()}>Try again</button>
         </div>
         <RecorderStyle />
       </div>
@@ -558,7 +576,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   // Start (and "asking" while the browser shows its microphone prompt)
   return (
     <div className="rec">
-      <button type="button" className="rec-start" data-spot="rec-start" {...agentAttrs('record.start', outOfMinutes ? 'wait.upgrade.record' : phase === 'asking' ? 'wait.record.mic' : '')} onClick={outOfMinutes ? () => openUpgrade({ feature: 'lecture_minute' }) : begin} disabled={phase === 'asking'}>
+      <button type="button" className="rec-start" data-spot="rec-start" {...agentAttrs('record.start', outOfMinutes ? 'wait.upgrade.record' : phase === 'asking' ? 'wait.record.mic' : '')} onClick={outOfMinutes ? () => openUpgrade({ feature: 'lecture_minute' }) : () => begin()} disabled={phase === 'asking'}>
         <Mic aria-hidden="true" />
         <span>{phase === 'asking' ? 'Allow the microphone' : 'Record'}</span>
       </button>

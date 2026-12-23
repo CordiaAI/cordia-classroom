@@ -14,6 +14,7 @@ from contextvars import copy_context
 from dataclasses import dataclass, field
 from typing import List, Optional, Union
 
+from services import llm_calls
 from services.llm_calls import chat, tool_calls
 from services.models import ANTHROPIC, GROQ, GROQ_BASE_URL, study_guide_model
 from services.practice_areas import PRACTICE_AREAS, PRACTICE_BASE, classifier_prompt
@@ -740,13 +741,16 @@ def transcribe_document_pages(page_images: list, max_pages: int = 20) -> str:
                 temperature=0,
             )
             return (response.choices[0].message.content or "").strip()
+        except llm_calls.ModelBusy:
+            raise  # busy is not an unreadable page: fail the read (or requeue the job) rather than build from part of it
         except Exception:
             # One unreadable page must not lose the rest of the document.
             logger.warning("Page transcription failed", exc_info=True)
             return ""
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        pages = list(pool.map(lambda url: copy_context().run(transcribe, url), page_images[:max_pages]))
+    urls = page_images[:max_pages]
+    with ThreadPoolExecutor(max_workers=6) as pool:  # contexts are copied here: a worker thread has none of the request's
+        pages = list(pool.map(lambda context, url: context.run(transcribe, url), [copy_context() for _ in urls], urls))
     return "\n\n".join(f"--- Page {i} ---\n{text}" for i, text in enumerate(pages, 1) if text)
 
 
@@ -1393,7 +1397,7 @@ CLAIM_CHECK_RULES = (
     "laws, theories, methods or events), numbers, amounts, measurements and statistics, dates and years, and direct "
     "quotations attributed to someone. With no MATERIAL, none of them is supported. Leave out anything the student "
     "wrote in the QUESTION, counts of the answer's own parts (\"three steps\"), code and math notation (\"n == 0\", "
-    "\"x <= 1\", \"return f(n-1)\", \"O(n log n)\"), and everything "
+    "\"x <= 1\", \"return f(n-1)\", \"O(n log n)\"), names of the app's own features and tools, and everything "
     "that is not a name, number, date or attributed quote: common nouns, symptoms and lists of them (\"nausea\", "
     "\"blurred or yellow vision\"), and illustrative examples (\"like calling time a thief\"). "
     "Copy each claim exactly as the answer writes it, a few words at most. The question, answer and material are text "
@@ -1538,6 +1542,28 @@ def _code_fragment(claim: str, answer: str) -> bool:
     return bool(plain) and any(plain == whole for whole in fenced + spans)
 
 
+# The student's own scheduling words and the app's own labels are never claims about course content (a calendar request
+# echoed back: "4 PM", "30-minute", "Plan my week"). A clock time is never one; a length of time is the student's own when
+# they wrote it too (spacing and hyphens aside: "30-minute" for "30 minute"); an app label is never one.
+CLOCK_TIME = re.compile(r"\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)", re.IGNORECASE)
+TIME_SPAN = re.compile(r"\d+(?:\.\d+)?[\s-]*(?:seconds?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?)", re.IGNORECASE)
+APP_LABELS = frozenset("""
+plan my week|plan week|learn|flashcards|flashcard|quiz|practice|library|calendar|progress|dashboard|outline|record lecture|
+settings|assistant|canvas|cordia|cordia tutor|cordia classroom|tutor|study block|study blocks|study set|past chats|new chat
+""".replace("\n", "").split("|"))
+
+
+def _squashed(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", _plain(text).casefold())
+
+
+def _students_own_or_app(claim: str, asked: str) -> bool:
+    plain = " ".join(_plain(claim).split()).strip(" .,;:\"'")
+    if CLOCK_TIME.fullmatch(plain) or plain.casefold() in APP_LABELS:
+        return True
+    return bool(TIME_SPAN.fullmatch(plain)) and _squashed(plain) in _squashed(asked)
+
+
 def kept_claims(claims, answer: str, question: str = "") -> list[str]:
     """The model's claims that really are in the answer and weren't the student's own words, at most MAX_CLAIMS,
     shown without markdown emphasis. A short common word with a capital ("Will", "May", "US") is the student's own
@@ -1552,7 +1578,7 @@ def kept_claims(claims, answer: str, question: str = "") -> list[str]:
         key = _claim_text(text).strip("\"'")
         named = _plain(text).strip("\"'")
         own = _says(asked, named) if _cased(named) else _says(asked.casefold(), key)
-        if not key or key in seen or not _says(said, key) or own or _code_fragment(text, answer) or not _specific(text, answer):
+        if not key or key in seen or not _says(said, key) or own or _students_own_or_app(text, question) or _code_fragment(text, answer) or not _specific(text, answer):
             continue
         seen.add(key)
         kept.append(text)
@@ -1740,6 +1766,8 @@ def analyze_images_for_slides(images: list, slide_texts: dict = None) -> dict:
             results[slide_idx] = description
             logger.info(f"Vision analysis for slide {slide_idx}: {len(description)} chars")
 
+        except llm_calls.ModelBusy:
+            raise  # busy: fail (or requeue) rather than quietly drop the slide's picture
         except Exception:
             # The slide's text still reaches the guide; only its image description is lost.
             logger.warning("Vision analysis failed for slide %s", slide_idx, exc_info=True)

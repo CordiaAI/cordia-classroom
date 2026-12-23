@@ -33,7 +33,7 @@ export default function Walkthrough() {
   const wtRef = useRef(wt);
   wtRef.current = wt;
   const [coarse, setCoarse] = useState(false);
-  // The new shell names its controls differently (Make guide in the rail, not New).
+  // The new shell names its controls differently (Make guide in the sidebar, not New).
   const newShell = useNewShell();
 
   useEffect(() => {

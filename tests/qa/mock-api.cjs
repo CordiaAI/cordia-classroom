@@ -290,7 +290,7 @@ async function install(context, state) {
     if (path === '/onboarding' && method === 'GET') return json(state.onboarding);
     if (path === '/onboarding' && method === 'PUT') { state.onboarding = { step: body.step, completed: body.step === 'done' }; return json(state.onboarding); }
     // Feature announcements (backend /onboarding/features): the account is nursing when it has nursing material,
-    // so NCLEX shows in Rail › More tools (lib/shellTools.mjs moreTools); the rule itself is the app's.
+    // so NCLEX shows in the sidebar's More menu (lib/shellTools.mjs moreTools); the rule itself is the app's.
     if (path === '/onboarding/features') return json({ stored: false, features: {}, account: { plan: state.plan || 'free', nursing: state.guides.some(g => g.domain === 'nursing') } });
     // Who can see a guide (backend PATCH /guides/{id}/visibility): Public or Link asks for the honor code first (the
     // Agree and publish sheet) until it is agreed; then the change is kept.

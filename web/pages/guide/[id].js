@@ -15,9 +15,13 @@ import { apiErrorMessage, apiFetch, authHeaders } from '../../lib/api';
 import { useRequireAuth } from '../../lib/auth';
 import { guideNotes, hasStudyNotes, isStudyGuideNotes, parseQAPairs } from '../../lib/formatters';
 import useSessionTracker from '../../lib/useSessionTracker';
-import StudyAidPanel from '../../components/StudyAidPanel';
-import StudyDocument from '../../components/StudyDocument';
+import GuideQuestion from '../../components/GuideQuestion';
+import GuideQuestions from '../../components/GuideQuestions';
+import { gotIndexes, progressAfter, questionKey } from '../../lib/guideQuestions.mjs';
+import OutlineTopics from '../../components/OutlineTopics';
+import { lineForQuestion, outlineTopics } from '../../lib/outlineTopics.mjs';
 import OutlineEditor from '../../components/OutlineEditor';
+import HighlightArea from '../../components/HighlightArea';
 import { fileNamesOnly, isPracticeSet, makesStudySetOnOpen, needsStudySet } from '../../lib/studySet.mjs';
 import { makeStudySet as makeStudySetFor } from '../../lib/autoStudySet';
 import { classLabel } from '../../lib/classLabel';
@@ -29,29 +33,23 @@ import AddToClassroom from '../../components/AddToClassroom';
 import { CLASSROOMS_ON } from '../../lib/featureFlags';
 import PrintQuizSheet from '../../components/PrintQuizSheet';
 import { useLearningStyle } from '../../lib/learningStyle';
-import { rememberGuidePage, rememberLastGuide } from '../../lib/userStore';
+import { rememberLastGuide } from '../../lib/userStore';
 import { activeStep, walkthroughEvent } from '../../lib/walkthrough';
 import { requestTip } from '../../lib/tips';
 import { readUserValue, writeUserValue } from '../../lib/userStore';
 import { exportToDocs, exportToNotion } from '../../lib/studyPlans';
-import SegmentedControl from '../../components/SegmentedControl';
 import MergeSheet from '../../components/MergeSheet';
 import { carryNotice, deleteGuide as deleteGuideRequest, moveGuide, offerMoveUndo } from '../../lib/guideActions';
 import { toasts } from '../../lib/toasts';
+import { isNursing, noteGuide } from '../../lib/guideInfo';
+import { useNewShell } from '../../lib/useNewShell';
+import GuideTabs from '../../components/GuideTabs';
+import { GUIDE_TABS } from '../../lib/shellTools.mjs';
 import { GUIDES_CHANGED, mergedInto, restoreMerged, useDuplicates } from '../../lib/duplicates';
-
-const NURSING_TERMS = ['nursing', 'nurse', 'nclex', 'patient', 'vital signs', 'medication administration', 'care plan', 'nursing diagnosis', 'iv therapy', 'delegation', 'scope of practice', 'sbar', 'discharge planning', 'wound care', 'fall prevention', 'infection control', 'postoperative', 'preoperative', 'lab values', 'contraindications'];
 
 // A file-name title (Chapter_12_Lecture_Notes) wraps after an underscore, not in the middle of a word.
 function breakAfterUnderscores(title) {
   return String(title || '').split('_').flatMap((part, i, all) => (i < all.length - 1 ? [`${part}_`, <wbr key={i} />] : [part]));
-}
-
-// NCLEX Mode is offered only for nursing material.
-function isNursing(guide) {
-  if (guide?.domain === 'nursing') return true;
-  const text = `${guide?.title || ''}\n${guide?.study_guide || ''}`.toLowerCase();
-  return NURSING_TERMS.filter(term => text.includes(term)).length >= 4;
 }
 
 // Whether opening this guide should write its outline: notes not yet in outline form, from material
@@ -129,7 +127,7 @@ function MakeCard({ front: initialFront, onSave, onClose }) {
           .make-card .c-sheet-head { margin-bottom: 0; }
           .make-card textarea { min-height: 88px; }
           .make-card-foot { display: flex; justify-content: flex-end; }
-          .make-card-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; font:600 0.9375rem/1.5 var(--font-sans); }
+          .make-card-label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; font:600 0.9375rem/1.5 var(--font-sans); }
           .make-card-error { margin: 0; color: var(--error); font-weight: 600; }
         `}</style>
       </form>
@@ -137,6 +135,8 @@ function MakeCard({ front: initialFront, onSave, onClose }) {
     </BodyPortal>
   );
 }
+
+const GOT_GUIDES = 100; // how many guides keep their Got it marks on this device
 
 export default function GuidePage() {
   const router = useRouter();
@@ -146,8 +146,6 @@ export default function GuidePage() {
   useSessionTracker('read', id || null);
   const [guide, setGuide] = useState(null);
   const [loadError, setLoadError] = useState('');
-  // Outline: the topic as an outline. By page: every question, 3 per page, to read through.
-  const [view, setView] = useState('outline');
   // The Outline is also where the student's notes live; bumping this refills it after a rewrite.
   const [notesVersion, setNotesVersion] = useState(0);
   const [making, setMaking] = useState(''); // '' | 'outline' | 'cards'
@@ -157,10 +155,10 @@ export default function GuidePage() {
   // The guide whose outline request has finished (written or not); until then a loader shows.
   const [notesTriedFor, setNotesTriedFor] = useState('');
   const notesAsked = useRef('');
-  const [page, setPage] = useState(0);
-  const [revealed, setRevealed] = useState(new Set());
   const [renaming, setRenaming] = useState(null);
-  const [openAid, setOpenAid] = useState(null);
+  const [asked, setAsked] = useState(null); // { index, explain } the question shown over the outline; `show` counts its Show in outline presses
+  const [gotKeys, setGotKeys] = useState([]); // the questions marked Got it, by questionKey
+  useEffect(() => { setGotKeys((id && readUserValue('cordiaGotIt', {})?.[id]) || []); }, [id]);
   const [cardDraft, setCardDraft] = useState(null);
   const [opening, setOpening] = useState(''); // the study tab waiting on cards from the notes
   const studySetAsked = useRef('');
@@ -171,34 +169,27 @@ export default function GuidePage() {
   const [printing, setPrinting] = useState(false);
   const [sharing, setSharing] = useState(null);
   const [sharingToRoom, setSharingToRoom] = useState(false);
-  const prevRevealed = useRef(0);
   const { learningStyle } = useLearningStyle();
   const gate = useLoadGate(Boolean(guide) || Boolean(loadError));
   const titleRef = useRef(null);
   useShrinkWrap(titleRef, [guide?.title, renaming === null, gate]);
 
-  useEffect(() => {
-    if (!router.isReady) return;
-    const requested = Number(query.page);
-    if (requested > 0) setPage(requested - 1);
-  }, [router.isReady]);
-
-  // ?find=<question> (from a missed quiz question): By page, on the page that answers it.
+  // ?find=<question> (from a missed quiz question): that question, over the outline.
   useEffect(() => {
     const wanted = typeof query.find === 'string' ? query.find.trim().toLowerCase() : '';
     if (!wanted || !guide) return;
     const index = parseQAPairs(guide.study_guide).findIndex(pair => pair.question.trim().toLowerCase() === wanted);
-    if (index < 0) return;
-    setView('pages');
-    setPage(Math.floor(index / 3));
+    if (index >= 0) setAsked({ index, explain: false });
   }, [query.find, guide?.id]);
+
+  // Show in outline is over once the outline is written again: the new one opens where the student is.
+  useEffect(() => { setAsked(current => (current?.show ? { ...current, show: 0 } : current)); }, [notesVersion, making]);
 
   // ?learn=1 opens Explain on the first question.
   useEffect(() => {
-    if (query.learn !== '1' || !guide || !learningStyle?.enabled || openAid) return;
-    const first = parseQAPairs(guide.study_guide)[0];
-    if (first) setOpenAid(first.index);
-  }, [query.learn, guide, learningStyle?.enabled]);
+    if (query.learn !== '1' || !guide || !learningStyle?.enabled) return;
+    setAsked(current => current || { index: 0, explain: true });
+  }, [query.learn, guide?.id, learningStyle?.enabled]);
 
   useEffect(() => {
     if (ready && id) loadGuide();
@@ -230,15 +221,21 @@ export default function GuidePage() {
     }
   }
 
-  useEffect(() => {
-    if (!guide || !id) return;
-    const pairs = parseQAPairs(guide.study_guide);
-    if (!pairs.length || revealed.size <= prevRevealed.current) return;
-    prevRevealed.current = revealed.size;
-    const progress = revealed.size / pairs.length;
+  // Got it: the question stays marked on this device, and the guide's progress (Library, Today) only ever grows.
+  function markGot(index) {
+    const all = parseQAPairs(guide.study_guide);
+    const mark = questionKey(all[index].question);
+    if (gotKeys.includes(mark)) return;
+    const keys = [...gotKeys, mark];
+    setGotKeys(keys);
+    const { [id]: _, ...others } = readUserValue('cordiaGotIt', {}) || {};
+    writeUserValue('cordiaGotIt', Object.fromEntries([...Object.entries(others), [id, keys]].slice(-GOT_GUIDES)));
+    const before = guide.read_progress || 0;
+    const progress = progressAfter(gotIndexes(keys, all).size, before, all.length);
+    if (progress <= before) return;
     apiFetch('/guides/' + id + '/read-progress', { method: 'PATCH', body: JSON.stringify({ read_progress: progress }) });
-    setGuide(current => ({ ...current, read_progress: Math.max(current.read_progress || 0, progress) }));
-  }, [revealed]);
+    setGuide(current => ({ ...current, read_progress: progress }));
+  }
 
   // The outline was written again: a named Undo in the host puts the one before it back (it was `before`).
   function offerOutlineUndo(guideId, title, before, verb) {
@@ -278,17 +275,15 @@ export default function GuidePage() {
     return () => window.removeEventListener('cordia:outline-updated', onUpdated);
   }, [id]);
 
-  // A "Show me" that points at the questions (Explain, highlighting) opens By page.
-  useEffect(() => {
-    const step = activeStep();
-    if (step && ['[data-spot="explain"]', '[data-spot="reader-text"]'].includes(step.target)) setView('pages');
-  }, [guide?.id]);
-
-  // By page: the first time, a tip points out the highlight menu (Ask, Make card).
-  useEffect(() => { if (view === 'pages' && guide) requestTip('highlight'); }, [view, guide?.id]);
+  // The first time a guide with an outline opens, a tip points out the highlight menu (Visualize, Make card, Ask).
+  // Not when the link brought a question (?find=, ?learn=): that question has the screen.
+  const outlined = outlineTopics(guide?.notes).length > 0;
+  useEffect(() => { if (outlined && !query.find && !query.learn) requestTip('highlight'); }, [outlined, guide?.id]);
 
   // NCLEX practice appears only for nursing material, so say so the first time it does.
   const nursing = isNursing(guide);
+  useEffect(() => { noteGuide(guide); }, [guide]);
+  const shell = useNewShell();
   const [nclexNew, setNclexNew] = useState(false);
   useEffect(() => {
     if (!nursing || !guide?.id) return;
@@ -332,17 +327,11 @@ export default function GuidePage() {
     if (data?.guide) {
       setGuide(data.guide);
       if (data.guide.source_type === 'canvas_module' && fileNamesOnly(data.guide.notes)) fetchCanvasFiles(data.guide.id);
-      rememberLastGuide({ id: data.guide.id, title: data.guide.title, page: Number(query.page) > 0 ? Number(query.page) - 1 : 0 });
+      rememberLastGuide({ id: data.guide.id, title: data.guide.title });
       walkthroughEvent('guide-open');
     } else {
       setLoadError(apiErrorMessage(data?.detail, 'This study guide could not be loaded.'));
     }
-  }
-
-  function changePage(next) {
-    setPage(next);
-    rememberGuidePage(id, next);
-    router.replace({ pathname: router.pathname, query: { ...router.query, page: next + 1 } }, undefined, { shallow: true, scroll: false });
   }
 
   async function toggleStar() {
@@ -492,7 +481,7 @@ export default function GuidePage() {
     if (kind === 'card') { setCardDraft(text); walkthroughEvent('make-card-open'); }
     // Ask is the one way to the Tutor from a highlight (feedback 16: Explain and Ask both went there).
     // It opens with "Explain …" filled in: Enter explains it, or the student types their own question.
-    else ask(id, `Explain "${text}" `);
+    else { ask(id, `Explain "${text}" `); walkthroughEvent('explain'); }
   }
 
   if (loadError && !guide) return (
@@ -510,9 +499,12 @@ export default function GuidePage() {
 
   const pairs = parseQAPairs(guide.study_guide);
   const notes = guideNotes(guide);
+  const got = gotIndexes(gotKeys, pairs);
+  const questionProps = { guide, pairs, style: learningStyle?.style, aids: Boolean(learningStyle?.enabled), onGot: markGot, onAsk: pair => ask(id, `Explain this more simply: ${pair.question}`, true) };
   // Notes not yet in outline form are about to be rewritten: show the loader from the first paint,
   // never the old notes first.
   const outlinePending = outlineDue(guide) && notesTriedFor !== guide.id;
+  const hasTopics = !outlinePending && making !== 'outline' && outlineTopics(guide.notes).length > 1;
   const cardCount = guide.flashcards?.length || 0;
   // Printing and refreshing answer choices both work from the guide's questions and answers.
   const hasQuestions = pairs.length >= 2;
@@ -522,9 +514,9 @@ export default function GuidePage() {
   const externalSourceUrl = /^https?:\/\//i.test(guide.source_url || '') ? guide.source_url : '';
   const sourceHref = externalSourceUrl
     || (guide.source_type === 'study_guide' && guide.source_id ? `/guide/${guide.source_id}` : '');
-  const explainWithAid = Boolean(learningStyle?.enabled);
   // Quiz, Timed test and Match live in Learn's "Test yourself". The Quiz tab shows only while a
-  // walkthrough step points at it (lib/walkthrough.js).
+  // walkthrough step points at it (lib/walkthrough.js), and always in the new shell, where the strip is the
+  // guide's only tool list.
   const quizStep = activeStep()?.target === '[data-spot="quiz-pill"]';
   // Imported notes get their questions on their own (above); their study tabs open straight away
   // and wait on that same request.
@@ -536,15 +528,35 @@ export default function GuidePage() {
     // A guide that's only notes so far shows these too: opening one makes the cards and quiz first.
     { key: 'learn', label: 'Learn', icon: GraduationCap, href: '/learn/' + id, spot: 'learn-pill', needsCards: true },
     { key: 'flashcards', label: 'Flashcards', icon: Layers, href: '/flashcards/study?guideId=' + id, count: hasMaterial ? cardCount : undefined, spot: 'cards-pill', event: 'cards-opened', needsCards: true },
-    ...(quizStep ? [{ key: 'quiz', label: 'Quiz', icon: Brain, href: '/quiz/' + id, spot: 'quiz-pill', needsCards: true }] : []),
+    ...(shell || quizStep ? [{ key: 'quiz', label: 'Quiz', icon: Brain, href: '/quiz/' + id, spot: 'quiz-pill', needsCards: true }] : []),
     { key: 'practice', label: 'Practice', icon: PencilRuler, href: '/practice/' + id, needsCards: !practiceOnly },
     ...(nursing ? [{ key: 'nclex', label: 'NCLEX', icon: Stethoscope, href: '/nclex/' + id }] : []),
   ];
+  const shownTabs = tabs.filter(tab => !(practiceOnly && !hasMaterial && ['learn', 'flashcards', 'quiz'].includes(tab.key)));
+  const makesFirst = tab => tab.needsCards && !hasMaterial && !(autoSet && tab.key !== 'practice');
+  async function makeAndOpen(tab) {
+    setOpening(tab.key);
+    const made = await makeStudySet();
+    setOpening('');
+    if (made) { if (tab.event) walkthroughEvent(tab.event); router.push(tab.href); }
+  }
+  const buildTitle = autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first';
+  // The new shell's strip (the same one the study screens show), in its order and with its icons.
+  const stripTabs = shell ? GUIDE_TABS.flatMap(entry => {
+    const tab = shownTabs.find(item => item.key === entry.key);
+    if (!tab) return [];
+    return [{
+      ...entry, href: tab.href || '/guide/' + id, count: tab.count, spot: tab.spot,
+      onOpen: tab.event ? () => walkthroughEvent(tab.event) : undefined,
+      build: makesFirst(tab) ? { busy: opening === tab.key, disabled: Boolean(making), title: buildTitle, run: () => makeAndOpen(tab) } : null,
+    }];
+  }) : [];
 
   return (
     <Reveal phase={gate}>
     <article className="c-page guide">
       <Head><title>{pageTitle(guide.title)}</title></Head>
+      {shell && <GuideTabs tabs={stripTabs} current="outline" />}
       <header className="guide-head">
         <button type="button" className="c-icon-btn" onClick={() => goBack(router, guide.folder_id ? '/folder/' + guide.folder_id : '/library', previous => isToolOf(previous, id))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
         {renaming !== null ? (
@@ -641,21 +653,16 @@ export default function GuidePage() {
         </div>
       )}
 
-      <div className="guide-tabs-row">
+      {!shell && <div className="guide-tabs-row">
         <nav className="c-pills" aria-label="Study this guide">
-          {tabs.filter(tab => !(practiceOnly && !hasMaterial && ['learn', 'flashcards', 'quiz'].includes(tab.key))).map(tab => {
+          {shownTabs.map(tab => {
             const content = <><tab.icon size={20} strokeWidth={1.75} aria-hidden="true" />{tab.label}{tab.count !== undefined && <span className="c-meta">{tab.count}</span>}</>;
             if (tab.view) return <span key={tab.key} className="c-pill" aria-current="page">{content}</span>;
-            if (tab.needsCards && !hasMaterial && !(autoSet && tab.key !== 'practice')) {
+            if (makesFirst(tab)) {
               const busy = opening === tab.key;
               return (
-                <button key={tab.key} type="button" className={'c-pill' + (busy ? ' is-making' : '')} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} data-agent-builds="" disabled={Boolean(making)} aria-busy={busy} title={autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first'}
-                  onClick={async () => {
-                    setOpening(tab.key);
-                    const made = await makeStudySet();
-                    setOpening('');
-                    if (made) { if (tab.event) walkthroughEvent(tab.event); router.push(tab.href); }
-                  }}>
+                <button key={tab.key} type="button" className={'c-pill' + (busy ? ' is-making' : '')} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} data-agent-builds="" disabled={Boolean(making)} aria-busy={busy} title={buildTitle}
+                  onClick={() => makeAndOpen(tab)}>
                   {busy ? <><CordiaLoader size={20} label="" />Making cards…</> : content}
                 </button>
               );
@@ -663,7 +670,7 @@ export default function GuidePage() {
             return <Link key={tab.key} className="c-pill" href={tab.href} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</Link>;
           })}
         </nav>
-      </div>
+      </div>}
       {practiceOnly && !hasMaterial && (
         <p className="c-meta guide-practice-only">
           Practice problems the Tutor made{guide.source_title ? ` from ${guide.source_title}` : ''}.
@@ -680,42 +687,33 @@ export default function GuidePage() {
         </p>
       )}
 
-      {hasMaterial && <SegmentedControl kind="tabs" label="Outline view" className="guide-view">
-        <button type="button" role="tab" aria-selected={view === 'outline'} className={view === 'outline' ? 'is-active' : ''} onClick={() => setView('outline')} data-agent-target="guide.view.outline">Outline</button>
-        <button type="button" role="tab" aria-selected={view === 'pages'} className={view === 'pages' ? 'is-active' : ''} onClick={() => setView('pages')} data-agent-target="guide.view.pages">Questions</button>
-      </SegmentedControl>}
-
-      {view === 'outline' || !hasMaterial ? (
+      {asked && hasMaterial && (
+        <HighlightArea key={asked.index} onSelection={onSelection}>
+          <GuideQuestion {...questionProps} index={asked.index} got={got.has(asked.index)} explaining={asked.explain} onClose={() => setAsked(null)}
+            onShow={!outlinePending && making !== 'outline' && pairs[asked.index] && lineForQuestion(String(guide.notes || '').split('\n'), pairs[asked.index]) >= 0 ? () => setAsked(current => ({ ...current, show: (current.show || 0) + 1 })) : undefined} />
+        </HighlightArea>
+      )}
+      <div className={'guide-outline' + (hasTopics ? ' has-topics' : '')}>
+        {hasTopics && <OutlineTopics key={guide.id} notes={guide.notes} after={pairs.length > 0 && { label: 'Questions', target: 'guide-questions' }} />}
+        <div className="guide-main">
         <section className="c-card guide-notes" aria-label="Outline" aria-busy={outlinePending}>
           {outlinePending || making === 'outline'
             ? <SectionLoader height={160} label="Writing the outline" />
-            : <OutlineEditor guide={guide} version={notesVersion}
+            : <OutlineEditor guide={guide} version={notesVersion} find={asked?.show && { ...pairs[asked.index], at: asked.show }}
                 tools={(hasMaterial || isStudyGuideNotes(guide.notes)) && (
                   <button type="button" className="c-btn c-btn--quiet c-btn--sm" onMouseDown={event => event.preventDefault()} disabled={Boolean(making)} onClick={tidyOutline}>
                     <RefreshCw size={16} strokeWidth={1.75} aria-hidden="true" />Regenerate outline
                   </button>
                 )} onSaved={saved => setGuide(current => ({ ...current, notes: saved }))} onAction={onSelection} placeholder={hasMaterial ? 'Add your own notes anywhere…' : 'Type your notes. Use Heading for a new topic and Bullet for points.'} />}
         </section>
-      ) : (
-        <>
-      <StudyDocument
-        key={guide.id}
-        guide={guide}
-        page={page}
-        onPageChange={changePage}
-        readSections={revealed}
-        onRead={index => setRevealed(previous => new Set([...previous, index]))}
-        onExplain={index => {
-          if (explainWithAid) setOpenAid(current => (current === pairs[index].index ? null : pairs[index].index));
-          else ask(id, `Explain this more simply: ${pairs[index].question}`, true);
-        }}
-        renderAid={index => (explainWithAid && openAid && pairs[index]?.index === openAid
-          ? <StudyAidPanel guideId={id} number={openAid} style={learningStyle.style} onClose={() => setOpenAid(null)} section={{ ...pairs[index], before: pairs[index - 1], after: pairs[index + 1], guideTitle: guide.title }} />
-          : null)}
-        onSelection={onSelection}
-        />
-        </>
-      )}
+        {pairs.length > 0 && <HighlightArea onSelection={onSelection}><GuideQuestions key={guide.id} {...questionProps} got={got} progress={guide.read_progress || 0} /></HighlightArea>}
+        {hasMaterial && !pairs.length && (
+          <HighlightArea onSelection={onSelection}>
+            <section className="c-card guide-text" aria-label="Study guide"><h2 className="c-section-title">Study guide</h2><p className="c-study">{guide.study_guide}</p></section>
+          </HighlightArea>
+        )}
+        </div>
+      </div>
 
       {cardDraft !== null && <MakeCard front={cardDraft} onSave={saveCard} onClose={() => setCardDraft(null)} />}
       {sharingToRoom && (
@@ -755,7 +753,10 @@ export default function GuidePage() {
         .guide-tabs-row .c-pills { flex: 1 1 auto; min-width: 0; max-width: 100%; }
         .guide-tabs-row .c-pills :global(.c-pill) { flex: 0 0 auto; }
         .guide-tabs-row, .guide-head { min-width: 0; max-width: 100%; }
-        :global(.guide-view) { justify-self: start; }
+        /* The topic list beside the outline from 1200px; without one (fewer than two topics) the outline has the row. */
+        .guide-outline { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+        .guide-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+        @media (min-width: 1200px) { .guide-outline.has-topics { grid-template-columns: 232px minmax(0, 1fr); } }
         /* min-width 0 and overflow-wrap anywhere: a title with no break points (a URL) breaks
            inside the row instead of pushing the pencil off a phone screen; normal titles still wrap at spaces, and hyphens: auto hyphenates a word that has to break. */
         .guide-title-btn { min-width: 0; overflow-wrap: anywhere; hyphens: auto; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing:-0.015em; text-align: left; cursor: text; border-radius:var(--r-input); width: fit-content; text-wrap: balance; }
@@ -767,6 +768,9 @@ export default function GuidePage() {
         .guide-notes { display: grid; gap: 16px; padding: 32px 40px; }
         .guide-notes :global(.c-section-title) { margin: 0; }
         .guide-notes { gap: 32px; }
+        .guide-text { display: grid; gap: 12px; padding: 24px 40px; }
+        .guide-text > * { margin: 0; }
+        .guide-text p { max-width: 68ch; white-space: pre-wrap; overflow-wrap: anywhere; }
         .guide-outline-section { display: grid; gap: 16px; }
         .guide-outline-body { display: grid; gap: 16px; min-width: 0; }
         .guide-outline-section.has-visual { grid-template-columns: minmax(0, 1fr) minmax(320px, 48%); gap: 28px; align-items: start; }
@@ -780,6 +784,7 @@ export default function GuidePage() {
         @media (max-width: 767px) {
           .guide-meta { margin-left: 0; }
           .guide-notes { padding: 24px 18px; }
+          .guide-text { padding: 18px; }
           .guide-head :global(.guide-study-now) { order: 5; width: 100%; justify-content: center; }
           /* Phones: back and the actions share the top row; the title gets its own full-width row below. */
           .guide-head > :first-child { margin-right: auto; }

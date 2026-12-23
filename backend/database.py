@@ -5,9 +5,13 @@ Handles connection to Supabase for user data, folders, and study guides.
 
 import os
 import logging
+import time
+
 import httpx
 from supabase import create_client, Client
 from supabase.lib.client_options import SyncClientOptions
+
+from services import request_watch
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +31,13 @@ class RetryOnceTransport(httpx.BaseTransport):
         self.inner = inner
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
+        started = time.monotonic()
+        try:
+            return self._send(request)
+        finally:
+            request_watch.db_call(time.monotonic() - started)  # one round trip as the request saw it, retry included
+
+    def _send(self, request: httpx.Request) -> httpx.Response:
         try:
             return self.inner.handle_request(request)
         except _RETRY_ANY as exc:
@@ -41,9 +52,20 @@ class RetryOnceTransport(httpx.BaseTransport):
         self.inner.close()
 
 
+# The shared client is used by up to WORKER_THREADS request threads at once (main.py). postgrest and storage3 build
+# their sessions with http2=True, and HTTP/2 over one shared connection is not safe from many threads in the sync
+# client. HTTP/1.1 with a connection pool gives each thread its own connection. Same setting as main.WORKER_THREADS.
+POOL_CONNECTIONS = max(40, int(os.getenv("WORKER_THREADS", "200")))
+
+
+def _http1() -> httpx.HTTPTransport:
+    return httpx.HTTPTransport(http2=False, limits=httpx.Limits(
+        max_connections=POOL_CONNECTIONS, max_keepalive_connections=min(50, POOL_CONNECTIONS)))
+
+
 def _add_retry(session: httpx.Client) -> None:
     if not isinstance(session._transport, RetryOnceTransport):
-        session._transport = RetryOnceTransport(session._transport)
+        session._transport = RetryOnceTransport(_http1())
     for pattern, transport in list(session._mounts.items()):
         if transport is not None and not isinstance(transport, RetryOnceTransport):
             session._mounts[pattern] = RetryOnceTransport(transport)
@@ -60,6 +82,7 @@ def get_supabase() -> Client:
             raise ValueError("Supabase credentials not configured")
         _supabase_client = create_client(url, key)
         _add_retry(_supabase_client.postgrest.session)
+        _supabase_client.storage.session._transport = _http1()  # see POOL_CONNECTIONS; storage isn't a database call
         logger.info("Supabase DB client initialized")
     return _supabase_client
 

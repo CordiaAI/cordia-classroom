@@ -21,6 +21,7 @@
 export const STORE_KEYS = [
   // ---- student: chats, drafts, scope, the Tutor and the cursor ----
   { name: 'cordiaTutorKept', area: 'session', kind: 'student', what: 'The chat (and unsent draft) Cordia\'s cursor closed on a phone, to reopen on /tutor: { user, at, draft }, 1 hour at most' },
+  { name: 'cordiaChatAssignment', area: 'session', kind: 'student', what: 'The assignment the open chat page is about, so a reload keeps it: { user, chat, key, title }; lib/chatAssignment.mjs writes it' },
   { name: 'cordiaTutorKeep', area: 'session', kind: 'student', what: 'Old name of cordiaTutorKept (before round 5): removed' },
   { name: 'cordiaTutorDraft', area: 'session', kind: 'student', what: 'Old unsent-draft key (before round 5): removed' },
   { name: 'cordiaTutorQueue', area: 'session', kind: 'student', what: 'Messages the student sent while the Tutor was still answering, waiting to go out, and any that did not send, kept per account (each with the chat it was sent in, when known) so a reload does not lose them: cordiaTutorQueue:<user> (H2b); lib/tutorQueue.mjs via lib/useTutorChat.js writes it, sign-out clears it' },
@@ -64,6 +65,7 @@ export const STORE_KEYS = [
   { name: 'cordiaLearningViews', area: 'local', kind: 'student', what: 'Cards viewed per guide, per account' },
   { name: 'cordiaVisibilityNoteSeen', area: 'local', kind: 'student', what: 'Library: the sharing note was seen, per account' },
   { name: 'cordiaFirstGuideDismissed', area: 'local', kind: 'student', what: 'Dashboard: the first-guide card dismissed, per account' },
+  { name: 'cordiaGotIt', area: 'local', kind: 'student', what: 'Guide: the questions marked Got it, by a hash of the question, per account' },
   { name: 'cordiaNclexSeen', area: 'local', kind: 'student', what: 'Guide: the NCLEX note seen, per account' },
   { name: 'cordiaUsernameAsked', area: 'session', kind: 'student', what: 'The username prompt was shown this session' },
   { name: 'cordiaCanvasReminder', area: 'session', kind: 'student', what: 'The Canvas reminder was shown this session' },

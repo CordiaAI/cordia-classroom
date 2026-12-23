@@ -194,7 +194,7 @@ def _finish(user_id: str, turn: Optional[dict], response: ChatResponse) -> ChatR
     if not turn:
         return response
     tutor_deadline.raise_if_expired()  # a late finish must not overwrite the turn the deadline already failed
-    row = complete_tutor_turn(user_id, turn, response.model_dump(exclude_none=True))
+    row = complete_tutor_turn(user_id, turn, response.model_dump(exclude_none=True, exclude={"crisis"}))  # the saved message marks a crisis by its text
     return response.model_copy(update={"skill": turn["active_skill"], "session": public_tutor_session(row)})
 
 
@@ -325,6 +325,14 @@ def _visual(user_id: str, question: str, material: Material, timeout: float = TU
         visual={**written, "request": question[:tutor_agent.REQUEST_CHARS], "detail": detail},
         source=material.source,
     )
+
+
+def _pressed_visual(user_id: str, question: str, material: Material) -> ChatResponse:
+    """A press of "Model this part": its message is the request, drawn at the basic level (More detail stays the
+    student's own choice), as the make_visual tool draws it. Not drawn: the reply says so and asks them to try again."""
+    require(user_id, "tutor")  # within the plan's Tutor limit, like a typed message
+    drawn = _visual(user_id, question, material)
+    return drawn or ChatResponse(answer=tutor_agent.NOT_DONE["make_visual"])
 
 
 # ---- The Tutor as a study helper (services/study_helper): a test to study for gets a plan with buttons ----
@@ -1564,7 +1572,7 @@ class TurnTools:
         except ValueError as problem:
             if reading:
                 raise HTTPException(status_code=422, detail=str(problem))
-            return tutor_agent.Continue(f"{problem} Call it again with valid arguments, or answer in text.")
+            return tutor_agent.Again(f"{problem} Call it again with valid arguments, or answer in text.")
         if reading:
             try:
                 return handler(args, text)
@@ -1627,6 +1635,9 @@ class TurnTools:
         guide = self._guide_or_404(args["guide"]) if _text(args.get("guide")) else None
         scores = tutor_snapshot.quiz_scores(self.user_id, guide["id"] if guide else None)
         return {"results": [{key: item[key] for key in ("guide", "score", "date")} for item in scores]}
+
+    def tool_get_progress(self, _args: dict, _text_=""):
+        return tutor_snapshot.progress_facts(self.user_id, self.today)
 
     def tool_get_weak_ideas(self, _args: dict, _text_=""):
         return {"ideas": [{key: item[key] for key in ("idea", "guide", "missed", "answered")} for item in tutor_snapshot.weak_ideas(self.user_id)]}
@@ -1746,7 +1757,7 @@ class TurnTools:
         if not answer and not buttons and named:
             return tutor_agent.Continue("None of those ids is one of the student's guides. Answer the student in your next message.")
         if not answer and not named:
-            return tutor_agent.Continue("Write your answer to the student in the same message as this call.")
+            return tutor_agent.Again("Write your answer to the student in the same message as this call.")
         if not named:
             buttons = [{"kind": "attach", "label": f"Attach notes to make {OPEN_MAKES[tool]}"}]
         plan = {"guide": None, "test_date": None, "exam": None, "actions": buttons} if buttons else None
@@ -1761,6 +1772,15 @@ class TurnTools:
         allowed = tutor_agent.budget(TUTOR_TOOL_TIMEOUT, minimum=TUTOR_TOOL_TIMEOUT)
         if allowed is None:  # it needs more of the turn than is left: not started (review N1)
             return ChatResponse(answer=OUT_OF_TURN)
+        # A visual of the student's own progress is a share card built here from the figures the server reads
+        # (tutor_snapshot.progress_card): no model writes or draws a number on it, and it costs no visual.
+        if args.get("own_progress") is True:
+            card = tutor_snapshot.progress_card(tutor_snapshot.progress_facts(self.user_id, self.today), self.today)
+            if not card:  # fewer than two figures could be read: none is drawn (or invented)
+                return tutor_agent.Continue("The student's progress figures can't be read right now. Say so in one plain line; draw nothing.")
+            record(self.user_id, "tutor")
+            return ChatResponse(answer=f"Here's a visual: {card['title']}.", action="visual",  # no source: no material was used
+                                visual={"title": card["title"], "text": card["alt"], "request": "", "detail": "basic", "spec": card})
         detail = args.get("detail") if args.get("detail") in tutor_agent.VISUAL_DETAIL else "basic"
         drawn = _visual(self.user_id, request, self.material, *allowed, detail=detail)
         return drawn or tutor_agent.Continue("The visual could not be drawn. Answer in text instead, and don't say it was drawn.")
@@ -1917,7 +1937,8 @@ MEMORY_CATEGORIES = {"goal", "interest", "course", "preference"}
 # the Tutor (SOCIAL_WORDS). One word that names a subject ("define osmosis", "capital of Peru", "ok cool, Marie Curie
 # facts") makes it an answer, and the check runs. It can never skip the check otherwise.
 SMALL_TALK_MAX_WORDS = 8
-REPLY_KINDS = {"small_talk", "about_tutor", "answer"}
+REPLY_KINDS = {"small_talk", "about_tutor", "app_help", "answer"}
+APP_HELP_MAX_WORDS = 80  # an app_help reply is short; a longer one may hold facts, so the check still runs
 SOCIAL_WORDS = frozenset("""
 hi hii hey heya hello hallo hola yo sup hiya howdy greetings morning afternoon evening night good gm gn
 thanks thank thx ty you so much very a lot appreciate it that this helped helpful great nice cool awesome perfect
@@ -1969,20 +1990,24 @@ def greeting_message(question: str) -> bool:
 # the persona asks for a brief, kind word and then the thing asked for. The round 8 DISTRESS pattern is gone.
 
 
-def reply_source(question: str, info: dict, material: Material, sources: list) -> Optional[dict]:
+def reply_source(question: str, info: dict, material: Material, sources: list, answer: str = "") -> Optional[dict]:
     """The source a text answer carries (TU2 final round). The material's "Based on" chip only when the model reports
     it used it (reply_info, default: it didn't); a connected app it read; nothing for small talk or a question about
-    the Tutor (the student's message is one: reply_info's kind, held to a short message with no question); otherwise
+    the Tutor (the student's message is one: reply_info's kind, held to a short message with no question); nothing for a
+    short app_help reply (what the Tutor did, can do or can't do in the app, no fact about the subject); otherwise
     GENERAL_SOURCE, so F6b's claims check runs on it. The web shows that chip only when the check finds something."""
     said = info.get("kind")
     kind = said if isinstance(said, str) and said in REPLY_KINDS else "answer"  # a kind that is not text (a list) is "answer"
-    if kind != "answer" and not social_message(question):
+    if kind == "app_help":
+        if len(answer.split()) > APP_HELP_MAX_WORDS:
+            kind = "answer"
+    elif kind != "answer" and not social_message(question):
         kind = "answer"
     if info.get("used_material") is True and material.source and material.content.strip():
         return material.source
     if sources:
         return sources[-1]
-    return None if kind in {"small_talk", "about_tutor"} else GENERAL_SOURCE
+    return None if kind in {"small_talk", "about_tutor", "app_help"} else GENERAL_SOURCE
 
 
 def _remembered(user_id: str) -> list:
@@ -2141,7 +2166,7 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
     record(user_id, "tutor")
     # TU2 round 7 (Jude): no reply is trimmed, stripped or replaced here; the prompt holds greetings and answers
     # about the Tutor to their length, and the eval's bars measure it.
-    source = reply_source(question, outcome.info, material, handlers.sources)
+    source = reply_source(question, outcome.info, material, handlers.sources, answer)
     return ChatResponse(answer=answer, source=source)
 
 
@@ -2196,6 +2221,9 @@ def _run_confirmed(body: ChatRequest, user_id: str, question: str, material: Mat
 
 def _reply(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
            skill: Optional[str], turn: Optional[dict], authorization: str) -> ChatResponse:
+    # The model explorer's "Model this part": drawn as asked, or an honest line that it wasn't (never a claimed visual).
+    if body.make == "visual" and not (body.tool or body.confirm):  # a press is one kind only, never mixed with another
+        return _pressed_visual(user_id, question, material)
     # A button that names a tool (an offer's "Make a Learn set from …") runs it without asking the model.
     if body.tool:
         # It builds only from exactly what its button named: the hash the offer issued must match what is selected now
@@ -2276,7 +2304,7 @@ def _unexpected_turn(body: ChatRequest, request: Request) -> ChatResponse:
         # Layer 1 (free, local) or a soft phrase: the supportive reply, never "I hit a snag" (the light check could not run, so
         # the safe default is the supportive reply). Both are the signed-off screen's own functions, read here, never changed.
         if tutor_crisis.screens(body.question, light=False) or tutor_crisis.soft_hit(body.question):
-            return ChatResponse(answer=tutor_crisis.CRISIS_TEXT)
+            return ChatResponse(answer=tutor_crisis.CRISIS_TEXT, crisis=True)
     except Exception:
         logger.warning("Tutor crisis screen failed inside the unexpected-error reply")
     return ChatResponse(answer=UNEXPECTED_TURN_REPLY)
@@ -2302,7 +2330,7 @@ def _crisis_turn(body: ChatRequest, user_id: str) -> ChatResponse:
     The student ALWAYS gets the reply: when the chat can't take the turn (busy, a stale version, not theirs, any error)
     or the save fails, the reply comes back unsaved (no session), and a claimed turn is failed, never left running."""
     tutor_deadline.exempt()  # never a 504 for this message: the reply below is what the student gets
-    reply = ChatResponse(answer=tutor_crisis.CRISIS_TEXT)
+    reply = ChatResponse(answer=tutor_crisis.CRISIS_TEXT, crisis=True)
     return _crisis_bounded(user_id, lambda: _crisis_save(body, user_id, reply)) or reply
 
 
@@ -2387,7 +2415,7 @@ def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
     tutor_deadline.exempt()
     if counted:
         _crisis_bounded(user_id)  # the event, waited on briefly: a stalled write never delays the reply
-    return JSONResponse(content=jsonable_encoder(ChatResponse(answer=tutor_crisis.CRISIS_TEXT)))
+    return JSONResponse(content=jsonable_encoder(ChatResponse(answer=tutor_crisis.CRISIS_TEXT, crisis=True)))
 
 
 def _release_failed_turn(user_id: str, turn, message: str) -> None:

@@ -32,9 +32,9 @@ Add these to `tokens.css`. Names may be adjusted to match the file's naming, but
 | `glass-fill` | `rgba(248, 250, 247, 0.46)` | `rgba(42, 46, 51, 0.52)` | Resting panes: sidebar, tool rail, cards |
 | `glass-fill-strong` | `rgba(250, 251, 249, 0.74)` | `rgba(42, 46, 51, 0.82)` | Composer, tool pane, Learn card, exam card, user message |
 | `glass-sheen` | `linear-gradient(180deg, rgba(255,255,255,0.30), rgba(255,255,255,0) 42%)` | `linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0) 42%)` | Top light on every pane |
-| `glass-rim` | `linear-gradient(155deg, rgba(255,255,255,0.95), rgba(255,255,255,0.22) 30%, rgba(255,255,255,0) 58%, rgba(255,255,255,0.42))` | `linear-gradient(155deg, rgba(255,255,255,0.28), rgba(255,255,255,0.06) 30%, rgba(255,255,255,0) 58%, rgba(255,255,255,0.12))` | The 1px edge that catches light, bright top-left, fading, faint bottom-right |
+| `glass-rim` | `linear-gradient(155deg, rgba(96,96,96,0.18), rgba(96,96,96,0.12) 30%, rgba(96,96,96,0.10) 58%, rgba(96,96,96,0.20))` | `linear-gradient(155deg, rgba(160,160,160,0.22), rgba(160,160,160,0.14) 30%, rgba(160,160,160,0.12) 58%, rgba(160,160,160,0.18))` | The 1px edge: a soft neutral grey, never a bright white rim |
 | `glass-blur` | `blur(36px) saturate(140%)` | `blur(36px) saturate(115%)` | `backdrop-filter` |
-| `glass-shadow` | `inset 0 1px 0 rgba(255,255,255,0.72), inset 0 -1px 0 rgba(23,27,24,0.04), 0 0 0 0.5px rgba(23,27,24,0.08), 0 2px 6px rgba(16,24,16,0.05), 0 24px 56px -20px rgba(34,48,30,0.30)` | `inset 0 1px 0 rgba(255,255,255,0.08), 0 0 0 0.5px rgba(0,0,0,0.35), 0 2px 8px rgba(0,0,0,0.30), 0 24px 56px -20px rgba(0,0,0,0.55)` | Depth under panes |
+| `glass-shadow` | `inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -1px 0 rgba(23,27,24,0.04), 0 0 0 0.5px rgba(96,96,96,0.12), 0 2px 6px rgba(16,24,16,0.05), 0 24px 56px -20px rgba(34,48,30,0.30)` | `inset 0 1px 0 rgba(255,255,255,0.04), 0 0 0 0.5px rgba(0,0,0,0.35), 0 2px 8px rgba(0,0,0,0.30), 0 24px 56px -20px rgba(0,0,0,0.55)` | Depth under panes |
 | `glass-grain-opacity` | `0.06` | `0.05` | The existing 180px grain tile |
 | `glass-inner` | `rgba(255, 255, 255, 0.38)` | `rgba(255, 255, 255, 0.05)` | Things on glass that need a surface: tile icons, hover pane |
 | `olive-glass-sheen` | `linear-gradient(180deg, rgba(255,255,255,0.18), rgba(255,255,255,0) 55%)` | `linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0) 55%)` | Over `olive` on primary buttons |
@@ -79,7 +79,7 @@ From the top, with 14px between groups:
 - New chat: full width, 44px, olive glass, square-pen icon. Search below it, 38px, with a ⌘K keycap at the right (12px/600 muted on a 1px hairline ring).
 - "CLASSES" heading with a 32px + button, then classes at 36px: a 10px dot in the class's `cover-ink-N`, the course code at 14px/600, and, at the right, the readiness % in tabular 13px muted and a 16px ring (2.25px stroke).
 - "RECENT CHATS" heading, then chat titles at 36px, 14px/500, one line with an ellipsis. Recent chats fill the rest of the sidebar's height and scroll inside it.
-- The sidebar holds no tools. Every tool lives in the tool rail (3.4).
+- Superseded (SB1): the sidebar also holds the places and More, and the study tools are tabs on a guide. There is no tool rail.
 - Account row at the bottom, above one hairline: a 36px avatar (initials in `olive-ink` on selected glass), the name at 14px/600, the plan and school at 12px muted, and a ⋯ button.
 - Hover: `glass-inner` with a white inset top line. Current: `selected-glass` with an `olive` icon. Folded: 72px of icons.
 
@@ -91,6 +91,8 @@ From the top, with 14px between groups:
 - The ring has an accessible label: "77% ready for the next exam". With no upcoming exam, there is no ring and no empty placeholder.
 
 ### 3.4 Tool rail
+
+Superseded (SB1): removed. See `web/lib/shellTools.mjs` for what replaced it.
 
 - A vertical pane of glass on the right edge: 64px wide, 24px corners, 10px padding top and bottom, running the full height like the sidebar.
 - One 44px circular button per tool, 6px apart, centered, each with its 20px Lucide icon in `muted`: Make guide (file-plus), Learn (graduation-cap), Flashcards (layers), Quiz (list-checks), Practice (pencil-line), Library (book-open), Calendar (calendar), Plan my week (calendar-check), Progress (chart-line). "More tools" (ellipsis) sits alone at the bottom.

@@ -14,7 +14,7 @@ const onToday = path => path === '/dashboard';
 export const DAY_ONE = [
   [
     // In the new shell (lib/newShell.mjs) the walkthrough starts on the chat home, whose headline
-    // already asks; the spot is the rail's Make guide, which opens the same New sheet.
+    // already asks; the spot is the sidebar's Make guide, which opens the same New sheet.
     { id: 'new', target: '[data-spot="new"]', label: 'What are you studying?', shellLabel: 'Make your first study guide', on: 'new-opened' },
     { id: 'new-pick', target: '[data-spot="new-options"]', label: 'Upload, paste, a link, or a sample', on: 'guide-building' },
   ],
@@ -40,10 +40,11 @@ export const MINI = {
     { target: '[data-spot="new-options"]', label: 'Pick one', on: 'guide-building' },
   ] },
   explain: { label: 'Explain', route: 'guide', steps: [
-    { target: '[data-spot="explain"]', label: 'Tap Explain', where: onGuide, on: 'explain' },
+    { target: '[data-spot="note-new"]', label: 'Highlight any text', where: onGuide, on: 'selection' },
+    { target: '[data-spot="highlight-ask"]', label: 'Tap Ask', on: 'explain' },
   ] },
   card: { label: 'Make card', route: 'guide', steps: [
-    { target: '[data-spot="reader-text"]', label: 'Highlight any text', where: onGuide, on: 'selection' },
+    { target: '[data-spot="note-new"]', label: 'Highlight any text', where: onGuide, on: 'selection' },
     { target: '[data-spot="make-card"]', label: 'Tap Make card', on: 'make-card-open' },
     { target: '[data-spot="card-save"]', label: 'Save card', on: 'card-made' },
   ] },
@@ -59,7 +60,7 @@ export const MINI = {
     { target: '[data-spot="flashcard"]', label: 'flip', where: onCards, on: 'card-flipped' },
   ] },
   practice: { label: 'Practice', route: '/library?tab=practice', steps: [
-    { target: '[data-spot="practice-picker"]', label: 'Pick a guide', where: path => path === '/library', on: 'practice-guide' },
+    { target: '[data-spot="practice-picker"]', label: 'Pick a set', where: path => path === '/library', on: 'practice-guide' },
     { target: '[data-spot="practice-canvas"]', label: 'Show your work', where: path => path === '/practice/[guideId]', on: 'practice-drew' },
   ] },
   canvas: { label: 'Canvas', route: '/canvas', steps: [
