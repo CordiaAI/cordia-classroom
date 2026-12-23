@@ -814,7 +814,7 @@ def printable_items(guide_id: str, body: PrintRequest, authorization: str = Head
     """Everything a printable quiz can use, per type, from the guide's own questions and answers.
     Multiple choice comes from the saved quiz (built first if the guide has none yet); ready matching
     terms and short-answer questions are picked without AI, and short answers are only ever the
-    guide's own stored questions. Fill-in sentences, and matching terms beyond the ready ones, are
+    guide's own stored questions (the ones Quiz can ask in Written). Fill-in sentences, and matching terms beyond the ready ones, are
     written by Haiku only when asked for (write) and not cached yet. Everything written in one request counts as one AI quiz, and with none left that
     request is a 402 before any AI spend (the free types come from a request without write). Written
     items are cached on the guide, so reprinting or changing the format reuses them."""
