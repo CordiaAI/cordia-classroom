@@ -51,7 +51,7 @@ export default function Layout({ children, timerState, setTimerState }) {
   const routeKey = CHAT_ROUTES.includes(router.pathname) ? 'chat' : `${router.pathname}:${router.query.id || ''}:${router.query.guideId || ''}`;
 
   return (
-    <div className={'app-shell' + (focus ? ' is-focus' : '') + (studyFold ? ' is-study-fold' : '')}>
+    <div className={'app-shell' + (focus ? ' is-focus' : '') + (studyFold ? ' is-study-fold' : '') + (router.pathname === '/chat/[id]' ? ' is-chat-route' : '')}>
       {shell ? <Sidebar timerState={timerState} setTimerState={setTimerState} studyFold={studyFold} onStudyFold={focus ? fold => setSideBack(!fold) : null} /> : (
         <div className="c-legacy-nav"><LegacySidebar timerState={timerState} setTimerState={setTimerState} /></div>
       )}

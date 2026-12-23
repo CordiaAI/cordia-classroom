@@ -127,7 +127,7 @@ def pdf_with_text_page():
 class OldPowerPointTests(unittest.TestCase):
     def test_ppt_goes_through_the_slide_viewer_conversion(self):
         with patch.object(materials, "render_pptx_to_pdf", return_value=pdf_with_text_page()) as render, \
-                patch.object(files, "pdf_text", return_value="Cell cycle\nInterphase comes before mitosis"):
+                patch.object(files, "pdf_pages", return_value=[(1, "Cell cycle\nInterphase comes before mitosis")]):
             result = materials.readable_text("user-1", "week3.ppt", sample("cell-cycle.ppt"))
         render.assert_called_once_with(sample("cell-cycle.ppt"), ".ppt")
         self.assertIn("Interphase", result["text"])

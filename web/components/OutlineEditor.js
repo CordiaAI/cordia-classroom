@@ -23,7 +23,7 @@ const UNDO_LIMIT = 50;
 // goes back to reading. Undo steps back one saved change at a time (a regenerated outline too).
 // find: { question, answer } to bring the line that covers it into view and light it for a moment.
 // tools: extra toolbar buttons from the page (Regenerate outline on a guide with material).
-export default function OutlineEditor({ guide, version = 0, find = null, onSaved, onAction, tools = null, placeholder = 'Type your notes…' }) {
+export default function OutlineEditor({ guide, version = 0, find = null, onSaved, onAction, tools = null, placeholder = 'Type your notes…', readTools = null, narrow = false }) {
   const pageRef = useRef(null);
   const gutterRef = useRef(null);
   const saved = useRef(guide.notes || '');
@@ -196,7 +196,7 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
     if (!page) return;
     for (const block of page.querySelectorAll('[data-oe-gap]')) { block.style.marginBottom = ''; block.removeAttribute('data-oe-gap'); }
     if (!gutter) return;
-    const side = window.matchMedia('(min-width: 1100px)').matches;
+    const side = !narrow && window.matchMedia('(min-width: 1100px)').matches;
     const nodes = [...gutter.children].filter(node => node.dataset.anchor !== undefined);
     const blocks = nodes.map(node => findAnchorBlock(page, node.dataset.anchor));
     // Each visual fits the height of the lines it was made from (never under MIN_FIT, to stay readable).
@@ -257,10 +257,10 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
     if (gutterRef.current) for (const node of gutterRef.current.children) observer.current.observe(node);
     window.addEventListener('resize', place);
     return () => { cancelAnimationFrame(frame); observer.current.disconnect(); observer.current = null; window.removeEventListener('resize', place); if (pageRef.current) for (const block of pageRef.current.querySelectorAll('[data-oe-gap]')) { block.style.marginBottom = ''; block.removeAttribute('data-oe-gap'); } };
-  }, [hasSide]);
+  }, [hasSide, narrow]);
 
   return (
-    <div className={'oe' + (hasSide ? ' has-side' : '')}>
+    <div className={'oe' + (hasSide ? ' has-side' : '') + (narrow ? ' is-narrow' : '')}>
       {editing ? (
         <div className="oe-tools" role="toolbar" aria-label="Notes formatting">
           <button type="button" className="c-btn c-btn--quiet c-btn--sm" onMouseDown={event => event.preventDefault()} onClick={() => format('heading')}><Heading2 size={16} strokeWidth={1.75} aria-hidden="true" />Heading</button>
@@ -273,9 +273,11 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
           <button type="button" className="c-btn c-btn--primary c-btn--sm" onMouseDown={event => event.preventDefault()} onClick={finishEditing}><Check size={16} strokeWidth={1.75} aria-hidden="true" />Done</button>
         </div>
       ) : (
-        <div className="oe-tools oe-tools--read">
+        // With Source here too, the tip hangs under this row: above the page it would cover the buttons.
+        <div className="oe-tools oe-tools--read" data-tip={readTools ? 'highlight' : undefined}>
           <span className="c-spacer" />
           <span className="c-meta oe-status" role="status">{saving}</span>
+          {readTools}
           <button type="button" className="c-btn c-btn--secondary c-btn--sm" data-agent-target="guide.edit-outline" onClick={() => { setEditing(true); setSaving(''); requestAnimationFrame(() => pageRef.current?.focus()); }}><Pencil size={16} strokeWidth={1.75} aria-hidden="true" />Edit</button>
         </div>
       )}
@@ -290,7 +292,7 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
           aria-label={editing ? 'Outline and notes' : undefined}
           data-placeholder={editing ? placeholder : 'No notes yet. Press Edit to write some.'}
           data-spot="note-new"
-          data-tip="highlight"
+          data-tip={readTools && !editing ? undefined : 'highlight'}
           onInput={onInput}
           onBlur={() => { clearTimeout(timer.current); save(); }}
         />
@@ -336,6 +338,11 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
         .oe-page :global(ul ul) { margin-top: 6px; gap: 4px; list-style: circle; color: var(--muted-ink); }
         .oe-page :global(p), .oe-page :global(div) { margin: 0; }
         .oe-page :global(strong) { font-weight: 600; color: var(--ink); }
+        /* Beside the Source view the column is as narrow as a phone's: visuals go under their lines there too. */
+        .oe.is-narrow.has-side { grid-template-columns: minmax(0, 1fr); }
+        .is-narrow .oe-side { position: absolute; inset: 0; pointer-events: none; }
+        .is-narrow .oe-side-item { left: 0; right: 0; pointer-events: auto; }
+        .is-narrow .oe-side-item + .oe-side-item { margin-top: 0; }
         @media (max-width: 1099px) {
           .oe.has-side { grid-template-columns: minmax(0, 1fr); }
           .oe-side { position: absolute; inset: 0; pointer-events: none; }

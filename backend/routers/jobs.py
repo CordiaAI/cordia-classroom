@@ -17,6 +17,7 @@ from ids import is_uuid, require_uuid
 from rate_limit import limiter
 from routers.guides import require_own_folder
 from services.entitlements import require
+from services import guide_sources
 from services.exam_guard import refuse_exam_url
 
 router = APIRouter(prefix="/study-set-jobs", tags=["jobs"])
@@ -35,6 +36,13 @@ class StudySetJobRequest(BaseModel):
     source_url: Optional[str] = Field(default=None, max_length=2048)
     external_source_id: Optional[str] = Field(default=None, max_length=500)
     folder_id: Optional[str] = None
+    # Which part of content is which page or slide of the uploaded files (services/guide_sources.py).
+    source_pages: list = Field(default_factory=list)
+
+    @field_validator("source_pages", mode="before")
+    @classmethod
+    def tidy_pages(cls, value):
+        return guide_sources.clean(value)  # bad marks only cost the Source view, never the guide
 
     @field_validator("folder_id")
     @classmethod

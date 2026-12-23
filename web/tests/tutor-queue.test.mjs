@@ -327,7 +327,7 @@ test('H2b 5: when the crisis screen call fails, the message is queued and flagge
   assert.match(CRISIS_TEXT, /988/);
   const thread = read('components/TutorMessages.js');
   assert.match(thread, /showsStandingReply\(waiting, unsent, tutor\.unscreened\)/);
-  assert.match(thread, /<TutorMessageText text=\{CRISIS_TEXT\} plain \/>/);
+  assert.match(thread, /<CrisisText text=\{CRISIS_TEXT\} \/>/); // the same words (phone-layout.test.mjs), with the numbers as links
   // a reachable screen that says "not a crisis" does not flag it
   student.fake.state.down = false;
   assert.equal((await student.send('what is a fugue')).screenFailed, false);

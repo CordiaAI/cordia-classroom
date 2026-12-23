@@ -19,7 +19,7 @@ import { pageForPane } from './agentPaths.mjs';
 import { takeKeptTutorChat } from './tutorKept.mjs';
 import { timeZone } from './studyPlans';
 import { requestClass, scopedKey } from './chatScope.mjs';
-import { END, FULL_CHAT_MESSAGE, addTurn, anchorFor, continuesInNewChat, dropTurns, isUnsavedCrisisReply, loadTurns, saveSettled, screenFullChatSend, settleTurns, turnFits, withTurns } from './tutorCrisis.mjs';
+import { CRISIS_TEXT, END, FULL_CHAT_MESSAGE, addTurn, anchorFor, continuesInNewChat, dropTurns, isUnsavedCrisisReply, loadTurns, saveSettled, screenFullChatSend, settleTurns, turnFits, withTurns } from './tutorCrisis.mjs';
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
 import { isCrisisReply } from './tutorFormat.mjs';
@@ -694,6 +694,16 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }
   const dismissUnsent = id => queue.dismiss(id);
 
+  // A message no chat could be made for: true when the screen says crisis. The standing 988 reply also shows when the
+  // screen itself fails (never a silent miss).
+  async function unsentNeedsReply(question) {
+    const user = getUserId();
+    const { reply, failed } = await screenWhileBusy(apiFetch, question, attachments, material?.kind === 'attachment');
+    if (getUserId() !== user) return false;
+    if (reply || failed) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
+    return Boolean(reply);
+  }
+
   async function send(question, { voice = false, fromQueue = null, button = false, make = '' } = {}) {
     if (!question || !canSubmit || !session?.id) return { ok: false, status: 0, message: '' };
     const since = fromQueue?.stay ? NEVER_LEAVE : crisisMark(); // a 988 reply shown from here on keeps the student on it
@@ -779,6 +789,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         setLoading(false);
         const refreshed = await apiFetch('/tutor/session');
         if (refreshed?.id) setSession(refreshed);
+        // The message never reached POST /chat, where the server screens it, so it is screened here. A crisis, or a screen
+        // that can't be reached, shows the standing 988 reply; the words stay in the box. A queued one was screened already.
+        if (!fromQueue && await unsentNeedsReply(question)) return { ok: true, answer: CRISIS_TEXT, action: '', crisis: true };
         return { ok: false, status: 0, message: started?.message || '' };
       }
       current = started.session;
