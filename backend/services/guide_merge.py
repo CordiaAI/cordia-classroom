@@ -7,7 +7,7 @@ Set B is merged into set A (the one kept):
   - the owner's progress follows each idea: B's progress on an idea A doesn't have comes along, and
     on a shared idea the stronger of the two is kept
   - B's study history (quiz attempts, study sessions, Tutor chats, visuals) moves to A; the rows that
-    are deleted with a set (retain_misses, study_aids) are kept in the backup
+    are deleted with a set (retain_misses, study_aids, guide_sources) are kept in the backup
   - a full copy of B goes to guide_merge_backups, then B is deleted the normal way, so nothing else
     that reads study_guides has to know about merges. Restore puts B back as it was (same id) and
     moves its history back; A keeps what it got.
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 SAME_IDEA = 0.85          # ideas.similarity at or above this: the same question
 KEEP_DAYS = 30
 MOVED_TABLES = ("quiz_attempts", "study_sessions", "tutor_chats", "guide_visuals")
-SAVED_TABLES = ("retain_misses", "study_aids")   # deleted with the set: kept in the backup
+SAVED_TABLES = ("retain_misses", "study_aids", "guide_sources")   # deleted with the set: kept in the backup
 GENERATED = {"search_doc"}                         # study_guides columns that can't be inserted
 MAX_CARDS = 500
 

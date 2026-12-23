@@ -13,7 +13,7 @@ from services.llm import guide_title
 from services.exam_guard import refuse_exam_url
 from services.sharing import on_guide_changed, sync_guide_visibility
 from routers.quiz import start_quiz_warmup
-from services import guide_versions, ideas, library_index
+from services import guide_sources, guide_versions, ideas, library_index
 from auth_utils import get_user_id
 from ids import is_uuid, require_uuid
 from rate_limit import ai_rate_limit
@@ -470,7 +470,16 @@ def get_guide(guide_id: str, fields: str = "", authorization: str = Header(defau
     if not result.data:
         raise HTTPException(status_code=404, detail="Guide not found")
 
-    return {"guide": result.data[0]}
+    guide = result.data[0]
+    # Whether the page offers the Source view; its text is fetched only when the student opens it.
+    return {"guide": guide if fields else {**guide, "has_source": guide_sources.exists(supabase, user_id, guide_id)}}
+
+
+@router.get("/{guide_id}/source")
+def get_guide_source(guide_id: str, authorization: str = Header(default="")):
+    """The text of each page or slide the guide was made from, for its owner only: {"source": null} when there is none."""
+    require_uuid(guide_id, "guide ID")
+    return {"source": guide_sources.load(get_supabase(), get_user_id(authorization), guide_id)}
 
 
 @router.delete("/{guide_id}")

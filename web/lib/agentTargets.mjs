@@ -26,6 +26,7 @@ export const AGENT_TARGETS = [
   { id: 'guide.visibility', file: 'components/VisibilityChip.js', what: 'Who can see this (opens the menu; its public and shared choices are point-only)' },
   { id: 'guide.study-now', file: 'pages/guide/[id].js', what: 'Study now' },
   { id: 'guide.edit-outline', file: 'components/OutlineEditor.js', what: 'Outline: Edit' },
+  { id: 'guide.source', file: 'pages/guide/[id].js', what: 'Outline: Source, the text of the pages or slides the guide was made from (shows only when it was kept)' },
   { id: 'guide.highlight.visualize', file: 'components/OutlineVisuals.js', what: 'Highlight menu on the Outline: Visualize (shows only while text is highlighted)' },
   { id: 'guide.highlight.card', file: 'components/OutlineVisuals.js', what: 'Outline highlight menu: Make card, opens the new-card sheet' },
   { id: 'guide.highlight.ask', file: 'components/OutlineVisuals.js', what: 'Outline highlight menu: Ask, opens the Tutor with "Explain …" filled in' },

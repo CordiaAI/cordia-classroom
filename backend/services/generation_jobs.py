@@ -134,7 +134,7 @@ def run(job: dict) -> None:
 def _run(job: dict) -> None:
     from routers.guides import SaveGuideRequest, create_guide
     from routers.materials import build_materials
-    from services import url_fetch
+    from services import guide_sources, url_fetch
     from services.entitlements import LimitReached, release, reserve
     job_id, user_id = job["id"], job["user_id"]
     try:
@@ -155,6 +155,7 @@ def _run(job: dict) -> None:
         _update(job_id, {"progress": 0.85})
         extra = {"origin": "mcp", "origin_client": job.get("client_name")} if job.get("source") == "mcp" else None
         guide = create_guide(user_id, SaveGuideRequest(**fields, notes=built["notes"], study_guide=built["study_guide"], flashcards=built["flashcards"]), extra)
+        guide_sources.save(get_supabase(), guide, text, (job.get("input") or {}).get("source_pages"))
         _update(job_id, {"status": "done", "progress": 1, "study_set_id": guide["id"], "finished_at": _now(), "input": None, "error": None})
     except LimitReached as error:
         fail(job_id, error.detail.get("message") if isinstance(error.detail, dict) else str(error.detail))
