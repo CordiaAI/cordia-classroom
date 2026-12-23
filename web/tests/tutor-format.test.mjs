@@ -257,11 +257,12 @@ test('tables: header, alignment, short and long rows, escaped and code pipes (FB
   const [table, after] = parseTutorAnswer('| Term | Count | Note |\n|:---|---:|:-:|\n| **Lied** | 2 |\n| a \\| b | `x|y` | \\(x^2\\) | extra |\n\nAfter');
   assert.deepEqual(table, {
     type: 'table', align: ['left', 'right', 'center'], header: ['Term', 'Count', 'Note'],
-    rows: [['**Lied**', '2', ''], ['a | b', '`x|y`', 'x²']],
+    rows: [['**Lied**', '2', ''], ['a | b', '`x|y`', 'x² | extra']],
   });
   assert.deepEqual(after, { type: 'paragraph', text: 'After' });
   assert.equal(parseTutorAnswer('Plan | Cost\n--- | ---\nA | 3')[0].type, 'table'); // outer pipes are optional
   assert.equal(parseTutorAnswer('1. Compare\n| a | b |\n|---|---|\n| 1 | 2 |')[0].children[0].type, 'table');
+  assert.deepEqual(parseTutorAnswer('| a | b |\n|---|---|\n| 1 | 2 |\nThe value |x| is 3.').map(block => block.type), ['table', 'paragraph']);
   // Not a table: no row of dashes, or one with another number of cells.
   assert.deepEqual(parseTutorAnswer('P(A | B)\n|x| = 3').map(block => block.type), ['paragraph', 'paragraph']);
   assert.ok(parseTutorAnswer('| a | b |\n|---|\n| 1 | 2 |').every(block => block.type !== 'table'));

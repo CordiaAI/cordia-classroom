@@ -96,8 +96,9 @@ async function capturePage() {
   const width = window.innerWidth;
   const height = window.innerHeight;
   const backdrop = standInBackdrop();
-  const restore = hideGrain();
+  let restore = null;
   try {
+    restore = hideGrain();
     const capture = toBlob(document.body, {
       width,
       height,
@@ -113,7 +114,7 @@ async function capturePage() {
     if (!blob) throw new Error('empty');
     return new File([blob], 'page.png', { type: 'image/png' });
   } finally {
-    restore();
+    restore?.();
     backdrop.remove();
   }
 }

@@ -211,7 +211,7 @@
   }
 
   // A table starting at this line, { block, last } (last: its final line), or null: a header row, a row of dashes with as many
-  // cells, then every following line with a | in it. Short rows are filled and long ones cut to the header's width.
+  // cells, then every following line with a | in it. A short row is filled, and a long one keeps the rest in its last cell.
   function tableAt(lines, index) {
     const head = lines[index];
     const under = lines[index + 1];
@@ -222,9 +222,11 @@
     const align = marks.map(mark => (mark.endsWith(':') ? (mark.startsWith(':') ? 'center' : 'right') : 'left'));
     const rows = [];
     let last = index + 1;
-    while (lines[last + 1]?.includes('|')) {
+    const outer = head.trim().startsWith('|'); // then its rows start with one too: "The value |x| is 3" is a new paragraph
+    while (lines[last + 1]?.includes('|') && (!outer || lines[last + 1].trim().startsWith('|'))) {
       last += 1;
       const cells = tableCells(lines[last]);
+      if (cells.length > header.length) cells.push(cells.splice(header.length - 1).join(' | ')); // nothing written is dropped
       rows.push(header.map((_, column) => mathOutsideCode(cells[column] || '')));
     }
     return { block: { type: 'table', align, header: header.map(mathOutsideCode), rows }, last };

@@ -44,6 +44,7 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
   // The page is filled once per guide (and after the outline is rewritten); typing then owns it.
   useEffect(() => {
     if (!pageRef.current) return;
+    if (spot.current) { spot.current = null; setHeard(''); stopMic(); } // the line being dictated into is going away
     // A rewritten outline (same guide) can be undone like any other change.
     if (version && saved.current !== (guide.notes || '')) remember(saved.current);
     pageRef.current.innerHTML = outlineToHtml(guide.notes || '');
@@ -117,7 +118,10 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
       range.collapse(false);
     }
     page.focus({ preventScroll: true });
-    range.deleteContents();
+    if (!range.collapsed) { // after selected words, never over them: the mic may hear nothing
+      if (!range.endOffset && range.startContainer.nodeType === 3) range.setEnd(range.startContainer, range.startContainer.length); // a whole line ends at the next one's start
+      range.collapse(false);
+    }
     const start = range.startContainer;
     const line = (start.nodeType === 1 ? start : start.parentElement).closest('li, h2, p, div');
     const beside = (from, to) => { const part = document.createRange(); part.selectNodeContents(line); if (from) part.setStart(...from); if (to) part.setEnd(...to); return part.toString(); };

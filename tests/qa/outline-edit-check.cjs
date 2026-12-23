@@ -73,6 +73,12 @@ const FAKE = () => {
     got = await settled('## Cells\n- One x\n- Two!\n- Three is the last one of all');
     expect(got === true && await page.getByRole('button', { name: 'Dictate' }).getAttribute('aria-pressed') === 'false', `${device}: typing stops the mic and keeps what was heard ${got === true ? '' : got}`);
 
+    // Selected words stay when the mic hears nothing.
+    await page.evaluate(() => { const line = document.querySelectorAll('.oe-page li')[1]; getSelection().selectAllChildren(line); });
+    await page.getByRole('button', { name: 'Dictate' }).click(); await page.waitForTimeout(100);
+    await page.getByRole('button', { name: 'Dictate' }).click(); await page.waitForTimeout(100);
+    expect((await page.locator('.oe-page li').nth(1).innerText()) === 'Two!', `${device}: dictating over a selection never deletes it`);
+
     await page.keyboard.press('Escape'); await page.keyboard.press('Tab');
     expect(await page.evaluate(() => !document.activeElement.classList.contains('oe-page')), `${device}: Escape, then Tab, leaves the page`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${device}: no sideways scroll`);
