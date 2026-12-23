@@ -38,3 +38,35 @@ test('the panes mix in --glass-solid so a level near Solid stays solid', () => {
 test('text straight on the photo gets a dark halo in dark theme only', () => {
   assert.match(css, /\[data-theme='dark'\]\[data-bg='own'\] body \{ text-shadow:/);
 });
+
+// Desktop: words that sit straight on the photo get the dense dark pane, and phones are left to their own rules.
+const glass = readFileSync(new URL('../styles/glass.css', import.meta.url), 'utf8');
+
+// The body of the @media block that holds the desktop own-photo rules, by brace depth.
+function desktopBlock() {
+  const rule = glass.indexOf(":root[data-theme='dark'][data-bg='own'] .chat-home.is-chat .chat-home-top");
+  const open = glass.lastIndexOf('@media (min-width: 768px) {', rule);
+  if (rule < 0 || open < 0) return '';
+  for (let i = glass.indexOf('{', open), depth = 0; i < glass.length; i += 1) {
+    if (glass[i] === '{') depth += 1;
+    else if (glass[i] === '}' && (depth -= 1) === 0) return glass.slice(open, i);
+  }
+  return '';
+}
+
+test('desktop dark over the own photo: every bare text sits on the strong pane, inside min-width 768px', () => {
+  const desktop = desktopBlock();
+  for (const selector of ['.chat-home-top', '.chat-home-date', '.c-class-picker', '.cordia-tutor-message:is(.ai, .tutor-thinking)', '.chat-home-copy-stack',
+    '.chat-home-missing', '.chat-home-pill', '.chat-home-assignment', '.chat-notice', '.chat-home-note', '.library .c-page-head h1.c-title', '.lib-add-class', '.guide-title-btn', '.guide-meta']) {
+    assert.ok(desktop.includes(selector), `${selector} missing from the desktop block`);
+  }
+  assert.match(desktop, /background: var\(--glass-sheen\), var\(--glass-fill-strong\) !important;[^}]*text-shadow: none;/);
+});
+
+test('the desktop pane rules are all scoped to dark and the own photo, and nowhere outside the block', () => {
+  const desktop = desktopBlock();
+  const selectors = desktop.split('\n').filter((line) => line.trim().startsWith(':root'));
+  assert.ok(selectors.length > 5);
+  for (const line of selectors) assert.match(line.trim(), /^:root\[data-theme='dark'\]\[data-bg='own'\] /);
+  assert.doesNotMatch(glass.replace(desktop, ''), /data-bg='own'/);
+});
