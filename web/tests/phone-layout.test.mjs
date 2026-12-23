@@ -71,9 +71,16 @@ test('the crisis links use the accent made for text and hold 4.5:1 over any phot
   const { contrast, over, deriveAccent } = await import('../lib/accentMath.mjs');
   const classroom = read('styles/classroom.css');
   assert.match(classroom, /\.tutor-crisis-link \{[^}]*color: var\(--olive-ink\)/);
-  assert.match(classroom, /\[data-crisis\][^{]*\{ --glass-fill-strong: var\(--crisis-pane\); \}/);
+  // Saved and standing replies, in every place a Tutor message shows: no place is named, so none is left out.
+  const messages = read('components/TutorMessages.js');
+  assert.match(messages, /<div data-crisis=\{crisis \? 'true' : undefined\}[^>]*cordia-tutor-message/);
+  assert.match(messages, /className="cordia-tutor-message ai is-crisis"/);
+  const light = ":root[data-bg='own']:not([data-theme='dark'])";
+  const both = '.cordia-tutor-message.ai:is([data-crisis], .is-crisis)';
+  assert.ok(classroom.includes(`\n${light} ${both} { background: var(--glass-sheen), var(--crisis-pane);`));
+  assert.ok(classroom.includes(`  ${light} .chat-home-thread ${both} { padding: 16px 20px 16px 60px;`));
   const [, r, g, b, alpha] = read('styles/tokens.css').match(/--crisis-pane: color-mix\([^;]*rgba\((\d+), (\d+), (\d+), ([\d.]+)\)\);/);
   const pane = over([+r, +g, +b], +alpha, [0, 0, 0]);
-  for (const pick of ['#536149', '#FFD400', '#FF8FB1', '#2F6FED', '#FFFFFF']) assert.ok(contrast(deriveAccent(pick).light.ink, pane) >= 4.5, pick);
+  for (const pick of ['#536149', '#FFD400', '#FF8FB1', '#2F6FED', '#FFFFFF']) for (const ink of ['ink', 'clearInk']) assert.ok(contrast(deriveAccent(pick).light[ink], pane) >= 4.5, `${pick} ${ink}`);
   assert.ok(contrast([83, 97, 73], pane) >= 4.5);
 });
