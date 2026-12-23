@@ -356,6 +356,23 @@ const SIZES = [
         });
       }
 
+      for (const [transcribe, line] of [['cap', 'is writing down what you say'], ['rate', 'wrote this one down']]) {
+        await check(`${tag}: the note about the browser writing words down (${transcribe}) goes when the crisis card shows`, async () => {
+          const { page, state, context, problems } = await session(browser, { ...size, theme, transcribe, recognizer: true, chatDelay: 2500, speakShort: true });
+          state.chatReply = () => ({ answer: CRISIS_REPLY, crisis: true });
+          await openVoice(page);
+          await page.waitForSelector('.voice-note', { timeout: 14000 });
+          expect((await page.$eval('.voice-note', node => node.textContent)).includes(line), 'the note shows while the Tutor thinks');
+          await page.waitForSelector('.voice-crisis .crisis-reply', { timeout: 15000 });
+          expect(!(await page.$('.voice-note')), 'gone while the reply is spoken');
+          await page.waitForFunction(() => document.querySelector('.voice-view')?.classList.contains('is-resting'), null, { timeout: 20000 });
+          expect(!(await page.$('.voice-note')), 'still gone after it');
+          expect(state.voiceCalls.some(call => call.text.includes('988')), 'the reply was spoken');
+          expect(!problems.length, problems.join(' | '));
+          await shot(page, `voice-crisis-no-note-${transcribe}-${tag}`);
+          await context.close();
+        });
+      }
       await check(`${tag}: transcribe at the cap falls back to the browser's recognition, with a note, and the turn goes to the Tutor`, async () => {
         const { page, state, context, problems } = await session(browser, { ...size, theme, transcribe: 'cap', recognizer: true, chatDelay: 800 });
         await openVoice(page);

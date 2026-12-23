@@ -489,3 +489,12 @@ test('crisis: the microphone button is not there, does nothing, and nothing but 
   assert.match(controls, /const noButton = Boolean\(crisis\) \|\| phase === 'resting' \|\| phase === 'blocked';/);
   assert.match(controls, /\{noButton\s*\? <span className="voice-mic is-off" aria-hidden="true">/);
 });
+
+test('crisis: no note about the microphone or writing words down stays beside the card', async () => {
+  const { MIC_AGAIN_NOTE, fallbackNote, isListeningNote, listenFallback } = await import('../lib/voiceMode.mjs');
+  for (const note of [MIC_AGAIN_NOTE, listenFallback('limit', true).note, listenFallback('rate', true).note]) assert.equal(isListeningNote(note), true, note);
+  for (const note of ['', undefined, fallbackNote('limit'), fallbackNote('paused'), fallbackNote('unavailable')]) assert.equal(isListeningNote(note), false, String(note));
+  const give = body('const giveCrisis = useCallback', '// ---- The spoken quiz ----');
+  const clears = give.indexOf("setNote(line => (isListeningNote(line) ? '' : line));");
+  assert.ok(clears > 0 && clears < give.indexOf('speak('));
+});

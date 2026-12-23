@@ -4,7 +4,7 @@ import { applyResults, dictationInterim, dictationText, finishDictation, startDi
 import { tutorVoice } from './tutorPrefs';
 import {
   cloudVoiceAllowed, createBargeIn, createTurnDetector, createVoiceChoice, fallbackNote, levelFrom, micProblem, pickBrowserVoice,
-  MIC_AGAIN_NOTE, listenFallback, recordingType, speakableReply, splitSentences, isCrisisSpoken,
+  MIC_AGAIN_NOTE, isListeningNote, listenFallback, recordingType, speakableReply, splitSentences, isCrisisSpoken,
 } from './voiceMode.mjs';
 import { QUIZ_COUNT, advance, eventFor, progressLine, screenAfterQuizFailure, spokenIntent, startQuiz, turnBody, VERDICT_LABEL } from './voiceQuiz.mjs';
 
@@ -312,7 +312,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     setQuiz(null);
     setCrisis(text);
     setError('');
-    setNote(line => (line === MIC_AGAIN_NOTE ? '' : line)); // nothing beside the card asks for the microphone
+    setNote(line => (isListeningNote(line) ? '' : line)); // nothing beside the card is about the microphone or writing words down
     micOff();
     s.crisisRest = true;
     speak(text, turn, { crisisReply: true });
