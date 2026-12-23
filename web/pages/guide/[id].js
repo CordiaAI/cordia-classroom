@@ -19,8 +19,9 @@ import GuideQuestion from '../../components/GuideQuestion';
 import GuideQuestions from '../../components/GuideQuestions';
 import { gotIndexes, progressAfter, questionKey } from '../../lib/guideQuestions.mjs';
 import OutlineTopics from '../../components/OutlineTopics';
-import { outlineTopics } from '../../lib/outlineTopics.mjs';
+import { lineForQuestion, outlineTopics } from '../../lib/outlineTopics.mjs';
 import OutlineEditor from '../../components/OutlineEditor';
+import HighlightArea from '../../components/HighlightArea';
 import { fileNamesOnly, isPracticeSet, makesStudySetOnOpen, needsStudySet } from '../../lib/studySet.mjs';
 import { makeStudySet as makeStudySetFor } from '../../lib/autoStudySet';
 import { classLabel } from '../../lib/classLabel';
@@ -160,7 +161,7 @@ export default function GuidePage() {
   const [notesTriedFor, setNotesTriedFor] = useState('');
   const notesAsked = useRef('');
   const [renaming, setRenaming] = useState(null);
-  const [asked, setAsked] = useState(null); // { index, explain } the question shown over the outline
+  const [asked, setAsked] = useState(null); // { index, explain } the question shown over the outline; `show` counts its Show in outline presses
   const [gotKeys, setGotKeys] = useState([]); // the questions marked Got it, by questionKey
   useEffect(() => { setGotKeys((id && readUserValue('cordiaGotIt', {})?.[id]) || []); }, [id]);
   const [cardDraft, setCardDraft] = useState(null);
@@ -178,7 +179,7 @@ export default function GuidePage() {
   const titleRef = useRef(null);
   useShrinkWrap(titleRef, [guide?.title, renaming === null, gate]);
 
-  // ?find=<question> (from a missed quiz question): that question, over the outline at the line that covers it.
+  // ?find=<question> (from a missed quiz question): that question, over the outline.
   useEffect(() => {
     const wanted = typeof query.find === 'string' ? query.find.trim().toLowerCase() : '';
     if (!wanted || !guide) return;
@@ -671,7 +672,10 @@ export default function GuidePage() {
       )}
 
       {asked && hasMaterial && (
-        <GuideQuestion key={asked.index} {...questionProps} index={asked.index} got={got.has(asked.index)} explaining={asked.explain} onClose={() => setAsked(null)} />
+        <HighlightArea key={asked.index} onSelection={onSelection}>
+          <GuideQuestion {...questionProps} index={asked.index} got={got.has(asked.index)} explaining={asked.explain} onClose={() => setAsked(null)}
+            onShow={!outlinePending && making !== 'outline' && pairs[asked.index] && lineForQuestion(String(guide.notes || '').split('\n'), pairs[asked.index]) >= 0 ? () => setAsked(current => ({ ...current, show: (current.show || 0) + 1 })) : undefined} />
+        </HighlightArea>
       )}
       <div className={'guide-outline' + (hasTopics ? ' has-topics' : '')}>
         {hasTopics && <OutlineTopics key={guide.id} notes={guide.notes} after={pairs.length > 0 && { label: 'Questions', target: 'guide-questions' }} />}
@@ -679,14 +683,19 @@ export default function GuidePage() {
         <section className="c-card guide-notes" aria-label="Outline" aria-busy={outlinePending}>
           {outlinePending || making === 'outline'
             ? <SectionLoader height={160} label="Writing the outline" />
-            : <OutlineEditor guide={guide} version={notesVersion} find={asked && pairs[asked.index]}
+            : <OutlineEditor guide={guide} version={notesVersion} find={asked?.show && { ...pairs[asked.index], at: asked.show }}
                 tools={(hasMaterial || isStudyGuideNotes(guide.notes)) && (
                   <button type="button" className="c-btn c-btn--quiet c-btn--sm" onMouseDown={event => event.preventDefault()} disabled={Boolean(making)} onClick={tidyOutline}>
                     <RefreshCw size={16} strokeWidth={1.75} aria-hidden="true" />Regenerate outline
                   </button>
                 )} onSaved={saved => setGuide(current => ({ ...current, notes: saved }))} onAction={onSelection} placeholder={hasMaterial ? 'Add your own notes anywhere…' : 'Type your notes. Use Heading for a new topic and Bullet for points.'} />}
         </section>
-        {!outlinePending && pairs.length > 0 && <GuideQuestions key={guide.id} {...questionProps} got={got} progress={guide.read_progress || 0} onSelection={onSelection} />}
+        {pairs.length > 0 && <HighlightArea onSelection={onSelection}><GuideQuestions key={guide.id} {...questionProps} got={got} progress={guide.read_progress || 0} /></HighlightArea>}
+        {hasMaterial && !pairs.length && (
+          <HighlightArea onSelection={onSelection}>
+            <section className="c-card guide-text" aria-label="Study guide"><h2 className="c-section-title">Study guide</h2><p className="c-study">{guide.study_guide}</p></section>
+          </HighlightArea>
+        )}
         </div>
       </div>
 
@@ -743,6 +752,9 @@ export default function GuidePage() {
         .guide-notes { display: grid; gap: 16px; padding: 32px 40px; }
         .guide-notes :global(.c-section-title) { margin: 0; }
         .guide-notes { gap: 32px; }
+        .guide-text { display: grid; gap: 12px; padding: 24px 40px; }
+        .guide-text > * { margin: 0; }
+        .guide-text p { max-width: 68ch; white-space: pre-wrap; overflow-wrap: anywhere; }
         .guide-outline-section { display: grid; gap: 16px; }
         .guide-outline-body { display: grid; gap: 16px; min-width: 0; }
         .guide-outline-section.has-visual { grid-template-columns: minmax(0, 1fr) minmax(320px, 48%); gap: 28px; align-items: start; }
@@ -756,6 +768,7 @@ export default function GuidePage() {
         @media (max-width: 767px) {
           .guide-meta { margin-left: 0; }
           .guide-notes { padding: 24px 18px; }
+          .guide-text { padding: 18px; }
           .guide-head :global(.guide-study-now) { order: 5; width: 100%; justify-content: center; }
           /* Phones: back and the actions share the top row; the title gets its own full-width row below. */
           .guide-head > :first-child { margin-right: auto; }

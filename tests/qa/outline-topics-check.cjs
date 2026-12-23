@@ -1,7 +1,7 @@
 // The guide's one continuous outline (G1) in a real browser against a local server and the mock API:
 //   CHROME=/opt/pw-browsers/chromium BASE=http://localhost:3123 PHOTO=/path/photo.jpg SHOTS=/some/dir node tests/qa/outline-topics-check.cjs
 // No second view; every topic shown in full and jumpable, the one being read lit; a missed question's link shows the
-// question and lights its line; every question is under its topic with Got it and Explain, and saved progress never drops. Then one screenshot per cell of desktop/phone x light/dark x
+// question, and Show in outline lights its line; every question is under its topic with Got it and Explain, and saved progress never drops. Then one screenshot per cell of desktop/phone x light/dark x
 // Clouds/own wallpaper of the guide and of /install-extension (light and dark; it has no wallpaper).
 const path = require('path');
 const fs = require('fs');
@@ -108,15 +108,16 @@ async function behavior(page) {
   await page.screenshot({ path: path.join(SHOTS, 'questions.png') });
   await page.reload(); await page.waitForSelector('.guide-questions .group'); await openAll();
   expect(await page.locator('.guide-questions .guide-got[aria-pressed="true"]').count() === 3, 'the marks are still there after a reload');
+  // A link to a question: the question is on screen (not scrolled past), and Show in outline goes to its line.
+  const onScreen = selector => page.evaluate(sel => { const box = document.querySelector(sel)?.getBoundingClientRect(); return Boolean(box && box.top >= 0 && box.bottom <= innerHeight); }, selector);
   await page.goto(`${base}/guide/${GUIDE}?find=${encodeURIComponent('Which part of the cell releases energy from glucose?')}`);
-  await page.waitForSelector('.oe-found', { timeout: 8000 }).catch(() => {});
-  await page.waitForTimeout(900);
-  const found = await page.evaluate(() => ({ line: document.querySelector('.oe-found')?.textContent, question: document.querySelector('.guide-question')?.innerText, seen: (r => r && r.top >= 0 && r.bottom <= innerHeight)(document.querySelector('.oe-found')?.getBoundingClientRect()) }));
-  expect(/mitochondrion/.test(found.line || '') && found.seen, `a missed question lights its line ${JSON.stringify(found.line)}`);
-  expect(/Which part of the cell/.test(found.question || '') && /Explain/.test(found.question), 'and shows the question with Explain');
-  await page.screenshot({ path: path.join(SHOTS, 'found.png') });
-  await page.evaluate(() => document.querySelector('.guide-question').scrollIntoView({ block: 'center' })); await page.waitForTimeout(500);
+  await page.waitForSelector('.guide-question.c-card'); await page.waitForTimeout(1500);
+  const question = await page.locator('.guide-question.c-card').innerText();
+  expect(/Which part of the cell/.test(question) && /Got it/.test(question) && /Explain/.test(question) && await onScreen('.guide-question.c-card'), 'a missed question is on screen with Got it and Explain');
   await page.screenshot({ path: path.join(SHOTS, 'question.png') });
+  await page.getByRole('button', { name: 'Show in outline' }).click(); await page.waitForTimeout(900);
+  expect(/mitochondrion/.test(await page.locator('.oe-found').textContent().catch(() => '')) && await onScreen('.oe-found'), 'Show in outline lights its line');
+  await page.screenshot({ path: path.join(SHOTS, 'found.png') });
 }
 
 (async () => {

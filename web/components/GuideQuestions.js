@@ -1,33 +1,18 @@
-import { useMemo, useRef, useState } from 'react';
-import { ChevronDown, Layers, MessageCircle } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { gotCount, questionTopics } from '../lib/guideQuestions.mjs';
 import GuideQuestion from './GuideQuestion';
-import HighlightMenu, { useTextSelection } from './HighlightMenu';
-
-const MENU_ITEMS = [
-  { kind: 'ask', label: 'Ask', Icon: MessageCircle },
-  { kind: 'card', label: 'Make card', Icon: Layers },
-];
 
 // Every question of the guide, under the outline it belongs to: one quiet row per topic that opens to its questions,
 // each with Got it and Explain. `got` holds the ticked questions' indexes; `progress` is the guide's saved 0-1.
-export default function GuideQuestions({ guide, pairs, got, progress = 0, onGot, style, aids, onAsk, onSelection }) {
+export default function GuideQuestions({ guide, pairs, got, progress = 0, onGot, style, aids, onAsk }) {
   const groups = useMemo(() => questionTopics(guide.notes, pairs), [guide.notes, guide.study_guide]);
   const [open, setOpen] = useState(() => new Set(groups.length === 1 ? [groups[0].topic] : []));
-  const rootRef = useRef(null);
-  const [selection, setSelection, dismiss] = useTextSelection(rootRef);
   // By topic name, so the same one stays open when the outline is edited.
   const toggle = topic => setOpen(current => { const next = new Set(current); if (!next.delete(topic)) next.add(topic); return next; });
 
-  function act(kind) {
-    const text = selection?.text;
-    setSelection(null);
-    window.getSelection()?.removeAllRanges();
-    if (text) onSelection(kind, text);
-  }
-
   return (
-    <section ref={rootRef} id="guide-questions" className="c-card guide-questions" aria-labelledby="guide-questions-title">
+    <section id="guide-questions" className="c-card guide-questions" aria-labelledby="guide-questions-title">
       <header>
         <h2 id="guide-questions-title" className="c-section-title">Questions</h2>
         <span className="c-meta guide-questions-count" role="status">{gotCount(got.size, progress, pairs.length)} of {pairs.length} got it</span>
@@ -57,7 +42,6 @@ export default function GuideQuestions({ guide, pairs, got, progress = 0, onGot,
           );
         })}
       </ul>
-      <HighlightMenu selection={selection} items={MENU_ITEMS} lead="ask" onAction={act} onDismiss={dismiss} columnRef={rootRef} />
       <style jsx>{`
         .guide-questions { display: grid; gap: 12px; min-width: 0; padding: 24px 40px; scroll-margin-top: calc(var(--bar-h) + 16px); }
         header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }

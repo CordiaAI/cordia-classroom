@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Check, Sparkles, X } from 'lucide-react';
+import { Check, ListTree, Sparkles, X } from 'lucide-react';
 import StudyAidPanel from './StudyAidPanel';
+import { walkthroughEvent } from '../lib/walkthrough';
 
 // One of the guide's questions with its answer, Got it and Explain. In the Questions list under the outline, and as a
 // card over the outline (onClose) for the question a missed quiz answer came from (?find=) or the first one (?learn=1).
-// Explain opens Learn it your way when it's on, else asks the Tutor. Got it only ever adds: progress never goes back.
-export default function GuideQuestion({ guide, pairs, index, style, aids, got = false, onGot, explaining = false, onAsk, onClose }) {
+// onShow, when the outline covers it, goes to that line. Explain opens Learn it your way when it's on, else asks the Tutor. Got it only ever adds: progress never goes back.
+export default function GuideQuestion({ guide, pairs, index, style, aids, got = false, onGot, explaining = false, onAsk, onClose, onShow }) {
   const [open, setOpen] = useState(explaining);
   const pair = pairs[index];
   if (!pair) return null;
@@ -21,7 +22,8 @@ export default function GuideQuestion({ guide, pairs, index, style, aids, got = 
       {pair.image && <img src={pair.image} alt="" />}
       <div className="guide-question-actions">
         <button type="button" className={'c-btn c-btn--secondary c-btn--sm guide-got' + (got ? ' is-got' : '')} aria-pressed={got} onClick={() => onGot(index)}><Check size={16} strokeWidth={got ? 2.5 : 1.75} aria-hidden="true" />Got it</button>
-        <button type="button" className="c-btn c-btn--secondary c-btn--sm" aria-expanded={aids ? open : undefined} onClick={() => (aids ? setOpen(value => !value) : onAsk(pair))}><Sparkles size={16} strokeWidth={1.75} aria-hidden="true" />Explain</button>
+        <button type="button" className="c-btn c-btn--secondary c-btn--sm" aria-expanded={aids ? open : undefined} onClick={() => { walkthroughEvent('explain'); if (aids) setOpen(value => !value); else onAsk(pair); }}><Sparkles size={16} strokeWidth={1.75} aria-hidden="true" />Explain</button>
+        {onShow && <button type="button" className="c-btn c-btn--secondary c-btn--sm" onClick={onShow}><ListTree size={16} strokeWidth={1.75} aria-hidden="true" />Show in outline</button>}
       </div>
       {aids && open && <StudyAidPanel guideId={guide.id} number={pair.index} style={style} onClose={() => setOpen(false)} section={{ ...pair, before: pairs[index - 1], after: pairs[index + 1], guideTitle: guide.title }} />}
       <style jsx>{`
