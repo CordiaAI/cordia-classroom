@@ -20,7 +20,7 @@ os.environ["CANVAS_TOKEN_KEY"] = base64.b64encode(b"z" * 32).decode()
 
 from fake_supabase import FakeDB  # noqa: E402
 from routers import canvas, classes  # noqa: E402
-from services import canvas_client, canvas_files, log_scrub, sync_state  # noqa: E402
+from services import canvas_client, canvas_files, log_scrub, models, sync_state  # noqa: E402
 
 TOKEN = "1234~" + "Zq9" * 21 + "w"
 HOST = "testu.instructure.com"
@@ -338,6 +338,17 @@ class CanvasIntegrationTests(unittest.TestCase):
         body = canvas.ConnectRequest(canvas_url=HOST, token=TOKEN, acknowledged=True)
         self.assertNotIn(TOKEN, repr(body))
         self.assertNotIn(TOKEN, str(body))
+
+
+class BackgroundSyncStudentTests(unittest.TestCase):
+    def test_a_sync_after_a_request_runs_as_its_student(self):
+        """Its AI calls (reading announcements) are written down and capped as the student's, and the next task's never are."""
+        seen = []
+        with patch.object(canvas, "get_supabase", return_value=None), \
+                patch.object(canvas, "sync", side_effect=lambda db, user_id: seen.append(models.current_user_id.get())):
+            canvas._sync_in_background("student-1")
+            seen.append(models.current_user_id.get())
+        self.assertEqual(seen, ["student-1", None])
 
 
 if __name__ == "__main__":

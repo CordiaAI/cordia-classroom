@@ -20,7 +20,7 @@ from services import canvas_client
 from services.canvas_client import CanvasClient, CanvasDenied, CanvasError, CanvasForbiddenRequest, CanvasUnauthorized
 from services.class_catalog import clean_term, school_name_from_domain, topic_summary
 from services.class_db import add_membership, ensure_class, ensure_school
-from services import canvas_files, file_extraction, library_import, mail_watch, sync_state
+from services import canvas_files, file_extraction, library_import, mail_watch, models, sync_state
 from services.grades import canvas_scale, estimate
 from services.llm import read_announcement
 from services.text_processing import html_to_text
@@ -456,7 +456,8 @@ def _sync_in_background(user_id: str) -> None:
     """Runs a sync claimed with _claim_sync. Errors land in sync_state (shown as sync_error)."""
     db = get_supabase()
     try:
-        sync(db, user_id)
+        with models.as_student(user_id):  # a background task doesn't see the request's student: its AI calls count as theirs
+            sync(db, user_id)
     except CanvasUnauthorized:
         logger.info("Canvas token rejected; connection removed")
     except (CanvasError, HTTPException) as exc:
