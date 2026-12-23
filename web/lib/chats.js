@@ -3,6 +3,7 @@ import { apiFetch, getUserId } from './api';
 import { onTutorChats } from './tutorChats';
 import { createChatStore } from './chatStore.mjs';
 import { peekKeptTutorChat } from './tutorKept.mjs';
+import { TURNS_PREFIX } from './tutorCrisis.mjs';
 import { HOME_ROUTE } from './newShell.mjs';
 
 // Saved chats in the browser: one store for this page load (the rules: lib/chatStore.mjs). The chat
@@ -69,6 +70,10 @@ export const onChatsChanged = listener => store.subscribe(listener);
 // A guide moved to another class or was deleted (lib/guideActions.js): chats are filed by their guide's class.
 export const guidesChanged = () => store.guidesChanged();
 
+const hasKeptTurns = () => {
+  try { return Object.keys(window.sessionStorage).some(key => key.startsWith(`${TURNS_PREFIX}${getUserId()}:`)); } catch { return false; }
+};
+
 // Where a phone's Tutor button goes with the new shell on: back to the live chat when one was kept for this account
 // (Cordia's cursor closed the Tutor, Learn's Back to Tutor: lib/tutorKept.mjs), else the chat home, on the guide the
 // student is looking at.
@@ -77,6 +82,8 @@ export async function phoneTutorHref(guideId = '') {
     await store.load({ fresh: true });
     const live = liveChatHref();
     if (live) return live;
+    // A crisis reply that could not be saved has no chat to open: the Tutor page shows it (lib/tutorCrisis.mjs keeps it).
+    if (hasKeptTurns()) return '/tutor';
   }
   return guideId ? `${HOME_ROUTE}?guide=${encodeURIComponent(guideId)}` : HOME_ROUTE;
 }

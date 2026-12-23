@@ -31,8 +31,7 @@ import Composer, { buildGuideFrom } from '../components/Composer';
 import ClassPicker from '../components/ClassPicker';
 import HomeHero from '../components/HomeHero';
 import Menu from '../components/Menu';
-import TutorMessages, { CrisisText } from '../components/TutorMessages';
-import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
+import TutorMessages, { UnsentMessages, hasUnsent } from '../components/TutorMessages';
 import AssignmentSheet from '../components/AssignmentSheet';
 import { useStickToBottom } from '../lib/stickToBottom';
 import { keepTutorChat, takeKeptTutorChat } from '../lib/tutorKept.mjs';
@@ -613,9 +612,9 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
                   <div ref={tutor.endRef} />
                 </div>
               </div>
-            ) : tutor.unscreened ? (
-              // No chat could be made for this message (lib/useTutorChat.js unsentNeedsReply): the 988 reply takes the headline's place.
-              <div key="crisis" className="cordia-tutor-message ai is-crisis chat-home-crisis" role="status"><CrisisText text={CRISIS_TEXT} /></div>
+            ) : hasUnsent(tutor) ? (
+              // Never sent, so no chat holds it: it takes the headline's place (with the 988 reply when it needs one).
+              <UnsentMessages key="unsent" tutor={tutor} />
             ) : (
               <HomeHero key="hero" title={headline.title} line={headline.line} clock={clock} />
             )}
@@ -648,7 +647,7 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
               <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant={chatting ? 'chat' : 'home'} docked={chatting} showError={!chatting} quietBusy={notice?.reason === 'busy'} autoFocus />
             </div>
 
-            {!chatting && !tutor.unscreened && pills.length > 0 && (
+            {!chatting && !hasUnsent(tutor) && pills.length > 0 && (
               <div className="chat-home-pills" role="group" aria-label="Suggestions">
                 {pills.map(pill => {
                   const Icon = PILL_ICONS[pill.icon];

@@ -101,6 +101,14 @@ function askedBefore(messages, index) {
   return '';
 }
 
+// What is still unsent, for a page with no chat open (the home, a class's page): messages waiting or not sent, and the standing
+// 988 reply. Nothing when there is none.
+export const hasUnsent = tutor => showsStandingReply(tutor.queued, tutor.unsent, tutor.unscreened) || Boolean(tutor.queued?.length || tutor.unsent?.length);
+export function UnsentMessages({ tutor }) {
+  if (!hasUnsent(tutor)) return null;
+  return <div className="tutor-unsent"><TutorMessages tutor={{ ...tutor, messages: [], busy: false, localError: '' }} /></div>;
+}
+
 const noteAnchors = new WeakMap();
 function noteBelongsHere(note, messages) {
   const last = messages.at(-1);
