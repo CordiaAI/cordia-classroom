@@ -59,21 +59,18 @@ export default function OutlineTopics({ notes, after = null }) {
     heading.focus({ preventScroll: true });
   }
 
-  const row = (index, number, label) => (
-    <button type="button" className={'topic-row' + (index === current ? ' is-active' : '')} aria-current={index === current ? 'location' : undefined} onClick={() => jump(index)}>
-      <span className="c-meta">{number}</span><span>{label}</span>
-    </button>
-  );
+  const rows = after ? [...topics, after.label] : topics;
 
   return (
     <nav className="c-card outline-topics" aria-label="Topics">
       <ol ref={listRef}>
-        {topics.map((topic, index) => (
+        {rows.map((label, index) => (
           <li key={index}>
-            {row(index, index + 1, topic)}
+            <button type="button" className={'topic-row' + (index === current ? ' is-active' : '')} aria-current={index === current ? 'location' : undefined} onClick={() => jump(index)}>
+              <span className="c-meta">{index < total ? index + 1 : ''}</span><span>{label}</span>
+            </button>
           </li>
         ))}
-        {after && <li>{row(total, null, after.label)}</li>}
       </ol>
       <style jsx>{`
         .outline-topics { position: sticky; top: calc(var(--bar-h) + 16px); display: grid; max-height: calc(100vh - var(--bar-h) - 32px); padding: 8px; }

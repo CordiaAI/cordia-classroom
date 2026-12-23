@@ -51,6 +51,7 @@ async function cell(browser, device, scheme, bg) {
   if (bg === 'clouds') {
     const fit = await page.evaluate(() => [...document.querySelectorAll('.topic-row, .group, .guide-question-text, .guide-question-answer, .oe-page li, .oe-page h2, .guide-title-btn')].filter(el => el.getClientRects().length && el.scrollWidth > el.clientWidth + 1).map(el => el.textContent.slice(0, 40)));
     const past = await page.evaluate(() => { const card = document.querySelector('.guide-notes').getBoundingClientRect().right; return [...document.querySelectorAll('.oe-page :is(h2, li, p)')].filter(el => { const range = document.createRange(); range.selectNodeContents(el); return [...range.getClientRects()].some(rect => rect.right > card); }).map(el => el.textContent.slice(0, 40)); });
+    if (device === 'desktop') expect(await page.evaluate(() => [...document.querySelectorAll('.topic-row')].every(row => row.offsetHeight >= 40 && row.offsetWidth > 180)), `${name}: topic rows are full-size targets`);
     expect(!past.length, `${name}: every line stays inside the card ${past.slice(0, 3).join(' | ')}`);
     expect(!fit.length, `${name}: no text is cut off ${fit.join(' | ')}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: no sideways scroll`);
