@@ -1,51 +1,34 @@
 import { useEffect, useId, useRef } from 'react';
+import { markLine, markOutline } from '../lib/cordiaMark.mjs';
 
-// Voice mode's one picture: Cordia's infinity line, drawn as a ribbon. Its thickness is the state:
+// Voice mode's one picture: the infinity shape of the Cordia mark, open ends and all, drawn as a ribbon from the logo's own
+// path (lib/cordiaMark.mjs). At rest it is exactly the mark. Its thickness, never its line, is the state:
 //   hear: follows the student's voice (--voice-level on the view, set each frame by lib/useVoiceMode.js);
 //   speak: a talking rhythm while the Tutor's voice plays (the browser's own voice has no level to follow);
-//   think: one swell travels the line; off: a thin, quiet line that holds still.
+//   think: one swell travels from one open end to the other; off: the mark, quiet, holding still.
 // Every change eases from what is on screen now, so a state can turn around at any moment. Reduced motion: each state is one
 // still drawing. Decoration only: the words and the state line say everything this shows.
 // levelRef: the element that carries --voice-level.
 
-const W = 340;
-const H = 136;
-const POINTS = 140;
-const HALF_WIDTH = W * 0.44;
-const HEIGHT = H * 1.02;
-const THIN = H * 0.026;
-const SWELL = H * 0.085;
 const STILL = { hear: { talk: 0.35, travel: 0 }, speak: { talk: 0.6, travel: 0 }, think: { talk: 0, travel: 1 }, off: { talk: 0, travel: 0 } };
-
 const FULL = Math.PI * 2;
-const at = angle => {
-  const spread = 1 + Math.sin(angle) ** 2;
-  return [W / 2 + (HALF_WIDTH * Math.cos(angle)) / spread, H / 2 + (HEIGHT * Math.sin(angle) * Math.cos(angle)) / spread];
-};
-// The line itself never moves, only its thickness: each point and the direction across the line are worked out once.
-const LINE = Array.from({ length: POINTS + 1 }, (_, index) => {
-  const angle = (index / POINTS) * FULL;
-  const [x, y] = at(angle);
-  const [nextX, nextY] = at(angle + 0.001);
-  const length = Math.hypot(nextX - x, nextY - y) || 1;
-  return { angle, x, y, acrossX: -(nextY - y) / length, acrossY: (nextX - x) / length };
-});
-const pathOf = points => `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}`;
-const LIGHT = pathOf(LINE.map(({ x, y }) => [x - H * 0.008, y - H * 0.016]));
+const THINK_SECONDS = 2.6; // one swell, end to end
+const BOX = '-40 146 2020 1184'; // the mark in the logo's own units, with room for a swell
 
-// The ribbon's outline for one moment: `talk` is how loud (0 to 1), `travel` how much of the thinking swell shows.
-function outline(seconds, talk, travel) {
-  const left = [];
-  const right = [];
-  for (const { angle, x, y, acrossX, acrossY } of LINE) {
-    const wave = 0.35 + 0.65 * Math.abs(Math.sin(angle * 5 + seconds * 2.2) * Math.sin(angle * 2 - seconds * 1.3));
-    const from = Math.abs(((((angle - seconds * 2.4) % FULL) + FULL) % FULL) - Math.PI); // from the swell's middle
-    const width = THIN + SWELL * (talk * wave + travel * Math.exp(-from * from * 3));
-    left.push([x + acrossX * width, y + acrossY * width]);
-    right.push([x - acrossX * width, y - acrossY * width]);
-  }
-  return `${pathOf(left)}L${pathOf(right.reverse()).slice(1)}Z`;
-}
+// How thick the ribbon is at one place and moment, 1 = as in the logo: `talk` is how loud (0 to 1), `travel` how much of the
+// thinking swell shows. The open ends move least, so the gap between them always stays open.
+const widthFor = (seconds, talk, travel) => {
+  const swell = ((seconds / THINK_SECONDS) % 1) * 1.6 - 0.3; // starts and ends past the ends, so it never jumps
+  return place => {
+    const angle = place * FULL;
+    const wave = (0.5 + 0.5 * Math.sin(angle * 4 + seconds * 3.2)) * (0.6 + 0.4 * Math.sin(angle * 2 - seconds * 1.9));
+    const from = (place - swell) / 0.11;
+    const inner = Math.min(1, Math.min(place, 1 - place) / 0.14);
+    return 1 + (0.3 + 0.7 * inner) * (talk * (wave * 0.95 - 0.36) + travel * (0.8 * Math.exp(-from * from) - 0.32));
+  };
+};
+const outline = (seconds, talk, travel) => markOutline(widthFor(seconds, talk, travel));
+const LIGHT = markLine(-0.3);
 
 export default function VoiceRibbon({ mode, levelRef }) {
   const pathRef = useRef(null);
@@ -75,7 +58,7 @@ export default function VoiceRibbon({ mode, levelRef }) {
   }, [mode, levelRef]);
 
   return (
-    <svg className={`voice-ribbon is-${mode}`} viewBox={`0 0 ${W} ${H}`} aria-hidden="true" focusable="false">
+    <svg className={`voice-ribbon is-${mode}`} viewBox={BOX} aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id={id} x1="0" x2="1" y1="0" y2="1">
           <stop offset="0" stopColor="var(--ribbon-edge)" />
@@ -86,9 +69,9 @@ export default function VoiceRibbon({ mode, levelRef }) {
       <path ref={pathRef} d={outline(1.1, 0, 0)} fill={`url(#${id})`} />
       <path className="voice-ribbon-light" d={LIGHT} />
       <style jsx>{`
-        .voice-ribbon { display: block; width: ${W}px; max-width: 76%; height: auto; overflow: visible; pointer-events: none; will-change: opacity; transition: opacity var(--dur-enter) var(--ease); }
-        .voice-ribbon.is-off { opacity: .42; }
-        .voice-ribbon-light { fill: none; stroke: var(--ribbon-light); stroke-width: 2; stroke-linecap: round; filter: blur(1.2px); }
+        .voice-ribbon { display: block; width: 300px; max-width: 76%; height: auto; overflow: visible; pointer-events: none; will-change: opacity; transition: opacity var(--dur-enter) var(--ease); }
+        .voice-ribbon.is-off { opacity: .56; }
+        .voice-ribbon-light { fill: none; stroke: var(--ribbon-light); stroke-width: 14; stroke-linecap: round; filter: blur(7px); }
         /* A short window: the ribbon gives way to the words. */
         @media (max-height: 720px) { .voice-ribbon { width: 190px; } }
         @media (max-height: 560px) { .voice-ribbon { width: 120px; } }
