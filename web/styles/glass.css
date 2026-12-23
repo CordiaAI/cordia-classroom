@@ -75,7 +75,7 @@
 .c-side { background: var(--glass-sheen), var(--surface-sidebar) !important; }
 /* Menus and popovers float over text, so their fill stays solid; they keep their own frost and rim. */
 :is(.c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel) {
-  background: var(--lg-menu) !important;
+  background: var(--glass-sheen), var(--menu-frost) !important;
   box-shadow: var(--glass-shadow-edge), var(--lg-depth-float) !important;
 }
 /* Dialogs with a form (Send feedback, Upgrade) float over the page's text too, and people read and type in them: at
@@ -89,14 +89,7 @@
 /* The Tutor composer's + menu (components/Composer.js) is the composer's own glass, like the Practice tools tray: the
    sheen and grain over the strong glass fill with the glass frost, following the Glass slider, never the solid menu
    fill (that read as a flat white card, Jude 2026-12-18 "incorrect style"). A look and Solid set those tokens solid. */
-.c-menu.composer-tools {
-  isolation: isolate;
-  border-color: var(--glass-rim-border) !important;
-  background: var(--glass-sheen), var(--lg-grain), var(--glass-fill-strong) !important;
-  -webkit-backdrop-filter: var(--glass-blur) !important;
-  backdrop-filter: var(--glass-blur) !important;
-  box-shadow: var(--glass-shadow) !important;
-}
+.c-menu.composer-tools { isolation: isolate; } /* only its motion and size are its own (system.css); the surface is the shared menu glass */
 /* Make it yours is the same kind of dialog: the same dense frost on Cordia's glass, in place of the solid menu fill
    that read as a plain white panel. Solid, a look and reduced transparency keep the solid fill (--lg-menu); under
    reduced transparency that holds at every glass level, Frosted included, since people type and read in it. */
@@ -722,7 +715,10 @@ textarea:not(.c-input) {
 :is(.reader-thumb, .tutor-select-option, .sq-cell, .document-thumbnails > button, .feedback-review-list button, .create-upload-button) { --current-inset: -1px; }
 .miy-tile { --current-mark-at: center bottom 3px; }
 /* Chips keep their own selected-glass fill (above); the layer adds the bar and the lift. */
-.c-chip { --current-fill: linear-gradient(transparent, transparent); --current-sheen: linear-gradient(transparent, transparent); --current-mark-at: left 7px center; --current-mark-size: 3px 14px; }
+/* Chips and the Learn way tiles carry their label to the edge, so the leading bar would sit against the text:
+   they show selection by the selected glass, the lift and the ink alone. */
+.c-chip { --current-fill: linear-gradient(transparent, transparent); --current-sheen: linear-gradient(transparent, transparent); --current-mark-size: 0 0; }
+.learn-way { --current-mark-size: 0 0; }
 .miy-sheet.is-keyed .miy-tile::after { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,

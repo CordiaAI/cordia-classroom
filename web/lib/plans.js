@@ -82,6 +82,7 @@ export const FEATURE_COPY = {
   lecture_minute: { label: 'recording minutes', title: "You've used this month's recording minutes", pro: 'Record more of your lectures every month' },
   visual: { label: 'visuals', title: "You've used this month's visuals", pro: 'Make up to 200 visuals a month with Academic Weapon' },
   voice_characters: { label: 'Tutor voice characters', title: "You've used this month's Tutor voice", pro: 'Talk with the Tutor in a natural voice' },
+  ai_budget: { label: 'AI', title: "You've hit this month's AI limit", pro: 'Higher plans come with a higher AI limit' },
   light: { label: 'AI reading actions', title: "You've reached this month's AI reading limit", pro: 'Read up to 500 photos, scans and diagrams a month' },
 };
 

@@ -39,7 +39,7 @@
   /* Text size (<html data-size>, end of this file): --text-scale is 1 unless the student chose
      another size, and the type scale follows it. */
   --text-scale: 1;
-  --fs-13: calc(13px * var(--text-scale)); --fs-15: calc(15px * var(--text-scale)); --fs-17: calc(17px * var(--text-scale));
+  --fs-12: calc(12px * var(--text-scale)); --fs-13: calc(13px * var(--text-scale)); --fs-15: calc(15px * var(--text-scale)); --fs-17: calc(17px * var(--text-scale));
   --fs-20: calc(20px * var(--text-scale)); --fs-28: calc(28px * var(--text-scale)); --fs-40: calc(40px * var(--text-scale));
   --lh-title: 1.15; --lh-body: 1.5;
   --track-title: -0.015em;
@@ -386,7 +386,7 @@
   --lg-filter: var(--glass-blur);
   --lg-fill: var(--glass-fill);
   --lg-fill-strong: var(--glass-fill-strong);
-  --lg-fill-menu: rgb(250, 251, 249); /* menus sit over text: solid so it never reads through */
+  --lg-fill-menu: rgb(250, 251, 249); /* the solid menu fill (reduced transparency, Solid): never reads through */
   --lg-fill-field: rgba(250, 251, 249, 0.62);
   --lg-sheen: var(--glass-sheen);
   --lg-sheen-olive: var(--olive-glass-sheen);
@@ -471,6 +471,11 @@
   --lg-card: var(--lg-sheen), var(--lg-grain), var(--lg-fill);
   --lg-panel: var(--lg-sheen), var(--lg-grain), var(--lg-fill-strong);
   --lg-menu: var(--lg-sheen), linear-gradient(var(--lg-fill-menu), var(--lg-fill-menu));
+  /* The one floating-list fill (menus, popovers, dropdowns, suggestions) is the sidebar's glass: the pane fill (--glass-fill) over the
+     pane frost (--glass-blur, drawn in glass-menus.css), so a menu takes the colour of what is behind it. No colour of its own. */
+  --menu-frost: linear-gradient(var(--glass-fill), var(--glass-fill));
+  /* The highlight menu floats over the text being read, so it takes the next denser pane glass level (--glass-fill-strong). */
+  --menu-frost-dense: linear-gradient(var(--glass-fill-strong), var(--glass-fill-strong));
   --lg-edge: var(--lg-border);
   --lg-highlight: var(--glass-shadow-edge);
   /* The sliding pill in every tab bar and segmented switch (components/SegmentedControl.js): the
@@ -1011,8 +1016,8 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   --backdrop-sky-opacity: 0.22;
   --backdrop-field:
     radial-gradient(55% 48% at 16% 20%, #2E2A3D 0%, #2E2A3D 35%, transparent 75%),
-    radial-gradient(44% 40% at 84% 28%, #211F2B 0%, #211F2B 40%, transparent 78%),
-    radial-gradient(58% 50% at 66% 84%, #33293A 0%, #33293A 35%, transparent 75%),
+    radial-gradient(44% 40% at 72% 28%, #211F2B 0%, #211F2B 40%, transparent 78%),
+    radial-gradient(58% 50% at 66% 72%, #33293A 0%, #33293A 35%, transparent 75%),
     radial-gradient(40% 34% at 10% 88%, #211F2B 0%, transparent 72%),
     #1B1A24;
 }
@@ -1025,8 +1030,8 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   --backdrop-sky-opacity: 0.20;
   --backdrop-field:
     radial-gradient(55% 48% at 16% 20%, #25362B 0%, #25362B 35%, transparent 75%),
-    radial-gradient(44% 40% at 84% 28%, #1C2420 0%, #1C2420 40%, transparent 78%),
-    radial-gradient(58% 50% at 66% 84%, #2A3A2B 0%, #2A3A2B 35%, transparent 75%),
+    radial-gradient(44% 40% at 72% 28%, #1C2420 0%, #1C2420 40%, transparent 78%),
+    radial-gradient(58% 50% at 66% 72%, #2A3A2B 0%, #2A3A2B 35%, transparent 75%),
     radial-gradient(40% 34% at 10% 88%, #1C2420 0%, transparent 72%),
     #1A201C;
 }

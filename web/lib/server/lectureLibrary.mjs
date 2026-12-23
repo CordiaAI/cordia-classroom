@@ -147,6 +147,22 @@ export function supported(quote, text) {
   return ` ${words(text).join(' ')} `.includes(` ${quoteWords.slice(0, 8).join(' ')} `);
 }
 
+// The start of the transcript segment a quote was said in: its first words, in order, inside one
+// segment or across two neighbours. null when none matches, so no timestamp shows rather than a wrong one.
+export function locate(quote, segments) {
+  const head = words(quote).slice(0, 6);
+  if (head.length < 3 || !segments?.length) return null;
+  const needle = ` ${head.join(' ')} `;
+  const spoken = segments.map(item => words(cleanSpeech(item?.text)).join(' '));
+  for (let index = 0; index < segments.length; index += 1) {
+    if (` ${spoken[index]} `.includes(needle)) return Math.max(0, Math.round(Number(segments[index].start_ms) || 0));
+  }
+  for (let index = 0; index + 1 < segments.length; index += 1) {
+    if (` ${spoken[index]} ${spoken[index + 1]} `.includes(needle)) return Math.max(0, Math.round(Number(segments[index].start_ms) || 0));
+  }
+  return null;
+}
+
 const clip = (value, max) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 function snap(at, starts) {
@@ -156,12 +172,14 @@ function snap(at, starts) {
 }
 
 // Keep only well-formed, supported items; cap every list.
-export function cleanAnalysis(raw, { text, starts = [], classes = [] }) {
+export function cleanAnalysis(raw, { text, starts = [], segments = [], classes = [] }) {
   const at = value => snap(value, starts);
+  // A quote's time is where it was said, not where the model guessed.
+  const said = item => (segments.length ? locate(item.quote, segments) : at(item.at_ms));
   const watch = (raw.watch_for || []).filter(item => clip(item?.point, 300) && supported(item?.quote, text)).slice(0, 30)
-    .map(item => ({ point: clip(item.point, 300), why: ['exam', 'mistake', 'emphasis', 'requirement'].includes(item.why) ? item.why : 'emphasis', quote: clip(item.quote, 300), at_ms: at(item.at_ms) }));
+    .map(item => ({ point: clip(item.point, 300), why: ['exam', 'mistake', 'emphasis', 'requirement'].includes(item.why) ? item.why : 'emphasis', quote: clip(item.quote, 300), at_ms: said(item) }));
   const todos = (raw.todos || []).filter(item => clip(item?.title, 200) && supported(item?.quote, text)).slice(0, 20)
-    .map(item => ({ title: clip(item.title, 200), kind: ['assignment', 'reading', 'exam', 'other'].includes(item.kind) ? item.kind : 'assignment', said: clip(item.said, 80), due_date: ISO_DATE.test(item.due_date || '') ? item.due_date : '', quote: clip(item.quote, 300), at_ms: at(item.at_ms) }));
+    .map(item => ({ title: clip(item.title, 200), kind: ['assignment', 'reading', 'exam', 'other'].includes(item.kind) ? item.kind : 'assignment', said: clip(item.said, 80), due_date: ISO_DATE.test(item.due_date || '') ? item.due_date : '', quote: clip(item.quote, 300), at_ms: said(item) }));
   const outline = (raw.outline || []).filter(item => clip(item?.heading, 120)).slice(0, 20)
     .map(item => ({ heading: clip(item.heading, 120), at_ms: at(item.at_ms), points: (item.points || []).map(point => clip(point, 300)).filter(Boolean).slice(0, 10) }));
   const terms = (raw.terms || []).filter(item => clip(item?.term, 120) && clip(item?.definition, 400)).slice(0, 40)
@@ -256,7 +274,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
 
   // Check and charge one AI reading action before any model call. { ok: true, release } or the response to return.
   async function gate(authorization, route, { charge = true, windows = SAVE_RATE } = {}) {
-    const taken = await meter.guard(await status(authorization), { route, feature: charge ? 'light' : '', windows });
+    const taken = await meter.guard(await status(authorization), { route, feature: charge ? 'light' : '', estimate: charge ? 'lecture_save' : '', windows });
     return taken.ok ? taken : { ok: false, status: taken.status, headers: taken.headers, body: taken.body };
   }
   const refusal = ({ status, headers, body }) => ({ status, ...(headers ? { headers } : {}), body });
@@ -383,13 +401,13 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     const folders = await fetchImpl(`${apiBase}/folders`, { headers: { Authorization: authorization } }).then(response => (response.ok ? response.json() : null)).catch(() => null);
     const classes = (folders?.folders || []).map(item => ({ id: item.id, name: item.name }));
     const already = lecture.analysis?.analyzed;
-    const [raw, outlineMd] = await Promise.all([
+    const [raw, outlineMd] = await taken.run(() => Promise.all([
       already ? null : analyze(text, { lectureDate: lecture.lecture_date, classes }),
       writeOutline(lecture.transcript, { lectureDate: lecture.lecture_date }),
-    ]);
+    ]));
     if (!raw && !outlineMd) await taken.release(); // nothing was written: the use is given back
     if (!already && !raw && !outlineMd) return keepNote(lecture.analysis || {}, 'failed');
-    const analysis = raw ? cleanAnalysis(raw, { text, starts: segments.map(item => item.start_ms), classes }) : { ...(lecture.analysis || {}), todos: [] };
+    const analysis = raw ? cleanAnalysis(raw, { text, starts: segments.map(item => item.start_ms), segments, classes }) : { ...(lecture.analysis || {}), todos: [] };
     const { todos, title: _t, class_id: _c, ...stored } = analysis;
     const next = { ...stored, analyzed: Boolean(already || raw), outline_md: outlineMd || lecture.analysis?.outline_md || '', note_id: lecture.analysis?.note_id || '', my_notes: lecture.analysis?.my_notes || '', ...(lecture.analysis?.recording_id ? { recording_id: lecture.analysis.recording_id } : {}) }; // the recording id stays with the lecture (one recording, one lecture)
     await insertTodos(userId, id, todos);
@@ -420,9 +438,9 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     if (!taken.ok && !keepOnRefusal) return refusal(taken);
     const skipped = taken.ok ? '' : taken.status === 402 || taken.status === 429 ? 'limit_reached' : 'unavailable';
     const text = lectureText(transcript, segments);
-    const [raw, outlineMd] = skipped ? [null, ''] : await Promise.all([analyze(text, { lectureDate, classes }), writeOutline(transcript, { lectureDate })]);
+    const [raw, outlineMd] = skipped ? [null, ''] : await taken.run(() => Promise.all([analyze(text, { lectureDate, classes }), writeOutline(transcript, { lectureDate })]));
     if (!skipped && !raw && !outlineMd) await taken.release(); // nothing was written: the use is given back, the transcript is still saved
-    const analysis = raw ? cleanAnalysis(raw, { text, starts: segments.map(item => item.start_ms), classes }) : { summary: [], watch_for: [], todos: [], outline: [], terms: [], questions: [] };
+    const analysis = raw ? cleanAnalysis(raw, { text, starts: segments.map(item => item.start_ms), segments, classes }) : { summary: [], watch_for: [], todos: [], outline: [], terms: [], questions: [] };
     const folderId = UUID.test(body.folder_id || '') ? body.folder_id : analysis.class_id || null;
     const title = analysis.title || sensibleTitle(body.title, transcript) || `Lecture ${new Date(`${lectureDate}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`;
     const source = ['recording', 'upload', 'notes'].includes(body.source) ? body.source : 'recording';

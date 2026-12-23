@@ -32,7 +32,7 @@ test('the route screens a non-empty request before generating, and refuses with 
   const route = readFileSync(new URL('../pages/api/visual.js', import.meta.url), 'utf8');
   const screen = route.indexOf('screenRequest(authorization');
   assert.ok(screen > 0);
-  assert.ok(screen < route.indexOf('streamed(req, res, service, ask)'));
+  assert.ok(screen < route.indexOf('streamed(res, service, ask)'));
   assert.ok(screen < route.indexOf('service.generate(ask)'));
   assert.match(route, /status\(503\)/);
   assert.match(route, /status: 'crisis'/);

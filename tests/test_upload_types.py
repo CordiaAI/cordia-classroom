@@ -111,7 +111,7 @@ class ConvertedImageTests(unittest.TestCase):
             result = materials.readable_text("user-1", "IMG_0042.HEIC", sample("notes-photo.heic"))
         self.assertEqual(result, {"text": "Mitosis: one cell becomes two"})
         self.assertTrue(seen["url"].startswith("data:image/jpeg;base64,"))
-        require.assert_called_once_with("user-1", "light")
+        require.assert_called_once_with("user-1", "light", images=1)
         record.assert_called_once_with("user-1", "light")
 
 

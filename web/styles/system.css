@@ -332,7 +332,6 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
   box-shadow: inset 0 1px 0 var(--glass-edge), var(--shadow);
   animation: c-rise 220ms var(--ease);
 }
-[data-theme='light'] .c-sheet, :root:not([data-theme='dark']) .c-sheet { background: var(--surface-card); }
 .c-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 @media (max-width: 767px) {
   .c-scrim { place-items: end stretch; padding: 0; }
@@ -491,7 +490,7 @@ body:has(.about) .c-fab { display: none; }
 .cordia-tutor-context .tutor-select { flex: 1; min-width: 0; }
 .tutor-select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius:var(--r-pill); background: var(--card); color: var(--ink); font:600 0.8125rem/1 var(--font-sans); cursor: pointer; }
 .tutor-select-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tutor-select-options { border-radius:var(--r-input); background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.tutor-select-options { border-radius:var(--r-input); }
 .tutor-select-option { font:500 0.9375rem/1.5 var(--font-sans); color: var(--ink); }
 .tutor-select-option small { font-size: 0.8125rem; color: var(--muted); }
 /* Past chats sits where Options used to; the Tutor's options live in Settings › Tutor. */
@@ -642,7 +641,7 @@ body:has(.about) .c-fab { display: none; }
 
 /* Menus and popovers: dense enough that page text never shows through. */
 .c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel {
-  background: var(--lg-menu) !important;
+  background: var(--glass-sheen), var(--menu-frost) !important;
   border-color: var(--lg-edge) !important;
   -webkit-backdrop-filter: var(--lg-filter);
   backdrop-filter: var(--lg-filter);
@@ -650,7 +649,7 @@ body:has(.about) .c-fab { display: none; }
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .c-card, .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-menu, .tutor-select-options, .sn-notes-dropdown { background: var(--card) !important; }
+  .c-card, .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer { background: var(--card) !important; }
 }
 
 /* Calendar in dark mode: the today header is olive with white text (it was white on white),
@@ -739,11 +738,14 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
    and the Tutor's message box show no ring at all: the caret shows focus (feedback V4). The tool pane's heading takes focus only so a screen
    reader starts there when the pane opens; it is not a control, so it has no ring. A dialog's title (data-dialog-start) and the dialog
    itself take focus when it opens so they are read first; neither is a control, so neither draws a ring. */
-:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, [data-dialog-start], [role='dialog']) {
+:focus-visible:not(.cordia-tutor-input textarea, .search-input, .composer-box, [data-dialog-start], [role='dialog'], h1[tabindex='-1'], h2[tabindex='-1'], h3[tabindex='-1'], h4[tabindex='-1'], h5[tabindex='-1'], h6[tabindex='-1'], main[tabindex='-1']) {
   outline: 2px solid var(--focus-ring) !important;
   outline-offset: 2px !important;
 }
 :is([data-dialog-start], [role='dialog']):focus-visible { outline: none; }
+/* A page title (or the main region) takes focus only when the Tutor's cursor or a route change lands on it, so a
+   screen reader starts there. It is not a control: no box on any focus, pointer or key. Controls keep the ring above. */
+:is(h1, h2, h3, h4, h5, h6, main)[tabindex='-1']:is(:focus, :focus-visible) { outline: none; }
 
 /* Keyboard focus: the same lift as hover; the ring is the rule above. A keyboard change shows on
    the next frame (DESIGN-SPEC 6.1), so the lift doesn't ease in; pointer hover keeps its 180ms. */
@@ -945,7 +947,7 @@ body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
     .c-side-section { flex: none; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .c-side-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; margin: 0; padding: 0 4px 0 12px; }
     /* The sidebar's headings are the one place in caps (DESIGN-SPEC 5). */
-    .c-side-heading { margin: 0; color: var(--muted); font: 700 0.8125rem/1 var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
+    .c-side-heading { margin: 0; color: var(--muted); font: 600 var(--fs-12)/1 var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
     .c-side-add {
       position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--r-pill);
       color: var(--muted); text-decoration: none; transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);

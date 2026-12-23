@@ -341,7 +341,7 @@ async function pixelLine(page, { x, y, dx = 0, dy = 1, length }) {
     });
   }
 
-  await check('Flashcards: open full screen carries on at the same card, with the same Know count and progress', async () => {
+  await check('Flashcards: open full screen carries on at the same card, with the same Got it count and progress', async () => {
     const { context, page, problems } = await session(browser);
     await openChat(page);
     await ask(page, 'cards please');
@@ -359,7 +359,7 @@ async function pixelLine(page, { x, y, dx = 0, dy = 1, length }) {
     await page.click('.tool-pane a[aria-label="Open full screen"]');
     await page.waitForURL(/\/flashcards\/study/, { timeout: 60000 });
     await page.waitForSelector('.fc .fc-front p', { timeout: 60000 });
-    expect(await page.getAttribute('.fc-count.is-know strong', 'aria-label') === 'Know: 3', 'Know count: ' + await page.getAttribute('.fc-count.is-know strong', 'aria-label'));
+    expect(await page.getAttribute('.fc-count.is-know strong', 'aria-label') === 'Got it: 3', 'Got it count: ' + await page.getAttribute('.fc-count.is-know strong', 'aria-label'));
     expect(await page.getAttribute('.fc [role=progressbar]', 'aria-valuenow') === '3', 'progress 3 of 8');
     expect((await page.textContent('.fc-front p')).trim() === front, 'the same card');
     expect((await page.textContent('.fc-progress .c-meta')).replace(/\s/g, '') === '4/8', 'card 4 of 8');

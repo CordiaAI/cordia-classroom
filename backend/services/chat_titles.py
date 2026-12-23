@@ -1194,8 +1194,8 @@ def release(chat_id: str) -> None:
 def attempt(user_id: str, chat_id: str, load_row, messages, number: int) -> None:
     """The work, in a background thread, for a chat claim() reserved: read the row, check it still needs a title, make
     the one call, write conditionally. Never raises; always releases the chat."""
+    student = models.current_user_id.set(user_id)
     try:
-        models.current_user_id.set(user_id)
         row = load_row()
         if number == CRISIS or has_crisis(messages):
             _title_crisis(user_id, chat_id, row)
@@ -1225,6 +1225,7 @@ def attempt(user_id: str, chat_id: str, load_row, messages, number: int) -> None
     except Exception:
         logger.info("Chat title could not be saved", exc_info=True)
     finally:
+        models.current_user_id.reset(student)
         release(chat_id)
 
 

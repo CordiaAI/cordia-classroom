@@ -11,11 +11,15 @@
 import { createVisualService } from './napkinVisual.mjs';
 import { chatProvider } from './aiProvider.mjs';
 import { aiChat } from './aiChat.mjs';
+import { createAiMeter } from './aiMeter.mjs';
 
 import { DEFAULT_TITLE, MIN_CHARS, heuristicTitle, htmlToText, isDefaultTitle, needsCover } from '../noteMeta.mjs';
 import { supabaseUrlFrom } from '../supabaseUrl.mjs';
 
 export { DEFAULT_TITLE, MIN_CHARS, heuristicTitle, htmlToText, isDefaultTitle, needsCover };
+
+// Per-student tries in the shared store.
+export const LABEL_RATE = [{ max: 10, windowMs: 60_000 }, { max: 100, windowMs: 3_600_000 }];
 
 export const META_RULES = `You label a student's class notes. Use only what the notes say.
 Return JSON: {"title": "...", "outline": "..."}
@@ -28,6 +32,7 @@ export function createNoteMetaService({ env = process.env, fetch: fetchImpl = gl
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || '';
   const provider = chatProvider(env);
   const openaiKey = provider.key;
+  const meter = createAiMeter({ env, fetch: fetchImpl });
   const visuals = createVisualService({ env, fetch: fetchImpl, ...(sleep ? { sleep } : {}), ...(now ? { now } : {}) });
 
   const db = (path, init = {}) => fetchImpl(`${supabaseUrl}${path}`, {
@@ -67,9 +72,11 @@ export function createNoteMetaService({ env = process.env, fetch: fetchImpl = gl
   }
 
   // One small AI call for both the title and the cover outline. Null when AI isn't set up.
-  async function label(text) {
+  async function label(authorization, text) {
     if (!openaiKey) return null;
-    const out = await aiChat(provider, { system: META_RULES, user: text.slice(0, 12000), maxTokens: 400, json: true, timeoutMs: 15000, fetchImpl });
+    const taken = await meter.guard(await meter.account(authorization), { route: 'note_label', estimate: 'note_label', windows: LABEL_RATE });
+    if (!taken.ok) return null;
+    const out = await taken.run(() => aiChat(provider, { system: META_RULES, user: text.slice(0, 12000), maxTokens: 400, json: true, timeoutMs: 15000, fetchImpl }));
     if (!out) return null;
     try {
       const parsed = JSON.parse(out.text || '{}');
@@ -103,7 +110,7 @@ export function createNoteMetaService({ env = process.env, fetch: fetchImpl = gl
     const existing = await storedCover(noteId);
     const coverDue = wantCover && needsCover(existing, text.length);
     const titleDue = wantTitle && isDefaultTitle(note.title);
-    const labels = titleDue || (coverDue && text.length > 2000) ? await label(text) : null;
+    const labels = titleDue || (coverDue && text.length > 2000) ? await label(authorization, text) : null;
 
     if (titleDue) {
       const title = labels?.title || heuristicTitle(text);

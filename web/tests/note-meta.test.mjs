@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createNoteMetaService, heuristicTitle, htmlToText, isDefaultTitle, needsCover } from '../lib/server/noteMeta.mjs';
 import { sensibleTitle } from '../lib/noteMeta.mjs';
 import { resetRateState } from '../lib/server/napkinVisual.mjs';
+import { fakeBudget } from './helpers/budget-fake.mjs';
 
 const USER = '11111111-2222-4333-8444-555555555555';
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -12,10 +13,14 @@ const AUTH = `Bearer ${b64({ alg: 'HS256' })}.${b64({ sub: USER })}.sig`;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const LONG = '<p>The earth is round and spins on its axis once a day.</p><p>It orbits the sun once a year, which gives us seasons because the axis is tilted.</p>';
 
-function world({ note = { id: 'n1', title: 'Untitled Notes', content: LONG }, cover = null, env = {} } = {}) {
+function world({ note = { id: 'n1', title: 'Untitled Notes', content: LONG }, cover = null, env = {}, mode = 'full' } = {}) {
+  const budget = fakeBudget(mode);
   const state = { puts: [], napkin: 0, saved: [], chat: 0 };
   const fetch = async (url, init = {}) => {
     const method = init.method || 'GET';
+    const spent = budget.handle(url, init);
+    if (spent) return spent;
+    if (url.endsWith('/rpc/take_ai_rate')) return json(true);
     if (url === 'https://api.example.com/smart_notes/n1' && method === 'GET') return init.headers.Authorization === AUTH ? json({ note }) : json({ detail: 'no' }, 401);
     if (url.startsWith('https://api.example.com/smart_notes/') && method === 'GET') return json({ detail: 'Note not found' }, 404);
     if (url === 'https://api.example.com/smart_notes/n1' && method === 'PUT') { state.puts.push(JSON.parse(init.body)); return json({ updated: true }); }
@@ -36,7 +41,7 @@ function world({ note = { id: 'n1', title: 'Untitled Notes', content: LONG }, co
     env: { NEXT_PUBLIC_API_URL: 'https://api.example.com', NEXT_PUBLIC_SUPABASE_URL: 'https://db.example.co', SUPABASE_SERVICE_ROLE_KEY: 'svc', NAPKIN_API_KEY: 'nk', OPENAI_API_KEY: 'sk', ...env },
     fetch, sleep: async () => {}, now: () => 0,
   });
-  return { service, state };
+  return { service, state, budget: budget.state };
 }
 
 resetRateState();

@@ -67,10 +67,11 @@ export function createGuideNotesService({ env = process.env, fetch: fetchImpl = 
     if (content.length < 40) return { status: 200, body: { notes: '', reason: 'empty' } };
 
     // Every model call is rate limited per student; a forced rewrite also takes one AI reading action, given back if nothing is written.
-    const taken = await meter.guard(await meter.account(authorization), { route: 'guide_notes', feature: force ? 'light' : '', windows: NOTES_RATE });
+    const taken = await meter.guard(await meter.account(authorization), { route: 'guide_notes', feature: force ? 'light' : '', estimate: 'guide_notes', windows: NOTES_RATE });
+    if (taken.paused && !force) return { status: 200, body: { notes: guide.notes || '', reason: 'ai_paused' } }; // nobody asked for this one
     if (!taken.ok) return { status: taken.status, ...(taken.headers ? { headers: taken.headers } : {}), body: taken.body };
     let written = null;
-    const out = await aiChat(provider, { system: NOTES_RULES, user: `Title: ${guide.title}\n\n${content.slice(0, 60000)}`, maxTokens: 4500, json: true, timeoutMs: 40000, fetchImpl });
+    const out = await taken.run(() => aiChat(provider, { system: NOTES_RULES, user: `Title: ${guide.title}\n\n${content.slice(0, 60000)}`, maxTokens: 4500, json: true, timeoutMs: 40000, fetchImpl }));
     try { written = out ? JSON.parse(out.text || '{}') : null; } catch { written = null; }
     const notes = outlineText(written && Array.isArray(written.sections) ? { ...written, sections: written.sections.slice(0, 12) } : null);
     if (!notes) { await taken.release(); return { status: 200, body: { notes: guide.notes || '', reason: 'failed' } }; }

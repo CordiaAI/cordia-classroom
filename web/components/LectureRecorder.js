@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { agentAttrs } from '../lib/agentTargets.mjs';
 import { Mic, Pause, Play, RefreshCw, Square, Upload } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
+import { minutesLeftLabel } from '../lib/minutesLeft.mjs';
 import { apiFetch, authHeaders, authOnlyHeaders, getUserId, openUpgrade } from '../lib/api';
 import { ChunkedRecorder, keepAwake, levelMeter, micPermission, openMicrophone, pickMimeType, recordingSupported, roomVoice } from '../lib/lectureRecorder';
 import { ChunkUploader } from '../lib/lectureUploads';
@@ -20,6 +21,7 @@ const UPLOAD_PROBLEMS = {
   auth: 'Sign in again to transcribe. Your audio is saved on this device.',
   retrying: 'Connection trouble. Retrying; your audio is saved on this device.',
   limit: "You've used your recording minutes. Still recording and saving here; upgrade and press Stop to transcribe the rest.",
+  paused: "You've hit this month's AI limit. Still recording and saving here; it can be transcribed once the limit resets.",
 };
 const MIC_RETRY_MS = 2000;
 // Notes typed while recording stay on this device until the lecture is saved (a reload keeps them).
@@ -560,7 +562,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
         <Mic aria-hidden="true" />
         <span>{phase === 'asking' ? 'Allow the microphone' : 'Record'}</span>
       </button>
-      {typeof minutesLeft === 'number' && <p className="rec-note rec-center">{outOfMinutes ? 'No recording minutes left this month' : `${minutesLeft} min left`}</p>}
+      {typeof minutesLeft === 'number' && <p className="rec-note rec-center">{outOfMinutes ? 'No recording minutes left this month' : minutesLeftLabel(minutesLeft)}</p>}
       {usage && usage.ready === false && (speechRecognition()
         ? <p className="rec-note rec-center">Transcribed by your browser's speech recognition.</p>
         : <p className="rec-error">Transcription isn't set up on this site yet.</p>)}
@@ -580,7 +582,7 @@ function RecorderStyle() {
       .rec { display: grid; gap: 16px; }
       .rec-center { justify-self: center; text-align: center; }
       .rec-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-      .rec-note { margin: 0; color: var(--muted); font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); }
+      .rec-note { margin: 0; font-variant-numeric: tabular-nums; color: var(--muted); font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); }
       .rec-error { margin: 0; color: var(--error); font: 600 var(--fs-15)/var(--lh-body) var(--font-sans); text-align: center; }
       .rec-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--ink); font: 500 var(--fs-15)/1.5 var(--font-sans); cursor: pointer; }
       .rec-check input { width: 20px; height: 20px; accent-color: var(--olive); }

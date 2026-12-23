@@ -28,7 +28,7 @@ export default function PublicPage({ path = '/', faq = null, faqInPage = false, 
         <header className="public-nav">
           <Link href="/" className="public-brand" aria-label="Cordia Classroom home"><AcademicInfinityMark className="public-mark" title="Cordia Classroom" /><span><BrandName /></span></Link>
           <nav aria-label="Public">
-            <Link href="/mission">Features</Link>
+            <Link href="/mission#features">Features</Link>
             <Link href="/pricing">Pricing</Link>
             {signedIn
               ? <Link href="/dashboard" className="public-signin">Open Cordia</Link>

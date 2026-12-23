@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
 import CordiaLoader from './CordiaLoader';
 import UserChip from './UserChip';
-import { studiedBy } from '../lib/discover.mjs';
+import { previewLine, studiedBy } from '../lib/discover.mjs';
 
 // The pieces Discover's three tabs share: the page-wide states (loading, empty, failed) and a public
 // set's card. Pure layout; the data and the rules about who may be shown live in the backend.
@@ -70,7 +70,7 @@ export function SetCard({ guide, compact = false }) {
   return (
     <li className="c-card exg-card">
       <Link href={'/sets/' + guide.id} className="exg-title">{guide.title}</Link>
-      {!compact && guide.outline?.[0] && <p className="exg-outline">{guide.outline[0]}</p>}
+      {!compact && previewLine(guide.outline) && <p className="exg-outline">{previewLine(guide.outline)}</p>}
       <div className="exg-meta">
         {guide.author ? <UserChip person={guide.verified ? { ...guide.author, verified: true } : guide.author} /> : <span className="c-meta">Anonymous</span>}
       </div>
