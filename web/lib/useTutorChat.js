@@ -13,7 +13,7 @@ import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
-import { walkTo } from './agentCursor';
+import { stopCursor, walkTo } from './agentCursor';
 import { quizTarget } from './voiceQuiz.mjs';
 import { pageForPane } from './agentPaths.mjs';
 import { takeKeptTutorChat } from './tutorKept.mjs';
@@ -23,6 +23,7 @@ import { END, FULL_CHAT_MESSAGE, addTurn, anchorFor, continuesInNewChat, dropTur
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
 import { isCrisisReply } from './tutorFormat.mjs';
+import { NEVER_LEAVE, crisisMark, crisisShown, onCrisisShown, whileScreening } from './crisisStay.mjs';
 import { QUEUE_FULL, createSendQueue, nextRefused, screenWhileBusy, showsStandingReply, withRestored, withoutSent } from './tutorQueue.mjs';
 import { onStudentReset, storeGet, storeRemove, studentSet } from './browserStore.mjs';
 
@@ -470,6 +471,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // (H2b: on a phone they were added below the fold, where the student could not see them).
   const lastLength = useRef(0);
   const standingShown = showsStandingReply(waiting.queued, waiting.failed, Boolean(refused));
+  const unscreenedCount = [...waiting.queued, ...waiting.failed].filter(item => item.screenFailed).length;
+  useEffect(() => { if (standingShown) crisisShown(); }, [standingShown, refused, unscreenedCount]);
+  const readingCrisis = useRef(false); // a 988 reply was the last thing to come: later answers to earlier messages don't scroll it away
+  useEffect(() => onCrisisShown(() => { readingCrisis.current = true; queue.stayHere(); }), []);
   useEffect(() => {
     const container = endRef.current?.closest('.cordia-tutor-messages');
     if (!container) return;
@@ -477,7 +482,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // bubbles and its last words (on a phone, not the 988 line itself).
     const grew = messages.length !== lastLength.current;
     lastLength.current = messages.length;
-    const reply = grew && isCrisisReply(messages.at(-1)) ? [...container.querySelectorAll('[data-crisis="true"]')].at(-1) : null;
+    const shownReply = [...container.querySelectorAll('[data-crisis="true"]')].at(-1);
+    const reply = readingCrisis.current || (grew && isCrisisReply(messages.at(-1))) ? shownReply : null;
     if (reply) {
       const top = container.scrollTop + reply.getBoundingClientRect().top - container.getBoundingClientRect().top - 8;
       container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
@@ -592,6 +598,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   // The message in the box.
   function sendMessage() {
+    readingCrisis.current = false;
     return send(input.trim());
   }
 
@@ -600,6 +607,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // make: 'visual' (the explorer's Model this part): the server draws exactly this message, without asking the model.
   async function ask(text, { make = '' } = {}) {
     if (!canSubmit || !session?.id) { setLocalError("The Tutor isn't ready for that yet. Try again in a moment."); return { ok: false, status: 0, message: '' }; }
+    readingCrisis.current = false;
     const result = await send(String(text || '').trim(), { button: true, make });
     if (!result?.ok && result?.message) setLocalError(result.message);
     return result;
@@ -619,7 +627,11 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   async function sendWhileTutorBusy(question) {
     const tooLong = messageProblem(question);
     if (tooLong) { setLocalError(tooLong); return { ok: false, status: 0, message: tooLong }; }
-    const outcome = await queue.submit(question, { chatFull: remaining <= 0 && !carryOn });
+    // An earlier answer that would open a page waits for this verdict, and opens nothing once a 988 reply shows (crisisStay.mjs).
+    const outcome = await whileScreening(queue.submit(question, { chatFull: remaining <= 0 && !carryOn }).then(result => {
+      if (result.crisis || result.screenFailed) crisisShown();
+      return result;
+    }));
     if (outcome.accountChanged) return { ok: false, status: 0, message: '' }; // another account now: nothing of the first one is shown or kept
     if (outcome.duplicate) return { ok: false, status: 0, message: '' }; // the same text is already being sent
     // The standing 988 reply goes when a screen succeeds; a failed screen with the message turned away keeps it (H2b M-2).
@@ -684,6 +696,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   async function send(question, { voice = false, fromQueue = null, button = false, make = '' } = {}) {
     if (!question || !canSubmit || !session?.id) return { ok: false, status: 0, message: '' };
+    const since = fromQueue?.stay ? NEVER_LEAVE : crisisMark(); // a 988 reply shown from here on keeps the student on it
+    if (voice) stopCursor('superseded'); // speaking again ends a walk, as a key or a tap does, before the words are screened
     // A Model this part press is never queued: the queue keeps only text, and sent later as text the model would answer it.
     if (busy && !fromQueue && make) return { ok: false, status: 0, message: 'The Tutor is still answering. Press Model this part again when it’s done.' };
     if (busy && !fromQueue) return voice ? { ok: false, status: 0, message: '' } : sendWhileTutorBusy(question);
@@ -818,6 +832,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // L1b (Jude): an answered send (a crisis reply included) clears its pasted chips, so the next message is not sent with
     // them and a crisis paste never makes every later message get the 988 reply. A failed send keeps them to send again.
     if (sentPastes.length && sendAnswered(data)) setAttachments(current => withoutSentPastes(current, sentPastes));
+    if (data?.crisis === true || isCrisisReply(data?.session?.messages?.at(-1))) crisisShown();
     if (isUnsavedCrisisReply(data)) {
       // The supportive reply came back unsaved: it is a normal Tutor message in this chat, not an error. The
       // student's own message stays, nothing goes back to the box, and voice mode speaks it.
@@ -845,8 +860,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // Voice mode never leaves for a quiz: the spoken quiz starts there instead (lib/voiceQuiz.mjs, useVoiceMode.js).
     const spokenQuiz = voice ? quizTarget(data) : null;
     if (spokenQuiz) { /* stays in voice mode */ }
-    else if (pane) walkTo({ reply: data, pane, open: () => router.push(pageForPane(pane)) });
-    else if (data?.action === 'navigate' && data.link?.href) walkTo({ reply: data, open: () => router.push(data.link.href) });
+    else if (pane) walkTo({ reply: data, pane, since, open: () => router.push(pageForPane(pane)) });
+    else if (data?.action === 'navigate' && data.link?.href) walkTo({ reply: data, since, open: () => router.push(data.link.href) });
     // A renamed guide that is open refreshes like an edited outline does.
     const renamedId = data?.action === 'renamed_guide' && data.link?.href?.match(/^\/guide\/([^/?]+)/)?.[1];
     if (renamedId) window.dispatchEvent(new CustomEvent('cordia:outline-updated', { detail: { guideId: renamedId } }));
@@ -892,6 +907,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   function keepCrisisTurn(keys, at, question, answer, { show = true, list = [], anchor = null } = {}) {
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     const turn = { at, question, answer, ...(anchor || anchorFor(list, at)) };
+    if (!anchor) crisisShown(); // (with its own anchor it is a reply shown before, carried into the next chat)
     const user = getUserId();
     [...new Set([].concat(keys).filter(Boolean))].forEach(key => addTurn(storage, user, key, loadTurns(storage, user, key), turn));
     // Shown now; a chat just started for this message loads its own when it becomes the open one.
