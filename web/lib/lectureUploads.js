@@ -22,7 +22,7 @@ async function withStore(mode, run) {
     const tx = db.transaction(STORE, mode);
     const result = run(tx.objectStore(STORE));
     tx.oncomplete = () => { db.close(); resolve(result?.result ?? result); };
-    tx.onerror = () => { db.close(); reject(tx.error); };
+    tx.onabort = tx.onerror = () => { db.close(); reject(tx.error); }; // a full disk only aborts
   });
 }
 
@@ -30,10 +30,98 @@ const save = item => withStore('readwrite', store => store.put(item)).catch(() =
 const remove = key => withStore('readwrite', store => store.delete(key)).catch(() => {});
 const readAll = () => withStore('readonly', store => store.getAll()).catch(() => []);
 
+// The words so far, the typed notes and the class of a recording, kept beside its chunks (one record, rewritten as the words
+// arrive), so a crash, a reload or an expired sign-in loses none of it. Same rules as the chunks: it carries its owner
+// account, only that account is offered it, and it goes once the lecture is saved or the recording is deleted.
+const textKey = recordingId => `text:${recordingId}`;
+const isTextRecord = item => item?.kind === 'text';
+const done = new Set(); // recordings saved or deleted: a late write must not bring their words back
+let textWrites = Promise.resolve(); // one at a time, in order
+function writeText(run) {
+  const result = textWrites.then(run).then(() => true, () => false);
+  textWrites = result;
+  return result;
+}
+
+// Resolves whether the words are on this device now. Words already kept are added to, never dropped: a sign-out's upload
+// and the recorder can each have parts the other doesn't.
+//   more: a lecture was already made from the parts that were ready; this one has the rest too (lib/lectureResume.js).
+export function keepText({ recordingId, owner, segments = [], notes = '', folderId = '', source = 'recording', durationMs = 0, startedAt = 0, more = false }) {
+  if (!recordingId || !owner) return Promise.resolve(false);
+  const item = { key: textKey(recordingId), kind: 'text', recordingId, owner, savedAt: Date.now(), segments, notes, folderId, source, durationMs, startedAt };
+  return writeText(() => { if (done.has(recordingId)) throw new Error('finished'); return withStore('readwrite', store => {
+    const read = store.get(item.key);
+    read.onsuccess = () => {
+      const before = read.result?.owner === owner ? read.result : null;
+      const heard = new Set(segments.map(segment => segment.seq));
+      const all = [...(before?.segments || []).filter(segment => !heard.has(segment.seq)), ...segments];
+      if (!all.length && !notes.trim()) { store.delete(item.key); return; } // nothing said, and the notes erased
+      store.put({
+        ...item,
+        segments: all,
+        durationMs: Math.max(durationMs, before?.durationMs || 0),
+        more: more || Boolean(before?.more),
+      });
+    };
+  }); });
+}
+
+// What is kept of a recording now, only if it is `owner`'s.
+export async function keptText(recordingId, owner) {
+  await textWrites;
+  const item = ((await readAll()) || []).find(found => found?.key === textKey(recordingId));
+  return owner && item?.owner === owner ? item : null;
+}
+
+// Said when a recording is saved or deleted here, so the list under Record keeps up (components/SavedRecordings.js).
+export const RECORDINGS_EVENT = 'cordia:recordings-changed';
+const announce = () => window.dispatchEvent(new CustomEvent(RECORDINGS_EVENT));
+
+// Saved with all of its words: they go, and any audio still here (it stays when its words could not be kept).
+export function forgetRecording(recordingId) {
+  if (!recordingId) return Promise.resolve(false);
+  done.add(recordingId);
+  return writeText(async () => {
+    const keys = ((await readAll()) || []).filter(item => item && !isClaimRecord(item) && item.recordingId === recordingId).map(item => item.key);
+    await withStore('readwrite', store => { keys.forEach(key => store.delete(key)); });
+  }).then(gone => { announce(); return gone; });
+}
+
+// The student deleted this recording: its words and every chunk still here, only if it is `owner`'s.
+export async function deleteRecording(recordingId, owner) {
+  if (!recordingId || !owner) return false;
+  const release = await claimRecording(recordingId);
+  if (!release) return false; // another tab is uploading it
+  try {
+    done.add(recordingId);
+    await textWrites;
+    const mine = ((await readAll()) || []).filter(item => item && !isClaimRecord(item) && item.owner === owner && item.recordingId === recordingId);
+    await withStore('readwrite', store => { mine.forEach(item => store.delete(item.key)); });
+  } catch { done.delete(recordingId); return false; } finally { release(); } // still here: its words are kept again
+  announce();
+  return true;
+}
+
+// A recording with no uploader (the browser's own speech recognition): held like one, so no tab offers it meanwhile.
+// saving: held while it is being made into a lecture, so nothing else on this page (a sign-out's upload) saves it too.
+export function holdRecording(recordingId, { saving = false } = {}) {
+  if (!recordingId) return () => {};
+  addLive(recordingId);
+  if (saving) countUp(savingNow, recordingId);
+  const claim = claimRecording(recordingId);
+  return once(() => { dropLive(recordingId); if (saving) countDown(savingNow, recordingId); claim.then(release => release?.()); });
+}
+export const isSaving = recordingId => savingNow.has(recordingId);
+
 // Unsent recordings (TU4a round 6, Jude): never deleted by a sign-out; each chunk carries its owner account, and only
 // that account is shown them or uploads them (lib/lectureResume.js). Chunks saved before round 6 have no owner: they
 // are never shown or uploaded, and never deleted.
-const live = new Set(); // recordings a ChunkUploader on this page is sending now
+const live = new Map(); // recordings this page is working on now -> how many hold each (its uploader, holdRecording)
+const savingNow = new Map(); // of those, the ones being saved as a lecture
+const countUp = (map, id) => map.set(id, (map.get(id) || 0) + 1);
+const countDown = (map, id) => { if (map.get(id) > 1) map.set(id, map.get(id) - 1); else map.delete(id); };
+const addLive = id => countUp(live, id);
+const dropLive = id => countDown(live, id);
 
 // Round 7 (Jude: "one recording uploads and transcribes exactly once ... even with two tabs open"): a recording is
 // claimed by the one tab working on it (lib/recordingLock.mjs). The tab recording it holds the claim for as long as the
@@ -126,19 +214,20 @@ async function lockNamesHeld() {
 
 export async function unsentRecordings(owner, { now = Date.now(), quietMs = 30000, includeLive = false } = {}) {
   if (!owner) return [];
+  await textWrites;
   const items = (await readAll()) || [];
   // A recording another tab is recording or uploading is never offered here, live or not.
   const elsewhere = heldElsewhere({ lockNames: await lockNamesHeld(), items, tab: TAB, now, heldHere: new Set(heldHere.keys()) });
   const byRecording = new Map();
   for (const item of items) {
-    if (!item || isClaimRecord(item) || item.owner !== owner || !item.recordingId || elsewhere.has(item.recordingId)) continue;
+    if (!item || isClaimRecord(item) || item.owner !== owner || !item.recordingId || savingNow.has(item.recordingId) || elsewhere.has(item.recordingId)) continue;
     if (!byRecording.has(item.recordingId)) byRecording.set(item.recordingId, []);
     byRecording.get(item.recordingId).push(item);
   }
   return [...byRecording.entries()]
     // Not one being recorded right now (here, or in another tab: a chunk saved in the last 30 s; chunks come every ~18 s).
     .filter(([id, chunks]) => includeLive || (!live.has(id) && chunks.every(chunk => now - (chunk.savedAt || 0) >= quietMs)))
-    .map(([recordingId, chunks]) => ({ recordingId, chunks: chunks.sort((a, b) => a.seq - b.seq) }));
+    .map(([recordingId, items]) => ({ recordingId, text: items.find(isTextRecord) || null, chunks: items.filter(item => !isTextRecord(item)).sort((a, b) => a.seq - b.seq) }));
 }
 
 // Everything of one account's still saved here, whichever tab holds it (Delete account, TU4a round 7: Jude: "if unsent
@@ -153,10 +242,14 @@ export async function recordingsOf(owner) {
 export async function deleteRecordingsOf(owner) {
   if (!owner) return 0;
   const items = (await readAll()) || [];
-  const mine = items.filter(item => item && !isClaimRecord(item) && item.owner === owner && item.recordingId);
+  const theirs = item => item && !isClaimRecord(item) && item.owner === owner && item.recordingId;
+  let mine = items.filter(theirs);
   if (!mine.length) return 0;
+  mine.forEach(item => done.add(item.recordingId)); // a recorder closing just now must not write its words back
+  await textWrites;
+  mine = ((await readAll()) || []).filter(theirs);
   try { await withStore('readwrite', store => { mine.forEach(item => store.delete(item.key)); }); } catch { return 0; }
-  return new Set(mine.map(item => item.recordingId)).size;
+  return new Set([...items.filter(theirs), ...mine].map(item => item.recordingId)).size;
 }
 
 function base64(text) {
@@ -178,7 +271,7 @@ export class ChunkUploader {
     this.recordingId = recordingId;
     // The account this recording belongs to: its chunks are sent only while that account is signed in.
     this.owner = owner || getUserId() || '';
-    live.add(recordingId);
+    addLive(recordingId);
     // The tab recording holds the recording's claim for as long as this uploader lives (a resume upload claims it itself).
     this.releaseClaim = null;
     this.disposed = false;
@@ -212,7 +305,7 @@ export class ChunkUploader {
     this.queue.push(item);
     this.queue.sort((a, b) => a.seq - b.seq);
     this.report();
-    save(item); // in IndexedDB until uploaded
+    this.saved = save(item); // in IndexedDB until uploaded
     this.pump();
   }
 
@@ -260,11 +353,14 @@ export class ChunkUploader {
     } catch {
       response = null;
     }
+    if (this.disposed) return; // nobody is left to take its words: the audio stays saved here
     if (response?.ok) {
       this.failures = 0;
       if (this.error === 'retrying' || this.error === 'auth') this.error = null;
-      remove(item.key);
-      this.onText?.({ seq: item.seq, startMs: item.startMs, text: data?.text || '' });
+      // Its words are kept on this device (onText) before its audio goes.
+      let kept;
+      try { kept = await this.onText?.({ seq: item.seq, startMs: item.startMs, text: data?.text || '' }); } catch { /* the page has them */ }
+      if (kept !== false || done.has(this.recordingId)) remove(item.key);
       return;
     }
     const status = response?.status || 0;
@@ -320,12 +416,16 @@ export class ChunkUploader {
     });
   }
 
+  // The chunks not transcribed yet (their seq).
+  pending() { return [...this.queue, ...this.inFlight].map(item => item.seq); }
+
   dispose() {
+    if (this.disposed) return;
     this.stopped = true;
     this.disposed = true;
     this.releaseClaim?.();
     this.releaseClaim = null;
-    live.delete(this.recordingId);
+    dropLive(this.recordingId);
     clearInterval(this.timer);
     window.removeEventListener('online', this.onOnline);
     window.removeEventListener('offline', this.onOffline);

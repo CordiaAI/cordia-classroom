@@ -20,6 +20,14 @@ const changed = (a, b) => !a || !b || a.length !== b.length || a.some((value, i)
 const stub = name => new Proxy({ __esModule: true }, { get: (target, key) => target[key] ?? (key === 'default' ? name.split('/').pop() : `${String(key)}`) });
 export const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise(resolve => setImmediate(resolve)); };
 
+// Runs a module of web/ (path from web/components) with the imports and globals a test hands it.
+export function loadModule(file, { modules = {}, globals = {} } = {}) {
+  const module = { exports: {} };
+  const scope = { require: name => modules[name] || stub(name), module, exports: module.exports, ...globals };
+  new Function(...Object.keys(scope), compile(file))(...Object.values(scope));
+  return module.exports;
+}
+
 export function mountComponent(file, { modules = {}, globals = {}, props = {} } = {}) {
   const slots = [];
   let at = 0;

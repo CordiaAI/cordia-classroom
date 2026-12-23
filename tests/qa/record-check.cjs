@@ -4,7 +4,7 @@
 // Covers: consent, a 2-minute recording with pause/resume and a 30 s network drop, the live
 // transcript, Stop finishing fast, Stop never hanging when transcription fails, a clear message
 // when transcription isn't set up, Upload recording (small and a large file split into parts),
-// and a denied microphone.
+// a denied microphone, and a recording kept on the device: closed with parts missing, and after a crash.
 const path = require('path');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
 const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
@@ -24,6 +24,7 @@ async function check(name, fn) {
 async function session(browser, { mode = 'ok' } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const state = createState(true);
+  state.mode = mode;
   state.chunks = [];
   state.chunkSizes = [];
   await install(context, state);
@@ -33,8 +34,8 @@ async function session(browser, { mode = 'ok' } = {}) {
     const action = url.pathname.split('/').pop();
     if (action === 'usage') return route.fulfill({ json: { minutes_left: 84, minutes_limit: 120, metered: true, ready: mode !== 'unconfigured' } });
     if (action === 'chunk') {
-      if (mode === 'unconfigured') return route.fulfill({ status: 503, json: { detail: "Transcription isn't set up yet.", code: 'not_configured' } });
-      if (mode === 'failing') return route.fulfill({ status: 500, json: { detail: 'boom' } });
+      if (state.mode === 'unconfigured') return route.fulfill({ status: 503, json: { detail: "Transcription isn't set up yet.", code: 'not_configured' } });
+      if (state.mode === 'failing') return route.fulfill({ status: 500, json: { detail: 'boom' } });
       const seq = Number(url.searchParams.get('seq'));
       state.chunks.push(seq);
       state.chunkSizes.push((req.postDataBuffer() || Buffer.alloc(0)).length);
@@ -165,6 +166,29 @@ const seconds = text => text.split(':').reduce((sum, part) => sum * 60 + Number(
     await own.context.close();
   });
 
+  await check('Sign out with Upload now, mid-recording: the whole recording is saved as one lecture first', async () => {
+    const { context, page, state } = await session(browser);
+    const saves = [];
+    await context.route(/localhost:3100\/api\/lectures\/save/, route => { saves.push(route.request().postDataJSON()); return route.fulfill({ json: { lecture: { id: 'lecture-1', title: 'T' } } }); });
+    page.on('dialog', dialog => dialog.dismiss());
+    await page.click('.rec-start');
+    await page.locator('.rec-timer').waitFor({ timeout: 10000 });
+    await page.locator('.rec-transcript p:has-text("mitochondria")').first().waitFor({ timeout: 30000 });
+    await wait(3000);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { window.next.router.push('/settings?section=account'); });
+    await page.locator('[data-agent-wait="wait.signout"]').first().click();
+    await page.click('[data-recordings-prompt="signout"] button:has-text("Upload now")', { timeout: 10000 });
+    await page.waitForURL(BASE + '/', { timeout: 20000 });
+    expect(saves.length === 1, `saved ${saves.length} lectures`);
+    const last = Math.max(...state.chunks);
+    expect(new Set(state.chunks).size === last + 1 && saves[0].segments.map(item => item.text).join(' ').includes(`Part ${last + 1} `), 'the last part is missing');
+    expect(!(await page.locator('.rec-timer').count()), 'the recorder is still on');
+    const left = await page.evaluate(() => new Promise(resolve => { const open = indexedDB.open('cordia-lectures'); open.onsuccess = () => { const all = open.result.transaction('chunks').objectStore('chunks').getAllKeys(); all.onsuccess = () => resolve(all.result); }; }));
+    expect(left.length === 0, `left on the device: ${left}`);
+    await context.close();
+  });
+
   await check('The sheet closed while the browser asks for the microphone: Allow records nothing and the microphone is released', async () => {
     const { context, page } = await session(browser);
     await page.evaluate(() => {
@@ -255,6 +279,54 @@ const seconds = text => text.split(':').reduce((sum, part) => sum * 60 + Number(
     await page.click('.rec-stage button:has-text("Stop")');
     await page.locator('button:has-text("Try again")').waitFor({ timeout: 40000 });
     console.log(`     gave up waiting after ${((Date.now() - stopAt) / 1000).toFixed(1)} s`);
+    await context.close();
+  });
+
+  await check('Close, keep the audio on this device: it is listed under Record, also after a reload, and Upload now saves it', async () => {
+    const { context, page, state } = await session(browser, { mode: 'failing' });
+    const saves = [];
+    await context.route(/localhost:3100\/api\/lectures\/save/, route => { saves.push(route.request().postDataJSON()); return route.fulfill({ json: { lecture: { id: 'lecture-1', title: 'T' } } }); });
+    await page.setInputFiles('.rec input[type=file]', { name: 'lecture.mp3', mimeType: 'audio/mpeg', buffer: Buffer.alloc(200000, 1) });
+    await page.evaluate(() => { window.dispatchEvent(new Event('offline')); });
+    await page.click('button:has-text("Close, keep the audio on this device")', { timeout: 70000 });
+    await page.locator('.rec-saved li').waitFor();
+    expect(await page.locator('.rec-saved li').count() === 1, 'not listed once');
+    const reopen = async () => {
+      await page.goto(BASE + '/dashboard');
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:new', { detail: { mode: 'record' } })));
+      await page.locator('.rec-saved li').waitFor();
+    };
+    await reopen();
+    await page.locator('[data-recordings-prompt="signin"]').waitFor({ timeout: 35000 }); // offered once, by itself
+    await page.click('[data-recordings-prompt] button:has-text("Later")');
+    await page.click('.rec-saved button:has-text("Delete")');
+    await page.click('.rec-saved button:has-text("Keep")');
+    state.mode = 'ok';
+    await page.click('.rec-saved button:has-text("Upload now")');
+    await page.locator('.rec-saved button:has-text("Open lecture")').waitFor({ timeout: 20000 });
+    expect(saves.length === 1 && /mitochondria/.test(saves[0].transcript), 'the lecture was not saved once with its words');
+    expect(await page.locator('.rec-saved li').count() === 0, 'still listed after saving');
+    await context.close();
+  });
+
+  await check('A crash mid-recording: the words and notes are offered again, to the same account only', async () => {
+    const { context, page } = await session(browser);
+    await page.click('.rec-start');
+    await page.locator('.rec-timer').waitFor({ timeout: 10000 });
+    await page.fill('.rec-mine textarea', 'Ask about ATP');
+    await page.locator('.rec-transcript p:has-text("mitochondria")').first().waitFor({ timeout: 30000 });
+    await wait(1000);
+    const next = await context.newPage();
+    global.lastPage = next;
+    await page.close({ runBeforeUnload: false });
+    const saves = [];
+    await context.route(/localhost:3100\/api\/lectures\/save/, route => { saves.push(route.request().postDataJSON()); return route.fulfill({ json: { lecture: { id: 'lecture-1', title: 'T' } } }); });
+    await next.goto(BASE + '/dashboard');
+    await next.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:new', { detail: { mode: 'record' } })));
+    await next.locator('.rec-saved li').waitFor();
+    await next.click('.rec-saved button:has-text("Upload now")');
+    await next.locator('.rec-saved button:has-text("Open lecture")').waitFor({ timeout: 20000 });
+    expect(saves[0]?.my_notes === 'Ask about ATP' && /mitochondria/.test(saves[0].transcript), 'words or notes missing');
     await context.close();
   });
 
