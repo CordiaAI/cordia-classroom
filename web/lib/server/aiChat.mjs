@@ -2,15 +2,16 @@ import Anthropic from '@anthropic-ai/sdk';
 import { budgetedProvider, estimateTokens, recordUsage } from './aiBudget.mjs';
 
 // One writing call (a system prompt and one user message) to whichever provider chatProvider()
-// picked. Returns { text, cutOff } or null when the call failed. `json` asks for a JSON object.
+// picked. Returns { text, cutOff } or null when the call failed. `json` asks for a JSON object; `schema` (Claude only)
+// holds the answer to that JSON schema (structured output), so it can't be prose.
 // `retries` 0 keeps a call inside its timeout (a retry after a timeout would double it).
 // `onText` (Claude only) streams the answer: it gets each piece of text as it is written.
 // Inside an AI budget (aiBudget.mjs run()) the call uses that budget's model and its tokens are written down.
-export async function aiChat(asked, { system, user, maxTokens, json = false, timeoutMs = 30000, retries = 1, fetchImpl = globalThis.fetch, onText = null, signal = null, effort = 'low' }) {
+export async function aiChat(asked, { system, user, maxTokens, json = false, schema = null, timeoutMs = 30000, retries = 1, fetchImpl = globalThis.fetch, onText = null, signal = null, effort = 'low' }) {
   if (signal?.aborted) return null; // the caller already gave up (the student left): nothing is started or paid for
   const provider = budgetedProvider(asked);
   if (!provider?.key) return null;
-  if (provider.name === 'anthropic') return claude(provider, { system, user, maxTokens, json, timeoutMs, retries, fetchImpl, onText, signal, effort });
+  if (provider.name === 'anthropic') return claude(provider, { system, user, maxTokens, json, schema, timeoutMs, retries, fetchImpl, onText, signal, effort });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const stop = () => controller.abort();
@@ -50,12 +51,12 @@ export async function aiChat(asked, { system, user, maxTokens, json = false, tim
 // targets are Opus models only, which Classroom never uses.
 const THINKING_HEADROOM = 4000;
 
-async function claude(provider, { system, user, maxTokens, json, timeoutMs, retries, fetchImpl, onText, signal, effort = 'low' }) {
+async function claude(provider, { system, user, maxTokens, json, schema = null, timeoutMs, retries, fetchImpl, onText, signal, effort = 'low' }) {
   const client = new Anthropic({ apiKey: provider.key, fetch: fetchImpl, timeout: timeoutMs, maxRetries: retries });
   const body = {
     model: provider.chatModel,
     max_tokens: maxTokens + THINKING_HEADROOM,
-    output_config: { effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'low' },
+    output_config: { effort: ['low', 'medium', 'high'].includes(effort) ? effort : 'low', ...(schema ? { format: { type: 'json_schema', schema } } : {}) },
     // As a text block: the API can refuse a plain-string system prompt ("Input should be a valid array").
     system: [{ type: 'text', text: json ? `${system}\n\nRespond with only the JSON object: no code fences and no other text.` : system }],
     messages: [{ role: 'user', content: user }],
@@ -79,7 +80,7 @@ async function claude(provider, { system, user, maxTokens, json, timeoutMs, retr
     await recordUsage({ model: body.model, prompt: (message.usage?.input_tokens || 0) + (message.usage?.cache_read_input_tokens || 0), cached: message.usage?.cache_read_input_tokens || 0, completion: message.usage?.output_tokens || 0 });
     if (message.stop_reason === 'refusal') return null;
     const text = message.content.filter(block => block.type === 'text').map(block => block.text).join('').trim();
-    return { text: json ? text.replace(/^```(?:json)?\s*|\s*```$/g, '') : text, cutOff: message.stop_reason === 'max_tokens' };
+    return { text: json ? text.replace(/^```(?:json)?\s*|\s*```$/g, '') : text, cutOff: message.stop_reason === 'max_tokens', usage: message.usage ? { output: message.usage.output_tokens, input: message.usage.input_tokens } : null };
   } catch (error) {
     // Stopped, timed out or cut off part way: what was written until then is still paid for. Claude says what it read when
     // it starts to answer; the rest is an estimate.

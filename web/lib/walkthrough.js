@@ -14,7 +14,7 @@ const onToday = path => path === '/dashboard';
 export const DAY_ONE = [
   [
     // In the new shell (lib/newShell.mjs) the walkthrough starts on the chat home, whose headline
-    // already asks; the spot is the rail's Make guide, which opens the same New sheet.
+    // already asks; the spot is the sidebar's Make guide, which opens the same New sheet.
     { id: 'new', target: '[data-spot="new"]', label: 'What are you studying?', shellLabel: 'Make your first study guide', on: 'new-opened' },
     { id: 'new-pick', target: '[data-spot="new-options"]', label: 'Upload, paste, a link, or a sample', on: 'guide-building' },
   ],

@@ -21,7 +21,8 @@ function hrefFor(tool, guideId) {
   }
 }
 
-export default function ToolPicker({ tool, guides, folders, query = '', sort = 'recent' }) {
+// classId: only that class's sets (from the class page's own tools), with the way back to all of them.
+export default function ToolPicker({ tool, guides, folders, query = '', sort = 'recent', classId = '' }) {
   const tone = useMemo(() => {
     const map = {};
     folders.forEach(folder => { map[folder.id] = (coverFor(folder).color % 8) + 1; });
@@ -42,8 +43,10 @@ export default function ToolPicker({ tool, guides, folders, query = '', sort = '
   const groups = [
     ...folders.map(folder => ({ id: folder.id, name: folder.name, tone: tone[folder.id], list: items.filter(item => item.folderId === folder.id) })),
     { id: 'none', name: NO_CLASS, tone: 0, list: items.filter(item => !item.folderId || !known.has(item.folderId)) },
-  ].filter(group => group.list.length);
+  ].filter(group => group.list.length && (!classId || String(group.id) === classId));
+  const all = classId && <Link href={'/library?for=' + tool} className="tp-all" data-agent-target="picker.all-classes">Show every class</Link>;
 
+  if (classId && !groups.length) return <div className="tp-empty"><p className="c-meta">{query.trim() ? '0 results in this class' : 'Nothing in this class yet.'}</p>{all}<style jsx>{`.tp-empty { display: grid; justify-items: start; gap: 8px; padding: 24px 4px; } .tp-empty p { margin: 0; }`}</style></div>;
   if (!items.length) return <p className="c-meta tp-empty">{query.trim() ? '0 results' : tool === 'flashcards' ? 'No cards yet. Make a guide and its cards come with it.' : 'Nothing here yet. Make a guide to start.'}</p>;
 
   const dot = t => <span className="tp-dot" style={t ? { '--dot': `var(--cover-ink-${t})` } : undefined} aria-hidden="true" />;
@@ -66,6 +69,7 @@ export default function ToolPicker({ tool, guides, folders, query = '', sort = '
   return (
     <div className="tool-picker">
       <div className="c-card tp-panel">{groups.map(group => <section key={group.id} className="tp-group" aria-label={group.name}>{head(group)}<ul>{group.list.map(row)}</ul></section>)}</div>
+      {all}
       <style jsx global>{`
         .tool-picker { display: flex; flex-direction: column; gap: 16px; }
         .tool-picker ul { list-style: none; margin: 0; padding: 0; }
@@ -86,6 +90,9 @@ export default function ToolPicker({ tool, guides, folders, query = '', sort = '
         .tool-picker .tp-bar { flex: none; width: 72px; height: 4px; border-radius: 2px; background: var(--seg-track); overflow: hidden; }
         .tool-picker .tp-bar > span { display: block; height: 100%; background: var(--muted-strong); transform-origin: left; }
         .tool-picker .tp-go { flex: none; color: var(--muted); }
+        .tool-picker > .tp-all { align-self: flex-start; }
+        .tp-all { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: var(--r-pill); color: var(--olive-ink); font: 600 0.875rem/1 var(--font-sans); text-decoration: none; }
+        @media (hover: hover) { .tp-all:hover { background: var(--hover-wash); text-decoration: none; } }
         .tp-empty { padding: 24px 4px; }
         @media (max-width: 767px) { .tool-picker .tp-bar { width: 44px; } .tool-picker .tp-row { height: auto; min-height: 64px; padding: 10px; } .tool-picker .tp-row .tp-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } }
       `}</style>
