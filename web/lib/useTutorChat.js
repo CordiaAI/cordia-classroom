@@ -590,6 +590,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     });
   }
 
+  const goneRef = useRef(false); // this page has been left
+  useEffect(() => { goneRef.current = false; return () => { goneRef.current = true; }; }, []);
+
   // The message in the box.
   function sendMessage() {
     return sendScreened(input.trim());
@@ -613,14 +616,25 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }
 
   // Spoken words that will not be sent at all (voice mode is closing on a limit): only screened.
-  function screenSpoken(text) {
+  // `user`: whose words they are; nothing of them is screened or kept once another account is signed in.
+  async function screenSpoken(text, user) {
+    if (getUserId() !== user) return { ok: false, status: 0, message: '' };
     return screenUnsent(String(text || '').trim(), { ok: false, status: 0, message: '' }, { voice: true });
   }
 
+  // The student has left this page: the reply shows in whichever chat of theirs is open next.
+  function keepForNextPage(question, reply) {
+    const now = latest.current;
+    keepCrisisTurn([now.turnsKey, now.sessionId], END, question, reply, { show: false, list: now.counted });
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CRISIS_TURNS_EVENT));
+  }
+
   // A spoken crisis the server has not saved, kept where the student is.
-  function keepSpokenCrisis(question, reply) {
+  function keepSpokenCrisis(question, reply, user) {
+    if (getUserId() !== user) return;
     setLocalError('');
     const now = latest.current;
+    if (goneRef.current) { keepForNextPage(question, reply); return; }
     // With no chat open (the home, a class page) there is no thread to keep it in: the standing reply shows there instead.
     if (now.noChat) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
     else keepCrisisTurn(now.turnsKey, now.countedLength, question, reply, { list: now.counted });
@@ -644,10 +658,11 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (getUserId() !== user) return { ok: false, status: 0, message: '' };
     if (reply && voice) {
       if (clearIds.length) setAttachments(current => withoutSentPastes(current, clearIds));
-      keepSpokenCrisis(question, reply);
+      keepSpokenCrisis(question, reply, user);
       return { ok: true, answer: reply, action: '', crisis: true };
     }
-    if (reply) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
+    if (reply && goneRef.current) keepForNextPage(question, reply);
+    else if (reply) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
     if (!failed) return result;
     const message = withCrisisLine(result.message);
     setLocalError(message);
