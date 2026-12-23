@@ -14,13 +14,14 @@ _VALUE = re.compile(
     r"\s*(?P<unit>[^\d\s,;=][^\d,;=]{0,24})?", re.IGNORECASE)
 # "3 or more", "54 ± 2", "2^x": the number is not the whole answer.
 _NOT_A_UNIT = re.compile(r"[*^×÷+±≤≥<>-]|\b(?:or|and|to|more|less|than|at|if|not|but|because)\b", re.IGNORECASE)
-# Units a student may leave out. Any other word can change the number (5 million, 5 dozen, 500 BC), so it has to be there.
-_UNITS = frozenset("""% percent \u00b0 \u00b0C \u00b0F \u00b0c \u00b0f degree degrees C F
-    ng \u03bcg mcg mg g kg gram grams kilogram kilograms lb lbs oz pound pounds ounce ounces
-    nm \u03bcm mm cm m km meter meters metre metres kilometer kilometers inch inches ft feet foot mile miles
-    \u03bcL mL dL L liter liters litre litres cup cups gal gallon gallons
-    ms s sec min h hr hrs second seconds minute minutes hour hours day days week weeks month months year years
-    J kJ cal kcal N Pa kPa atm mmHg V mV A mA W kW Hz kHz MHz mol mmol bpm mph units dollars cents euros""".split())
+# Units a student may leave out. Any other word can change the number (5 million, 5 dozen, 500 BC), so it has to be there,
+# and so does a single letter: 2m can be 2 times m, and 1920s is a decade.
+_UNITS = frozenset("""% percent \u00b0 \u00b0C \u00b0F \u00b0c \u00b0f degree degrees
+    ng \u03bcg mcg mg kg gram grams kilogram kilograms lb lbs oz pound pounds ounce ounces
+    nm \u03bcm mm cm km meter meters metre metres kilometer kilometers inch inches ft feet foot mile miles
+    \u03bcL mL dL liter liters litre litres cup cups gal gallon gallons
+    ms sec min hr hrs second seconds minute minutes hour hours day days week weeks month months year years
+    kJ cal kcal Pa kPa atm mmHg mV mA kW Hz kHz MHz mol mmol bpm mph units dollars cents euros""".split())
 _NEGATED = re.compile(r"\b(?:not|never|no|cannot|except|\w+n't)\b", re.IGNORECASE)
 _SAYS_NOTHING = {"", "answer", "the answer", "final answer", "the final answer", "it"}
 _RAISED = ("<super>", "<sub>", "<fraction>", "<circle>")  # 10\u00b3 is not 103, and 5\u00bd is not 51/2
@@ -76,7 +77,8 @@ def matches(reference: str, answer: str) -> bool:
     if _raised(reference) or _raised(answer):
         return bool(str(answer).strip()) and str(reference).strip() == str(answer).strip()
     if "\n" in str(reference).strip() or "\n" in str(answer).strip():  # code: how lines are indented matters
-        return [line.rstrip() for line in str(reference).strip().splitlines()] == [line.rstrip() for line in str(answer).strip().splitlines()]
+        lines = [[line.rstrip() for line in str(text).strip("\r\n").rstrip().splitlines()] for text in (reference, answer)]
+        return lines[0] == lines[1]
     expected, given = _plain(reference), _plain(answer)
     if not expected or not given:
         return False

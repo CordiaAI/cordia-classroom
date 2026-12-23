@@ -119,7 +119,7 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
     }
     page.focus({ preventScroll: true });
     if (!range.collapsed) { // after selected words, never over them: the mic may hear nothing
-const first = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement).closest('li, h2, p');
+      const first = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement).closest('li, h2, p');
       if (!range.endOffset && first) { // a whole line ends at the next one's start
         const details = [...first.childNodes].findIndex(node => /^[UO]L$/.test(node.nodeName));
         range.setEnd(first, details < 0 ? first.childNodes.length : details);
