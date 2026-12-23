@@ -61,7 +61,7 @@ export function pageGuideId(pathname, query = {}) {
 export const LIBRARY_PICKS = {
   learn: { filter: 'learn', title: 'Choose a set to learn' },
   flashcards: { filter: 'flashcards', title: 'Choose a set to flip' },
-  quiz: { filter: 'quiz', title: 'Choose a guide to quiz' },
+  quiz: { filter: 'quiz', title: 'Choose a set to quiz' },
   practice: { filter: 'practice', title: 'Choose a set to practice' },
 };
 

@@ -2,9 +2,194 @@
 
 > **Start here:** the goal, the quality bar and which doc wins when docs disagree are in [`docs/NORTH-STAR.md`](../NORTH-STAR.md). Read it with `docs/CORDIA-HANDOFF.md`.
 
-A new session resumes from here: read `docs/CORDIA-HANDOFF.md`, then this section, then the Roadmap tab. Everything below "Older records" is history and is out of date where it disagrees with this section.
+A new session resumes from here: read `docs/CORDIA-HANDOFF.md`, then the Roadmap section below. Everything below "Older records" is history and is out of date where it disagrees with this section.
 
-## True state, 2026-12-16 evening (one build session owns the repo)
+## Roadmap, 2026-12-23 (mirror of the Roadmap board)
+
+This is the current state. Where a later section disagrees, this one wins. "Done" means checked live; everything else that merged is listed as verifying.
+
+### Waiting on Jude
+- **Merge flashcard pictures** (#419): Its security check clears once the branch takes in main, now that #426 is merged.
+- **Run the paid 3D test, about $2** (#425): #425 gets no merge link until its real models look right.
+- **Outline Source view: keep students' original files, only the text, or neither** (G1): The options are with the coordinator.
+- **Database backups and error monitoring** (P0-I · SEC1-c, d): Approved Dec 18. Needs the paid database plan and a monitoring account set up.
+- **Tell us when Assistant checkout is live** (#420): The Add Cordia Assistant button stays hidden until then.
+- **Publish extension 2.1.7** (EXT): Jude: not yet. It ships with 2.2.0.
+- **Repo visibility** (REPO): Deferred. Private on a paid plan, or stay public.
+
+### In progress
+- **Phone redesign** (MOBILE1 · P1 · high): Full mobile rework so the web app matches every recent change. Mockups of two directions first. Includes the Home text showing through the bottom bar, phone chats still on the old Tutor page, 44 px touch targets, and the not-found page showing the app's bottom bar to signed-out visitors.
+- **Class sidebar, class page and Today** (SB1 · P1-A · old draft #335): Every class in a labelled sidebar with its chosen icon (not initials), a chat-first class page with the tools inside it, and one Today page replacing Dashboard, Your week and the Calendar overview. /canvas goes away. Building mockup B.
+- **Tutor brain** (TB1 · old draft #336): Sees the entire library, picks the right guide itself, never deflects, and answers or quizzes in chat when no guide fits. Shows a "Using Music 101" chip. Knows Cordia's own features, uses recent chats, and answers everyday questions as well as ChatGPT or Claude. No false "cut off" replies, no odd openers like "Friend." Also reword the Features page, which says Cordia uses only the material you captured. Graded by a replay of real messages.
+- **Honest source labels** (TU-SRC · CHIP-RULE · GREY-LABEL): A source pill only when a guide, lecture or note was really used. No "General knowledge" pill, no grey label on greetings. Built with Tutor brain.
+- **Voice mode redesign** (VOICE-UI · VOICE · #429): Fix the overlapping text and half-blurred overlay first, in draft #429, then two mockup directions. Then the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.
+- **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely.
+- **Outline** (G1 · #430): Remove the "By page" view for every guide type, fix cut-off text, add a topic list to jump around. Built, in draft. A Source view for PDFs and slides waits on Jude.
+- **Practice, print and feedback fixes** (FB2-6, 8–11): Feedback screenshot comes out black (FB2-6); AI short answers on printed quizzes (FB2-8); Exact and numeric grading in Practice (FB2-9); Outline Tab indent and dictation (FB2-10); Full markdown formatter (FB2-11).
+- **"Add to Chrome" at the top of the install page** (INSTALL-CTA · #430): Checked live Dec 23: the only store button is at the very bottom of a long page, and step 1 says to open the store listing without linking it. A button near the top, a store link in step 1 and a picture are built, in draft.
+- **Message actions** (MSG-ACTIONS · #392): Copy and Listen, then Flashcards, Quiz, Practice and Guide chips under an answer. Copy and Edit on your own messages, and actions on highlighted text. Being brought up to date with main. Listen stays as a small icon: the look Jude picked later on Dec 18 replaces the earlier ask to remove it.
+- **Quiz out loud** (P0-H · #412): Voice mode asks, listens and grades, and saves the transcript. Jude signed off on its crisis behavior Dec 23. Needs an update from main, now that #426 is merged.
+- **Tutor honesty** (P0-F · #413): No pretending to add calendar events, claims check skips the student's own words, no source label on app replies. Needs an update from main, now that #426 is merged.
+- **Flashcard pictures** (#419): Make a visual shows its preview, and row pictures are readable and open larger. Review passed.
+- **3D model quality** (VISUALS · #425): Correct counts, colors, shapes and labels (car engine, chess, Moon, Earth), the "Model this part" fix, and the progress share card.
+- **Buttons, fields, menus and glass finish** (GLASS-FINISH · P1-B · P1-C): One button, icon button and field; 44 px targets; one main action per screen; One dropdown, dialog, toast, empty state and page header; class picker matches guide picker; Glass thumb on every toggle, keeping the Library toggles' depth; No white borders anywhere; white rim off the remaining 14 sheets and menus; Glass circles on X and arrow buttons, no ring on click (FB2-3, FB2-4); "Study now" and "+ New" in accent-tinted glass; Subtle raised 3D icons and text on buttons; Same role, same shape: New dialog tiles at radius 20; Account menu as one glass panel; Dark "Clouds" tile shows plain charcoal: fix or rename; Dark mode over a bright own photo: text sitting on the photo is faint; Search box draws a second box inside itself.
+- **Waits and leftover audit fixes** (P1-I · P1-L): Step text after 3 seconds on every long wait. One Practice answer box. Then any open smaller audit items.
+- **Scale and Canvas** (SCALE1 · S2): 100k-concurrent readiness: load test, servers moved west to the database, shared rate limits, job queue, staging, Canvas LTI plan. No spending and no production change without Jude's OK.
+
+### Merged, verifying live
+Most of these need a signed-in test account to check.
+
+**Merged Dec 23**
+
+- **AI spend cap follow-up** (AI-BUDGET · #426): Counts visuals a student leaves mid-drawing, Canvas syncs and scanned pages. The website half is on main; the server half waits for the next backend deploy.
+
+**Merged Dec 22**
+
+- **AI spend cap** (#423 · AI-BUDGET): Monthly AI budget per plan. Website and database are live. The server half waits for the next backend deploy.
+- **Small fixes** (#418): Lecture quote times, page focus, ⌘K finds features, calm announcements. Seen live: Features opens the features list on desktop. The rest needs sign-in.
+- **Dashboard, Calendar and labels** (#410): Undated work gets its own group, Show done, "Got it" and "Still learning", Discover previews. The server half waits for the next backend deploy.
+- **Learn fixes** (#409): A miss never raises readiness, one Ask why, each question starts at the top.
+- **One glass style for every menu** (#408): No white menus or popovers.
+
+**Merged Dec 21**
+
+- **3D model explorer** (#424): Full screen, tap a part to read about it, go deeper or study it.
+- **Basic first, detailed on request** (#398): Long 3D requests are drawn. More detail is planned, then built in front of you.
+- **Assistant purchases never change a Classroom plan** (#422): Shows itself with the first Assistant purchase.
+- **Cordia Assistant as its own app** (#420): Seen live: the Assistant site opens and Pricing lists it under Academic Weapon. The Open button in Settings needs sign-in.
+- **Profile pictures** (#399): Google photo by default, or upload your own.
+- **"Make a visual" for one card or all** (#402): Labelled buttons. The blank preview is fixed in #419.
+- **Fairer quiz items** (#415): No giveaway answers, first quiz starts at once.
+- **Canvas files** (#414): Decks first, small images behind a toggle, guides filed to their class.
+- **Quiz and exam pages are refused** (#411): Seen live: the policy section, desktop and phone, light and dark. The extension half ships with 2.2.0.
+- **Study sets from long guides** (#406): Learn opens, deck furniture skipped, quiz covers the whole source.
+- **First run** (#405): One layer at a time, clearer errors, usernames from your name.
+- **Plan and pricing** (#403): Seen live signed out: Pricing on desktop and phone, and its dark colors. An account's own look, trial and Unlimited states need sign-in.
+- **Progress numbers agree** (#417): One cards-due count, study-only time, progress follows the card.
+- **Account deletion and data download** (#416): Seen live: the updated privacy page on desktop and phone, naming the new providers. Deletion and download need a test account.
+- **Safety** (#404): Crisis screen on the guide Tutor and visuals, 18+ by birth month, instructor approval, recording consent.
+- **Every AI call is charged on the server** (#401): No free rebuilds, no overshooting a limit.
+- **Sidebar tools open full pages** (#407): No split pane in chat, and flashcards flip cleanly.
+
+**Merged Dec 18**
+
+- **Extension in Cordia's glass, with your look** (#395 · #397 · #400 · EXT-LOOK): Follows Make it yours. Ships with extension 2.2.0.
+- **Pictures on flashcards** (#396): Photos and visuals in Flashcards, Learn, Quiz and print.
+- **Richer 3D** (#394): Better parts, finishes, moving parts and studio light.
+- **Fact check on every diagram** (#393)
+- **No more empty 3D models** (#384 · #391): The water model bug: labels only show once the model is drawn.
+- **Glass + menu and class icons when the sidebar is folded** (#390): The live styles were confirmed Dec 18, not yet seen on screen.
+- **Cordia loading mark** (#386 · #387 · #389): Glass loop, no disc behind it while thinking, readable in dark mode.
+- **Tool pickers redesigned** (#385 · PICK1): One flat list, whole rows open, a useful line per set.
+- **Glass action bar in guides** (#372 · GUIDE-BAR)
+- **Glass drawing tray in Practice** (#373 · DRAW-GLASS)
+- **Accurate visuals** (#378): Real molecule geometry, visible car, readable labels, self-check before showing. Jude to check on his account.
+- **3D builds live, step by step** (#375): "3D model" returns a rotatable scene, parts appear as it builds, failures say why. Listen button removed.
+
+**Merged Dec 16 to 17**
+
+- **Claude visuals (Jude's account)** (#371 · VISUALS): Claude-drawn diagrams, charts and 3D replace Napkin for one account only. Everyone else after Jude's OK.
+- **Security hardening** (#374 · SEC1): Faked-token rate-limit hole closed, 52 indexes, faster access rules, self-only membership check.
+- **Tutor navigation and class scope** (#368 · NAV1): No Back-button loop (FB2-1), Tutor locked to the class you're in, per-answer reveal in Practice.
+- **Phantom crisis message fix** (#365): An old test reply no longer shows in every chat.
+- **Dark mode, Lamplit charcoal** (#358): Neutral charcoal, no tint unless your accent sets one.
+- **Custom wallpapers** (#360 · W1): Upload your own background in Make it yours.
+- **Dim cleanup** (#363): Photo shows as it is at Dim 0, Dim label fixed, "Sky follows the time" removed.
+- **Wavy tile edge removed** (#359): Big glass cards get a clean bottom edge.
+- **Feedback panel frost** (#362): Send feedback and Upgrade panels no longer see-through.
+- **In-app feedback reaches Claude** (#361): Relayed for triage, screenshots included.
+- **Glass buttons and no underlines** (#353 · #354 · #356): Light sea-glass buttons with a real-glass edge, no underlines anywhere.
+- **Accent buttons and text sizes** (#348): Light accents get glass buttons; Apple's 7 text sizes.
+- **Sky tint on every background** (#346): Tint on top of the clouds, never flat.
+- **Flat sky fix** (#344): Missing CSS brace restored, with a test so it can't recur.
+
+### Up next, in priority order
+
+**Audit follow-ups**
+
+- **Email confirmation at sign-up** (P0-G · J7): Approved Dec 18.
+- **Safer document conversion** (P0-I): Convert uploaded documents in a sandbox.
+- **One Tutor composer everywhere** (P1-D): After message actions merge.
+- **One name for each thing** (P1-E): Apply the approved glossary across the app.
+- **Diagram re-check** (P1-J): Text colors follow the theme, and re-test the audit's wrong diagrams.
+- **Style guard** (P2-B): A check that fails when raw colors or sizes slip in outside the design tokens.
+- **Theme screenshot tests** (P2-C): Keep every Make it yours option, with screenshots guarding each.
+- **One "How should I explain things?" setting** (P2-D): Merge the two that overlap.
+- **Classmates show name and shared classes only** (P2-E)
+- **Hidden features** (P2-H): Confirm which switches are on; ask Jude before showing any.
+
+**Glass**
+
+- **Match style to your wallpaper** (W2 · low-medium): One button picks the accent and colors from your own wallpaper, kept readable.
+- **Glass system G0–G5** (GLASS): Finish the shared glass design tokens across the app: chips, tabs, cards, composer, guardrail.
+- **Largest text sizes** (BTN1-AX): Apple's 5 accessibility sizes, once the layout reflows at 2 to 3 times.
+
+**Tutor**
+
+- **Streaming** (TU1 · draft #339): Answers appear as they're written.
+- **Classes as projects** (TU3-syllabus): Pull each class's syllabus at signup.
+- **Make your own tools in chat** (TU5)
+- **Memory, "Teach me", "Think harder"** (TU6)
+- **Answer cards and math** (TU7): Multiple choice, toggles, and math rendering.
+- **Same Tutor in the extension** (TU8): Includes message actions and voice.
+- **Thinking-budget experiment** (TU-THINK): Faster replies.
+
+**Visuals and 3D**
+
+- **Hide the labels in Explore** (VIS-LABELS · new): One button hides every part label on a 3D model.
+- **Play with a model** (VIS-PLAY · new): Interactive controls, such as playing around with water.
+- **3D walkthrough drill-down** (VIS-DRILL): Click a part (e.g. transmission) to build a sub-model and explain how it works.
+- **Animated, realistic 3D** (VIS-ANIM): Models look realistic and move to show how they work, e.g. an engine's pistons and crankshaft turning.
+- **Highlight to explain in 3D, with voice** (VIS-EXPLAIN · eventually): Highlight text in a guide, or on any web page with the extension open, then tap "Explain with 3D". A model builds while a narrator walks through each part.
+- **Claude visuals for everyone, then remove Napkin** (VISUALS): After Jude's OK.
+
+**Cursor**
+
+- **Never-click list and typing** (TU4b · CORE1)
+- **Phone touch dot and demo mode** (TU4c · TU4d)
+- **Cursor in the Chrome extension** (AC4 · AC5): Works on any website with confirm cards and a never-list Jude approves: passwords, payments, sending messages, submitting assignments, deleting, account settings. Ships as extension 2.2.0.
+
+**Study tools**
+
+- **Writing assistant (peer review)** (WRITE1 · RV1–RV5): Grammar, clarity and tone suggestions as students write. AI only: no LanguageTool or other grammar library.
+- **Grader (peer review)** (GRADE1 · RV1–RV5): Grades a draft against the rubric and explains how to improve. AI only.
+- **GPA calculator** (GPA · GP1)
+- **Chat-titles report tool** (V8c)
+- **Onboarding** (ONB1): First-run flow for new students, after the sidebar and Tutor brain.
+
+**Behind the scenes**
+
+- **Unique index on recordings** (REC-IDX)
+- **Deploy workflow follow-ups** (D1b)
+- **Remaining security follow-ups** (SEC1-e): Signing-key refresh limit and production header check.
+- **Dependency updates** (#427 · #383 · #352 · #350): Four routine update PRs are open.
+- **Website finish, second pass** (#265): Open since November and conflicts with main: finish or close.
+
+**Later**
+
+- **Graphing calculator** (CALC1 · low): Desmos-style interactive graphs, linked to the Tutor.
+- **Import a past quiz** (QUIZ-IMPORT · very low): Bring in a quiz you already took and study it.
+
+### Done, verified
+- **Shorter Tutor bar with a + menu** (#388): Checked live Dec 18 on desktop: light with Clouds, dark with a photo.
+- **Main's checks pass again** (#421): Backend deployed after it on Dec 21.
+- **Class cards as sea glass** (#366): Fully tinted, no white bottom or rim. Verified live Dec 18.
+- **Dark glass over your photo** (#380): Charcoal panes, readable text over a bright wallpaper. Verified live Dec 18.
+- **Finish-gate fixes on earlier glass PRs** (#377): Account menu, Make it yours frost, dark slider tracks, press states. Verified live Dec 18.
+- **Rail tools open their own view** (#382): Learn, Flashcards, Quiz and Practice each open "Pick a set". Verified live Dec 18.
+- **Wallpaper gaps closed** (#379 · W1): 2560 px, WebP everywhere, HEIC in Chrome, crop and zoom, Dim adds blur as it rises. Verified live Dec 18 (iPhone HEIC: Jude).
+- **Draggable glass Library tabs** (#370): Verified live Dec 18.
+- **Frosted glass tooltips** (#367): No white tooltips; icons don't show through. Verified live Dec 18.
+- **Text boxes with no outline** (#369): Soft focus glow, pill Library search. Verified live Dec 18.
+- **Feedback in seconds** (#364): Feedback reaches Claude right away; the hourly check stays as backup. Verified Dec 18.
+- **"Connecting to the Tutor" fix** (#347): No longer flashes on every new chat. Verified live Dec 16.
+- **Crisis-safe message queue** (#343 · H2b): Live-tested by Jude and passed.
+- **Tutor smoke timer** (#345 · SMOKE-T): Health check on the Tutor every 10 minutes; still passing Dec 23.
+- **CI Docker reliability** (#349): Builds no longer fail on Docker Hub limits.
+- **Project docs** (#341 · #355 · #357 · #376 · #381): Handoff, glass rules, North Star and the Dec 18 decisions.
+- **Shipped before Dec 16** (Earlier): TU2 agent Tutor · S1 class scope · H1, H1b, H2, H3 · C1, C1b, C2, L1, L1b crisis screening · L1 20k pastes · MD1 · D1 safe auto-deploy · O1, O2 tracing and logs · TU4a cursor, plus the 337 real-navigation fix · R1 redesign for everyone; R1a, R1b, R1e · V3, V5, V9, F3 · 307 chat titles · branch protection · P2.
+
+## Details and earlier state, from 2026-12-16
 
 ### Live
 The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), the TU2 Tutor with class scope (S1), the website cursor (TU4a), H2 #338 (no "pick a guide" deflections, library index, EX1), and everything else in the 12-13 batch (V3 #294, F3 #295, V5 #303, V9 #306, V8d #333, H3 #334, TU4a-fix8 #337), plus H2b #343 and the docs #341 (both merged 2026-12-16). `main` has a ruleset: a pull request is required, and `verify`, `CodeQL` and `director-review` must pass.
@@ -61,7 +246,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 12. **V3b:** done (#346, merged 2026-12-16): sky tint on all backgrounds, plus a warm dawn.
 13. **ONB1:** onboarding audit and redesign (after TB1 and SB1, which change what a new student first sees).
 14. **TU1** streaming (#339).
-15. **G1:** Outline "By page" removal (mockups first).
+15. **G1:** Outline "By page" removal: built with INSTALL-CTA (one continuous outline, a topic list beside it from 1200px, every question under its topic with Got it and Explain, long words no longer push lines past the card). Not yet: a "Source" view for PDFs and slides, which needs a decision on keeping uploads.
 16. **SCALE1:** the rest of the scale and Canvas plan: load test, performance, moving servers west, Canvas, readiness.
 
 Then the backlog below, in its current order.
@@ -71,7 +256,7 @@ Then the backlog below, in its current order.
 - **Extension cursor:** CORE1, then AC4, then AC5 (Jude approves the never-list first), then TU8, then extension 2.2.0.
 - **TU4c** (cursor on phones: a touch dot), **TU4d** (demo mode), **TU3-syllabus** (a class is a project, syllabus pull), **TU5** (make your own tools), **TU6** (memory, Teach me, Think harder), **TU7** (cards and math).
 - **RV1 to RV5** (peer review), **GP1** (GPA calculator), **VOICE** (voice mode improvements, decisions recorded below under "Decided 2026-12-18"; F11 is live).
-- **FB2-3/4** (glass circles, no ring on click), **FB2-6** (feedback screenshots render glass), **FB2-7** (full markdown formatter), **FB2-8** (printed quiz short answers), **FB2-9** (exact and numeric grading in practice), **FB2-10** (Outline Tab indent and dictation).
+- **FB2-3/4** (glass circles, no ring on click), **FB2-6** (feedback screenshots render glass), **FB2-11** (full markdown formatter, was FB2-7), **FB2-8** (printed quiz short answers), **FB2-9** (exact and numeric grading in practice), **FB2-10** (Outline Tab indent and dictation).
 - **FB-RELAY** (Jude, 2026-12-17; after W1): feedback Jude sends from the app reaches the project with no extra steps. An hourly check reads new rows in `feedback` (his account only) and sends each one for triage. Screenshots: the backend saves 3-day links in `feedback.relay_links` for `FEEDBACK_RELAY_USER_IDS` (migration `20261217180000`, run by Jude). No GitHub issues: the repo is public. **FB-RELAY-FAST** (Jude, 2026-12-17): the backend also wakes that check the moment his feedback is saved, through the scheduled task's API trigger (`FEEDBACK_RELAY_FIRE_URL` + `FEEDBACK_RELAY_FIRE_TOKEN` Fly secrets; only the feedback id and category are sent). The hourly run stays as the backstop.
 - **NO-UNDERLINE** (standing rule): nothing in the app ever shows a hyperlink-style underline (a sidebar class item underlined on hover or focus was seen 2026-12-16). Part of GLASS-BTN; a standing rule in `docs/GLASS.md`, checked by the GLASS G1 guardrail.
 - **GLASS rows** (each its own Roadmap row): GL-BTN (glass on every button), GL-PRIMARY (accent-tinted primary buttons), GL-ICON (glass circle icon buttons), GL-THUMB (glass toggle thumb), GL-SELECT (one matching dropdown), GL-MENU (account menu as one panel), GL-CHIP, GL-TABS, GL-CARD (no white border or white half on class cards), GL-LIFT (raised icons and text), GL-TILE (one tile radius), GL-COMPOSER (recessed input well), GL-RING (no click ring), GL-BORDER (no white borders anywhere), GL-DRAWER (drawer removal, with AC1 to AC3).
@@ -85,7 +270,7 @@ Then the backlog below, in its current order.
 
 ### Decided 2026-12-18
 - **V8d backfill:** dropped. It will not be run. Old chats keep their current titles; new chats already get the cleaned fallback.
-- **Three feedback items, checked live on the test account:** 4634db25 (quiz method switch) passes and 484b0bb5 (guide from pasted text) passes, so both are closed. 8a439d80 (extension download page) fails: `/install-extension` has no link or button to the Chrome Web Store. Card **INSTALL-CTA** adds an "Add to Chrome" button and a screenshot.
+- **Three feedback items, checked live on the test account:** 4634db25 (quiz method switch) passes and 484b0bb5 (guide from pasted text) passes, so both are closed. 8a439d80 (extension download page) fails: `/install-extension` has no link or button to the Chrome Web Store. Card **INSTALL-CTA** adds an "Add to Chrome" button and a screenshot (built with G1: the store button was only at the very bottom of the page; it now also sits under the opening, step 1 links to the store, and the side panel is pictured).
 - **VOICE (voice mode decisions):** all accepted as recommended.
   1. Oral quiz ("quiz me out loud on chapter 4"): asks, listens, grades with the written-answer grader.
   2. Speak while the answer is still streaming, after TU1.

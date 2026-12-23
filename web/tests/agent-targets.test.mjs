@@ -211,10 +211,10 @@ test('point-only, round 3: plan choices, Remove photo, the Canvas sheet', () => 
   const tier = tags.find(tag => tag.attrs.includes('onClick={() => setTier(key)}'));
   assert.ok(tier && tier.attrs.includes("data-agent-wait={'wait.upgrade.tier:' + key}") && !tier.attrs.includes('data-agent-target'));
   for (const tag of tags.filter(item => /upgrade-later|upgrade-close/.test(item.attrs))) assert.ok(!/data-agent-(wait|target)/.test(tag.attrs), tag.attrs.slice(0, 80));
-  const photo = openingTags(read('components/CardPhoto.js')).find(tag => tag.attrs.includes("onClick={() => onChange('')}"));
+  const photo = openingTags(read('components/CardPhoto.js')).find(tag => tag.attrs.includes('className="c-icon-btn card-photo-remove" onClick={remove}'));
   assert.ok(photo && photo.attrs.includes('data-agent-target={removeTarget}') && !photo.attrs.includes('data-agent-wait'), 'Remove photo is clickable');
   assert.ok(read('pages/create.js').includes('removeTarget={`create.term-photo.clear:${index}`}') && read('pages/create.js').includes('removeTarget={`create.definition-photo.clear:${index}`}'));
-  // Removing only changes the form: CardPhoto calls onChange(''), and create.js keeps it in state until Save.
+  // Removing only changes the form: CardPhoto's remove() calls onChange(''), and create.js keeps it in state until Save.
   assert.ok(/function updatePair\(index, field, value\) \{\s*setManualPairs/.test(read('pages/create.js')));
   const canvas = openingTags(read('components/CanvasConnectSheet.js')).find(tag => tag.attrs.includes('type="submit"'));
   assert.ok(canvas && canvas.attrs.includes('data-agent-wait="wait.connect:canvas"') && !canvas.attrs.includes('data-agent-target'));

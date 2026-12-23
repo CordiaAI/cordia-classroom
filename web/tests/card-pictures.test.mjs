@@ -107,3 +107,14 @@ test('Make a visual is labelled on every card editor, and Make visuals sits on W
   assert.match(read('pages/create.js'), /<CardVisualsBulk pairs=\{manualPairs\} onPicture=\{placeVisual\}/);
   assert.doesNotMatch(read('pages/create.js'), /\{!isEdit && \(\s*<CardVisualsBulk/, 'not hidden on Edit guide');
 });
+
+test('A drawing fills its frame, and the row shows a readable picture that opens full size', () => {
+  const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const picture = read('components/CardPicture.js');
+  assert.match(picture, /\.card-pic\.is-drawing img \{ width: 100%; \}/, 'an SVG with only a viewBox is not left at 0px');
+  const photo = read('components/CardPhoto.js');
+  assert.match(photo, /size="preview" className="card-visual-preview"/, 'Make a visual previews full width');
+  assert.match(photo, /<CardPicture src=\{value\} dark=\{dark\} size="row" \/>/, 'no tiny thumbnail on the row');
+  assert.match(photo, /\.card-photo-remove \{ position: absolute; right: 6px; bottom: 6px;/, 'remove sits inside the picture');
+  assert.match(photo, /function PictureSheet/);
+});

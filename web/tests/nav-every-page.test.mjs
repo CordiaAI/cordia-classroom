@@ -88,7 +88,7 @@ test('the picker is one flat list: whole rows link to the tool, no repeated butt
   const { pickStatus } = await import('../lib/pickStatus.mjs');
   assert.equal(pickStatus('learn', { flashcard_count: 10, flashcard_progress: { learn: { levels: { a: { l: 3 }, b: { l: 1 } } } } }).line, '1 of 10 mastered');
   assert.equal(pickStatus('learn', { flashcard_count: 12 }).line, '12 ideas · Not started');
-  assert.match(pickStatus('quiz', { read_progress: 35, created_at: '2026-12-10T10:00:00Z' }).line, /^Read 35% · Added /);
+  assert.match(pickStatus('quiz', { read_progress: 0.35, created_at: '2026-12-10T10:00:00Z' }).line, /^Read 35% · Added /);
 });
 
 test('the tool picker has no per-class count repeating the rows under it', () => {
