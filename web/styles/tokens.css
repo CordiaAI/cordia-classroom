@@ -890,7 +890,7 @@
    with the Glass slider. From Frosted to Clear it keeps the full frost and one fill the page can't be read through;
    below Frosted it turns solid with every other pane (--gl-solid). Solid and a full look are opaque. ---- */
 :root {
-  --overlay-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(248, 250, 247, 0.58));
+  --overlay-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(248, 250, 247, 0.70));
   --overlay-frost: blur(36px) saturate(140%);
 }
 :root[data-theme='dark'] {

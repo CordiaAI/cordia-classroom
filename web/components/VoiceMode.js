@@ -67,14 +67,23 @@ export default function VoiceMode({ tutor, onClose }) {
     return () => { document.body.style.overflow = overflow; };
   }, []);
 
-  // A long exchange in a short window: what the Tutor is saying now is scrolled into view.
-  useEffect(() => { if (said) rootRef.current?.querySelector('.voice-said')?.scrollIntoView({ block: 'nearest' }); }, [said]);
+  // In a short window the captions scroll: what matters now is brought into view. A card (a crisis reply, a microphone
+  // problem) always starts at the top of the space, whatever is above it; captions move only when they would be cut.
+  useEffect(() => {
+    const root = rootRef.current;
+    const card = root?.querySelector('.voice-crisis, .voice-problem');
+    if (card) card.scrollIntoView({ block: 'start' });
+    else root?.querySelector(said ? '.voice-said' : '.voice-heard')?.scrollIntoView({ block: 'nearest' });
+  }, [said, heard, phase]);
 
   // The view is drawn in a portal, but React still passes its events up to the composer's form: they stop here.
   function onKeyDown(event) {
     event.stopPropagation();
     if (event.key === 'Escape') { event.preventDefault(); end(); return; }
     if (event.key === ' ' && !event.target.closest?.('button, a, input, textarea')) { event.preventDefault(); interrupt(); return; }
+    // The captions scroll from the keyboard too (focus stays on the view, so Space keeps interrupting).
+    const step = { ArrowDown: 60, ArrowUp: -60, PageDown: 240, PageUp: -240 }[event.key];
+    if (step) { event.preventDefault(); rootRef.current?.querySelector('.voice-stage')?.scrollBy({ top: step }); return; }
     if (event.key === 'Tab') {
       const items = [...rootRef.current.querySelectorAll('button:not(:disabled), a[href]')];
       if (!items.length) return;
@@ -151,18 +160,18 @@ export default function VoiceMode({ tutor, onClose }) {
       <style jsx>{`
         .voice-view {
           position: fixed; inset: 0; z-index: 300; isolation: isolate;
-          display: grid; grid-template-rows: auto minmax(0, 1fr) auto; justify-items: center;
+          display: grid; grid-template-rows: auto minmax(180px, 1fr) auto; justify-items: center;
           padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
           background: linear-gradient(var(--overlay-fill), var(--overlay-fill));
           -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost);
-          color: var(--ink); font-family: var(--font-sans); cursor: default; overflow: hidden;
+          color: var(--ink); font-family: var(--font-sans); cursor: default; overflow-y: auto;
           opacity: 0; transition: opacity var(--dur-enter) var(--ease);
         }
         .voice-view.is-open { opacity: 1; }
         .voice-view::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--glass-grain) repeat; background-size: 180px 180px; opacity: var(--glass-grain-opacity); }
         .voice-view.voice-view:focus-visible { outline: none !important; }
         @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .voice-view { background: var(--surface-raised); } }
-        @media (prefers-reduced-transparency: reduce) { .voice-view { background: var(--surface-raised); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+        @media (prefers-reduced-transparency: reduce) { .voice-view { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
         .voice-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 760px; min-height: 52px; }
         .voice-title { margin: 0; font: 600 var(--fs-17)/1.3 var(--font-sans); color: var(--ink); }
@@ -178,7 +187,7 @@ export default function VoiceMode({ tutor, onClose }) {
 
         /* Anchored from the top, not centred: a longer caption grows downward and the mark never moves between states.
            Captions too long for the window scroll here, between the header and End, which both stay put. */
-        .voice-stage { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 20px; width: 100%; max-width: 640px; padding: clamp(24px, 12vh, 132px) 0 24px; text-align: center; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; -webkit-mask-image: linear-gradient(black calc(100% - 24px), transparent); mask-image: linear-gradient(black calc(100% - 24px), transparent); }
+        .voice-stage { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 20px; width: 100%; max-width: 640px; padding: clamp(24px, 12vh, 132px) 0 24px; text-align: center; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; -webkit-mask-image: linear-gradient(black calc(100% - 24px), transparent); mask-image: linear-gradient(black calc(100% - 24px), transparent); }
         .voice-stage > :global(*) { flex-shrink: 0; }
         .voice-orb { position: relative; display: grid; place-items: center; width: 160px; height: 160px; }
         .voice-ring {
@@ -197,7 +206,7 @@ export default function VoiceMode({ tutor, onClose }) {
         .voice-captions { display: grid; gap: 16px; width: 100%; }
         .voice-caption { display: grid; gap: 6px; margin: 0; }
         .voice-caption.is-you { min-height: calc(13px + 6px + 1.5em * 2); }
-        .voice-who { color: var(--muted); font: 600 var(--fs-13)/1 var(--font-sans); }
+        .voice-who { color: var(--muted-strong); font: 600 var(--fs-13)/1 var(--font-sans); }
         .voice-said { color: var(--ink); font: 500 1.375rem/1.45 var(--font-reply, var(--font-sans)); overflow-wrap: anywhere; text-wrap: balance; scroll-margin-bottom: 28px; animation: voice-said-in 150ms var(--ease) both; }
         .voice-heard { color: var(--muted-strong); font: 500 var(--fs-17)/1.5 var(--font-sans); overflow-wrap: anywhere; text-wrap: pretty; }
         .voice-thinking { display: flex; justify-content: center; gap: 8px; min-width: 0; font: 500 1.375rem/1.45 var(--font-reply, var(--font-sans)); }
@@ -228,7 +237,9 @@ export default function VoiceMode({ tutor, onClose }) {
         }
         /* A short window: the mark and the space over it give way to the words. */
         @media (max-height: 720px) {
+          .voice-top { min-height: 40px; }
           .voice-stage { gap: 12px; padding-top: 12px; }
+          .voice-bottom { gap: 6px; }
           .voice-orb { width: 96px; height: 96px; }
           .voice-ring { inset: 8px; }
           .voice-mark { width: 48px; }

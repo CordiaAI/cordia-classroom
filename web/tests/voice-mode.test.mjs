@@ -425,14 +425,24 @@ test('the view keeps its own dense frost at every glass level, and only the capt
   const rule = view.match(/\.voice-view \{([\s\S]*?)\n {8}\}/)[1];
   assert.match(rule, /background: linear-gradient\(var\(--overlay-fill\), var\(--overlay-fill\)\)/);
   assert.match(rule, /[^-]backdrop-filter: var\(--overlay-frost\)/);
-  assert.match(rule, /grid-template-rows: auto minmax\(0, 1fr\) auto/);
-  assert.match(rule, /overflow: hidden/);
+  assert.match(rule, /grid-template-rows: auto minmax\(180px, 1fr\) auto/);
+  assert.match(rule, /overflow-y: auto/); // a window too short even for that scrolls as a whole: End is always reachable
   assert.match(view, /\.voice-stage \{[^}]*overflow-y: auto/);
   const tokens = read('../styles/tokens.css');
   const fills = [...tokens.matchAll(/--overlay-fill: (.+?);(?:\n|\s)/g)].map(match => match[1]);
   assert.equal(fills.length, 3);
   // The slider's clear end (--gl-b, --gl-c, --glass-level) never thins it; below Frosted it turns solid (--gl-solid).
   for (const fill of fills) assert.doesNotMatch(fill, /--gl-[abc]|--glass-level|--glass-fill/);
-  for (const fill of fills.slice(0, 2)) assert.ok(Number(fill.match(/([\d.]+)\)\)$/)[1]) >= 0.5, fill);
+  for (const fill of fills.slice(0, 2)) assert.ok(Number(fill.match(/([\d.]+)\)\)$/)[1]) >= 0.7, fill);
   for (const frost of tokens.matchAll(/--overlay-frost: blur\((\d+)px\)/g)) assert.ok(Number(frost[1]) >= 28);
+  // Solid and a full look come after the dark block, so they win there too.
+  assert.ok(tokens.indexOf(":root:is([data-glass='solid'], [data-look]) { --overlay-fill: var(--glass-solid); --overlay-frost: none; }") > tokens.indexOf(":root[data-theme='dark'] {\n  --overlay-fill"));
+  assert.match(view, /prefers-reduced-transparency: reduce\) \{ \.voice-view \{ background: var\(--glass-solid\)/);
+});
+
+test('in a short window a crisis reply or a microphone problem is brought to the top of the captions, before any caption', () => {
+  const effect = view.slice(view.indexOf("const card = root?.querySelector("), view.indexOf('}, [said, heard, phase]);'));
+  assert.match(effect, /querySelector\('\.voice-crisis, \.voice-problem'\)/);
+  assert.match(effect, /if \(card\) card\.scrollIntoView\(\{ block: 'start' \}\);\s*else/);
+  assert.match(view, /ArrowDown: 60, ArrowUp: -60/);
 });
