@@ -745,8 +745,9 @@ def transcribe_document_pages(page_images: list, max_pages: int = 20) -> str:
             logger.warning("Page transcription failed", exc_info=True)
             return ""
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        pages = list(pool.map(lambda url: copy_context().run(transcribe, url), page_images[:max_pages]))
+    urls = page_images[:max_pages]
+    with ThreadPoolExecutor(max_workers=6) as pool:  # contexts are copied here: a worker thread has none of the request's
+        pages = list(pool.map(lambda context, url: context.run(transcribe, url), [copy_context() for _ in urls], urls))
     return "\n\n".join(f"--- Page {i} ---\n{text}" for i, text in enumerate(pages, 1) if text)
 
 
