@@ -871,6 +871,8 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 body:has(.app-shell.is-focus) .rec-pill { top: 12px; }
 /* Under a guide's tabs, so they stay clickable while a lecture records. */
 body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
+/* With room beside the tabs, there instead, clear of the guide's title. */
+@media (min-width: 1400px) { body:has(.app-shell .guide-strip) .rec-pill { top: 16px; right: calc(var(--side-gap) * 2); left: auto; } }
 @keyframes rec-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .rec-pill-dot { animation: none; } }
 

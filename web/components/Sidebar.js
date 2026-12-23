@@ -390,7 +390,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
         </div>
 
         <nav ref={navRef} className="c-side-nav" aria-label="Places, classes and chats" onScroll={hide}>
-          <ul className="c-side-list c-side-places">
+          <ul className="c-side-list">
             {places.map(place => {
               const Icon = PLACE_ICONS[place.icon];
               return (

@@ -85,7 +85,7 @@ async function open(page, url) {
 // The column's buttons, top to bottom, as the student sees them.
 const BUTTONS = [
   ['bell', '.c-side .nb-side'], ['toggle', '.c-side .c-side-toggle'], ['new', '.c-side .c-side-new'], ['search', '.c-side .c-side-search'],
-  ['make', '.c-side [data-agent-target="sidebar.make"]'], ['place', '.c-side .c-side-places .c-side-link'], ['class', '.c-side .c-side-class'], ['chats', '.c-side .c-side-chats-icon'], ['account', '.c-side .c-side-account'],
+  ['make', '.c-side [data-agent-target="sidebar.make"]'], ['place', '.c-side .c-side-nav > .c-side-list .c-side-link'], ['class', '.c-side .c-side-class'], ['chats', '.c-side .c-side-chats-icon'], ['account', '.c-side .c-side-account'],
 ];
 // Icon buttons: More's states exactly. New chat (olive) and the class initials (their colours) keep their fills.
 const ICON_KEYS = ['bell', 'toggle', 'search', 'make', 'place', 'chats', 'account'];
@@ -136,7 +136,7 @@ async function inState(page, selector, state, index = 0) {
 async function columnGeometry(page, label) {
   const more = await measure(page, MORE);
   const gap = await page.evaluate(() => {
-    const items = [...document.querySelectorAll('.c-side-places .c-side-link')].map(el => el.getBoundingClientRect());
+    const items = [...document.querySelectorAll('.c-side-nav > .c-side-list .c-side-link')].map(el => el.getBoundingClientRect());
     return items[1].top - items[0].bottom;
   });
   expect(more.w === 44 && more.h === 44, `${label}: more button ${more.w}x${more.h}`);
@@ -368,7 +368,7 @@ async function samePixels(page, a, b) {
   await check('current: the account (Settings), a class and a chat take the More button\'s current look', async () => {
     const s = await session(browser);
     await open(s.page, `/learn/${GUIDE}`);
-    const more = await measure(s.page, '.c-side .c-side-places [aria-current="page"]');
+    const more = await measure(s.page, '.c-side .c-side-nav > .c-side-list [aria-current="page"]');
     expect(more, 'Library is not current on Learn');
     await open(s.page, '/settings');
     const account = await measure(s.page, '.c-side .c-side-account');

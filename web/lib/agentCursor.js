@@ -230,7 +230,7 @@ function environment() {
         const { overflowX, overflowY } = getComputedStyle(parent);
         if (!/auto|scroll/.test(overflowX + overflowY)) continue;
         const view = parent.getBoundingClientRect();
-        if (y < view.top || y > view.bottom || x < view.left || x > view.right) return true;
+        if (y <= view.top || y >= view.bottom || x <= view.left || x >= view.right) return true;
       }
       return false;
     },
