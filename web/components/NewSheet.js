@@ -11,7 +11,7 @@ import { unsupportedFileMessage, useFileDropZone } from '../lib/fileDrop';
 import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
 import { dismissGuideJob, startGuideJob, useGuideJobs } from '../lib/guideJobs';
 import { newGuideHref } from '../lib/checkYourself';
-import { MAX_SOURCE_CHARS, baseName, combinedSource, extractFileText, fileKey, generateAndSave, newRequestId, titleFor } from '../lib/guideCreate';
+import { MAX_SOURCE_CHARS, baseName, combinedPages, combinedSource, extractFileText, fileKey, generateAndSave, newRequestId, titleFor } from '../lib/guideCreate';
 import { END_SHEET_EVENT, NEW_SHEET_EVENT } from '../lib/newSheet';
 import { SAMPLE_GUIDE, SAMPLE_HEADINGS } from '../lib/sampleGuide';
 import { walkthroughEvent } from '../lib/walkthrough';
@@ -121,7 +121,7 @@ async function readLink(url) {
   if (/pdf|officedocument|msword|presentation/.test(type)) {
     const blob = await response.blob();
     const name = decodeURIComponent(url.split('/').pop()?.split('?')[0] || 'Linked file');
-    return { title: baseName(name), text: await extractFileText(new File([blob], name, { type })) };
+    return { title: baseName(name), name, ...(await extractFileText(new File([blob], name, { type }))) };
   }
   const body = await response.text();
   if (/html/.test(type)) {
@@ -353,10 +353,12 @@ export default function NewSheet({ inApp = true }) {
       let sourceTitle = '';
       let sourceType = 'pasted_text';
       let sourceUrl = '';
+      let sourcePages = [];
       if (mode === 'upload') {
         const items = [];
-        for (const file of files) items.push({ key: fileKey(file), name: file.name, text: file.readText ?? await extractFileText(file) });
+        for (const file of files) items.push({ key: fileKey(file), name: file.name, ...(file.readText === undefined ? await extractFileText(file) : { text: file.readText, pages: file.readPages }) });
         source = combinedSource(items);
+        sourcePages = combinedPages(items);
         title = items.map(item => baseName(item.name)).join(' + ').slice(0, 120);
         sourceTitle = items.map(item => item.name).join(', ').slice(0, 300);
         sourceType = 'file';
@@ -385,6 +387,7 @@ export default function NewSheet({ inApp = true }) {
           sourceType = 'webpage';
         }
         source = read.text;
+        if (read.pages) sourcePages = combinedPages([read]);
         title = read.title.slice(0, 120);
         sourceTitle = read.title.slice(0, 300);
         sourceUrl = href;
@@ -394,7 +397,7 @@ export default function NewSheet({ inApp = true }) {
         sourceTitle = title;
       }
       if (someoneElse(who)) return;
-      startBuild({ source, title, sourceTitle, sourceType, sourceUrl, folderId }, left());
+      startBuild({ source, title, sourceTitle, sourceType, sourceUrl, folderId, sourcePages }, left());
     } catch (caught) {
       if (left()) return;
       setStatus('idle');
@@ -404,7 +407,7 @@ export default function NewSheet({ inApp = true }) {
 
   // Same build card for every source: the guide's name and the steps as it is written.
   // `quiet`: the sheet has moved on, so the guide builds at the top right only.
-  function startBuild({ source, title, sourceTitle, sourceType, sourceUrl = '', folderId: classId = '' }, quiet = false) {
+  function startBuild({ source, title, sourceTitle, sourceType, sourceUrl = '', folderId: classId = '', sourcePages = [] }, quiet = false) {
     if (source.trim().length < 10) throw new Error('Not enough text to build a guide.');
     if (source.length > MAX_SOURCE_CHARS) throw new Error(`Too long: ${source.length.toLocaleString()} of ${MAX_SOURCE_CHARS.toLocaleString()} characters.`);
     const requestId = newRequestId();
@@ -412,7 +415,7 @@ export default function NewSheet({ inApp = true }) {
     const id = startGuideJob({
       title,
       run: () => generateAndSave({
-        source, requestId, title, sourceTitle, sourceType, sourceUrl,
+        source, requestId, title, sourceTitle, sourceType, sourceUrl, sourcePages,
         externalSourceId: '', folderId: classId, notes: true, flashcards: true,
       }),
     });
