@@ -188,6 +188,50 @@ class UsingChipTests(Base):
         self.assertIsNone(tools.used_source({"used": [], "used_material": False}))
         self.assertIsNone(tools.used_source({}), "it didn't say it used either")
 
+    def test_words_are_looked_for_inside_the_library_not_only_in_titles(self):
+        listed = self.tools().tool_list_guides({"contains": "Hansa"})
+        self.assertEqual([row["id"] for row in listed["guides"]], [TRADE])
+        self.assertIn(LECTURE, self.tools().tool_list_guides({"contains": "plague messina"})["lectures"][0])
+        self.assertIn(NOTE, self.tools().tool_list_guides({"contains": "negligence", "class_name": "LAW 110"})["notes"][0])
+        self.assertNotIn("notes", self.tools().tool_list_guides({"contains": "negligence", "class_name": "HIST 201"}))
+        self.assertEqual(self.tools().tool_list_guides({"contains": "private"})["guides"], [], "another student's text is never searched")
+
+    def test_none_fits_is_checked_against_what_is_inside_once(self):
+        tools = self.tools()
+        reply = tools.tool_offer_guides({"guides": [], "tool": "quiz", "topic": "Hansa"}, "Nothing covers that.")
+        self.assertIsInstance(reply, tutor_agent.Again)
+        self.assertIn(TRADE, str(reply))
+        self.assertIn("read_material", str(reply))
+        again = tools.tool_offer_guides({"guides": [], "tool": "quiz", "topic": "Hansa"}, "It only mentions it in passing.")
+        self.assertEqual(again.study_plan["actions"][0]["kind"], "attach", "the model judged what it read: its answer stands")
+
+    def test_what_was_read_or_is_nowhere_does_not_hold_the_answer_up(self):
+        tools = self.tools()
+        tools.tool_read_material({"id": LECTURE})
+        for topic in ("plague", "photosynthesis", ""):
+            tools.looked_inside = False
+            reply = tools.tool_offer_guides({"guides": [], "tool": "quiz", "topic": topic}, "1. A question?")
+            self.assertEqual(reply.study_plan["actions"][0]["kind"], "attach", topic)
+
+    def test_a_build_with_nothing_selected_is_told_what_covers_the_topic(self):
+        self.assertIn(TRADE, str(self.tools().tool_build_guide({"topic": "Hansa", "opens": "flashcards"})))
+        self.assertNotIn("title or text", str(self.tools().tool_build_guide({"topic": "photosynthesis"})))
+
+    def test_a_search_that_fails_costs_nothing_else(self):
+        with patch.object(FakeDB, "table", side_effect=RuntimeError("down")):
+            self.assertEqual(library_index.search(ME, "Hansa"), {})
+
+    def test_a_later_turn_is_told_that_earlier_replies_came_from_the_material(self):
+        general = said("ai", "Lima.", source=chat.GENERAL_SOURCE)
+        told = tutor_agent.written_from_material([said("ai", "1. What was the Hansa?", source={"type": "study_guide", "id": TRADE, "title": "Medieval Trade"}), general])
+        self.assertIn("before you wrote earlier replies", told)
+        self.assertNotIn("Medieval", told, "a guide the student has put away is not brought back")
+        for earlier in ([], [general, said("ai", "Hi!"), said("user", "hey")]):
+            self.assertEqual(tutor_agent.written_from_material(earlier), "")
+        system, _ = chat.agent_system(chat.ChatRequest(question="is it nine?", content=""), ME, chat.Material(""), None, date(2026, 12, 23), None,
+                                      [said("ai", "1. What was the Hansa?", source={"type": "study_guide", "id": TRADE, "title": "Medieval Trade"})])
+        self.assertIn(told, system[-1])
+
     def test_a_part_that_is_no_number_is_the_first_part(self):
         tools = self.tools()
         self.assertIn("part 1 of", tools.tool_read_material({"id": TRADE, "part": "two"}))

@@ -174,7 +174,7 @@ def run(cases: list, mocked: bool, max_usd: float, client=None, report=print) ->
                 report("     " + "; ".join(found) + f"\n     reply: {(body.get('answer') or '')[:1500]!r}")
                 for number, line in enumerate(kept.get("trace") or [], 1):  # what each model step did, or the error that ended the turn
                     report(f"     step {number}: {line}")
-            history += [{"role": "user", "text": turn["say"]}, {"role": "ai", "text": body.get("answer") or ""}]
+            history += [{"role": "user", "text": turn["say"]}, {"role": "ai", "text": body.get("answer") or "", "source": body.get("source")}]
     return failed, turns, dollars
 
 
@@ -185,6 +185,9 @@ def main() -> int:
         if not os.environ["ANTHROPIC_API_KEY"]:
             print("ANTHROPIC_API_KEY is not set. Nothing was called.")
             return 2
+    if not (chosen.estimate or chosen.mocked) and not os.environ["ANTHROPIC_API_KEY"].strip().startswith("sk-ant-"):
+        print("That ANTHROPIC_API_KEY is not an Anthropic key (they start with sk-ant-). Nothing was called.")
+        return 2
     if chosen.estimate or chosen.mocked:  # so the plan names Claude's models; nothing is called with it
         os.environ["ANTHROPIC_API_KEY"] = "not-used"
     logging.disable(logging.ERROR)

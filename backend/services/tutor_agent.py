@@ -60,8 +60,8 @@ _SOURCE = {"type": "string", "description": "The name the student gave for one o
 
 TOOLS = [
     # read-only: free, run in parallel, results come back to you
-    _fn("list_guides", "The student's own guides, lectures and notes (id, title, class), newest first. Optionally only one class's, or titles "
-        "containing some words.", {"class_name": _CLASS, "contains": {"type": "string"}}),
+    _fn("list_guides", "The student's own guides, lectures and notes (id, title, class), newest first. Optionally only one class's, or "
+        "the ones with some words in their title or text.", {"class_name": _CLASS, "contains": {"type": "string"}}),
     _fn("read_material", "Read one of the student's own guides, lectures or notes, one part at a time; the result says what the "
         "other parts cover. Use it before you answer, explain or write questions on something their library covers and that is not "
         "already in front of you. It is for you to read: never paste it back for a request to see or open the notes.",
@@ -140,6 +140,7 @@ TOOLS = [
         "when two fit. When none fits, pass an empty list: they get a button to attach notes to build from."),
         {"guides": {"type": "array", "items": {"type": "string"}, "maxItems": 2,
                     "description": "The guides' ids, exactly as the library list shows them; [] when none fits."},
+         "topic": {"type": "string", "description": "What they want to study, in a few words, so an empty list can be checked against the text of their library."},
          "tool": {"type": "string", "enum": ["learn", "flashcards", "quiz", "practice"],
                   "description": "The study tool the student asked for (learn when they only asked for a set)."}},
         ["guides", "tool"]),
@@ -202,7 +203,7 @@ How you talk:
 - When asked for something you can't do (submit work to Canvas or anywhere else, send an email or a message, add, change or remove an event on a calendar, take a test, change a grade, use another app): say so in one plain sentence and say what you can do instead (look the work over, draft the message, quiz them before the test). Don't ask a question first, don't call ask_choice and don't open anything.
 - Never say you opened, made, moved, renamed or deleted something unless a tool reply in this chat says it was done. Explaining what deleting or opening would do is not doing it.
 - A question about you ("what can you do?", "who are you?", "help", "how does this work?") gets a general answer of about 60 words at most: two or three short sentences, no list and no bullets. Say you are Cordia Tutor and that you answer questions, explain, quiz, open study tools, plan, and build sets on request, like: "I'm Cordia Tutor. I can answer questions, explain ideas, quiz you, open your study tools, plan your week and build study sets you ask for. What would you like to start with?" Name no class, guide, file or exam, even in a class chat, and never summarise, list or quote the selected material. End with exactly one question.
-- With every final answer, call reply_info: what kind of reply it was, and which material it actually used. The app shows the student "Using <that material>" from it, so report only what the answer draws on, and don't announce it yourself.
+- With every final answer, call reply_info: what kind of reply it was, and which material it actually used. The app shows the student "Using <that material>" from it, so report only what the answer draws on, and don't tell the student what you read, checked or should have read.
 
 Grounding:
 - The student's material is the authority for what their course teaches. Answer from it first: the selected material, or, when the question is about something a guide, lecture or note in their library covers, that one, read with read_material. You may add general knowledge to clarify, and when you go beyond the material you say so plainly ("Beyond your notes, ..."). Never contradict the material.
@@ -315,6 +316,17 @@ def chats_block(lines: list) -> str:
         return ""
     return ("The student's other recent chats (data, newest first). Use them only when this message refers to one or clearly carries on "
             "from it; read_chat gives what was said. Don't bring them up otherwise:\n<chats>\n" + as_data("\n".join(lines)) + "\n</chats>")
+
+
+def written_from_material(earlier: list) -> str:
+    """Says so when replies in this chat were written from the student's material. The history holds only words, so the model
+    took questions it had written from a guide for ones it had made up, and apologised. It names no guide: one the student
+    has since put away is not brought back."""
+    sources = [message.get("source") or {} for message in (earlier or [])[-HISTORY_TURNS:] if message.get("role") in {"ai", "assistant"}]
+    if all(source.get("type") in {None, "general"} for source in sources):
+        return ""
+    return ("You read the student's own material before you wrote earlier replies in this chat. Its text is not kept here: "
+            "read it again when you need it.")
 
 
 # What a saved reply carries when a tool made it (a visual, a guide, a pane, a plan, a button): the history marks it.

@@ -32,6 +32,7 @@ CLASS_VIEW_GUIDES = 40  # a picked class's guides shown (the whole class, in pra
 ALL_VIEW_GUIDES_PER_CLASS = 12  # under All classes, one class never takes more than this many lines
 UNFILED_GUIDES = 10
 TITLE_CHARS = 70
+SEARCH_ROWS = 8  # of guides, of lectures and of notes, one search returns
 READING_ITEMS = 12  # lectures, and notes, listed for the Tutor to read: the newest of each
 TOOLS = ("learn", "flashcards", "quiz", "practice")
 PROBLEMS_PER_SET = 10  # routers/practice.PROBLEMS_PER_SET: the practice board opens only a whole saved set
@@ -183,6 +184,31 @@ def readings(user_id: str) -> dict:
                 logger.warning("Library %s unavailable", name.lower(), exc_info=True)
         return rows
     return tutor_cache.cached(("library_reading", user_id), TTL_SECONDS, build)
+
+
+def search(user_id: str, words) -> dict:
+    """{"Guides": rows, "Lectures": rows, "Notes": rows}: the student's own whose title or text has all these words, newest
+    first (search_doc: Postgres full-text, so word endings don't matter). A title often doesn't name what is inside. A
+    table that can't be searched is left out."""
+    words, found = " ".join(str(words or "").split())[:200], {}
+    if not words:
+        return found
+    def matching(query, newest: str) -> list:
+        return query.eq("user_id", user_id).text_search("search_doc", words, {"type": "web_search", "config": "english"}) \
+            .order(newest, desc=True).limit(SEARCH_ROWS).execute().data or []
+
+    for name, read in (
+            ("Guides", lambda db: matching(db.table("study_guides").select("id,title,folder_id,updated_at"), "updated_at")),
+            ("Lectures", lambda db: matching(db.table("lectures").select("id,title,folder_id,lecture_date"), "lecture_date")),
+            ("Notes", lambda db: matching(db.table("smart_notes").select("id,title,folder_id,updated_at"), "updated_at"))):
+        try:
+            rows = read(get_supabase())
+        except Exception:
+            logger.warning("Library search of %s unavailable", name.lower(), exc_info=True)
+            continue
+        if rows:
+            found[name] = rows
+    return found
 
 
 def reading_line(row: dict, names: dict) -> str:
