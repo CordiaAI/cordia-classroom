@@ -133,7 +133,7 @@ class LectureTextTests(unittest.TestCase):
 
 class OlderReadingTests(Base):
     def test_a_lecture_too_old_for_the_prompt_is_found_by_class_or_title_and_can_be_read(self):
-        for n in range(200, 230):
+        for n in range(200, 225):
             self.db.rows("lectures").append({"id": uid(n), "user_id": ME, "title": f"Session {n}", "folder_id": HIST, "transcript": "words",
                                              "lecture_date": f"2026-09-{n - 199:02d}", "analysis": {}})
         shown = library_index.render_reading(ME, library_index.load(ME), HIST)

@@ -82,6 +82,16 @@ class WebTutorAnswerTests(unittest.TestCase):
         self.assertIn("No course material is selected", kwargs["messages"][0]["content"])
         self.assertEqual(kwargs["messages"][-1]["content"], "Question: What is osmosis?")
 
+    def test_only_the_side_panel_is_told_it_changes_nothing_and_where_to_do_it(self):
+        from services.llm import PANEL_TOOLS, TUTOR_TOOLS
+        for tools, told in ((PANEL_TOOLS, True), (TUTOR_TOOLS, False), (None, False)):
+            client = MagicMock()
+            client.chat.completions.create.return_value.choices = [MagicMock(message=MagicMock(content="ok", tool_calls=None))]
+            with patch("services.llm.get_openai_client", return_value=client):
+                answer_question("rename my guide", "", allow_clarification=True, tools=tools)
+            system = client.chat.completions.create.call_args.kwargs["messages"][0]["content"]
+            self.assertEqual("nothing was changed here" in system, told)
+
 
 @patch("services.student_memory.learn_from_tutor")
 @patch("routers.chat.style_instruction", return_value="")
