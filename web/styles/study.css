@@ -1,0 +1,151 @@
+/* The answer screens: Practice, the quiz cards (Learn, Quiz, the Pairs match) and NCLEX.
+   Layout and states only (a state is its tint over the control glass, so its words stay readable on any background); the glass on the cards, buttons and boxes is drawn by system.css, glass.css and
+   glass-buttons.css, which load after this file. web/tests/used-classes.test.mjs fails when a class one of these
+   screens uses has no rule left. */
+
+/* ---------- Practice ---------- */
+.practice-page { max-width: 1480px; margin: 0 auto; }
+.practice-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.65fr); min-height: calc(100vh - 235px); gap: 18px; }
+.practice-problem-panel, .practice-source-panel { min-width: 0; border-radius: var(--r-card); overflow: hidden; }
+.practice-problem-panel { display: flex; min-height: 680px; flex-direction: column; }
+.practice-problem-heading { display: flex; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
+.practice-problem-heading > :first-child { flex: 1; min-width: 0; }
+.practice-problem-heading > .c-row { flex: none; align-self: flex-start; }
+.practice-code { max-width: 900px; margin: 16px 0 0; padding: 16px; overflow-x: auto; border-radius: 12px; background: var(--seg-track); box-shadow: var(--seg-track-shadow); color: var(--ink); font: 500 0.8125rem/1.5 var(--font-code-block); white-space: pre; }
+.practice-tests { max-width: 900px; margin: 12px 0 0; padding: 12px 16px; border-radius: 12px; background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
+.practice-tests strong { font-size: 0.8125rem; }
+.practice-tests ul { margin: 8px 0 0; padding-left: 20px; }
+.practice-tests li { margin: 4px 0; color: var(--text-secondary); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.practice-toolbar:not(.is-floating) { margin-bottom: 12px; padding: 8px; border-radius: 16px; }
+
+/* The board has a size of its own. Its canvas is sized from it (components/PracticeWorkspace.js), so the canvas and
+   the typed page must stay out of the flow: in it, each one would make the board taller, without end. */
+.practice-board { position: relative; flex: 1 0 auto; min-height: 470px; overflow: hidden; }
+/* Typed work sits on the board's own glass: a text box's pane (glass.css) on top of it would read as white. */
+.practice-page .practice-board > textarea { border: 0 !important; background: none !important; box-shadow: none !important; }
+.practice-page .practice-board:has(> textarea:focus-visible) { box-shadow: inset 0 0 0 2px var(--focus-glow), var(--glass-shadow) !important; }
+.practice-board > textarea { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; padding: 24px; resize: none; color: var(--ink); font: 500 0.9375rem/1.5 var(--font-sans); }
+.practice-board > canvas { position: absolute; inset: 0; z-index: 2; touch-action: none; cursor: crosshair; }
+.practice-board[data-tool='type'] > canvas { pointer-events: none; }
+.practice-board:not([data-tool='type']) > textarea { pointer-events: none; }
+.practice-token { position: absolute; z-index: 3; display: flex; align-items: center; justify-content: center; min-width: 42px; min-height: 38px; border-radius: 12px; background: var(--glass-control); box-shadow: var(--glass-control-shadow); color: var(--ink); font: 600 0.9375rem/1 var(--font-sans); cursor: grab; touch-action: none; user-select: none; }
+.practice-token:active { cursor: grabbing; }
+.practice-token input { width: auto; min-width: 1ch; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; text-align: center; }
+.practice-token-exp { min-width: 0; padding: 2px 6px; font-size: 0.8125rem; transform: translateY(-0.6em); }
+.practice-token-text { padding: 4px 8px; }
+
+.practice-answer { display: grid; gap: 10px; margin-top: 16px; }
+.practice-answer textarea { resize: none; }
+.practice-evaluation { padding: 10px 14px; border-radius: 12px; color: var(--ink); font-size: 0.875rem; line-height: 1.5; }
+.practice-evaluation.correct { background: linear-gradient(var(--state-right-fill), var(--state-right-fill)), var(--glass-control); }
+.practice-evaluation.retry { background: linear-gradient(var(--state-wrong-fill), var(--state-wrong-fill)), var(--glass-control); }
+.practice-evaluation.correct > strong { color: var(--success); }
+.practice-evaluation.retry > strong { color: var(--error); }
+.practice-evaluation .c-btn { padding-inline: 12px; }
+.practice-report { margin-left: auto; }
+.practice-solution { padding: 14px 16px; border-radius: 12px; background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); overflow-wrap: anywhere; }
+.practice-solution p { margin: 6px 0 0; font-size: 0.9375rem; line-height: 1.5; }
+.practice-solution .practice-worked { margin-top: 12px; }
+
+.practice-source-panel { display: flex; max-height: max(320px, calc(100vh - 210px)); flex-direction: column; }
+.practice-source-copy { flex: 1; min-height: 0; padding: 4px 8px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); font-size: 0.9375rem; line-height: 1.5; }
+/* Each question stays readable; its answer is a button blurred on its own, a click shows or hides it. */
+.practice-source-item { margin: 0 0 16px; }
+.practice-source-question { margin: 0 0 4px; font-weight: 600; }
+.practice-source-answer { display: block; width: calc(100% + 16px); margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; line-height: inherit; text-align: left; white-space: pre-wrap; cursor: pointer; transition: filter var(--dur) var(--ease), background-color var(--dur) var(--ease); }
+.practice-source-answer.is-blurred { filter: blur(5px); user-select: none; }
+@media (hover: hover) { .practice-source-answer:hover { background: var(--glass-inner); } }
+/* A wide surface: a press shows as the same light fill, not a scale (it would jump). */
+.practice-source-answer:active { background: var(--glass-inner); }
+@media (prefers-reduced-motion: reduce) { .practice-source-answer { transition: none; } }
+
+@media (max-width: 980px) {
+  .practice-layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .practice-source-panel { max-height: none; }
+}
+@media (max-width: 600px) {
+  .practice-problem-panel { min-height: 620px; }
+  .practice-problem-heading { flex-direction: column; gap: 12px; }
+  .practice-board { min-height: 400px; }
+}
+
+/* ---------- Quiz cards ---------- */
+.quiz-question-card, .quiz-result { width: 100%; box-sizing: border-box; margin: 0 auto; border-radius: var(--r-card); }
+.quiz-question-card { max-width: 720px; }
+.quiz-option { position: relative; }
+.quiz-option.disabled { pointer-events: none; }
+/* Motion of an answer's state (styles/motion.css plays them). */
+@keyframes quiz-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+@keyframes quiz-glow-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .85; } }
+.retain-action-error { max-width: 720px; margin: 0 auto 14px; padding: 10px 14px; border-radius: 12px; background: var(--error-bg); font-size: 0.8125rem; }
+
+/* Fill in the blank and written answers. */
+.retain-fill-row { margin-bottom: 12px; }
+.retain-cloze { margin: 0 0 14px; color: var(--ink); font-size: 1.0625rem; line-height: 1.6; overflow-wrap: anywhere; }
+.retain-cloze-blank { display: inline-block; min-width: 4ch; margin: 0 2px; padding: 0 6px; border-radius: 8px; background: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-control); color: var(--olive-ink); font-weight: 600; }
+.retain-cloze-blank.right { background: linear-gradient(var(--state-right-fill), var(--state-right-fill)), var(--glass-control); color: var(--ink); }
+.retain-cloze-blank.wrong { background: linear-gradient(var(--state-wrong-fill), var(--state-wrong-fill)), var(--glass-control); color: var(--ink); }
+.retain-cloze-blank.partial { background: linear-gradient(var(--warning-bg), var(--warning-bg)), var(--glass-control); color: var(--ink); }
+.retain-fill-input { min-width: 0; }
+.retain-fill-input.right { border-color: var(--state-right-edge); background: linear-gradient(var(--state-right-fill), var(--state-right-fill)), var(--glass-control); }
+.retain-fill-input.wrong { border-color: var(--state-wrong-edge); background: linear-gradient(var(--state-wrong-fill), var(--state-wrong-fill)), var(--glass-control); }
+.retain-fill-input.partial { border-color: var(--warning); background: linear-gradient(var(--warning-bg), var(--warning-bg)), var(--glass-control); }
+.retain-written-input { display: block; margin-bottom: 12px; resize: none; }
+.retain-written-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.retain-written-actions .retain-action-error { margin: 0; }
+.retain-feedback { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; line-height: 1.5; }
+.retain-feedback.right { background: linear-gradient(var(--state-right-fill), var(--state-right-fill)), var(--glass-control); }
+.retain-feedback.partial { background: linear-gradient(var(--warning-bg), var(--warning-bg)), var(--glass-control); }
+.retain-feedback.wrong { background: linear-gradient(var(--state-wrong-fill), var(--state-wrong-fill)), var(--glass-control); }
+/* The tint says right or wrong; the words stay in ink, which reads at 4.5:1 on it in every look. */
+.retain-feedback { color: var(--ink); }
+.retain-guide-answer { margin: 10px 0 0; color: var(--ink); }
+.retain-guide-answer span { display: block; color: var(--muted); font-size: 0.8125rem; font-weight: 600; }
+
+/* Matching: the answers to place, then each question beside the sunken slot its answer goes in. */
+.retain-match-bank { display: flex; flex-wrap: wrap; gap: 8px; min-height: 40px; margin-bottom: 14px; }
+/* Once checked there is nothing left to place, so the empty row goes; before that it keeps its height. */
+.retain-match-bank:empty:has(+ .retain-match-rows > :is(.right, .wrong)) { display: none; }
+.retain-match-bank .retain-chip { max-width: 100%; padding: 8px 14px; border-radius: 20px; line-height: 1.4; text-align: left; } /* one line reads as a pill, a long answer as a rounded block */
+.retain-match-rows { display: grid; gap: 10px; margin: 0 0 14px; padding: 0; list-style: none; }
+.retain-match-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: center; padding: 10px 12px; border-radius: 16px; background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); overflow-wrap: anywhere; }
+.retain-match-row.right { background: linear-gradient(var(--state-right-fill), var(--state-right-fill)), var(--glass-control); }
+.retain-match-row.wrong { background: linear-gradient(var(--state-wrong-fill), var(--state-wrong-fill)), var(--glass-control); }
+.retain-slot { width: 100%; padding: 8px 12px; border: 0; background: var(--seg-track); box-shadow: var(--seg-track-shadow); color: var(--muted); text-align: left; cursor: pointer; }
+.retain-slot.ready { box-shadow: var(--seg-track-shadow), inset 0 0 0 1.5px var(--state-select-edge); }
+.retain-slot.filled { background: var(--glass-control); box-shadow: var(--glass-control-shadow); color: var(--ink); }
+.retain-correct-answer { grid-column: 1 / -1; color: var(--ink); font-size: 0.8125rem; }
+.retain-check { width: 100%; }
+
+/* ---------- NCLEX ---------- */
+.quiz-counter { color: var(--muted); font-size: 0.8125rem; font-weight: 500; }
+.progress-bar-container { width: 100%; height: 6px; overflow: hidden; border-radius: var(--r-pill); background: var(--seg-track); box-shadow: var(--seg-track-shadow); }
+.progress-bar-fill { height: 100%; background: var(--meter); transform-origin: left; transition: transform var(--dur) var(--ease); }
+@media (prefers-reduced-motion: reduce) { .progress-bar-fill { transition: none; } }
+.nclex-type-badge { justify-self: start; padding: 4px 10px; border-radius: var(--r-pill); background: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-control); color: var(--olive-ink); font-size: 0.8125rem; font-weight: 600; }
+.nclex-sata-checkbox { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 52px; box-sizing: border-box; padding: 14px 16px; border-radius: var(--r-input); background: var(--glass-control); box-shadow: var(--glass-control-shadow); color: var(--ink); font: 500 0.9375rem/1.5 var(--font-sans); text-align: left; cursor: pointer; transition: box-shadow var(--dur) var(--ease); }
+@media (hover: hover) { .nclex-sata-checkbox:not(.correct, .wrong, .missed, .disabled):hover { box-shadow: var(--glass-control-shadow-hover); } }
+.nclex-sata-checkbox input { flex: none; margin: 3px 0 0; accent-color: var(--olive); }
+.nclex-sata-checkbox.selected { background: linear-gradient(var(--state-select-fill), var(--state-select-fill)), var(--glass-control); }
+.nclex-sata-checkbox:is(.correct, .wrong, .missed, .disabled) { cursor: default; }
+.nclex-sata-checkbox.correct { background: linear-gradient(var(--state-right-fill), var(--state-right-fill)), var(--glass-control); }
+.nclex-sata-checkbox.wrong { background: linear-gradient(var(--state-wrong-fill), var(--state-wrong-fill)), var(--glass-control); }
+.nclex-sata-checkbox.missed { background: linear-gradient(var(--warning-bg), var(--warning-bg)), var(--glass-control); }
+.nclex-sata-checkbox.disabled { opacity: .55; }
+.nclex-rationale { padding: 14px 16px; border-radius: 12px; background: linear-gradient(var(--olive-tint), var(--olive-tint)), var(--glass-control); color: var(--ink); font-size: 0.9375rem; line-height: 1.5; }
+.nclex-rationale strong { display: block; margin-bottom: 4px; color: var(--olive-ink); font-size: 0.8125rem; }
+.quiz-result { max-width: 480px; margin: 40px auto; text-align: center; }
+.nclex-save { text-align: left; }
+.quiz-score { color: var(--ink); font-size: 2.5rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.quiz-score-label { color: var(--muted); font-size: 0.8125rem; }
+.quiz-breakdown { color: var(--ink); font-size: 0.9375rem; }
+
+@media (max-width: 640px) {
+  .retain-match-row { grid-template-columns: minmax(0, 1fr); }
+}

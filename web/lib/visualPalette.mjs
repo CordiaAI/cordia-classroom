@@ -14,4 +14,5 @@ export const DARK_PALETTE = {
 // Real-object colors (--real-* in tokens.css): the same in light and dark, for things whose color is a fact.
 export const REAL_COLORS = {
   black: '#1F1F22', white: '#EEEDE8', grey: '#8A8D91', metal: '#B3B8BE', brown: '#7A5433', gold: '#C9A13B',
+  ivory: '#E6DAC0', tan: '#C49A6C', red: '#B23A34', green: '#4E7D47', blue: '#3D6BA6', yellow: '#D8B23C',
 };

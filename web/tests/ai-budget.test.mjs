@@ -25,6 +25,15 @@ const TRANSCRIPT = 'Today we cover supply and demand. This will definitely be on
 const SVG = '<svg viewBox="0 0 800 500"><rect class="box-c1" x="20" y="20" width="200" height="80" rx="12"/><text class="ink" x="120" y="66" text-anchor="middle">Nucleus</text><line class="arrow line-c2" x1="220" y1="60" x2="400" y2="60"/></svg>';
 const DRAWING = { kind: 'svg', title: 'Parts of a cell', alt: 'A cell with its nucleus.', svg: SVG };
 
+// The same answer as a stream of events, as Claude sends it when asked to stream.
+const streamed = (model, text) => new Response([
+  ['message_start', { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model, content: [], stop_reason: null, usage: { input_tokens: 100, cache_read_input_tokens: 20, output_tokens: 1 } } }],
+  ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
+  ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }],
+  ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+  ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 7 } }],
+  ['message_stop', { type: 'message_stop' }],
+].map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
 function world({ mode = 'full', status = {}, answer = { title: 'Supply and Demand', summary: ['Prices.'] }, env = {} } = {}) {
   const store = fakeMeterStore({ mode });
   const state = { asked: [], napkin: 0, transcribed: 0, cache: new Map(), titles: [] };
@@ -38,6 +47,7 @@ function world({ mode = 'full', status = {}, answer = { title: 'Supply and Deman
       const body = JSON.parse(init.body);
       state.asked.push({ model: body.model, system: body.system?.[0]?.text || '' });
       const text = JSON.stringify(body.system?.[0]?.text?.startsWith('You check a study visual') ? { ok: true } : typeof answer === 'function' ? answer(body.system?.[0]?.text || '') : answer);
+      if (body.stream) return streamed(body.model, text); // a visual is streamed as it is written
       return json({ id: 'msg_1', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 100, cache_read_input_tokens: 20, output_tokens: 7 } });
     }
     if (url === 'https://api.openai.com/v1/audio/transcriptions') { state.transcribed += 1; return json({ text: 'The cell makes energy.', duration: 19.6 }); }
@@ -257,8 +267,9 @@ test('a detailed model holds its own bigger estimate and every call it makes is 
   assert.deepEqual([body.status, body.detail, body.saver], ['ok', 'detailed', undefined]);
   assert.deepEqual(w.budget.started.map(row => [row.p_full, row.p_saver]), [ESTIMATES.visual_detailed]);
   assert.ok(ESTIMATES.visual_detailed[0] > ESTIMATES.visual_3d[0]);
-  assert.deepEqual(w.state.asked.map(call => call.model), [SONNET, LIGHT_MODEL, SONNET], 'plan, check, build');
-  assert.deepEqual(w.usage().filter(row => row.model.startsWith('claude')).map(row => row.model), [SONNET, LIGHT_MODEL, SONNET]);
+  // 12 parts is too few for a detailed model, so it is planned again before the build.
+  assert.deepEqual(w.state.asked.map(call => call.model), [SONNET, LIGHT_MODEL, SONNET, SONNET], 'plan, check, plan again, build');
+  assert.deepEqual(w.usage().filter(row => row.model.startsWith('claude')).map(row => row.model), [SONNET, LIGHT_MODEL, SONNET, SONNET]);
   assert.equal(w.budget.finished.length, 1);
 });
 

@@ -400,11 +400,8 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 .c-toast-host .c-toast-text { min-width: 0; overflow-wrap: anywhere; }
 .c-toast-host .c-toast[data-toast='problem'] { padding-right: 4px; }
 .c-toast-host .c-toast[data-leaving] { pointer-events: none; animation: c-toast-fade-out var(--toast-fade) var(--ease-exit) both; }
-.c-toast-dismiss {
-  flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-left: auto; padding: 0; border: 0;
-  border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer;
-}
-@media (hover: hover) { .c-toast-dismiss:hover { background: var(--lift-pane); color: var(--ink); } }
+/* A glass circle (.c-icon-btn), 40px inside the pill's 4px padding. */
+.c-toast-host .c-toast-dismiss { margin: -2px 0 -2px auto; }
 /* The chip: the Undo, naming its item. It keeps its place at the slot's end; its label cross-fades to a newer item
    and it shows a ring until it can be pressed again (presses are ignored meanwhile: lib/toastHost.mjs). */
 .c-toast-host .c-toast-chip { grid-area: 1 / 2; justify-self: end; min-width: min(100%, var(--chip-need, 0px)); padding: 0; max-width: 100% !important; transition: box-shadow var(--toast-fade) var(--ease); }
@@ -548,8 +545,6 @@ body:has(.about) .c-fab { display: none; }
 .retain-fill-row { display: flex; gap: var(--space-2); }
 .retain-fill-input, .retain-written-input { width: 100%; min-height: 48px; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius:var(--r-input); background: var(--card); color: var(--ink); font:500 0.9375rem/1.5 var(--font-sans); }
 .retain-feedback { font-weight:600; }
-.retain-feedback.right { color: var(--success); }
-.retain-feedback.wrong { color: var(--error); }
 .retain-action-error { color: var(--error); font-weight:600; }
 .retain-chip { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius:var(--r-pill); background: var(--card); color: var(--ink); font:600 0.8125rem/1.15 var(--font-sans); cursor: pointer; }
 .retain-chip.picked { border-color: var(--state-select-edge); background: var(--state-select-fill); }
@@ -782,11 +777,12 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 .c-toggle.is-disabled { opacity: .5; cursor: default; }
 .c-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .c-toggle-track { position: relative; flex: 0 0 auto; width: 44px; height: 26px; border-radius: var(--r-pill); background: var(--line); border: 1px solid var(--toggle-edge); transition: background var(--dur) var(--ease); }
-.c-toggle-track span { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--on-olive); box-shadow: var(--shadow-sm); transition: transform var(--dur) var(--ease); }
+.c-toggle-track span { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--on-olive); box-shadow: var(--shadow-sm); transition: transform var(--dur) var(--ease), scale 120ms var(--ease); }
+.c-toggle:not(.is-disabled):active .c-toggle-track span { scale: 0.95; }
 .c-toggle input:checked + .c-toggle-track { background: var(--olive); border-color: var(--olive); }
 .c-toggle input:checked + .c-toggle-track span { transform: translateX(18px); }
 .c-toggle input:focus-visible + .c-toggle-track { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .c-toggle-track, .c-toggle-track span { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .c-toggle-track, .c-toggle-track span { transition: none; } .c-toggle:active .c-toggle-track span { scale: none !important; } }
 /* A setting row: the label and what it does on the left, the switch on the right. */
 .c-toggle-text { display: grid; gap: 0.125rem; min-width: 0; }
 .c-toggle-desc { margin: 0; font-weight: 500; }
