@@ -426,7 +426,7 @@ def provider_errors() -> tuple:
     import anthropic
     import httpx
     import openai
-    return (anthropic.APIError, openai.APIError, httpx.HTTPError, TimeoutError, ConnectionError)
+    return (anthropic.APIError, openai.APIError, httpx.HTTPError, TimeoutError, ConnectionError, llm_calls.ModelBusy)
 
 
 class Reading(str):
