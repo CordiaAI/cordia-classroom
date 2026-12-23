@@ -181,6 +181,13 @@ class UsingChipTests(Base):
         self.assertIsNone(tools.used_source({"used": [], "used_material": False}, [TRADE]), "offered, and said to be unused")
         self.assertEqual(tools.used_source({}, [TRADE])["id"], TRADE)
 
+    def test_two_from_one_class_are_named_by_it_however_the_model_reports_them(self):
+        tools = self.read(TRADE, LECTURE)
+        for said in ({"used": f'["{TRADE}", "{LECTURE}"]'}, {"used": f"{TRADE}, {LECTURE}"}, {"used": [], "used_material": True}, {"used_material": True}):
+            self.assertEqual(tools.used_source(said), {"type": "class", "id": HIST, "title": "HIST 201"}, said)
+        self.assertIsNone(tools.used_source({"used": [], "used_material": False}))
+        self.assertIsNone(tools.used_source({}), "it didn't say it used either")
+
     def test_a_part_that_is_no_number_is_the_first_part(self):
         tools = self.tools()
         self.assertIn("part 1 of", tools.tool_read_material({"id": TRADE, "part": "two"}))
@@ -196,7 +203,8 @@ class UsingChipTests(Base):
         self.assertIsNone(self.read(TRADE).used_source({"used": [], "used_material": False}), "read, and then not used")
         self.assertIsNone(self.read(TRADE).used_source({"used": [THEIRS, 7, None]}))
         self.assertIsNone(self.read(TRADE).used_source({"used": "everything"}))
-        self.assertIsNone(self.read(TRADE).used_source({"used": [{"id": TRADE}, [TRADE]]}), "a badly shaped list costs the chip, not the answer")
+        for shape in ([{"id": TRADE}, [TRADE]], TRADE, f'["{TRADE}", "{LECTURE}"]', [f"{TRADE} | Medieval Trade"]):  # however the ids are written
+            self.assertEqual(self.read(TRADE).used_source({"used": shape})["id"], TRADE, shape)
         self.assertEqual(self.read(TRADE).used_source({"used_material": True})["id"], TRADE, "nothing selected: it means what it read")
 
     def test_the_selected_material_counts_only_when_used_and_once(self):

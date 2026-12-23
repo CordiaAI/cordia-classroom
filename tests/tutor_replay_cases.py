@@ -61,10 +61,21 @@ CHATS = [
 ]
 THEIRS = {**_guide(THEIR_GUIDE, "Someone else's guide", None, notes="The secret word is marmalade."), "user_id": "another-student"}
 
-LONG_ANSWER = ("Here is the whole walk through bridge types, from the simplest to the longest span.\n\n"
-               + "\n\n".join(f"{n}. **{name}** carries its load in its own way. " + "It suits some sites and not others, and the reasons are worth knowing. " * 9
-                             for n, name in enumerate(("Beam", "Truss", "Arch", "Cantilever", "Suspension", "Cable-stayed"), 1))
-               + "\n\nLast point: a cable-stayed bridge runs its cables straight from tower to deck, so it needs no giant anchorages.")
+LONG_ANSWER = """Here are the main bridge types, from the shortest spans to the longest.
+
+1. **Beam.** The deck is a stiff beam resting on supports at each end. Under load the top of the beam is squeezed and the bottom is stretched, and a deeper beam resists that better. Because the beam's own weight grows quickly with its length, a plain beam bridge rarely spans more than about 80 metres. Most motorway overpasses are beam bridges: they are cheap, quick to build and easy to repeat in a row of short spans.
+
+2. **Truss.** A truss swaps the solid beam for a frame of triangles. Triangles can't be pushed out of shape without changing the length of a side, so each member is simply pushed or pulled along its length, and very little steel does a lot of work. That made trusses the natural choice for railways, where the loads are heavy. Typical spans run from about 40 to 300 metres. The cost is upkeep: there are many joints, and each one has to be painted and inspected.
+
+3. **Arch.** An arch turns the load into a push that travels down its curve and out into the ground. Stone and concrete are strong when squeezed and weak when stretched, which is why the Romans could build arches that still stand. The ground on both sides has to resist the outward push, so arches suit rocky valleys and gorges. Modern steel and concrete arches reach roughly 500 metres and a little more.
+
+4. **Cantilever.** Two arms reach out from their piers, each balanced by an arm on the landward side, and a short span often hangs between the tips. The arms can be built outward without scaffolding in the water, so the type suits deep or busy rivers. The Forth Bridge in Scotland is the famous example, with main spans of about 520 metres. It uses a great deal of steel for its length, which is why few large ones are built today.
+
+5. **Suspension.** Two main cables hang between tall towers, and the deck hangs from the cables on vertical ropes. The cables are in pure tension, which is the most efficient way to use steel, so this type reaches the longest spans of all: the longest is just over 2,000 metres. The pull of the cables has to be held at each end by huge anchorages. The deck is light and flexible, so it must be shaped and stiffened against wind, a lesson learned from the Tacoma Narrows collapse in 1940.
+
+6. **Cable-stayed.** The cables run straight from the towers to the deck in a fan or a harp pattern, so the towers carry the load directly. It is stiffer than a suspension bridge and quicker to build, because the deck can grow outward from each tower. It is the usual choice from about 200 to 1,000 metres.
+
+Last point: a cable-stayed bridge runs its cables straight from tower to deck, so it needs no giant anchorages."""
 ANSWER = {"kind": "answer", "used_material": False, "used": []}
 
 

@@ -4,7 +4,7 @@
     .gate-venv/bin/python -u scripts/eval_tutor_replay.py --mocked       every case with its ideal model scripted, calls nothing
     .gate-venv/bin/python -u scripts/eval_tutor_replay.py                live; needs ANTHROPIC_API_KEY (or backend/.env)
 
-Options:  --only TEXT     the cases whose name holds TEXT          --max-usd N   stop at about N dollars (default 2; checked between turns)
+Options:  --only TEXT     the cases whose name holds TEXT (give it again for more)     --max-usd N   stop at about N dollars (default 2; checked between turns)
 
 Each turn runs through the real POST /chat (tests/tutor_eval_harness.run_case) against an in-memory student, with the
 earlier turns' real replies as its history: nothing is written, nothing is built, no usage_events row is kept. The cases
@@ -13,6 +13,7 @@ are tests/tutor_replay_cases.py. A turn passes when
       didn't read, the right thing opened or was offered, nothing was built; and
   the judge (Claude Sonnet) says the reply does what the case wants, never sends the student off to pick or do something the
       Tutor could do, never claims an earlier message was cut off, and doesn't open by calling the student something.
+A failed turn also prints what each model step did, and the provider's own error when a step broke.
 Exit code: 0 all turns passed, 1 some failed or the budget ran out, 2 stopped before any call.
 """
 import argparse
@@ -51,7 +52,7 @@ def options():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--estimate", action="store_true")
     parser.add_argument("--mocked", action="store_true")
-    parser.add_argument("--only", default="")
+    parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--max-usd", type=float, default=2.0)
     return parser.parse_args()
 
@@ -143,6 +144,7 @@ def run(cases: list, mocked: bool, max_usd: float, client=None, report=print) ->
     """(failed turns, turns run, dollars)."""
     import tutor_eval_harness as harness
     from services import models, tutor_cache
+    from services.llm import write_visual_text
     failed, turns, dollars = 0, 0, 0.0
     for case in cases:
         history = [dict(message) for message in case.get("history") or []]
@@ -155,7 +157,8 @@ def run(cases: list, mocked: bool, max_usd: float, client=None, report=print) ->
             kept, turns, verdict = {}, turns + 1, {}
             try:
                 step = harness.scripted(turn["plan"]) if mocked else None
-                result = harness.run_case(turn["say"], "any", step=step, history=history, extra=library, keep=kept, fields=fields)
+                result = harness.run_case(turn["say"], "any", step=step, history=history, extra=library, keep=kept, fields=fields,
+                                          visual=None if mocked else write_visual_text)
                 body = kept.get("body") or {}
                 dollars += price(models.LIGHT_MODEL, result.tokens_in, result.tokens_out)
                 found = problems(turn, body, result.builds) if body else [f"{result.outcome}: {result.answer}"]
@@ -168,7 +171,9 @@ def run(cases: list, mocked: bool, max_usd: float, client=None, report=print) ->
             failed += bool(found)
             report(f"{'FAIL' if found else 'ok  '} {case['name']}: {turn['say']!r} [{did(body) or 'text'}, chip {chip(body)!r}]")
             if found:
-                report("     " + "; ".join(found) + f"\n     reply: {(body.get('answer') or '')[:600]!r}")
+                report("     " + "; ".join(found) + f"\n     reply: {(body.get('answer') or '')[:1500]!r}")
+                for number, line in enumerate(kept.get("trace") or [], 1):  # what each model step did, or the error that ended the turn
+                    report(f"     step {number}: {line}")
             history += [{"role": "user", "text": turn["say"]}, {"role": "ai", "text": body.get("answer") or ""}]
     return failed, turns, dollars
 
@@ -186,7 +191,7 @@ def main() -> int:
     from services import llm_calls, models
     from tutor_eval_judge import JUDGE_MODEL
     from tutor_replay_cases import CASES
-    cases = [case for case in CASES if chosen.only.casefold() in case["name"].casefold()]
+    cases = [case for case in CASES if not chosen.only or any(text.casefold() in case["name"].casefold() for text in chosen.only)]
     turns = sum(len(case["turns"]) for case in cases)
     tutor, judged = turns * price(models.LIGHT_MODEL, *TURN_TOKENS), turns * price(JUDGE_MODEL, *JUDGE_TOKENS)
     print(f"Replay eval: {len(cases)} conversations, {turns} turns. Tutor {models.LIGHT_MODEL}, judge {JUDGE_MODEL}.")

@@ -48,6 +48,14 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(self.run_cases(CASES[-1:], client)[0], 0)
         client.messages.create.assert_not_called()
 
+    def test_a_step_that_breaks_prints_the_providers_own_error(self):
+        case = next(case for case in CASES if case["name"].startswith("a fact in a guide"))
+        broken = lambda _plan: MagicMock(side_effect=RuntimeError("400 invalid signature in thinking block"))
+        with patch("tutor_eval_harness.scripted", broken):
+            failed, _turns, _dollars, said = self.run_cases([case])
+        self.assertEqual(failed, 1)
+        self.assertIn("step 1: ERROR RuntimeError: 400 invalid signature in thinking block", said)
+
     def test_it_stops_when_the_money_is_spent(self):
         failed, turns, _dollars, said = self.run_cases(CASES, judge_says(), max_usd=0.000001)
         self.assertEqual((failed, turns), (1, 1))

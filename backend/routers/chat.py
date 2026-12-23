@@ -16,6 +16,7 @@ is unchanged; a browser command (capture / find material), an explicit Organize,
 Retain explanation run as before.
 """
 import hashlib
+import json
 import secrets
 import logging
 import os
@@ -1665,14 +1666,16 @@ class TurnTools:
         or that isn't the student's, names nothing. offered: guides put beside an answer as buttons; when the
         model didn't say what it used, the ones it read this turn are what the answer came from. Several from one class are named by the class; otherwise the first, and
         how many more."""
-        said = info.get("used") if isinstance(info.get("used"), list) else []
-        named = [item for item in dict.fromkeys(item for item in (said if "used" in info else offered) if isinstance(item, str)) if item in self.read]
+        # The ids are looked for in whatever shape the model gave them: a list, one string of several, "id | title".
+        said = json.dumps(info["used"] if "used" in info else list(offered), default=str)
+        named = sorted((item for item in self.read if item in said), key=said.index)
         found = []
         if info.get("used_material") is True:
             if self.material.source and self.material.content.strip():
                 found.append({**self.material.source, "folder_id": self.material.owned.get("folder_id")})
-            elif not named and len(self.read) == 1:  # nothing is selected, so it can only mean the one thing it read
-                named = list(self.read)
+            elif not named:  # nothing is selected, so it means what it read this turn: one thing, or several of one class
+                homes = {item.get("folder_id") for item in self.read.values()}
+                named = list(self.read) if len(self.read) == 1 or (len(homes) == 1 and None not in homes) else []
         found += [self.read[item] for item in named if item != (self.material.source or {}).get("id") or not found]
         if not found:
             return None

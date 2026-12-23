@@ -193,7 +193,8 @@ def allowed(expect: str) -> set:
 
 def run_case(message: str, subject: str, selected: str = "none", class_chat: bool = False, material: str = "", step=None,
              match=None, raising=None, history=None, extra=None, confirm=None, keep=None, fields=None, real_check=False,
-             now=None, check=None, covers="yes", crisis=None, extra_guide=None, fits=None, match_twice=False, memory=None) -> Result:
+             now=None, check=None, covers="yes", crisis=None, extra_guide=None, fits=None, match_twice=False, memory=None,
+             visual=None) -> Result:
     """One turn of the web Tutor. step: the agent's model (a scripted plan), or None for the real model. match: the
     match check's answer, or None for the real check (live) / a match (scripted). fields: more /chat fields (a pressed
     build button's tool and material_hash). real_check: the real match check even with a scripted model (its own model
@@ -207,7 +208,8 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     is "no" (the live run asks the real check). memory (TU2 round 15): what the student has saved about themselves, a list of
     {"value": ...} facts (the Tutor's <memory> block); [] when none. match_twice (TU2 round 15, Jude: the same match check flipped between runs):
     each REAL match check is asked twice with the same input, the first answer is the one used, and both are kept in
-    Result.match_pairs, so a flip shows. A scripted check (a mock) is never asked twice: it cannot flip."""
+    Result.match_pairs, so a flip shows. visual: what writes a visual's title and text (a live run passes the real one), else a
+    fixed one named "A visual". A scripted check (a mock) is never asked twice: it cannot flip."""
     from main import app
     from rate_limit import limiter
     from routers import chat
@@ -220,12 +222,12 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     turn = {"id": "eval-session", "run_id": "run", "active_skill": "explain", "conversation_version": 1,
             "messages": [*(history or []), {"role": "user", "text": message}]}
     used = {"steps": 0, "in": 0, "out": 0, "tools": []}
-    pairs = []
+    pairs, trace = [], []
 
     def claim(**kwargs):  # a mode the student picked (fields["skill"]) is the turn's skill, as the real claim sets it; else "explain"
         turn["active_skill"] = kwargs.get("requested_skill") or "explain"
         return turn
-    changes = {"visual": MagicMock(return_value={"title": "A visual", "text": "Step one: a line.\nStep two: a line."}),
+    changes = {"visual": MagicMock(side_effect=visual, return_value={"title": "A visual", "text": "Step one: a line.\nStep two: a line."}),
                "outline": MagicMock(return_value={"notes": "## Outline\n- edited", "summary": "Edited."}), "move": MagicMock(),
                "rename": MagicMock(return_value={"title": "Renamed"}), "note": MagicMock(return_value={"guide": {"id": "n1", "title": "Notes"}}),
                "class": MagicMock(return_value={"folder": {"id": "c1", "name": "Class"}}),
@@ -282,7 +284,13 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
 
         def recorded(system, messages, tools, last=False):
             sent.append(list(messages))
-            return inner(system, messages, tools, last)
+            try:
+                answer = inner(system, messages, tools, last)
+            except Exception as error:  # the Tutor answers with its try-again line: the eval says what really happened
+                trace.append(f"ERROR {type(error).__name__}: {error}")
+                raise
+            trace.append("; ".join(f"{call.name} {json.dumps(call.arguments, ensure_ascii=False)[:300]}" for call in answer.calls) or "text only")
+            return answer
         stack.enter_context(patch("services.tutor_agent.model_step", recorded))
         if step is not None:
             if not real_check and check is None:
@@ -319,7 +327,7 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
     else:
         body = response.json()
     if keep is not None:  # the reply itself and the routers behind the actions, for tests that look closer
-        keep.update(body=body, changes=changes, db=db)
+        keep.update(body=body, changes=changes, db=db, trace=trace)
     outcome, label = classify(body, built.call_count)
     opened = (body.get("guide") or {}).get("title") or (body.get("pane") or {}).get("title") or ""
     return Result(outcome, body.get("answer") or "", label, built.call_count, used["steps"], used["in"], used["out"], used["tools"],
