@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pastedTextField, withoutSentPastes } from '../lib/tutorLimits.mjs';
-import { CRISIS_LINE, needsScreen, screenMarked, withCrisisLine, CRISIS_TEXT, END, END_MS, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, anchorFor, clearTurns, saveSettled, settleTurns, continuesInNewChat, crisisReply, dropTurns, isUnsavedCrisisReply, loadTurns, screenFullChat, screenFullChatSend, screenTyped, turnFits, withTurns } from '../lib/tutorCrisis.mjs';
+import { CRISIS_LINE, crisisLineIf, needsScreen, screenMarked, withCrisisLine, CRISIS_TEXT, END, END_MS, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, anchorFor, clearTurns, saveSettled, settleTurns, continuesInNewChat, crisisReply, dropTurns, isUnsavedCrisisReply, loadTurns, screenFullChat, screenFullChatSend, screenTyped, turnFits, withTurns } from '../lib/tutorCrisis.mjs';
 
 // Hotfix C2 (Jude 2026-12-09), items b and c on the web: a full chat still screens the message; the supportive reply the
 // server returns unsaved is a normal Tutor message kept in the chat.
@@ -221,7 +221,7 @@ test('the Tutor hook sends a full chat to the screen, keeps the unsaved reply, a
   const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
   // b: a full chat no longer stops before the server.
   assert.doesNotMatch(hook, /!question \|\| !canSubmit \|\| busy \|\| remaining <= 0/);
-  assert.match(hook, /screened = await screenWhileBusy\(apiFetch, question, attachments, material\?\.kind === 'attachment'\)/);
+  assert.match(hook, /screened = await screenWhileBusy\(apiFetch, question, attachments, material\?\.kind === 'attachment', \{ light: voice \}\)/);
   assert.match(hook, /if \(clearIds\.length\) setAttachments\(current => withoutSentPastes\(current, clearIds\)\)/);
   // c: the unsaved reply is not an error: no localError with the reply, no question put back in the box.
   const branch = hook.slice(hook.indexOf('if (isUnsavedCrisisReply(data))'), hook.indexOf("if (data?.action === 'created_guide'"));
@@ -255,7 +255,7 @@ test('fix round 1 wiring: full chat blocks non-questions, answer fields are capp
   assert.match(practice, /aria-label="Typed work"\n\s+maxLength=\{6000\}/);
   assert.match(read('../components/SubmitFlow.js'), /result\.unchecked\.length > 0 && !support/);
   assert.match(read('../components/TimedTest.js'), /score\.unchecked\.length > 0 && !support/);
-  assert.match(read('../lib/useTutorChat.js'), /if \(sendingRef\.current\) return \{ ok: false, status: 0, message: '' \};\n\s+sendingRef\.current = true;\n\s+let screened = /);
+  assert.match(read('../lib/useTutorChat.js'), /if \(sendingRef\.current\) return \{ ok: false, status: 0, message: '', screened: sendingRef\.current === question \};[^\n]*\n\s+sendingRef\.current = question;\n\s+let screened = /);
 });
 
 // Gatekeeper round on #312: typed cards marked on the device, the Practice card after a wrong answer, and a full chat
@@ -383,7 +383,7 @@ test('a full chat crisis paste: the reply clears exactly the sent chips, so the 
 test('the guide Tutor box and the visual request screen free text and show the supportive reply', () => {
   const social = readFileSync(new URL('../lib/socialActivity.js', import.meta.url), 'utf8');
   const ask = social.slice(social.indexOf('export async function askGuide'));
-  assert.ok(ask.indexOf('crisisReply(data)') > -1 && ask.indexOf('crisisReply(data)') < ask.indexOf('typeof data.answer'), 'a crisis reply is read before an answer');
+  assert.ok(ask.indexOf('screenMarked(apiFetch, data, question)') > -1 && ask.indexOf('if (support) return') < ask.indexOf('typeof data.answer'), 'a crisis reply is read before an answer');
   const box = readFileSync(new URL('../components/GuideAsk.js', import.meta.url), 'utf8');
   assert.match(box, /<CrisisReply text=\{result\.crisis\} \/>/);
   const visual = readFileSync(new URL('../components/NapkinVisual.js', import.meta.url), 'utf8');
@@ -433,12 +433,19 @@ test('an unreachable screen adds the 988 line to the error, and the full screen 
   assert.deepEqual(bodies, [{ question: 'words' }, { question: 'words', light: true }]);
 });
 
-test('an answer that came back without a mark is screened; a marked one is not sent again', async () => {
-  let calls = 0;
-  const call = async () => { calls += 1; return { crisis: true, reply: CRISIS_TEXT }; };
-  for (const marked of [{ credit: 0 }, { correct: false }, { verdict: 'close' }]) assert.equal(await screenMarked(call, marked, 'words'), '');
-  assert.equal(await screenMarked(call, { crisis: true, reply: CRISIS_TEXT }, 'words'), CRISIS_TEXT);
-  assert.equal(calls, 0);
-  for (const lost of [null, undefined, {}, { detail: 'Too many requests' }, { limit_reached: true }]) assert.equal(await screenMarked(call, lost, 'words'), CRISIS_TEXT);
-  assert.equal(calls, 5);
+test('an answer that came back without a mark is screened; a marked one is not sent again; an unreachable screen says so', async () => {
+  let calls = [];
+  const call = async (path, options) => { calls.push(JSON.parse(options.body)); return { crisis: true, reply: CRISIS_TEXT }; };
+  for (const marked of [{ credit: 0 }, { correct: false }, { verdict: 'close' }, { answer: 'Cells.' }]) assert.deepEqual(await screenMarked(call, marked, 'words'), { reply: '', failed: false });
+  assert.deepEqual(await screenMarked(call, { crisis: true, reply: CRISIS_TEXT }, 'words'), { reply: CRISIS_TEXT, failed: false });
+  assert.equal(calls.length, 0);
+  for (const lost of [null, undefined, {}, { detail: 'Too many requests' }, { limit_reached: true }]) assert.deepEqual(await screenMarked(call, lost, 'words'), { reply: CRISIS_TEXT, failed: false });
+  assert.deepEqual(calls, Array(5).fill({ question: 'words' }), 'the free screen, as the marking endpoints use');
+  calls = [];
+  await screenMarked(call, null, ['an answer', '', 'its work']);
+  assert.deepEqual(calls.map(body => body.question), ['an answer', 'its work'], 'each on its own');
+  assert.deepEqual(await screenMarked(async () => ({ crisis: false }), null, 'words'), { reply: '', failed: false });
+  for (const down of [async () => null, async () => ({ detail: 'Too many requests' }), async () => { throw new Error('offline'); }]) assert.deepEqual(await screenMarked(down, null, 'words'), { reply: '', failed: true });
+  assert.equal(crisisLineIf(false, 'Try again.'), 'Try again.');
+  assert.equal(crisisLineIf(true, 'Try again.'), `Try again. ${CRISIS_LINE}`);
 });

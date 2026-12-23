@@ -505,5 +505,7 @@ test('crisis: words are screened when voice mode closes on a limit, or was close
   assert.match(limit, /recognized \? await tutorRef\.current\.screenSpoken\(recognized\) : null/);
   assert.match(limit, /if \(checked\?\.crisis\) \{[^}]*giveCrisis\(checked\.answer, turn\); return; \}/);
   const quiz = body('const quizTurn = useCallback', 'const finishTurn = useCallback');
-  assert.match(quiz, /if \(s\.turn !== turn\) \{\s*if \(!data\?\.say\) tutorRef\.current\.screenSpoken\(text\);/);
+  assert.match(finish, /if \(s\.turn !== turn\) \{ dropped\(recognized\); return; \}/);
+  assert.match(finish, /dropped\(\(typeof written === 'string' && written\) \|\| recognized\); return;/);
+  assert.match(quiz, /if \(!data\?\.say \|\| \(data\.crisis && !data\.saved\)\) tutorRef\.current\.screenSpoken\(text\);/);
 });

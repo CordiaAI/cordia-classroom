@@ -6,7 +6,7 @@ import { walkthroughEvent } from '../lib/walkthrough';
 import { noteView, useAnswerTiming } from '../lib/learningEvents';
 import { choiceText, conceptAnswer, fillVerdict, normalize, placeOptions, seedFrom, shuffled } from '../lib/retainEngine.mjs';
 import { makeCloze } from '../lib/learnEngine.mjs';
-import { crisisReply, screenMarked, screenTyped } from '../lib/tutorCrisis.mjs';
+import { crisisLineIf, crisisReply, screenMarked, screenTyped } from '../lib/tutorCrisis.mjs';
 import CrisisReply from './CrisisReply';
 import CardPicture from './CardPicture';
 
@@ -599,7 +599,7 @@ export function WrittenCard({ card, question, guideId, onResult, onNext, onSwitc
       quietLimit,
       body: JSON.stringify({ concept, answer: value.trim() }),
     });
-    const reply = await screenMarked(apiFetch, data, value.trim());
+    const { reply, failed } = await screenMarked(apiFetch, data, value.trim());
     setBusy(false);
     if (reply) { setSupport(reply); return; }
     // Out of AI checks inside a ladder round: straight to the self-check, no dialog.
@@ -608,7 +608,7 @@ export function WrittenCard({ card, question, guideId, onResult, onNext, onSwitc
       return;
     }
     if (typeof data?.credit !== 'number') {
-      setError(data?.detail || 'Cordia could not check this answer right now.');
+      setError(crisisLineIf(failed, data?.detail || 'Cordia could not check this answer right now.'));
       return;
     }
     setGrade(data);

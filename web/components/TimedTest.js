@@ -3,7 +3,7 @@ import { Clock, Play } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { DEFAULT_MINUTES, MINUTE_CHOICES, buildTest, clock, timeLimitSeconds } from '../lib/timedTest.mjs';
 import { markAll, scoreRows } from '../lib/submitQuiz.mjs';
-import { screenMarked } from '../lib/tutorCrisis.mjs';
+import { CRISIS_LINE, screenMarked } from '../lib/tutorCrisis.mjs';
 import CrisisReply from './CrisisReply';
 import CordiaLoader from './CordiaLoader';
 import FeedbackChoice, { useFeedbackChoice } from './FeedbackChoice';
@@ -104,6 +104,7 @@ export default function TimedTest({ guideId, questions, types, onDone, onExit, o
   const [result, setResult] = useState(null);
   const [selfMarks, setSelfMarks] = useState({});
   const [support, setSupport] = useState(''); // the supportive reply to a written answer that was a crisis message
+  const [unscreened, setUnscreened] = useState(false); // an unmarked answer the crisis screen could not be reached for
   const started = useRef(0);
   const finishing = useRef(false);
 
@@ -133,11 +134,13 @@ export default function TimedTest({ guideId, questions, types, onDone, onExit, o
     setScreen('marking');
     const written = items.filter(item => item.type === 'written' && String(answers[item.id] || '').trim());
     setSupport('');
+    setUnscreened(false);
     const grades = Object.fromEntries(await Promise.all(written.map(async item => {
       const data = await apiFetch(`/quiz/${guideId}/grade`, { method: 'POST', body: JSON.stringify({ concept: item.concepts[0], answer: String(answers[item.id]).trim() }) });
       // A written answer that was a crisis message gets the supportive reply on the results, not a mark.
-      const reply = await screenMarked(apiFetch, data, String(answers[item.id]).trim());
+      const { reply, failed } = await screenMarked(apiFetch, data, String(answers[item.id]).trim());
       if (reply) setSupport(reply);
+      if (failed) setUnscreened(true);
       return [item.id, typeof data?.credit === 'number' ? { credit: data.credit, token: data.token } : null];
     })));
     complete(markAll(items, questions, answers, confidence, grades));
@@ -186,7 +189,7 @@ export default function TimedTest({ guideId, questions, types, onDone, onExit, o
         <ScoreRing value={score.score} />
         <p className="c-meta">{score.right} of {score.marked} right</p>
         <p className="tt-total"><Clock {...ICON} />{clock(result.used)} of {clock(limit)} used</p>
-        {score.unchecked.length > 0 && !support && <p className="c-meta">{score.unchecked.length === 1 ? '1 written answer' : `${score.unchecked.length} written answers`} couldn&rsquo;t be checked by AI right now. Check {score.unchecked.length === 1 ? 'it' : 'them'} yourself below; until then {score.unchecked.length === 1 ? 'it isn’t' : 'they aren’t'} in the score.</p>}
+        {score.unchecked.length > 0 && !support && <p className="c-meta">{score.unchecked.length === 1 ? '1 written answer' : `${score.unchecked.length} written answers`} couldn&rsquo;t be checked by AI right now. Check {score.unchecked.length === 1 ? 'it' : 'them'} yourself below; until then {score.unchecked.length === 1 ? 'it isn’t' : 'they aren’t'} in the score.{unscreened && ` ${CRISIS_LINE}`}</p>}
         {score.missed.length > 0
           ? <p className="c-meta">The ones you missed are back in Learning, so your next rounds start with them.</p>
           : <p className="c-meta">Nothing missed.</p>}

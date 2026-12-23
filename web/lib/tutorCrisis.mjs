@@ -60,6 +60,7 @@ export function screenFullChat(call, question, pasted = {}, options = {}) {
 // The line shown with the error when a message did not get through and the screen could not be reached either.
 export const CRISIS_LINE = "If you're in crisis, call or text 988.";
 export const withCrisisLine = message => `${message || "That didn't send."} ${CRISIS_LINE}`;
+export const crisisLineIf = (failed, message) => (failed ? withCrisisLine(message) : message);
 
 // POST /chat refuses with these only after its crisis screen has read the message (backend routers/chat.py _chat): a plan
 // limit, or a chat that is busy or moved on. Any other failure may have come first (the rate limit, a lost connection).
@@ -69,12 +70,20 @@ const serverScreened = status => status === 402 || status === 409;
 // useTutorChat's send() resolved to; `screened` marks one this app has screened already.
 export const needsScreen = (question, result) => Boolean(question) && !result?.ok && !result?.screened && !serverScreened(result?.status);
 
-// A typed answer sent to be marked or checked: the supportive reply, or ''. The marking endpoints screen first and answer
-// { crisis, reply }; an answer that came back with no mark (a limit, an error, no connection) may never have been read, so it is
-// screened here.
-export async function screenMarked(call, data, text) {
-  const marked = typeof data?.credit === 'number' || typeof data?.correct === 'boolean' || Boolean(data?.verdict);
-  return crisisReply(data) || (marked ? '' : screenTyped(call, text, {}, { light: true }));
+// A typed answer sent to be marked, checked or answered. Those endpoints screen first and answer { crisis, reply }; an answer that
+// came back with no mark (a limit, an error, no connection) may never have been read, so it is screened here, by the same free
+// screen they use. Resolves to { reply, failed }: the supportive reply or '', and whether the screen could not be reached.
+// `texts`: the typed text, or several (an answer and its work), each screened on its own as the server does.
+export async function screenMarked(call, data, texts) {
+  const marked = typeof data?.credit === 'number' || typeof data?.correct === 'boolean' || Boolean(data?.verdict) || typeof data?.answer === 'string';
+  if (marked || crisisReply(data)) return { reply: crisisReply(data), failed: false };
+  const screened = await Promise.all([].concat(texts).filter(text => String(text || '').trim()).map(async text => {
+    let verdict = null;
+    const reply = await screenTyped(async (...args) => { verdict = await call(...args); return verdict; }, text);
+    return { reply, failed: typeof verdict?.crisis !== 'boolean' };
+  }));
+  const reply = screened.find(item => item.reply)?.reply || '';
+  return { reply, failed: !reply && screened.some(item => item.failed) };
 }
 
 // A full chat's send: screens the typed message and the student's pasted chips (only while attachments are the material),

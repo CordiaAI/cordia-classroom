@@ -728,10 +728,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (remaining <= 0 && !carryOn) {
       // A full chat still screens the message (POST /tutor/crisis-screen: nothing is saved, no model is called): a
       // crisis gets the supportive reply as a normal Tutor message; anything else is "This chat is full".
-      if (sendingRef.current) return { ok: false, status: 0, message: '' };
-      sendingRef.current = true;
+      if (sendingRef.current) return { ok: false, status: 0, message: '', screened: sendingRef.current === question }; // the same words, pressed twice: already being screened
+      sendingRef.current = question;
       let screened = { reply: '', clearIds: [], failed: true };
-      try { screened = await screenWhileBusy(apiFetch, question, attachments, material?.kind === 'attachment'); } finally { sendingRef.current = false; }
+      try { screened = await screenWhileBusy(apiFetch, question, attachments, material?.kind === 'attachment', { light: voice }); } finally { sendingRef.current = false; }
       const { reply, clearIds, failed } = screened;
       if (!reply) { setLocalError(''); return { ok: false, status: 0, message: FULL_CHAT_MESSAGE, full: true, screened: !failed, unreachable: failed }; }
       // L1b: the pasted chips this crisis message carried clear, like the typed text, so the next message is not sent with them.

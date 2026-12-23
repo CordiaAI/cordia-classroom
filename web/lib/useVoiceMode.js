@@ -348,7 +348,8 @@ export default function useVoiceMode({ tutor, onClose }) {
     const kind = intent === 'stop' && state.phase === 'offer' ? 'decline' : { answer: 'answer', skip: 'skip', repeat: 'repeat', stop: 'stop', yes: 'summary', no: 'decline' }[intent];
     const data = await apiFetch('/tutor/voice-quiz/turn', { method: 'POST', withStatus: true, reportFailure: true, body: JSON.stringify(turnBody(state, kind, text)) });
     if (s.turn !== turn) {
-      if (!data?.say) tutorRef.current.screenSpoken(text); // voice mode was closed meanwhile: a crisis shows in the chat
+      // Voice mode was closed meanwhile: a crisis the server did not answer, or could not save, shows in the chat.
+      if (!data?.say || (data.crisis && !data.saved)) tutorRef.current.screenSpoken(text);
       return true;
     }
     if (!data?.say) {
@@ -380,9 +381,11 @@ export default function useVoiceMode({ tutor, onClose }) {
     go('thinking');
     setError('');
     const [blob, recognized] = await Promise.all([stopRecorder(true), stopRecognition()]);
-    if (s.turn !== turn) return;
+    // Ended while the words were being written down: they are not sent, only screened (a crisis shows in the chat).
+    const dropped = words => { if (words) tutorRef.current.screenSpoken(words); };
+    if (s.turn !== turn) { dropped(recognized); return; }
     const written = await transcribe(blob);
-    if (s.turn !== turn) return;
+    if (s.turn !== turn) { dropped((typeof written === 'string' && written) || recognized); return; }
     if (written?.limit) {
       // Voice mode closes on this limit, so words the browser heard would go nowhere: they are screened first.
       const checked = recognized ? await tutorRef.current.screenSpoken(recognized) : null;
