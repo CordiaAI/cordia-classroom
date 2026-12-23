@@ -155,7 +155,7 @@ export default function NCLEXQuizMode({ questions, guideId, onComplete, resume =
 
   if (done && score) {
     return (
-      <div className="quiz-result nclex-result">
+      <div className="c-card quiz-result nclex-result">
         <div className="quiz-score">{score.score}%</div>
         <div className="quiz-score-label">NCLEX Practice Score</div>
         <div className="quiz-breakdown">{score.correct} out of {score.total} correct</div>
@@ -240,7 +240,7 @@ export default function NCLEXQuizMode({ questions, guideId, onComplete, resume =
     <div className="quiz-question-card">
       <div className="quiz-counter">Question {currentIndex + 1} of {questions.length}</div>
       <div className="progress-bar-container" style={{ marginBottom: 16 }}>
-        <div className="progress-bar-fill" style={{ width: ((currentIndex / questions.length) * 100) + '%' }} />
+        <div className="progress-bar-fill" style={{ transform: `scaleX(${currentIndex / questions.length})` }} />
       </div>
 
       <div className="nclex-type-badge">{isSata ? 'Select All That Apply' : 'Multiple Choice'}</div>
