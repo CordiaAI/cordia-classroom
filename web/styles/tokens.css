@@ -270,8 +270,7 @@
   --selected-glass-ring: 0 0 0 0 rgba(0, 0, 0, 0);
   /* Where you are, on glass (V5 Part A): the current item is LIT, never outlined. It rises toward the light:
      the selected-glass fill with a stronger top sheen and a bright top edge, a soft lift in its shadow and 1px up;
-     its label goes to the accent ink at a heavier weight; one short accent bar on its leading edge carries the
-     state for anyone who can't see the tint (3:1 or better on the lit fill, tests/accent-contrast.test.mjs).
+     its label goes to the accent ink at a heavier weight (4.5:1 on the lit fill, tests/current-mark.test.mjs).
      Drawn by one layer (glass.css) that fades in, so the change from one item to the next animates. */
   --current-fill: linear-gradient(rgba(var(--accent-rgb), 0.08), rgba(var(--accent-rgb), 0.08)), rgba(255, 255, 255, 0.90);  /* brighter than any resting pane */
   --current-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0) 58%);
@@ -280,8 +279,6 @@
   --current-ink: var(--olive-ink);
   --current-weight: 700;
   --current-lift: translateY(-1px);
-  --current-mark-at: left 5px center;      /* the bar on the leading edge; small square cells put it under the label */
-  --current-mark-size: 3px 16px;
   /* Make it yours' sliders (components/LevelSlider.js; V5 Parts B and E): a sunken track, an accent fill up to the
      thumb (Text size), ticks at each step, and a thumb that is a small lens of the current glass, so it shows the
      level the Glass slider is at. The Glass track runs from dense (Solid, left) to clear (right). */
