@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { mountComponent, settle } from './helpers/component.mjs';
 
 async function recordingSheet({ props = {}, slow = null } = {}) {
+  const notes = [];
   const listeners = {};
   const resets = new Set();
   const pushed = [];
@@ -24,7 +25,7 @@ async function recordingSheet({ props = {}, slow = null } = {}) {
       '../lib/browserStore.mjs': { onStudentReset: fn => { resets.add(fn); return () => resets.delete(fn); } },
       '../lib/guideCreate': { MAX_SOURCE_CHARS: 1e6, newRequestId: () => 'r', fileKey: file => file.name, baseName: name => name, combinedSource: items => items.map(item => item.text).join(' '), extractFileText: () => slow },
       '../lib/noteMeta.mjs': { heuristicTitle: () => 'T', sensibleTitle: title => title },
-      '../lib/lectures': { localDate: () => '', saveLecture: () => slow, saveTranscriptNote: async () => null },
+      '../lib/lectures': { localDate: () => '', saveLecture: () => slow, saveTranscriptNote: async note => { notes.push(note.title); return null; } },
     },
     globals: {
       window: {
@@ -38,7 +39,7 @@ async function recordingSheet({ props = {}, slow = null } = {}) {
   const recorder = () => page.all().find(node => node.type === 'LectureRecorder');
   fire('cordia:new', { detail: { mode: 'record' } });
   await settle();
-  return { ...page, fire, recorder, pushed, jobs, signOut: () => { resets.forEach(fn => fn()); page.render(); }, scrim: () => page.all().find(node => String(node.props.className).startsWith('c-scrim')) };
+  return { ...page, fire, recorder, pushed, jobs, notes, signOut: () => { resets.forEach(fn => fn()); page.render(); }, scrim: () => page.all().find(node => String(node.props.className).startsWith('c-scrim')) };
 }
 
 test('Escape during a recording minimizes it, again and again, and never closes it', async () => {
@@ -103,6 +104,29 @@ test('a lecture still being saved when the next one starts never closes it', asy
 test('a lecture saved with the sheet still open opens its page', async () => {
   const page = await recordingSheet({ slow: Promise.resolve({ lecture: { id: 'l1' } }) });
   page.recorder().props.onDone({ title: 'First', transcript: 'words' });
+  await settle();
+  assert.equal(page.render(), null);
+  assert.deepEqual(page.pushed, ['/lecture/l1']);
+});
+
+test('signed out while a lecture is being saved: if that save fails, nothing is written under the next sign-in', async () => {
+  for (const signOut of [true, false]) {
+    const save = later();
+    const page = await recordingSheet({ slow: save.promise });
+    page.recorder().props.onDone({ title: 'First', transcript: 'A transcript long enough to build from.' });
+    if (signOut) page.signOut();
+    save.done(null);
+    await settle();
+    assert.deepEqual([page.notes.length, page.jobs.length], signOut ? [0, 0] : [1, 1]);
+  }
+});
+
+test('New opened again while a lecture is being saved: the sheet still closes when its page opens', async () => {
+  const save = later();
+  const page = await recordingSheet({ slow: save.promise });
+  page.recorder().props.onDone({ title: 'First', transcript: 'words' });
+  page.fire('cordia:new', { detail: { mode: 'record' } });
+  save.done({ lecture: { id: 'l1' } });
   await settle();
   assert.equal(page.render(), null);
   assert.deepEqual(page.pushed, ['/lecture/l1']);

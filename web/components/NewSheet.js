@@ -186,6 +186,8 @@ export default function NewSheet({ inApp = true }) {
   const openerRef = useRef(null);
   const recordingRef = useRef(false);
   recordingRef.current = recording;
+  const statusRef = useRef('idle');
+  statusRef.current = status;
   // Escape's listener outlives many renders, so it calls the latest close(): an old one thinks nothing is recording.
   const closeRef = useRef(close);
   closeRef.current = close;
@@ -193,6 +195,13 @@ export default function NewSheet({ inApp = true }) {
   // Each takes a turn; once the sheet has moved on, its result must not change what the sheet shows now.
   const turn = useRef(0);
   function takeTurn() { const mine = turn.current += 1; return () => turn.current !== mine; }
+  const account = useRef(0); // goes up at every sign-out: work begun before it is dropped, never saved under the next account
+  // Opens what was just made. A recording started meanwhile stays put, and keeps the student on this page.
+  function openMade(href, left) {
+    if (left() && recordingRef.current) return;
+    if (!left()) { reset(); setOpen(false); }
+    router.push(href);
+  }
   // The name an opened-with text comes with (an imported Doc), used instead of a made-up one.
   const pasteTitleRef = useRef('');
   const [notice, setNotice] = useState(''); // said above the pasted text, outside its label (an import that came in only in part)
@@ -207,8 +216,8 @@ export default function NewSheet({ inApp = true }) {
       // Mid-recording, New (or Record, or a dropped file) just brings the recorder back: switching
       // mode would unmount it and end the recording.
       if (recordingRef.current) { setMinimized(false); return; }
-      turn.current += 1;
-      setStatus(current => (current === 'building' ? current : 'idle'));
+      // A build card on show stays, and so does the work behind it.
+      if (statusRef.current !== 'building') { turn.current += 1; setStatus('idle'); }
       setMode(event.detail?.mode || '');
       setError('');
       setNotice(event.detail?.notice || '');
@@ -233,7 +242,7 @@ export default function NewSheet({ inApp = true }) {
 
   // Signed out, or another account signed in: the sheet goes with everything else of the student's, and a recording in it ends
   // (its unsent audio stays on this device for its owner).
-  useEffect(() => onStudentReset(() => { turn.current += 1; setRecording(false); reset(); setOpen(false); }), []);
+  useEffect(() => onStudentReset(() => { turn.current += 1; account.current += 1; setRecording(false); reset(); setOpen(false); }), []);
 
   useEffect(() => { if (!inApp && open && !recordingRef.current) closeRef.current(); }, [inApp]);
 
@@ -338,6 +347,7 @@ export default function NewSheet({ inApp = true }) {
     setNeeds(false);
     setStatus('reading');
     const left = takeTurn();
+    const mine = account.current;
     try {
       let source = '';
       let title = '';
@@ -384,6 +394,7 @@ export default function NewSheet({ inApp = true }) {
         title = pasteTitleRef.current.slice(0, 120) || (source.length >= 10 ? await titleFor(source) : '') || 'Pasted notes';
         sourceTitle = title;
       }
+      if (account.current !== mine) return;
       startBuild({ source, title, sourceTitle, sourceType, sourceUrl, folderId }, left());
     } catch (caught) {
       if (left()) return;
@@ -415,11 +426,7 @@ export default function NewSheet({ inApp = true }) {
   async function buildFromRecording({ title, transcript, folderId: classId, segments = [], durationMs = 0, source = 'recording', myNotes = '', recordingId = '' }) {
     const name = sensibleTitle(title, transcript) || `Lecture ${new Date().toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
     const left = takeTurn();
-    // Opens what was saved, unless the sheet is recording again by then.
-    const openSaved = href => {
-      if (!left()) { reset(); setOpen(false); }
-      if (!recordingRef.current || !left()) router.push(href);
-    };
+    const mine = account.current;
     setRecording(false);
     setError('');
     if (classId) setFolderId(classId);
@@ -427,14 +434,16 @@ export default function NewSheet({ inApp = true }) {
     setStep(0);
     setStatus('building');
     const saved = await saveLecture({ title: name, transcript, segments, duration_ms: durationMs, source, my_notes: myNotes, ...(recordingId ? { recording_id: recordingId } : {}), folder_id: classId || folderId || '', lecture_date: localDate(), classes: folders.map(folder => ({ id: folder.id, name: folder.name })) });
+    if (account.current !== mine) return;
     if (saved?.lecture?.id) {
-      openSaved('/lecture/' + saved.lecture.id);
+      openMade('/lecture/' + saved.lecture.id, left);
       return;
     }
     // Lectures aren't available: keep the recording as a note (it can become a guide from there).
     const noteId = await saveTranscriptNote({ title: name, transcript: myNotes.trim() ? `My notes:\n${myNotes.trim()}\n\nTranscript:\n${transcript}` : transcript, folderId: classId || folderId });
+    if (account.current !== mine) return;
     if (noteId) {
-      openSaved('/smartnotes?id=' + noteId);
+      openMade('/smartnotes?id=' + noteId, left);
       return;
     }
     try {
@@ -452,16 +461,16 @@ export default function NewSheet({ inApp = true }) {
     setError('');
     setStatus('note');
     const left = takeTurn();
+    const mine = account.current;
     const saved = await apiFetch('/guides', { method: 'POST', body: JSON.stringify({ title: 'Untitled notes', keep_title: true, notes: '', source_type: 'notes', ...(folderId ? { folder_id: folderId } : {}) }) });
-    if (left()) return;
+    if (account.current !== mine) return;
     if (!saved?.guide) {
+      if (left()) return;
       setStatus('idle');
       setError(apiErrorMessage(saved?.detail, 'A new page could not be made. Try again.'));
       return;
     }
-    reset();
-    setOpen(false);
-    router.push(`/guide/${saved.guide.id}`);
+    openMade(`/guide/${saved.guide.id}`, left);
   }
 
   // The sample needs no AI: the steps play through, then it is saved as a real guide.
