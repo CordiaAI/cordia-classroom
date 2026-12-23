@@ -28,6 +28,7 @@ export const AGENT_TARGETS = [
   { id: 'guide.visibility', file: 'components/VisibilityChip.js', what: 'Who can see this (opens the menu; its public and shared choices are point-only)' },
   { id: 'guide.study-now', file: 'pages/guide/[id].js', what: 'Study now' },
   { id: 'guide.edit-outline', file: 'components/OutlineEditor.js', what: 'Outline: Edit' },
+  { id: 'guide.source', file: 'pages/guide/[id].js', what: 'Outline: Source, the text of the pages or slides the guide was made from (shows only when it was kept)' },
   { id: 'guide.highlight.visualize', file: 'components/OutlineVisuals.js', what: 'Highlight menu on the Outline: Visualize (shows only while text is highlighted)' },
   { id: 'guide.highlight.card', file: 'components/OutlineVisuals.js', what: 'Outline highlight menu: Make card, opens the new-card sheet' },
   { id: 'guide.highlight.ask', file: 'components/OutlineVisuals.js', what: 'Outline highlight menu: Ask, opens the Tutor with "Explain …" filled in' },
@@ -124,6 +125,7 @@ export const AGENT_TARGETS = [
   { id: 'settings.phone', file: 'components/PhoneSettings.js', what: 'Add or change phone' },
   // TU4a: the shell's own places, so the cursor can walk to the opens the Tutor does today (lib/agentPaths.mjs).
   { id: 'composer.input', file: 'components/Composer.js', what: 'The message box (where the cursor starts and ends)' },
+  { id: 'chat.back', file: 'pages/home.js', what: 'Phones: Back to the home from a full-screen chat (the cursor leaves the chat before it walks)' },
   { id: 'tutor.close', file: 'components/TutorDrawer.js', what: "The Tutor drawer's own Close (phones: the cursor closes the full-screen Tutor before it walks)" },
   { id: 'nav.new', file: 'components/LegacySidebar.js', what: "Today's navigation, wide windows: New" },
   { id: 'tabbar.new', file: 'components/LegacySidebar.js', what: 'Phone tab bar: New' },

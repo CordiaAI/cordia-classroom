@@ -1296,8 +1296,6 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
    in the title's own type, so nothing moves when it opens. */
 .chat-home-gate { display: contents; } /* marks the page while its loader shows, so the toast keeps its place */
 .chat-home-menu { flex: none; margin-left: auto; }
-/* Phones keep the chat as it was: no chat menu there (renaming, moving and deleting are on larger screens). */
-@media (max-width: 767px) { .chat-home-menu { display: none; } }
 .chat-home-menu .c-icon-btn[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
 .chat-home-top .chat-home-rename {
   flex: 0 1 520px; min-width: 120px; height: 36px; margin: 0 0 0 -6px; padding: 0 10px;
@@ -1312,6 +1310,13 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
   padding: 6px 6px 6px 16px; border-radius: var(--r-card); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow);
   color: var(--ink); font: 500 0.9375rem/1.4 var(--font-sans);
 }
+.chat-home-assignment { box-sizing: border-box; width: calc(100% - 48px); max-width: 760px; margin: 0 auto; background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
+.tutor-unsent { box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; width: calc(100% - 48px); max-width: 760px; flex-shrink: 0; max-height: 50vh; margin: 0 auto; overflow-y: auto; border-radius: var(--r-card); }
+/* The 988 reply comes first here, whatever else is waiting. */
+.tutor-unsent .is-crisis { order: -1; }
+.tutor-unsent .cordia-tutor-message { flex-shrink: 0; }
+.tutor-unsent .cordia-tutor-message.is-crisis { max-width: none; padding: 16px 20px; border: 0; border-radius: var(--r-card); background: var(--glass-sheen), var(--glass-fill-strong); box-shadow: var(--glass-shadow-rest); color: var(--ink); text-shadow: none; }
+.cls-composer .tutor-unsent { width: 100%; max-width: none; }
 .chat-notice-text { flex: 1 1 260px; min-width: 0; }
 .chat-notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .chat-home-missing { justify-items: start; gap: 16px; }

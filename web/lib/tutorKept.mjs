@@ -20,12 +20,18 @@ export function dropKeptTutorChat() {
   OLD_KEYS.forEach(key => storeRemove('session', key));
 }
 
-// Read once and removed: { draft } when it is this account's and fresh, else null (and gone either way).
-export function takeKeptTutorChat(userId, now = Date.now()) {
+// { draft } when a chat is kept for this account and fresh, else null. Leaves it in place.
+export function peekKeptTutorChat(userId, now = Date.now()) {
   let kept = null;
   try { kept = JSON.parse(storeGet('session', KEY) || 'null'); } catch { kept = null; }
-  dropKeptTutorChat();
   if (!kept || !userId || kept.user !== String(userId)) return null;
   if (!(now - Number(kept.at) >= 0 && now - Number(kept.at) <= KEPT_MAX_AGE_MS)) return null;
   return { draft: typeof kept.draft === 'string' ? kept.draft : '' };
+}
+
+// The same, read once and removed (and gone either way).
+export function takeKeptTutorChat(userId, now = Date.now()) {
+  const kept = peekKeptTutorChat(userId, now);
+  dropKeptTutorChat();
+  return kept;
 }

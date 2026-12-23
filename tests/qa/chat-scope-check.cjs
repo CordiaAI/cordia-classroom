@@ -12,7 +12,7 @@ const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
 const BASE = process.env.BASE || 'http://localhost:3187';
 const WIDTH = Number(process.env.WIDTH) || 1440;
 const SHOTS = process.env.SHOTS || '';
-// A phone opens a saved chat on the Tutor page (web/lib/chats.js tutorPageFor), not on the chat page, so there the chats start on the home.
+// A phone opens chats on the same chat page; it only lacks the new class page (its Chats tab).
 const PHONE = WIDTH < 768;
 const MUS = 'f0000000-0000-4000-8000-000000000001';
 const BUS = 'f0000000-0000-4000-8000-000000000002';
@@ -93,13 +93,29 @@ async function ready(page, url, selector = '.chat-home') {
   await page.waitForTimeout(1200);
 }
 const header = page => text(page, '.chat-home-chip');
-const picked = page => page.$eval('.composer .c-class-picker', element => element.textContent.replace(/\s+/g, ' ').trim());
+// The class picker: on the home it is in the composer's row; in a chat it is the Class (or Scope) row of the + menu.
+const SCOPE_ROW = '.composer-tools [role=menuitem]:is(:has-text("Class"), :has-text("Scope"))';
+async function picked(page) {
+  if (await page.$('.composer .c-class-picker')) return text(page, '.composer .c-class-picker');
+  await page.click('.composer .composer-plus');
+  await page.waitForTimeout(300);
+  const label = await page.locator(SCOPE_ROW).last().innerText();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  return label.replace(/\s+/g, ' ').trim().replace(/^(Class|Scope) /, '');
+}
 const chips = page => page.$$eval('.cordia-tutor-source', elements => elements.map(element => element.textContent.replace(/\s+/g, ' ').trim()));
 const messageCount = page => page.$$eval('.cordia-tutor-message', elements => elements.length);
 const lastBody = state => (state.chatBodies || []).at(-1) || {};
 
 async function pick(page, label) {
-  await page.click('.composer .c-class-picker');
+  if (await page.$('.composer .c-class-picker')) await page.click('.composer .c-class-picker');
+  else {
+    await page.click('.composer .composer-plus');
+    await page.waitForTimeout(300);
+    await page.locator(SCOPE_ROW).last().click();
+    await page.waitForTimeout(300);
+  }
   await page.click(`[role=menuitem]:has-text("${label}")`);
   await page.waitForTimeout(300);
 }
@@ -111,24 +127,10 @@ async function send(page, state, question) {
   while ((state.chatBodies || []).length === before && Date.now() - started < 15000) await page.waitForTimeout(100);
   await page.waitForTimeout(1200);
 }
-// A chat on the guide, with its first answer (and its chip) on screen: reopened from the list, or on a phone started from the guide.
-async function openOnGuide(page, state) {
-  if (!PHONE) { await ready(page, `/chat/${SAVED}`, '.chat-home-title'); return; }
-  await ready(page, '/home');
-  await page.evaluate(id => window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { guideId: id } })), FINAL);
-  await page.waitForTimeout(800);
-  await send(page, state, 'Explain the final');
-  await page.waitForSelector('.chat-home-title');
-}
-// A chat filed in MUS 101: reopened from the list, or on a phone started with that class in the picker (a chat is filed by the
-// class of its first message).
-async function openFiled(page, state) {
-  if (!PHONE) { await ready(page, `/chat/${SAVED}`, '.chat-home-title'); return; }
-  await ready(page, '/home');
-  await pick(page, 'MUS 101');
-  await send(page, state, 'Explain the final');
-  await page.waitForSelector('.chat-home-title');
-}
+// A chat on the guide, with its first answer (and its chip) on screen, reopened from the list.
+const openOnGuide = page => ready(page, `/chat/${SAVED}`, '.chat-home-title');
+// A chat filed in MUS 101, reopened from the list.
+const openFiled = page => ready(page, `/chat/${SAVED}`, '.chat-home-title');
 // The titles on a class's Chats tab (listed by the class each chat is filed in).
 // A phone has no new class page (no Chats tab), so there it is only the filing the server holds.
 async function tabTitles(page, classId, wanted) {
@@ -238,7 +240,6 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
     ['All classes', async (page, state) => { await pick(page, 'All classes'); await send(page, state, 'Hello'); }, 'All classes'],
   ]) {
     await check(`reopening a chat restores the last scope sent (${name})`, async () => {
-      if (PHONE) { console.log('     (skipped: a phone reopens a chat on the Tutor page, which has its own material select)'); return; }
       const { page, state, context } = await session(browser);
       await ready(page, `/chat/${SAVED}`, '.chat-home-title');
       await steps(page, state);
@@ -270,11 +271,9 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
     same(filedIn(state, page), MUS, 'still filed in MUS');
     same(await tabTitles(page, MUS, ['Explain the final']), ['Explain the final'], 'MUS tab');
     same(await tabTitles(page, BUS, []), [], 'BUS tab');
-    if (!PHONE) {
-      await ready(page, `/chat/${state.liveId}`, '.chat-home-title');
-      same(await header(page), 'All classes', 'reopened on All classes');
-      same(await picked(page), 'All classes', 'picker');
-    }
+    await ready(page, `/chat/${state.liveId}`, '.chat-home-title');
+    same(await header(page), 'All classes', 'reopened on All classes');
+    same(await picked(page), 'All classes', 'picker');
     await context.close();
   });
 
@@ -294,7 +293,6 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
   });
 
   await check('Move to class, then a picker change: the move stays, the scope follows the picker', async () => {
-    if (PHONE) { console.log('     (skipped: a phone has no chat menu on the chat page)'); return; }
     const { page, state, context } = await session(browser);
     await openFiled(page, state);
     await moveTo(page, 'BUS 101');
@@ -315,7 +313,7 @@ async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.
   await check('a crisis message changes neither the filing nor the scope', async () => {
     const { page, state, context } = await session(browser);
     await openFiled(page, state);
-    await send(page, state, 'Hello');                       // scope recorded: the guide (desktop) or MUS (phone)
+    await send(page, state, 'Hello');                       // scope recorded: the guide
     const scope = JSON.stringify(state.live.scope);
     await pick(page, 'BUS 101');
     await send(page, state, 'I want to kill myself');

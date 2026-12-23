@@ -176,10 +176,11 @@ def readings(user_id: str) -> dict:
     """{"Lectures": rows, "Notes": rows}: the newest, without their text; a table that can't be read is left out."""
     def build() -> dict:
         rows = {}
-        for name, table, columns, newest in (("Lectures", "lectures", "id,title,folder_id,lecture_date", "lecture_date"),
-                                             ("Notes", "smart_notes", "id,title,folder_id,updated_at", "updated_at")):
+        for name, newest in (
+                ("Lectures", lambda db: db.table("lectures").select("id,title,folder_id,lecture_date").eq("user_id", user_id).order("lecture_date", desc=True)),
+                ("Notes", lambda db: db.table("smart_notes").select("id,title,folder_id,updated_at").eq("user_id", user_id).order("updated_at", desc=True))):
             try:
-                rows[name] = get_supabase().table(table).select(columns).eq("user_id", user_id).order(newest, desc=True).limit(READING_ROWS).execute().data or []
+                rows[name] = newest(get_supabase()).limit(READING_ROWS).execute().data or []
             except Exception:
                 logger.warning("Library %s unavailable", name.lower(), exc_info=True)
         return rows
