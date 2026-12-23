@@ -326,15 +326,32 @@ class PerAddressAndSignIn(unittest.TestCase):
                                    json={"prompt": "p", "reference": "r", "student_answer": LAYER_1})
         self.assertIn("988", response.json()["reply"])  # same address, signed in: the screen still answers first
 
-    def test_an_expired_token_keeps_its_401_so_the_app_refreshes_it(self):
+    def test_a_validly_signed_expired_token_keeps_its_401_so_the_app_refreshes_it(self):
+        import auth_utils
         import jwt
-        expired = jwt.encode({"sub": "s1", "exp": int(time.time()) - 60}, "k" * 32, algorithm="HS256")
+        with patch.object(auth_utils, "_verify_locally", side_effect=jwt.ExpiredSignatureError("expired")):
+            with self.assertRaises(auth_utils.TokenExpired):
+                auth_utils.get_user_id("Bearer a.b.c")
         client = TestClient(app)
-        with patch("routers.practice.get_user_id", side_effect=HTTPException(401, "Session expired")):
-            codes = {client.post("/practice/grade", headers={"Authorization": f"Bearer {expired}", "fly-client-ip": "6.6.6.6"},
+        with patch("routers.practice.get_user_id", side_effect=auth_utils.TokenExpired()):
+            codes = {client.post("/practice/grade", headers={"Authorization": "Bearer a.b.c", "fly-client-ip": "6.6.6.6"},
                                  json={"prompt": "p", "reference": "r", "student_answer": "a"}).status_code
                      for _ in range(rate_limit.SIGN_IN_FAILURES + 5)}
         self.assertEqual(codes, {401})
+
+    def test_a_forged_expired_token_is_counted_against_its_address(self):
+        import jwt
+        from supabase_auth.errors import AuthApiError
+        forged = jwt.encode({"sub": "s1", "exp": int(time.time()) - 60}, "k" * 32, algorithm="HS256")
+        auth = MagicMock()
+        auth.auth.get_user.side_effect = AuthApiError("bad jwt", 401, None)
+        client = TestClient(app)
+        with patch("auth_utils.get_auth_supabase", return_value=auth):
+            codes = [client.post("/practice/grade", headers={"Authorization": f"Bearer {forged}", "fly-client-ip": "5.5.5.5"},
+                                 json={"prompt": "p", "reference": "r", "student_answer": "a"}).status_code
+                     for _ in range(rate_limit.SIGN_IN_FAILURES + 2)]
+        self.assertEqual(codes[:rate_limit.SIGN_IN_FAILURES], [401] * rate_limit.SIGN_IN_FAILURES)
+        self.assertEqual(codes[-1], 429)
 
     def test_the_crisis_screen_route_counts_the_paid_check_per_student_only(self):
         source = (ROUTERS / "crisis_screen.py").read_text()

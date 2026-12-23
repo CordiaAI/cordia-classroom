@@ -173,25 +173,14 @@ def chip_allowance(user_id: str) -> bool:
         return False
 
 
-def _expired(request: Request) -> bool:
-    """Whether the caller's token is a well-formed one past its expiry (read without checking the signature, only to
-    decide between 401 and 429; it never signs anyone in)."""
-    import jwt
-
-    token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
-    try:
-        exp = jwt.decode(token, options={"verify_signature": False}).get("exp")
-    except Exception:
-        return False
-    return isinstance(exp, (int, float)) and exp < time.time()
-
-
 def failed_sign_in(request: Request, error: HTTPException) -> HTTPException:
     """For a route whose limit counts after its crisis screen (so after sign-in): a 401 is counted against the caller's
     address, and over SIGN_IN_FAILURES a minute the caller gets a 429 instead. Only failed sign-ins count, so a signed-in
     student on a shared address is never refused before the screen. Use: `except HTTPException as e: raise failed_sign_in(request, e)`."""
-    if error.status_code != 401 or request is None or _expired(request):
-        return error  # an expired token keeps its 401, so the web app refreshes it and the message goes through
+    from auth_utils import TokenExpired  # here: auth_utils imports the database client
+
+    if error.status_code != 401 or request is None or isinstance(error, TokenExpired):
+        return error  # a validly signed, expired token keeps its 401, so the web app refreshes it and the message goes through
     try:
         _count_route(f"sign-in:{client_ip(request)}", SIGN_IN_FAILURES, 60, False)
     except HTTPException as over:
