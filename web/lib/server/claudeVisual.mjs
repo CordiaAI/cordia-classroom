@@ -324,9 +324,10 @@ const fromFlat = part => {
   if (!part || typeof part !== 'object') return [];
   const { label, cap, points, at, ...rest } = part;
   // Patches stay centred on their body and turn to face each place (a copy moved there would float off the surface).
-  if (Number(cap) > 0) {
+  if (Number(cap) > 0 && rest.shape === 'sphere') {
     const centre = Array.isArray(rest.position) && rest.position.length === 3 ? rest.position : [0, 0, 0];
-    const places = (Array.isArray(at) ? at : []).filter(place => Array.isArray(place) && place.length === 3);
+    // A place at the centre has no side to face: left out.
+    const places = (Array.isArray(at) ? at : []).filter(place => Array.isArray(place) && place.length === 3 && Math.hypot(...place.map((value, k) => value - centre[k])) > (Number(rest.size?.[0]) || 0) * 0.2);
     return [{ ...rest, ...(label ? { label } : {}), cap }, ...places.map(place => ({ ...rest, cap, rotation: facing(place.map((value, k) => value - centre[k])) }))];
   }
   return [{ ...rest, ...(label ? { label } : {}), ...(Number(cap) > 0 ? { cap } : {}), ...(Array.isArray(points) && points.length ? { points } : {}), ...(Array.isArray(at) && at.length ? { repeat: { at } } : {}) }];
@@ -359,8 +360,10 @@ async function repairShort({ provider, plan, spec, room, timeoutMs, fetchImpl, s
   const sets = short.filter(({ template }) => template && template.motion?.type !== 'join').slice(0, 6);
   if (!sets.length) return { copies: [], why: `no set can be copied (${short.map(({ part }) => part.name).join(', ')}: a path, a joined part, or a shape another named part shares)` };
   const where = item => JSON.stringify({ position: item.position, rotation: item.rotation });
+  const owners = copiesOf(spec.scene.objects);
   const brief = sets.map(({ part, have, template }) => {
-    const copies = spec.scene.objects.filter(item => shapeOf(item) === shapeOf(template)).slice(0, 24);
+    // Its copies by shape and, for a patch, the patches of other extents that follow it on its body.
+    const copies = spec.scene.objects.filter((item, i) => item === template || owners[i] === template || shapeOf(item) === shapeOf(template)).slice(0, 24);
     return `- "${part.name}": ${part.count - have} missing (${have} of ${part.count} built). The first one: ${JSON.stringify({ shape: template.shape, size: template.size, ...(template.cap ? { cap: template.cap } : {}), position: template.position, rotation: template.rotation })}. Already at: ${copies.map(where).join(', ')}`;
   });
   const reply = await aiChat(provider, {
