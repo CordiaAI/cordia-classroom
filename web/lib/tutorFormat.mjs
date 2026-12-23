@@ -221,6 +221,22 @@ export function uncheckedLine(claims) {
 export function isCrisisReply(message) {
   return Boolean(message) && message.crisis === true;
 }
+// The reply cut into its words and its numbers: "Please call or text 988 ... call 911" becomes links that call 988, text 988
+// and call 911. The parts joined are always the reply itself, unchanged.
+const CRISIS_NUMBERS = /\b(call)(?= or text 988\b)|\b(text 988)\b|\b(call 911)\b/gi;
+export function crisisParts(text) {
+  const words = String(text || '');
+  const parts = [];
+  let at = 0;
+  for (const match of words.matchAll(CRISIS_NUMBERS)) {
+    if (match.index > at) parts.push({ text: words.slice(at, match.index) });
+    parts.push({ text: match[0], ...(match[1] ? { href: 'tel:988', label: 'Call 988' } : match[2] ? { href: 'sms:988', label: 'Text 988' } : { href: 'tel:911', label: 'Call 911' }) });
+    at = match.index + match[0].length;
+  }
+  if (at < words.length) parts.push({ text: words.slice(at) });
+  return parts;
+}
+
 // The material label under a reply: the message's source, or null when there is none or the reply is a crisis reply.
 export function scopeLabel(message) {
   if (!message || isCrisisReply(message)) return null;

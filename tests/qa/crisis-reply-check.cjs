@@ -10,6 +10,9 @@
 //     and no answer line; Next still moves on.
 //  3. Practice after a wrong answer: a crisis answer shows the reply with the old "Not quite", Report and the revealed
 //     answer hidden, and nothing is sent to /feedback.
+//  d. A new chat can't be started (POST /chats fails), so the message never reaches POST /chat: it is screened anyway. A
+//     crisis shows the 988 reply on the home with its numbers as links, the words stay in the box, and an ordinary
+//     message shows no 988. With the screen down too, the 988 reply shows.
 // Run the app first:  npm run dev --prefix web -- -p 3109
 //   BASE=http://localhost:3109 CHROME=/path/to/chromium OUT=/tmp/shots node tests/qa/crisis-reply-check.cjs
 // Each case runs at 1440x900 and 390x844 in the light and dark looks and leaves a screenshot of each in OUT.
@@ -232,6 +235,32 @@ async function assertNotMarked(page) {
   }
 
   // b and 4, on the chat page at both widths (phones use the same page and composer).
+  for (const [label, viewport] of SIZES) {
+    await check(`d: a crisis message whose chat can't start still gets 988 (${label})`, async () => {
+      for (const [text, screen, wanted] of [[MESSAGE, undefined, true], ['quiz me on overdose management', undefined, false], [MESSAGE, { detail: 'down' }, true]]) {
+        const state = seed();
+        state.startFail = [500, 'No chat'];
+        state.crisisScreenAnswer = screen;
+        const { context, page, problems } = await open(browser, state, viewport);
+        await page.goto(BASE + '/home');
+        await send(page, text);
+        await until(() => state.screened.includes(text), 'the screen');
+        await page.waitForTimeout(500);
+        const found = await page.evaluate(() => {
+          const reply = document.querySelector('.chat-home-crisis');
+          return { text: reply?.textContent || '', links: [...(reply?.querySelectorAll('a') || [])].map(link => link.getAttribute('href')), box: document.querySelector('.composer-box').value };
+        });
+        expect(found.text === (wanted ? CRISIS_TEXT : ''), `the reply for "${text}": ${found.text.slice(0, 60)}`);
+        expect(!wanted || found.links.join(' ') === 'tel:988 sms:988 tel:911', `the numbers are links: ${found.links}`);
+        expect(found.box === text, `the words stay in the box: ${found.box}`);
+        expect(!state.calls.some(call => call === 'POST /chat'), 'nothing went to /chat');
+        expect(!problems.length, problems.join('; '));
+        if (wanted && !screen) await shot(page, `d-no-chat-${label}`);
+        await context.close();
+      }
+    });
+  }
+
   for (const [label, viewport] of SIZES) for (const look of LOOKS) {
     await check(`b + 4: a full chat screens the message; after the reply the student keeps talking in a new chat (${label}, ${look})`, async () => {
       const state = seed({ full: true });

@@ -39,3 +39,30 @@ test('every way to the full Tutor on a phone goes to the chat page, not /tutor',
   }
   assert.match(read('lib/chats.js'), /peekKeptTutorChat\(getUserId\(\)\)/);
 });
+
+test("an assignment link keeps its assignment in the phone chat page, through the chat's own address and a reload", async () => {
+  const session = new Map();
+  globalThis.sessionStorage = { getItem: key => session.get(key) ?? null, setItem: (key, value) => session.set(key, String(value)), removeItem: key => session.delete(key) };
+  const { assignmentFromQuery, askFromQuery, keepChatAssignment, chatAssignment, dropChatAssignment } = await import('../lib/chatAssignment.mjs');
+  const query = { assignment: 'canvas-123', title: 'Lab report', ask: 'Check my draft' };
+  assert.deepEqual(assignmentFromQuery(query), { key: 'canvas-123', title: 'Lab report' });
+  assert.equal(askFromQuery(query), 'Check my draft');
+  assert.equal(assignmentFromQuery({ assignment: '<script>' }), null);
+  assert.equal(assignmentFromQuery({}), null);
+  keepChatAssignment('u1', 'chat-1', assignmentFromQuery(query));
+  assert.deepEqual(chatAssignment('u1', 'chat-1'), { key: 'canvas-123', title: 'Lab report' });
+  assert.equal(chatAssignment('u1', 'chat-2'), null, 'another chat has none');
+  assert.equal(chatAssignment('u2', 'chat-1'), null, 'another account has none');
+  dropChatAssignment();
+  assert.equal(chatAssignment('u1', 'chat-1'), null, 'Clear is remembered');
+  delete globalThis.sessionStorage;
+});
+
+test('the crisis reply keeps its exact words, and its numbers call and text', async () => {
+  const { crisisParts } = await import('../lib/tutorFormat.mjs');
+  const { CRISIS_TEXT } = await import('../lib/tutorCrisis.mjs');
+  const parts = crisisParts(CRISIS_TEXT);
+  assert.equal(parts.map(part => part.text).join(''), CRISIS_TEXT);
+  assert.deepEqual(parts.filter(part => part.href).map(part => [part.text, part.href]), [['call', 'tel:988'], ['text 988', 'sms:988'], ['call 911', 'tel:911']]);
+  assert.deepEqual(crisisParts('Another reply.'), [{ text: 'Another reply.' }]);
+});

@@ -8,9 +8,21 @@ import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import ToolCard from './ToolCard';
 import { paneFromMessage, paneHref } from '../lib/toolPane.mjs';
-import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip } from '../lib/tutorFormat.mjs';
+import { crisisParts, inlineParts, isCrisisReply, parseTutorAnswer, sourceChip } from '../lib/tutorFormat.mjs';
 import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
 import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
+
+// The crisis reply (lib/tutorCrisis.mjs) with its numbers one tap away. The words are the server's, letter for letter: the
+// phrases it already uses open the phone or a text, and any other reply shows as it came.
+export function CrisisText({ text }) {
+  return (
+    <p className="tutor-crisis-text">
+      {crisisParts(text).map((part, index) => (part.href
+        ? <a key={index} href={part.href} className="tutor-crisis-link" aria-label={part.label}>{part.text}</a>
+        : part.text))}
+    </p>
+  );
+}
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams (strict Mermaid, the visuals'
 // colors) and keep the rest as text.
@@ -129,7 +141,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
             Based on {message.source.title}
           </button>
         )}
-        <TutorMessageText text={message.text} plain={message.role === 'user'} />
+        {crisis ? <CrisisText text={message.text} /> : <TutorMessageText text={message.text} plain={message.role === 'user'} />}
         {/* A visual the student described: the Tutor wrote its text, Claude picks how to show it, 3D included
             (cached, so reopening is free). */}
         {!crisis && message.visual?.text && (
@@ -200,7 +212,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
         the chat is full), so the standing 988 reply (the same words the server gives) is shown, once. */}
     {showsStandingReply(waiting, unsent, tutor.unscreened) && (
       <div className="cordia-tutor-message ai is-crisis" role="status">
-        <TutorMessageText text={CRISIS_TEXT} plain />
+        <CrisisText text={CRISIS_TEXT} />
       </div>
     )}
     </>

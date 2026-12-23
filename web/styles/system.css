@@ -1319,6 +1319,8 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
   padding: 6px 6px 6px 16px; border-radius: var(--r-card); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow);
   color: var(--ink); font: 500 0.9375rem/1.4 var(--font-sans);
 }
+.chat-home-assignment { box-sizing: border-box; width: calc(100% - 48px); max-width: 760px; margin: 0 auto; background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
+.chat-home .chat-home-crisis { box-sizing: border-box; align-self: center; width: calc(100% - 48px); max-width: 760px; margin: 0 auto; padding: 16px 20px; border: 0; border-radius: var(--r-card); background: var(--glass-sheen), var(--glass-fill-strong); box-shadow: var(--glass-shadow-rest); color: var(--ink); text-shadow: none; }
 .chat-notice-text { flex: 1 1 260px; min-width: 0; }
 .chat-notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .chat-home-missing { justify-items: start; gap: 16px; }

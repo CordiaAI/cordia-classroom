@@ -416,5 +416,5 @@ test('a crisis reply asks for the cloud voice again after an earlier reply lost 
   assert.match(mode, /let cloud = s\.voice\.cloud\(crisis\);/);
   assert.match(mode, /speak\(result\.answer, turn, result\.crisis\)/);
   const chat = read('../lib/useTutorChat.js');
-  assert.equal(chat.match(/ok: true, answer: [^}]*crisis: /g).length, 4, 'every answered send says whether it is a crisis reply');
+  assert.equal(chat.match(/ok: true, answer: [^}]*crisis: /g).length, 5, 'every answered send says whether it is a crisis reply');
 });

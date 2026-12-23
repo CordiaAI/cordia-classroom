@@ -25,7 +25,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 
 ### Phones (MOBILE1, started 2026-12-23)
 Design B from 2026-11-18, "chat first": the desktop sidebar becomes a slide-in menu and there is no tab bar. One pull request after another.
-- **PR 1, shared fixes:** with the new shell on, phones open chats on the chat page (`/chat/<id>`) with their own header, saved chats open from Home, and the Tutor bubble goes there too; `/tutor` stays for the switch being off and for `/tutor?assignment=`. The top bar, tab bar and menus keep a dense frost at Clear glass (`web/styles/phone.css`), controls are 44px, the public header shows Features on phones, and a wrong address signed out gets the public header.
+- **PR 1, shared fixes:** with the new shell on, phones open chats on the chat page (`/chat/<id>`) with their own header, saved chats open from Home, and the Tutor bubble goes there too; assignment links go there with the assignment attached, and `/tutor` stays for the switch being off. In the crisis reply (all widths, same words) the 988 and 911 phrases call or text, and a message whose new chat could not be started is screened anyway. The top bar, tab bar and menus keep a dense frost at Clear glass (`web/styles/phone.css`), controls are 44px, the public header shows Features on phones, and a wrong address signed out gets the public header.
 - **Next:** the slide-in menu, then Home, guides, Library and the pickers, the class page, the study tools, Calendar, Settings and the sheets. The T9 card's `data-agent-target` and `data-agent-wait` items go with the menu.
 
 ### Next, in priority order (the docket, set by Jude 2026-12-16)

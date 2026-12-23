@@ -31,11 +31,13 @@ import Composer, { buildGuideFrom } from '../components/Composer';
 import ClassPicker from '../components/ClassPicker';
 import HomeHero from '../components/HomeHero';
 import Menu from '../components/Menu';
-import TutorMessages from '../components/TutorMessages';
+import TutorMessages, { CrisisText } from '../components/TutorMessages';
+import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
 import AssignmentSheet from '../components/AssignmentSheet';
 import { useStickToBottom } from '../lib/stickToBottom';
 import { keepTutorChat, takeKeptTutorChat } from '../lib/tutorKept.mjs';
 import { useVisibleHeight } from '../lib/visibleHeight';
+import { askFromQuery, assignmentFromQuery, chatAssignment, dropChatAssignment, keepChatAssignment } from '../lib/chatAssignment.mjs';
 
 const PILL_ICONS = { learn: GraduationCap, cards: Layers, plan: CalendarCheck };
 // Home to chat: the composer moves in place to the bottom (an on-screen move: ease-in-out). The
@@ -213,7 +215,12 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
   }, [goTo, report]);
 
   const starting = !chat || notice?.reason === 'gone' ? startNew : !chat.live ? openSaved : null;
+  // /home?assignment=<key>&title=&ask= (pages/tutor.js sends phones here), or the one this chat was opened with before a reload.
+  const [assignment, setAssignment] = useState(() => (routeId ? chatAssignment(getUserId(), routeId) : assignmentFromQuery(router.query)));
+  const [ask] = useState(() => (routeId ? '' : askFromQuery(router.query)));
   const tutor = useTutorChat({
+    assignment,
+    initialPrompt: ask,
     freshOnSend: true,
     scopeClassId: classId,
     chatContext,
@@ -337,6 +344,9 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
     const wanted = typeof router.query.guide === 'string' ? router.query.guide : '';
     if (wanted && !routeId) tutor.setScopeGuide(wanted);
   }, [router.query.guide]);
+
+  useEffect(() => { if (assignment && chat?.id) keepChatAssignment(getUserId(), chat.id, assignment); }, [assignment, chat?.id]);
+  const clearAssignment = () => { dropChatAssignment(); setAssignment(null); focusComposer(); };
 
   // A phone coming back to its chat after Cordia's cursor closed the Tutor mid-message: the unsent words come along.
   useEffect(() => {
@@ -603,6 +613,9 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
                   <div ref={tutor.endRef} />
                 </div>
               </div>
+            ) : tutor.unscreened ? (
+              // No chat could be made for this message (lib/useTutorChat.js unsentNeedsReply): the 988 reply takes the headline's place.
+              <div key="crisis" className="cordia-tutor-message ai is-crisis chat-home-crisis" role="status"><CrisisText text={CRISIS_TEXT} /></div>
             ) : (
               <HomeHero key="hero" title={headline.title} line={headline.line} clock={clock} />
             )}
@@ -624,11 +637,18 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
               </div>
             )}
 
+            {assignment && (
+              <div className="tutor-assignment chat-home-assignment" role="status">
+                <span className="c-grow">Working on <strong>{assignment.title || 'an assignment'}</strong>. The Tutor has its instructions and rubric.</span>
+                <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={clearAssignment}>Clear</button>
+              </div>
+            )}
+
             <div ref={composerRef} className="chat-home-composer">
               <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant={chatting ? 'chat' : 'home'} docked={chatting} showError={!chatting} quietBusy={notice?.reason === 'busy'} autoFocus />
             </div>
 
-            {!chatting && pills.length > 0 && (
+            {!chatting && !tutor.unscreened && pills.length > 0 && (
               <div className="chat-home-pills" role="group" aria-label="Suggestions">
                 {pills.map(pill => {
                   const Icon = PILL_ICONS[pill.icon];
