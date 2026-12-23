@@ -1,9 +1,8 @@
-// The guide is one continuous outline (G1): no paged questions view, a full-length topic list beside it, reading
-// progress kept from the topics, and a missed question's link landing on the line that covers it.
+// The guide is one continuous outline (G1): no paged questions view, a full-length topic list beside it, and a missed question's link landing on the line that covers it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { lineForQuestion, outlineTopics, readTopics } from '../lib/outlineTopics.mjs';
+import { lineForQuestion, outlineTopics } from '../lib/outlineTopics.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
@@ -18,13 +17,6 @@ test('topics are listed in full, never clipped to a line count', () => {
   assert.deepEqual(outlineTopics('> Overview\n## **Supply** and demand\n- a point\n  - ## not a topic\n## Elasticity\n##  '), ['Supply and demand', 'Elasticity']);
   assert.deepEqual(outlineTopics(null), []);
   assert.doesNotMatch(read('components/OutlineTopics.js'), /line-clamp|text-overflow|nowrap/);
-});
-
-test('reading progress grows one topic at a time and never goes back', () => {
-  assert.equal(readTopics(0, 5, 5), 1);
-  assert.equal(readTopics(3, 1, 5), 3);
-  assert.equal(readTopics(5, 5, 5), 5);
-  assert.equal(readTopics(4, 9, 5), 5);
 });
 
 test('a question finds its line in any subject, and nothing when the outline does not cover it', () => {

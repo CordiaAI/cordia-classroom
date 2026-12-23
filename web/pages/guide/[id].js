@@ -16,6 +16,8 @@ import { useRequireAuth } from '../../lib/auth';
 import { guideNotes, hasStudyNotes, isStudyGuideNotes, parseQAPairs } from '../../lib/formatters';
 import useSessionTracker from '../../lib/useSessionTracker';
 import GuideQuestion from '../../components/GuideQuestion';
+import GuideQuestions from '../../components/GuideQuestions';
+import { gotIndexes, progressAfter, questionKey } from '../../lib/guideQuestions.mjs';
 import OutlineTopics from '../../components/OutlineTopics';
 import { outlineTopics } from '../../lib/outlineTopics.mjs';
 import OutlineEditor from '../../components/OutlineEditor';
@@ -138,6 +140,8 @@ function MakeCard({ front: initialFront, onSave, onClose }) {
   );
 }
 
+const GOT_GUIDES = 100; // how many guides keep their Got it marks on this device
+
 export default function GuidePage() {
   const router = useRouter();
   const query = router.query;
@@ -157,6 +161,8 @@ export default function GuidePage() {
   const notesAsked = useRef('');
   const [renaming, setRenaming] = useState(null);
   const [asked, setAsked] = useState(null); // { index, explain } the question shown over the outline
+  const [gotKeys, setGotKeys] = useState([]); // the questions marked Got it, by questionKey
+  useEffect(() => { setGotKeys((id && readUserValue('cordiaGotIt', {})?.[id]) || []); }, [id]);
   const [cardDraft, setCardDraft] = useState(null);
   const [opening, setOpening] = useState(''); // the study tab waiting on cards from the notes
   const studySetAsked = useRef('');
@@ -216,7 +222,18 @@ export default function GuidePage() {
     }
   }
 
-  function saveReadProgress(progress) {
+  // Got it: the question stays marked on this device, and the guide's progress (Library, Today) only ever grows.
+  function markGot(index) {
+    const all = parseQAPairs(guide.study_guide);
+    const mark = questionKey(all[index].question);
+    if (gotKeys.includes(mark)) return;
+    const keys = [...gotKeys, mark];
+    setGotKeys(keys);
+    const { [id]: _, ...others } = readUserValue('cordiaGotIt', {}) || {};
+    writeUserValue('cordiaGotIt', Object.fromEntries([...Object.entries(others), [id, keys]].slice(-GOT_GUIDES)));
+    const before = guide.read_progress || 0;
+    const progress = progressAfter(gotIndexes(keys, all).size, before, all.length);
+    if (progress <= before) return;
     apiFetch('/guides/' + id + '/read-progress', { method: 'PATCH', body: JSON.stringify({ read_progress: progress }) });
     setGuide(current => ({ ...current, read_progress: progress }));
   }
@@ -481,6 +498,8 @@ export default function GuidePage() {
 
   const pairs = parseQAPairs(guide.study_guide);
   const notes = guideNotes(guide);
+  const got = gotIndexes(gotKeys, pairs);
+  const questionProps = { guide, pairs, style: learningStyle?.style, aids: Boolean(learningStyle?.enabled), onGot: markGot, onAsk: pair => ask(id, `Explain this more simply: ${pair.question}`, true) };
   // Notes not yet in outline form are about to be rewritten: show the loader from the first paint,
   // never the old notes first.
   const outlinePending = outlineDue(guide) && notesTriedFor !== guide.id;
@@ -652,11 +671,11 @@ export default function GuidePage() {
       )}
 
       {asked && hasMaterial && (
-        <GuideQuestion key={asked.index} guide={guide} pairs={pairs} index={asked.index} style={learningStyle?.style} aids={Boolean(learningStyle?.enabled)} explaining={asked.explain}
-          onAsk={pair => ask(id, `Explain this more simply: ${pair.question}`, true)} onClose={() => setAsked(null)} />
+        <GuideQuestion key={asked.index} {...questionProps} index={asked.index} got={got.has(asked.index)} explaining={asked.explain} onClose={() => setAsked(null)} />
       )}
       <div className={'guide-outline' + (hasTopics ? ' has-topics' : '')}>
-        {hasTopics && <OutlineTopics key={guide.id} notes={guide.notes} progress={guide.read_progress || 0} onProgress={saveReadProgress} />}
+        {hasTopics && <OutlineTopics key={guide.id} notes={guide.notes} after={pairs.length > 0 && { label: 'Questions', target: 'guide-questions' }} />}
+        <div className="guide-main">
         <section className="c-card guide-notes" aria-label="Outline" aria-busy={outlinePending}>
           {outlinePending || making === 'outline'
             ? <SectionLoader height={160} label="Writing the outline" />
@@ -667,6 +686,8 @@ export default function GuidePage() {
                   </button>
                 )} onSaved={saved => setGuide(current => ({ ...current, notes: saved }))} onAction={onSelection} placeholder={hasMaterial ? 'Add your own notes anywhere…' : 'Type your notes. Use Heading for a new topic and Bullet for points.'} />}
         </section>
+        {!outlinePending && pairs.length > 0 && <GuideQuestions key={guide.id} {...questionProps} got={got} progress={guide.read_progress || 0} onSelection={onSelection} />}
+        </div>
       </div>
 
       {cardDraft !== null && <MakeCard front={cardDraft} onSave={saveCard} onClose={() => setCardDraft(null)} />}
@@ -709,6 +730,7 @@ export default function GuidePage() {
         .guide-tabs-row, .guide-head { min-width: 0; max-width: 100%; }
         /* The topic list beside the outline from 1200px; without one (fewer than two topics) the outline has the row. */
         .guide-outline { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+        .guide-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
         @media (min-width: 1200px) { .guide-outline.has-topics { grid-template-columns: 232px minmax(0, 1fr); } }
         /* min-width 0 and overflow-wrap anywhere: a title with no break points (a URL) breaks
            inside the row instead of pushing the pencil off a phone screen; normal titles still wrap at spaces, and hyphens: auto hyphenates a word that has to break. */

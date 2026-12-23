@@ -59,7 +59,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 12. **V3b:** done (#346, merged 2026-12-16): sky tint on all backgrounds, plus a warm dawn.
 13. **ONB1:** onboarding audit and redesign (after TB1 and SB1, which change what a new student first sees).
 14. **TU1** streaming (#339).
-15. **G1:** Outline "By page" removal: built with INSTALL-CTA (one continuous outline, a topic list beside it from 1200px, long words no longer push lines past the card). Not yet: a "Source" view for PDFs and slides, which needs a decision on keeping uploads.
+15. **G1:** Outline "By page" removal: built with INSTALL-CTA (one continuous outline, a topic list beside it from 1200px, every question under its topic with Got it and Explain, long words no longer push lines past the card). Not yet: a "Source" view for PDFs and slides, which needs a decision on keeping uploads.
 16. **SCALE1:** the rest of the scale and Canvas plan: load test, performance, moving servers west, Canvas, readiness.
 
 Then the backlog below, in its current order.
