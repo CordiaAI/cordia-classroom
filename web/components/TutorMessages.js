@@ -130,11 +130,11 @@ export default function TutorMessages({ tutor, avatar = false }) {
   async function sendEdit(index, text) {
     setEditing(null);
     const result = await tutor.ask(text);
-    if (result && result.ok === false) setEditing({ index, text });
+    if (result && result.ok === false) setEditing({ index, text, original: messages[index]?.text || messages[index]?.content || '' });
   }
-  // This chat's identity: a different chat (or a new one) closes any edit and starts each answer's row afresh, so
+  // This chat's identity (its first message): a different chat (or a new one) closes any edit and starts each answer's row afresh, so
   // nothing made or typed under one chat shows under another.
-  const chatKey = `${tutor.session?.id || ''}|${String(messages[0]?.text || '').slice(0, 80)}`;
+  const chatKey = String(messages[0]?.text || messages[0]?.content || '').slice(0, 120); // the thread's first message: a carried-on chat keeps it
   const [editingChat, setEditingChat] = useState(chatKey);
   if (editingChat !== chatKey) {
     setEditingChat(chatKey);
@@ -152,7 +152,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
       const tool = opens && paneHref(opens) ? opens : null;
       const mine = message.role === 'user';
       const words = message.text || message.content || '';
-      if (mine && editing?.index === index) {
+      if (mine && editing?.index === index && words === editing.original) {
         return (
           <div key={`${index}-${message.role}`} className="cordia-tutor-message user is-editing" data-msg={index}>
             <UserEdit text={editing.text ?? words} original={words} onCancel={() => closeEdit(index)} onSend={text => sendEdit(index, text)} />
@@ -215,7 +215,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
           </button>
         )}
       </div>
-      {mine && words && <UserActions index={index} text={words} canEdit={Boolean(tutor.ask)} onEdit={() => { setRefocus(null); setEditing({ index, text: words }); }} focusEdit={refocus === index} />}
+      {mine && words && <UserActions index={index} text={words} canEdit={Boolean(tutor.ask)} onEdit={() => { setRefocus(null); setEditing({ index, text: words, original: words }); }} focusEdit={refocus === index} />}
       </Fragment>
       );
     })}
