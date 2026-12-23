@@ -125,6 +125,7 @@ test('New opened again while a lecture is being saved: the sheet still closes wh
   const save = later();
   const page = await recordingSheet({ slow: save.promise });
   page.recorder().props.onDone({ title: 'First', transcript: 'words' });
+  page.render(); // the build card is up
   page.fire('cordia:new', { detail: { mode: 'record' } });
   save.done({ lecture: { id: 'l1' } });
   await settle();
