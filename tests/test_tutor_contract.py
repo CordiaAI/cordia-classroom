@@ -710,6 +710,10 @@ class _Table:
         self.filters.append((column, value))
         return self
 
+    def is_(self, column, _null):
+        self.filters.append((column, None))  # a row with no value there (the claim compares updated_at to the copy it read)
+        return self
+
     def limit(self, _count):
         return self
 

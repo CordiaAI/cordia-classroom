@@ -20,10 +20,10 @@ from services import canvas_client
 from services.canvas_client import CanvasClient, CanvasDenied, CanvasError, CanvasForbiddenRequest, CanvasUnauthorized
 from services.class_catalog import clean_term, school_name_from_domain, topic_summary
 from services.class_db import add_membership, ensure_class, ensure_school
-from services import canvas_files, file_extraction, library_import, mail_watch, sync_state
+from services import canvas_files, file_extraction, library_import, mail_watch, models, sync_state
 from services.grades import canvas_scale, estimate
 from services.llm import read_announcement
-from services.text_processing import html_to_text
+from services.text_processing import html_to_text, mentions_date_change
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/canvas", tags=["canvas"])
@@ -344,6 +344,9 @@ def _sync_announcements(db, user_id: str, client: CanvasClient, courses: dict) -
             read = read_announcement(title, (courses.get(course_id) or {}).get("name") or "", message)
         except Exception as exc:
             logger.info("announcement summary failed: %s", type(exc).__name__)
+            # Read once, so a date it may move is shown as it is (the month's AI can be paused).
+            if mentions_date_change(f"{title}\n{message}"):
+                read = {"changes": "deadline", "summary": "This may change a date. Check the announcement in Canvas."}
         changes = read.get("changes") if read.get("changes") in ("none", "deadline", "new_work") else "none"
         db.table("canvas_announcements").upsert({
             "user_id": user_id, "canvas_announcement_id": int(item["id"]), "canvas_course_id": course_id,
@@ -456,7 +459,8 @@ def _sync_in_background(user_id: str) -> None:
     """Runs a sync claimed with _claim_sync. Errors land in sync_state (shown as sync_error)."""
     db = get_supabase()
     try:
-        sync(db, user_id)
+        with models.as_student(user_id):  # a background task doesn't see the request's student: its AI calls count as theirs
+            sync(db, user_id)
     except CanvasUnauthorized:
         logger.info("Canvas token rejected; connection removed")
     except (CanvasError, HTTPException) as exc:

@@ -673,13 +673,13 @@ textarea:not(.c-input) {
    keyboard focus (the 2px ring, system.css) always looks different from it, and a focused current item shows both.
    aria-current / aria-selected / aria-checked are untouched. --current-inset lets the layer cover a 1px
    border. */
-:is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
+:is(.c-chip, .tool-card, .topic-row, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
   .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
   .upgrade-intervals button, .feedback-review-list button, .create-upload-button) {
   position: relative; isolation: isolate;
   transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease);
 }
-:is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
+:is(.c-chip, .tool-card, .topic-row, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
   .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
   .upgrade-intervals button, .feedback-review-list button, .create-upload-button)::after {
   content: ''; position: absolute; inset: var(--current-inset, 0); z-index: -1; border-radius: inherit; pointer-events: none;
@@ -688,14 +688,14 @@ textarea:not(.c-input) {
   opacity: 0;
   transition: opacity var(--dur) var(--ease);
 }
-:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
+:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .topic-row.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
   .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
   .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
   .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
   .feedback-review-list button.selected, .create-upload-button.selected) {
   transform: var(--current-lift);
 }
-:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .reader-thumb.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
+:is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .topic-row.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .tutor-select-option[aria-selected='true'],
   .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
   .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
   .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
@@ -703,17 +703,17 @@ textarea:not(.c-input) {
   opacity: 1;
 }
 /* The label or number that names the current item: accent ink, heavier. */
-:is(.reader-thumb.is-active .c-meta, .sq-cell.is-current, .tutor-select-option[aria-selected='true'] > span:first-child,
+:is(.sq-cell.is-current, .tutor-select-option[aria-selected='true'] > span:first-child,
   .miy-tile[aria-checked='true'] :is(.miy-name, .miy-font-name), .upgrade-tiers button.active, .document-thumbnails > button.active,
   .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true'])) {
   color: var(--current-ink) !important; font-weight: var(--current-weight) !important;
 }
-:is(.reader-thumb, .tutor-select-option, .sq-cell, .document-thumbnails > button, .feedback-review-list button, .create-upload-button) { --current-inset: -1px; }
+:is(.tutor-select-option, .sq-cell, .document-thumbnails > button, .feedback-review-list button, .create-upload-button) { --current-inset: -1px; }
 /* Chips keep their own selected-glass fill (above); the layer adds the lift alone. */
 .c-chip { --current-fill: linear-gradient(transparent, transparent); --current-sheen: linear-gradient(transparent, transparent); }
 .miy-sheet.is-keyed .miy-tile::after { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  :is(.c-chip, .tool-card, .reader-thumb, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
+  :is(.c-chip, .tool-card, .topic-row, .sq-cell, .bg-tray-piece, .tutor-select-option, .document-thumbnails > button, .upgrade-tiers button,
     .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
     .upgrade-intervals button, .feedback-review-list button, .create-upload-button)::after { transition: none; }
 }

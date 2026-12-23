@@ -34,7 +34,8 @@ const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursiv
 async function session(browser, { width = 1440, height = 900, theme = 'light', look = null, reduced = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const state = createState(true);
-  // Enough questions for the guide's "By page" list (the question list in the V5 screenshot).
+  state.guides.find(guide => guide.id === GUIDE).notes = ['Cells', 'Energy', 'Division'].map(topic => `## ${topic}\n- One point about ${topic.toLowerCase()} to recall later.`).join('\n');
+  // Questions enough for Learn and Practice.
   state.guides[0].study_guide = Array.from({ length: 24 }, (_, i) => `Q${i + 1}: Which composer wrote piece ${i + 1} of the set?\nA${i + 1}: An answer in plain words so it can be studied.`).join('\n');
   if (look) state.meta = { cordia: { v: 1, at: Date.now(), look: { appearance: theme, ...look }, done: [], used: [], tips: [], first: Date.now() - 864e5 } };
   await install(context, state);
@@ -255,23 +256,22 @@ async function textContrast(page) {
   const litOk = r => r && !r.missing && r.outline && r.border && r.ring && r.lit && r.bar && r.neighbourCalm;
 
   for (const theme of ['light', 'dark']) {
-    await check(`A ${theme}: the question list (guide › Questions), the Make it yours tiles and the Learn pips mark the current one without an outline`, async () => {
+    await check(`A ${theme}: the topic list (guide › Outline), the Make it yours tiles and the Learn pips mark the current one without an outline`, async () => {
       const s = await session(browser, { theme });
       await open(s.page, `/guide/${GUIDE}`);
-      await s.page.locator('[data-agent-target="guide.view.pages"]').click();
-      await s.page.waitForSelector('.reader-thumb.is-active');
-      const thumbs = await litCheck(s.page, '.reader-thumb.is-active', '.reader-thumb:not(.is-active)');
-      expect(litOk(thumbs), `reader thumbs ${JSON.stringify(thumbs)}`);
-      expect(await s.page.evaluate(() => document.querySelector('.reader-thumb.is-active').getAttribute('aria-current') === 'page'), 'aria-current kept');
+      await s.page.waitForSelector('.topic-row.is-active');
+      const thumbs = await litCheck(s.page, '.topic-row.is-active', '.topic-row:not(.is-active)');
+      expect(litOk(thumbs), `topic list ${JSON.stringify(thumbs)}`);
+      expect(await s.page.evaluate(() => document.querySelector('.topic-row.is-active').getAttribute('aria-current') === 'location'), 'aria-current kept');
       // Focus on the current item shows the ring as well as the light.
-      await s.page.locator('.reader-thumb.is-active').focus();
+      await s.page.locator('.topic-row.is-active').focus();
       await s.page.keyboard.press('Shift+Tab'); await s.page.keyboard.press('Tab');
       const focused = await s.page.evaluate(() => { const e = document.activeElement; const cs = getComputedStyle(e); return { cls: e.className, outline: cs.outlineStyle, lit: getComputedStyle(e, '::after').opacity }; });
       expect(/is-active/.test(focused.cls) && focused.outline === 'solid' && focused.lit === '1', `focused and current: ${JSON.stringify(focused)}`);
-      // Moving to the next page: the light moves with it (after the 180ms fade).
-      await s.page.locator('.reader-thumb').nth(2).click(); await s.page.waitForTimeout(260);
-      expect(await s.page.evaluate(() => document.querySelectorAll('.reader-thumb.is-active').length === 1 && document.querySelectorAll('.reader-thumb')[2].classList.contains('is-active')), 'the light moved');
-      await shot(s.page, `a-thumbs-${theme}`);
+      // Jumping to a topic: the light moves with it (after the 180ms fade).
+      await s.page.locator('.topic-row').nth(1).click(); await s.page.waitForTimeout(260);
+      expect(await s.page.evaluate(() => document.querySelectorAll('.topic-row.is-active').length === 1 && document.querySelectorAll('.topic-row')[1].classList.contains('is-active')), 'the light moved');
+      await shot(s.page, `a-topics-${theme}`);
       await openSheet(s.page);
       const tiles = await litCheck(s.page, '.miy-tile[aria-checked="true"]', '.miy-tile[aria-checked="false"]');
       expect(litOk(tiles), `sheet tiles ${JSON.stringify(tiles)}`);
@@ -293,7 +293,6 @@ async function textContrast(page) {
     await check(`C ${theme} ${bg} at Clear: every text on the guide page reads against what is rendered behind it`, async () => {
       const s = await session(browser, { theme, look: { glass: 'clear', bg } });
       await open(s.page, `/guide/${GUIDE}`);
-      await s.page.locator('[data-agent-target="guide.view.pages"]').click(); await s.page.waitForTimeout(500);
       await s.page.mouse.move(1, 899);
       const worst = (await textContrast(s.page)).filter(w => w.ratio < w.need);
       const all = await s.page.evaluate(() => document.documentElement.getAttribute('data-glass'));

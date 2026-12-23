@@ -21,12 +21,11 @@ export default {
     'Choose New, then Upload, and add up to 5 files: PDFs, PowerPoint (.pptx or .ppt), Word (.docx), photos or text files.',
     'Pick the class the guide belongs to, if you like, and choose Create.',
     'Cordia reads your material, finds the key ideas, writes questions and answers, and makes flashcards.',
-    'Open the guide to read the outline or go through the questions page by page, then study it with Learn, Flashcards or Practice.',
+    'Open the guide to read the outline, jumping between topics, then study it with Learn, Flashcards or Practice.',
   ],
   screenshots: [
     { src: '/use-cases/new-upload.webp', width: 1120, height: 828, alt: 'The New guide sheet in Cordia Classroom with a Choose files area listing PDF, DOCX, PPTX and Image, a Class menu and a Create button', caption: 'New › Upload: add your slides, PDFs or Word files.' },
     { src: '/use-cases/guide-outline.webp', width: 1600, height: 816, alt: 'A finished study guide called How Memory Works, open on its Outline, with Learn, Flashcards and Practice tabs and an Edit button', caption: 'The finished guide opens on its outline.' },
-    { src: '/use-cases/guide-questions.webp', width: 1600, height: 1004, alt: 'The same guide shown in Questions: numbered questions such as What is retrieval practice? with their answers and Got it and Explain buttons', caption: 'Questions: every question with its answer.' },
     { src: '/use-cases/flashcards.webp', width: 1600, height: 575, alt: 'A flashcard from the guide showing the term Retrieval practice, with Still learning and Know counts and a Flip button', caption: 'Flashcards made from the guide.' },
     { src: '/use-cases/learn.webp', width: 1600, height: 775, alt: 'Learn for the guide, showing 0% ready, a test date field and the ways to learn: Choice, Type it, Fill the blank and Flashcards', caption: 'Learn: pick how you want to be asked.' },
   ],
