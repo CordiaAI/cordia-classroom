@@ -151,5 +151,5 @@ test('a diagram in red, green, blue and yellow is not taken for a real object; a
   const part = color => ({ shape: 'sphere', size: [1], position: [0, 0, 0], color });
   const idea = cleanScene({ objects: [part('red'), part('green'), part('blue'), part('yellow'), part('c1')] });
   assert.equal(idea.objects[4].color, 'c1');
-  assert.match(source('components/visuals/Scene3D.js'), /part\.shape !== item\.shape \|\| part\.at !== item\.position\.join\(\)/);
+  assert.match(source('components/visuals/Scene3D.js'), /part\.shape !== item\.shape \|\| part\.at !== \[item\.position, item\.size, item\.rotation\]\.join\('\|'\)/);
 });
