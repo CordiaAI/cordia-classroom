@@ -21,14 +21,14 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 ### In progress
 - **Phone redesign** (MOBILE1 · P1 · high): Full mobile rework so the web app matches every recent change. Mockups of two directions first. Includes the Home text showing through the bottom bar, phone chats still on the old Tutor page, and 44 px touch targets.
 - **Class sidebar, class page and Today** (SB1 · P1-A · old draft #335): Every class in a labelled sidebar with its chosen icon (not initials), a chat-first class page with the tools inside it, and one Today page replacing Dashboard, Your week and the Calendar overview. /canvas goes away. Building mockup B.
-- **Tutor brain** (TB1 · old draft #336): Sees the entire library, picks the right guide itself, never deflects, and answers or quizzes in chat when no guide fits. Shows a "Using Music 101" chip. Knows Cordia's own features, uses recent chats, and answers everyday questions as well as ChatGPT or Claude. No false "cut off" replies, no odd openers like "Friend." Graded by a replay of real messages.
+- **Tutor brain** (TB1 · old draft #336): Sees the entire library, picks the right guide itself, never deflects, and answers or quizzes in chat when no guide fits. Shows a "Using Music 101" chip. Knows Cordia's own features, uses recent chats, and answers everyday questions as well as ChatGPT or Claude. No false "cut off" replies, no odd openers like "Friend." Also reword the Features page, which says Cordia uses only the material you captured. Graded by a replay of real messages.
 - **Honest source labels** (TU-SRC · CHIP-RULE · GREY-LABEL): A source pill only when a guide, lecture or note was really used. No "General knowledge" pill, no grey label on greetings. Built with Tutor brain.
 - **Voice mode redesign** (VOICE-UI · VOICE): Fix the overlapping text and half-blurred overlay first, then two mockup directions. Then the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.
 - **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely.
 - **Outline** (G1): Remove the "By page" view for every guide type, fix cut-off text, add a topic jump bar. A Source view for PDFs and slides waits on Jude.
 - **Practice, print and feedback fixes** (FB2-6, 8–11): Feedback screenshot comes out black (FB2-6); AI short answers on printed quizzes (FB2-8); Exact and numeric grading in Practice (FB2-9); Outline Tab indent and dictation (FB2-10); Full markdown formatter (FB2-11).
 - **"Add to Chrome" at the top of the install page** (INSTALL-CTA): Checked live Dec 23: the only store button is at the very bottom of a long page, and step 1 says to open the store listing without linking it. Needs a glass button up top and a screenshot.
-- **Message actions** (MSG-ACTIONS · #392): Copy and Listen, then Flashcards, Quiz, Practice and Guide chips under an answer. Copy and Edit on your own messages, and actions on highlighted text. Being brought up to date with main. To settle: Jude asked Dec 18 for no Listen button on chat messages, but the look picked later includes one.
+- **Message actions** (MSG-ACTIONS · #392): Copy and Listen, then Flashcards, Quiz, Practice and Guide chips under an answer. Copy and Edit on your own messages, and actions on highlighted text. Being brought up to date with main. Listen stays as a small icon: the look Jude picked later on Dec 18 replaces the earlier ask to remove it.
 - **AI spend cap follow-up** (AI-BUDGET · #426): Counts visuals a student leaves mid-drawing, Canvas syncs and scanned pages. Also unblocks the backend deploy.
 - **Quiz out loud** (P0-H · #412): Voice mode asks, listens and grades, and saves the transcript. Jude signed off on its crisis behavior Dec 23. Waits for #426.
 - **Tutor honesty** (P0-F · #413): No pretending to add calendar events, claims check skips the student's own words, no source label on app replies. Waits for #426.
@@ -59,12 +59,12 @@ Most of these need a signed-in test account to check.
 - **"Make a visual" for one card or all** (#402): Labelled buttons. The blank preview is fixed in #419.
 - **Fairer quiz items** (#415): No giveaway answers, first quiz starts at once.
 - **Canvas files** (#414): Decks first, small images behind a toggle, guides filed to their class.
-- **Quiz and exam pages are refused** (#411): Seen live: the policy section, desktop and phone. The extension half ships with 2.2.0.
+- **Quiz and exam pages are refused** (#411): Seen live: the policy section, desktop and phone, light and dark. The extension half ships with 2.2.0.
 - **Study sets from long guides** (#406): Learn opens, deck furniture skipped, quiz covers the whole source.
 - **First run** (#405): One layer at a time, clearer errors, usernames from your name.
-- **Plan and pricing** (#403): Seen live signed out: Pricing on desktop and phone. Theme, trial and Unlimited states need sign-in.
+- **Plan and pricing** (#403): Seen live signed out: Pricing on desktop and phone, and its dark colors. An account's own look, trial and Unlimited states need sign-in.
 - **Progress numbers agree** (#417): One cards-due count, study-only time, progress follows the card.
-- **Account deletion and data download** (#416): Seen live: the updated privacy page on a phone, naming the new providers. Deletion and download need a test account.
+- **Account deletion and data download** (#416): Seen live: the updated privacy page on desktop and phone, naming the new providers. Deletion and download need a test account.
 - **Safety** (#404): Crisis screen on the guide Tutor and visuals, 18+ by birth month, instructor approval, recording consent.
 - **Every AI call is charged on the server** (#401): No free rebuilds, no overshooting a limit.
 - **Sidebar tools open full pages** (#407): No split pane in chat, and flashcards flip cleanly.
