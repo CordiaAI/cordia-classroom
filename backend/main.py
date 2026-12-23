@@ -25,7 +25,7 @@ from routers import (
 )
 from routers import canvas, classes, admin, public_forms, connectors, drive, plans, workspace, apps, mcp, jobs
 from routers import notifications, profiles, social, guide_sharing, guide_moves, guide_save, study, classrooms, discover, reports, crisis_screen, voice_quiz
-from services import ai_budget, llm_calls, log_scrub, request_watch, tutor_deadline
+from services import ai_budget, llm_calls, log_scrub, oversized_answers, request_watch, tutor_deadline
 from services.tutor_limits import friendly_errors
 
 # Load environment variables
@@ -108,6 +108,11 @@ async def validation_error(request: Request, exc: RequestValidationError):
         lines = await run_in_threadpool(tutor.status_for_oversized, request, exc)
         if lines is not None:
             return JSONResponse(content=lines)
+    elif oversized_answers.answer_fields(request.url.path):
+        # A grading answer that fails the schema (over its length, or with any other field wrong) is still screened.
+        reply = await run_in_threadpool(oversized_answers.crisis_reply, request, exc)
+        if reply is not None:
+            return JSONResponse(content=reply)
     # Never echo submitted values back: a Canvas token could be among them.
     errors = [{"loc": list(e.get("loc", ())), "msg": e.get("msg", ""), "type": e.get("type", "")} for e in exc.errors()]
     # L1: a /chat message over the limit says so in words a student can act on.
