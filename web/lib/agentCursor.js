@@ -220,7 +220,7 @@ function environment() {
     },
     viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
     // Inside the window, but scrolled out of its own list (a class far down the sidebar): its middle is outside an
-    // ancestor that scrolls.
+    // ancestor that scrolls. Or under the phone's tab bar, which floats over the page's last rows.
     clipped: element => {
       const box = element.getBoundingClientRect();
       const x = box.left + box.width / 2;
@@ -232,7 +232,8 @@ function environment() {
         const view = parent.getBoundingClientRect();
         if (y <= view.top || y >= view.bottom || x <= view.left || x >= view.right) return true;
       }
-      return false;
+      const bar = document.elementFromPoint(x, y)?.closest('.c-tabbar');
+      return Boolean(bar) && !bar.contains(element);
     },
     async scrollIntoView(element) {
       // Smooth-scrolled into view, the pointer riding the scroll, then still for a few frames before the aim.

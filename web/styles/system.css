@@ -948,6 +948,31 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
     .c-side-heading { margin: 0; color: var(--muted); font: 600 var(--fs-12)/1 var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
     .c-side-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .c-side-class { font-size: 0.875rem; }
+    /* A class with chats has an arrow at its row's right end (32px, a 40px target), after the readiness ring. The
+       row keeps the room for it, so opening the chats never shifts the label or the ring. */
+    .c-side-class-row { position: relative; min-width: 0; }
+    .c-side-class-row.has-nest .c-side-class { padding-right: 40px; }
+    .c-side-nest-btn {
+      position: absolute; top: 2px; right: 4px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+      border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer;
+      transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease);
+    }
+    .c-side-nest-btn::after { content: ''; position: absolute; inset: -4px; }
+    .c-side-nest-btn .lucide { transition: transform var(--dur) var(--ease); }
+    .c-side-nest-btn[aria-expanded='true'] .lucide { transform: rotate(90deg); }
+    .c-side-nest-btn:active { transform: var(--press); }
+    .c-side-nest-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+    @media (hover: hover) { .c-side-nest-btn:hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); } }
+    /* Its chats, on the class's label line, one line each. */
+    .c-side-nest { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur) var(--ease); }
+    .c-side-nest.is-open { grid-template-rows: 1fr; }
+    .c-side-nest-clip { min-height: 0; overflow: hidden; margin: 0 -12px; padding: 0 12px; }
+    .c-side-nest-list { list-style: none; margin: 0; padding: 2px 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; visibility: hidden; transition: visibility 0s linear var(--dur); }
+    .c-side-nest.is-open .c-side-nest-list { visibility: visible; transition-delay: 0s; }
+    .c-side-nested { padding-left: 44px; font: 500 0.8125rem/1.3 var(--font-sans); }
+    .c-side-nested-all { color: var(--muted); }
+    .c-side-class-row.is-keyed :is(.c-side-nest, .c-side-nest-list, .c-side-nest-btn .lucide) { transition: none; }
+    @media (prefers-reduced-motion: reduce) { .c-side-nest, .c-side-nest-list, .c-side-nest-btn .lucide { transition: none; } }
     /* A class's own cover icon (two letters when it has none) on a disc of glass in the class's colour. The disc is
        26px in an icon's 20px slot, so every label in the sidebar starts on one line. */
     .c-side-dot {
@@ -1026,7 +1051,7 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
   @media (min-width: 768px) {
     &:is([data-side='collapsed'], :has(.app-shell.is-study-fold)) .c-side {
       gap: var(--side-btn-gap);
-      & :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
+      & :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty, .c-side-nest-btn, .c-side-nest) { display: none; }
       & .c-side-head { flex-direction: column; padding: 0; gap: var(--side-btn-gap); }
       & .c-side-head-tools { flex-direction: column; margin-left: 0; gap: var(--side-btn-gap); }
       & :is(.c-side-top, .c-side-nav, .c-side-section, .c-side-list) { align-items: center; gap: var(--side-btn-gap); }
@@ -1065,7 +1090,7 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
   @media (min-width: 768px) and (max-width: 1099px) {
     .c-side {
       gap: var(--side-btn-gap);
-      & :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty) { display: none; }
+      & :is(.c-side-label, .c-side-kbd, .c-side-heading, .c-side-all, .c-side-dots, .c-side-ready, .c-side-chats, .c-side-empty, .c-side-nest-btn, .c-side-nest) { display: none; }
       & .c-side-head { flex-direction: column; padding: 0; gap: var(--side-btn-gap); }
       & .c-side-head-tools { flex-direction: column; margin-left: 0; gap: var(--side-btn-gap); }
       & :is(.c-side-top, .c-side-nav, .c-side-section, .c-side-list) { align-items: center; gap: var(--side-btn-gap); }

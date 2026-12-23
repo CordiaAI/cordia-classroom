@@ -31,7 +31,7 @@ export default function SharedClassPage() {
     if (!ready || !id) return;
     Promise.all([loadFolders(), apiFetch('/classes/' + id)]).then(([folders, result]) => {
       const folder = (folders?.folders || []).find(item => item.class_id === id);
-      if (folder) { router.replace('/folder/' + folder.id); return; }
+      if (folder) { router.replace('/folder/' + folder.id + '?tab=sets'); return; }
       if (result?.class) { setClassData(result); setInfo(result.class); }
       else setError(apiErrorMessage(result?.detail, 'Class not found'));
     });

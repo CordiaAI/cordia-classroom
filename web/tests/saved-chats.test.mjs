@@ -444,13 +444,13 @@ test('another tab: starting a chat while the Tutor is answering, or after the cl
     const { server, store } = storeFor('full');
     await store.load();
     server.fail = { 'POST /chats': [httpStatus, detail] };
-    const before = server.calls.filter(call => call === 'GET /chats?limit=30').length;
+    const before = server.calls.filter(call => call === 'GET /chats?limit=100').length;
     const result = await store.start({ session: server.session, classId: CALC });
     assert.equal(result.ok, false, detail);
     assert.equal(result.reason, reason, detail);
     assert.equal(result.message, MESSAGES[reason], detail);
     await new Promise(resolve => setTimeout(resolve, 20));
-    assert.ok(server.calls.filter(call => call === 'GET /chats?limit=30').length > before, `${detail}: the list was fetched again`);
+    assert.ok(server.calls.filter(call => call === 'GET /chats?limit=100').length > before, `${detail}: the list was fetched again`);
   }
   // The first backend: the same answers from the Tutor's own new-chat call.
   const { server, store } = storeFor('tutor');
@@ -568,7 +568,7 @@ test('signing out empties the store at once and tells listeners; the earlier cha
   account.id = '';
   store.check();
   assert.equal(seen.length, 1);
-  assert.deepEqual([seen[0].chats, seen[0].toast, seen[0].loaded, seen[0].more], [null, null, false, false]);
+  assert.deepEqual([seen[0].chats, seen[0].toast, seen[0].loaded, seen[0].limited], [null, null, false, false]);
 });
 
 test("an answer to a question asked for the earlier account is dropped when it arrives", async () => {
@@ -594,41 +594,24 @@ test("an answer to a question asked for the earlier account is dropped when it a
   assert.equal(other.snapshot().chats, null);
 });
 
-test('a student with 45 chats reaches all 45: the sidebar starts with 30 and Show more asks for the most the backend lists', async () => {
+test('a student with 45 chats has all 45 in the list, for the chats under each class; Recent chats draws 30 until Show more', async () => {
   const { server, store } = storeFor('full');
   for (let index = 0; index < 42; index += 1) server.saved.push({ id: `bulk-${index}`, title: `Chat ${index}`, guide_id: null, class_id: null, updated_at: at(-index - 1), messages: [{ role: 'user', text: `Chat ${index}` }] });
-  const first = await store.load();
-  assert.equal(first.chats.length, LIST_LIMIT);
-  assert.equal(first.more, true, 'Show more is offered');
-  await store.showMore();
-  const all = store.snapshot();
+  const all = await store.load();
   assert.equal(all.chats.length, 45);
-  assert.equal(all.more, false);
   assert.equal(all.limited, false);
   assert.ok(server.calls.includes(`GET /chats?limit=${MAX_LIMIT}`));
-  await store.load({ fresh: true });
-  assert.equal(store.snapshot().chats.length, 45, 'a later refresh keeps the longer list');
-  // A class's Chats tab always lists the most the backend does.
   server.calls.length = 0;
   await store.classChats(BUS);
   assert.ok(server.calls.some(call => call.startsWith(`GET /chats?limit=${MAX_LIMIT}&class_id=`)));
+  const sidebar = readFileSync(new URL('../components/SidebarChats.js', import.meta.url), 'utf8');
+  assert.match(sidebar, /everyChat \? all : all\.slice\(0, LIST_LIMIT\)/);
+  assert.equal(LIST_LIMIT, 30);
 });
 
-test('Show more that cannot be read keeps the list and the button, with a plain line', async () => {
-  const { server, store } = storeFor('full');
-  for (let index = 0; index < 43; index += 1) server.saved.push({ id: `bulk-${index}`, title: `Chat ${index}`, guide_id: null, class_id: null, updated_at: at(-index - 1), messages: [] });
-  await store.load();
-  server.down = true;
-  await store.showMore();
-  const snap = store.snapshot();
-  assert.equal(snap.chats.length, LIST_LIMIT);
-  assert.equal(snap.more, true);
-  assert.equal(snap.toast.text, MESSAGES.network);
-});
-
-test("only the Tutor's own calls (today's backend) list every chat it keeps, so there is no Show more", async () => {
+test("only the Tutor's own calls (today's backend) list every chat it keeps", async () => {
   const { store } = storeFor('tutor');
-  assert.equal((await store.load()).more, false);
+  assert.equal((await store.load()).limited, false);
 });
 
 test('the browser store is keyed to the signed-in account and hears sign-in, sign-out and another tab', () => {

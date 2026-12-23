@@ -406,7 +406,8 @@ async function ready(page, url, selector = '.chat-home') { await page.goto(BASE 
     await page.keyboard.press('Escape');
     expect(await page.$('[role=menu]') === null, 'second Escape closes');
     expect(await page.evaluate(() => document.activeElement.getAttribute('aria-label')) === 'Chat options', 'focus back on the ⋯');
-    // The same Menu elsewhere.
+    // The same Menu elsewhere. Some fade as they close (More), so give a closing menu up to 400ms.
+    const closed = () => page.waitForFunction(() => !document.querySelector('[role=menu]'), null, { timeout: 400 }).then(() => true, () => false);
     for (const url of ['/library', `/folder/${CALC}`, '/guide/a0000000-0000-4000-8000-000000000001', '/home']) {
       await page.goto(BASE + url);
       await page.waitForTimeout(1800);
@@ -419,11 +420,11 @@ async function ready(page, url, selector = '.chat-home') { await page.goto(BASE 
         await trigger.click();
         if (!(await page.$('[role=menu]'))) continue;
         await page.keyboard.press('Escape');
-        expect(await page.$('[role=menu]') === null, `${url} ${label}: Escape closes`);
+        expect(await closed(), `${url} ${label}: Escape closes`);
         expect(await trigger.evaluate(element => element === document.activeElement), `${url} ${label}: focus back on the button`);
         await trigger.click();
         await page.keyboard.press('Tab');
-        expect(await page.$('[role=menu]') === null, `${url} ${label}: Tab closes`);
+        expect(await closed(), `${url} ${label}: Tab closes`);
         expect(await page.evaluate(() => document.activeElement !== document.body), `${url} ${label}: focus is not lost`);
         tried += 1;
         if (tried >= 2) break;
