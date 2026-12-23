@@ -1012,9 +1012,13 @@ ACTIONS = {
     "rename_live": lambda: saved_chats.edit_chat(ANA, LIVE, {"title": "Implicit differentiation: my notes"}),
     "move_rates": lambda: saved_chats.edit_chat(ANA, RATES, {"class_id": ANATOMY}),
     "turn": lambda: send("Quick check: Krebs cycle", answer="It oxidises acetyl-CoA."),
+    # Voice mode's spoken quiz writes the student's words and the reply straight into the live conversation (no turn, no
+    # claim): it must land in the chat that is live when it writes and never be lost or copied into another chat.
+    "voice": lambda: VOICE_SAVED.append(tutor_sessions.append_tutor_exchange(ANA, "Spoken answer: Calvin", "Right.")),
 }
+VOICE_SAVED = []
 WORDS = {"implicit": LIVE, "Exam 3 review": RATES, "Titration": TITRATION, "heparin": RENAMED, "Old study plan": TRASHED}
-TURN_WORD, FOLLOW_UP = "Krebs", "Hardy-Weinberg"
+TURN_WORD, FOLLOW_UP, VOICE_WORD = "Krebs", "Hardy-Weinberg", "Calvin"
 SEEDED = (LIVE, RATES, TITRATION, RENAMED, TRASHED)
 
 
@@ -1053,6 +1057,7 @@ class Interleavings(SavedChatsBase):
 
     def run_pair(self, state, a, b, at):
         self.fresh(state)
+        VOICE_SAVED.clear()
         seen = {"n": 0, "b": None, "inside": False}
 
         def step(query):
@@ -1142,6 +1147,14 @@ class Interleavings(SavedChatsBase):
                 want = 1
             if reach != want:
                 bad.append(f"'{word}' reachable {reach}, want {want}")
+        if ok("voice") and VOICE_SAVED and VOICE_SAVED[-1] is not None:
+            reach = len([i for i, text in opened.items() if VOICE_WORD in text])
+            if reach != 1 and not (reach == 0 and deleted_ok and held_deleted(VOICE_WORD)):
+                bad.append(f"the spoken exchange saved in the other tab is reachable {reach} times")
+        # A chat that has a real title always holds its messages (a named chat is never empty once the conversation moved on).
+        for chat in listing:
+            if not chat["live"] and not opened.get(chat["id"], "").strip() and chat.get("title") and chat["id"] != LIVE:
+                bad.append(f"{chat['id'][:8]} is listed as '{chat['title']}' with no messages")
         if ok("turn"):
             reach = len([i for i, text in opened.items() if TURN_WORD in text])
             if reach != 1 and not (reach == 0 and deleted_ok and held_deleted(TURN_WORD)):

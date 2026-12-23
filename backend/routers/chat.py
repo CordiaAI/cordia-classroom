@@ -194,7 +194,7 @@ def _finish(user_id: str, turn: Optional[dict], response: ChatResponse) -> ChatR
     if not turn:
         return response
     tutor_deadline.raise_if_expired()  # a late finish must not overwrite the turn the deadline already failed
-    row = complete_tutor_turn(user_id, turn, response.model_dump(exclude_none=True))
+    row = complete_tutor_turn(user_id, turn, response.model_dump(exclude_none=True, exclude={"crisis"}))  # the saved message marks a crisis by its text
     return response.model_copy(update={"skill": turn["active_skill"], "session": public_tutor_session(row)})
 
 
@@ -2281,7 +2281,7 @@ def _unexpected_turn(body: ChatRequest, request: Request) -> ChatResponse:
         # Layer 1 (free, local) or a soft phrase: the supportive reply, never "I hit a snag" (the light check could not run, so
         # the safe default is the supportive reply). Both are the signed-off screen's own functions, read here, never changed.
         if tutor_crisis.screens(body.question, light=False) or tutor_crisis.soft_hit(body.question):
-            return ChatResponse(answer=tutor_crisis.CRISIS_TEXT)
+            return ChatResponse(answer=tutor_crisis.CRISIS_TEXT, crisis=True)
     except Exception:
         logger.warning("Tutor crisis screen failed inside the unexpected-error reply")
     return ChatResponse(answer=UNEXPECTED_TURN_REPLY)
@@ -2307,7 +2307,7 @@ def _crisis_turn(body: ChatRequest, user_id: str) -> ChatResponse:
     The student ALWAYS gets the reply: when the chat can't take the turn (busy, a stale version, not theirs, any error)
     or the save fails, the reply comes back unsaved (no session), and a claimed turn is failed, never left running."""
     tutor_deadline.exempt()  # never a 504 for this message: the reply below is what the student gets
-    reply = ChatResponse(answer=tutor_crisis.CRISIS_TEXT)
+    reply = ChatResponse(answer=tutor_crisis.CRISIS_TEXT, crisis=True)
     return _crisis_bounded(user_id, lambda: _crisis_save(body, user_id, reply)) or reply
 
 
@@ -2392,7 +2392,7 @@ def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
     tutor_deadline.exempt()
     if counted:
         _crisis_bounded(user_id)  # the event, waited on briefly: a stalled write never delays the reply
-    return JSONResponse(content=jsonable_encoder(ChatResponse(answer=tutor_crisis.CRISIS_TEXT)))
+    return JSONResponse(content=jsonable_encoder(ChatResponse(answer=tutor_crisis.CRISIS_TEXT, crisis=True)))
 
 
 def _release_failed_turn(user_id: str, turn, message: str) -> None:
