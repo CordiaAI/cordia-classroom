@@ -638,8 +638,8 @@ export default function LectureRecorder({ owner = '', folders = [], folderId, on
         <p className="rec-error" role="alert">{expired ? 'Sign in again to save your lecture.' : problem || "Some of the recording hasn't been transcribed yet."}</p>
         {stuckNote && <p className="rec-note">{stuckNote}</p>}
         <div className="rec-row">
-          <button type="button" className="c-btn c-btn--secondary" onClick={() => settle()}><RefreshCw aria-hidden="true" />Try again</button>
-          {shown.length > 0 && !expired && <button type="button" className="c-btn c-btn--primary" onClick={build}>Make guide from what's done</button>}
+          <button type="button" className="c-btn c-btn--secondary" onClick={() => settle()} disabled={closing}><RefreshCw aria-hidden="true" />Try again</button>
+          {shown.length > 0 && !expired && <button type="button" className="c-btn c-btn--primary" onClick={build} disabled={closing}>Make guide from what's done</button>}
         </div>
         <button type="button" className="c-btn c-btn--quiet rec-center" onClick={closeAndKeep} disabled={closing}>{expired ? 'Close, keep it on this device' : 'Close, keep the audio on this device'}</button>
         {closeProblem && <p className="rec-error" role="alert">{closeProblem}</p>}

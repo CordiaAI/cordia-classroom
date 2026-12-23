@@ -57,7 +57,9 @@ export async function saveTranscriptNote({ title, transcript, folderId }) {
     method: 'PUT',
     body: JSON.stringify({ title, content: paragraphs.map(text => `<p>${escape(text)}</p>`).join(''), ...(folderId ? { folder_id: folderId } : {}) }),
   });
-  return filled && !filled.detail ? id : ''; // an empty note is not the transcript
+  if (filled && !filled.detail) return id;
+  await apiFetch(`/smart_notes/${id}`, { method: 'DELETE' }); // an empty note is not the transcript
+  return '';
 }
 
 export function clock(ms) {

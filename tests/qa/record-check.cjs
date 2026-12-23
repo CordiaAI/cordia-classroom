@@ -4,7 +4,8 @@
 // Covers: consent, a 2-minute recording with pause/resume and a 30 s network drop, the live
 // transcript, Stop finishing fast, Stop never hanging when transcription fails, a clear message
 // when transcription isn't set up, Upload recording (small and a large file split into parts),
-// a denied microphone, and a recording kept on the device: closed with parts missing, and after a crash.
+// a denied microphone, and a recording kept on the device: closed with parts missing, and after a crash;
+// nothing kept once the account is deleted.
 const path = require('path');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
 const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
@@ -327,6 +328,27 @@ const seconds = text => text.split(':').reduce((sum, part) => sum * 60 + Number(
     await next.click('.rec-saved button:has-text("Upload now")');
     await next.locator('.rec-saved button:has-text("Open lecture")').waitFor({ timeout: 20000 });
     expect(saves[0]?.my_notes === 'Ask about ATP' && /mitochondria/.test(saves[0].transcript), 'words or notes missing');
+    await context.close();
+  });
+
+  await check('Delete account while recording: nothing of the recording stays on the device', async () => {
+    const { context, page } = await session(browser);
+    await context.route(/\/auth\/account$/, route => (route.request().method() === 'DELETE' ? route.fulfill({ json: { deleted: true } }) : route.fallback()));
+    await page.click('.rec-start');
+    await page.locator('.rec-transcript p:has-text("mitochondria")').first().waitFor({ timeout: 30000 });
+    await page.click('button:has-text("Minimize")');
+    await page.evaluate(() => { window.next.router.push('/settings?section=account'); });
+    await page.locator('button:has-text("Delete account")').first().click();
+    await page.fill('.delete-sheet input', 'DELETE');
+    await page.click('.delete-confirm');
+    await page.waitForURL(/deleted=1/, { timeout: 15000 });
+    await wait(4000); // the recorder's last part and words arrive late
+    const left = await page.evaluate(() => new Promise((resolve, reject) => {
+      const open = indexedDB.open('cordia-lectures', 1);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => { const read = open.result.transaction('chunks').objectStore('chunks').getAllKeys(); read.onsuccess = () => resolve(read.result); };
+    }));
+    expect(left.join() === `gone:${USER}`, `left on the device: ${left.join(', ') || 'nothing, not even the mark'}`);
     await context.close();
   });
 

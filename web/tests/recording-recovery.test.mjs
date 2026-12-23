@@ -11,7 +11,7 @@ function memoryDb(items, full = () => false) {
   const answer = (request, result) => { request.result = result; setImmediate(() => request.onsuccess?.()); return request; };
   const store = {
     get: key => answer({}, items.get(key)),
-    getAll: () => ({ result: [...items.values()] }),
+    getAll: () => answer({}, [...items.values()]),
     put: item => { items.set(item.key, structuredClone(item)); return {}; },
     delete: key => { items.delete(key); return {}; },
   };
@@ -183,18 +183,33 @@ test('the account deleted: a recorder closing just then does not write its words
   await page.keepText(text);
   assert.equal(await page.deleteRecordingsOf('user-a'), 1);
   assert.equal(await page.keepText(text), false);
-  assert.deepEqual([...page.items.values()], []);
+  assert.deepEqual([...page.items.keys()], ['gone:user-a']); // only the mark that refuses late writes
 });
 
 test('the account deleted while its first words are still being written: they go too, and nobody else\'s', async () => {
   const page = device();
   await page.keepText({ ...text, recordingId: 'rec_someone_else', owner: 'user-b' });
   const writing = page.keepText(text);
-  assert.equal(await page.deleteRecordingsOf('user-a'), 1);
+  await page.deleteRecordingsOf('user-a');
   await writing;
   assert.equal(await page.keepText(text), false);
   assert.deepEqual(await page.find('user-a'), []);
   assert.equal((await page.find('user-b')).length, 1);
+});
+
+test('the account deleted: the last audio of a recorder still closing is refused, here and in another tab', async () => {
+  const page = device();
+  const other = device(page.items);
+  const uploaders = [page, other].map(tab => new tab.ChunkUploader({ recordingId: text.recordingId, owner: 'user-a' }));
+  assert.equal(await page.deleteRecordingsOf('user-a'), 0); // nothing was saved yet
+  for (const uploader of uploaders) { uploader.dispose(); await uploader.add({ ...chunk, blob: { type: 'audio/webm' } }); await uploader.saved; }
+  assert.equal(await other.keepText(text), false);
+  assert.deepEqual([...page.items.keys()].filter(key => !key.startsWith('claim:')), ['gone:user-a']);
+  const uploader = new other.ChunkUploader({ recordingId: 'rec_someone_else', owner: 'user-b' });
+  uploader.dispose();
+  await uploader.add({ ...chunk, blob: { type: 'audio/webm' } });
+  await uploader.saved;
+  assert.deepEqual(await page.recordingsOf('user-b'), ['rec_someone_else']);
 });
 
 test('deleted or saved, late words do not bring it back', async () => {

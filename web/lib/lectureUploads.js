@@ -26,7 +26,15 @@ async function withStore(mode, run) {
   });
 }
 
-const save = item => withStore('readwrite', store => store.put(item)).catch(() => {});
+// Left behind when an account is deleted (deleteRecordingsOf): a recorder still closing, here or in another tab, can no
+// longer save anything of that account's. Only the id of an account that no longer exists, and when.
+const goneKey = owner => `gone:${owner}`;
+function unlessGone(store, owner, write) {
+  const read = store.get(goneKey(owner));
+  read.onsuccess = () => { if (!read.result) write(); };
+}
+
+const save = item => withStore('readwrite', store => { unlessGone(store, item.owner, () => store.put(item)); }).catch(() => {});
 const remove = key => withStore('readwrite', store => store.delete(key)).catch(() => {});
 const readAll = () => withStore('readonly', store => store.getAll()).catch(() => []);
 
@@ -49,7 +57,13 @@ function writeText(run) {
 export function keepText({ recordingId, owner, segments = [], notes = '', folderId = '', source = 'recording', durationMs = 0, startedAt = 0, more = false }) {
   if (!recordingId || !owner) return Promise.resolve(false);
   const item = { key: textKey(recordingId), kind: 'text', recordingId, owner, savedAt: Date.now(), segments, notes, folderId, source, durationMs, startedAt };
-  return writeText(() => { if (done.has(recordingId)) throw new Error('finished'); return withStore('readwrite', store => {
+  return writeText(async () => {
+    if (done.has(recordingId)) throw new Error('finished');
+    let allowed = false;
+    await withStore('readwrite', store => { unlessGone(store, owner, () => { allowed = true; merge(store); }); });
+    if (!allowed) throw new Error('account deleted');
+  });
+  function merge(store) {
     const read = store.get(item.key);
     read.onsuccess = () => {
       const before = read.result?.owner === owner ? read.result : null;
@@ -63,7 +77,7 @@ export function keepText({ recordingId, owner, segments = [], notes = '', folder
         more: more || Boolean(before?.more),
       });
     };
-  }); });
+  }
 }
 
 // What is kept of a recording now, only if it is `owner`'s.
@@ -241,18 +255,20 @@ export async function recordingsOf(owner) {
 // Deletes every chunk of `owner`'s (and nobody else's). Resolves how many recordings went.
 export async function deleteRecordingsOf(owner) {
   if (!owner) return 0;
-  const theirs = new Map(); // key -> recording id, over both reads: a read that fails must not leave anything behind
-  const find = async () => ((await readAll()) || []).forEach(item => {
-    if (!item || isClaimRecord(item) || item.owner !== owner || !item.recordingId) return;
-    theirs.set(item.key, item.recordingId);
-    done.add(item.recordingId); // a recorder closing just now must not write its words back
+  const theirs = new Set();
+  // One transaction, so a write from any tab lands either before it (and is deleted) or after it (and is refused).
+  const clear = mark => withStore('readwrite', store => {
+    if (mark) store.put({ key: goneKey(owner), at: Date.now() });
+    const read = store.getAll();
+    read.onsuccess = () => read.result.forEach(item => {
+      if (!item || isClaimRecord(item) || item.owner !== owner || !item.recordingId) return;
+      theirs.add(item.recordingId);
+      done.add(item.recordingId); // here even if the mark could not be written
+      store.delete(item.key);
+    });
   });
-  await find();
-  await textWrites; // words being written as this began
-  await find();
-  if (!theirs.size) return 0;
-  try { await withStore('readwrite', store => { theirs.forEach((id, key) => store.delete(key)); }); } catch { return 0; }
-  return new Set(theirs.values()).size;
+  try { await clear(true); } catch { try { await clear(false); } catch { return 0; } } // a full disk refuses the mark, not a delete
+  return theirs.size;
 }
 
 function base64(text) {
