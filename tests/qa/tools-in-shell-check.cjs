@@ -37,7 +37,7 @@ const STUDY = [
 const OTHER = [
   { name: 'Library', url: '/library', side: 'library' },
   { name: 'Calendar', url: '/calendar', side: 'calendar' },
-  { name: 'Plan my week', url: '/week', side: 'week' },
+  { name: 'Plan my week', url: '/dashboard?plan=week', side: 'dashboard' },
   { name: 'Progress', url: '/progress', side: 'progress' },
   { name: 'Write cards and Import', url: '/create', side: 'more' },
   { name: 'Notes', url: '/smartnotes', side: 'library' },
@@ -568,7 +568,7 @@ const shellState = page => page.evaluate(() => {
 
   const PAGES = [
     ['learn overview', `/learn/${GUIDE}`, 'learn'], ['practice', `/practice/${GUIDE}`, 'practice'], ['quiz', `/quiz/${GUIDE}`, 'quiz'],
-    ['week', '/week', 'week'], ['create', '/create', 'create'], ['library', '/library', 'library'], ['guide', `/guide/${GUIDE}`, 'guide'],
+    ['create', '/create', 'create'], ['library', '/library', 'library'], ['guide', `/guide/${GUIDE}`, 'guide'],
     ['nclex', `/nclex/${NURSING}`, 'nclex'], ['settings', '/settings', 'settings'],
   ];
   {

@@ -51,9 +51,10 @@ export default function TodayTasks({ tasks, onPlan }) {
         .tt-name { overflow: hidden; font: 600 0.9375rem/1.35 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
         .tt-meta { font-variant-numeric: tabular-nums; }
         .tt-tools { display: flex; gap: 4px; padding-right: 8px; }
+        .tt-row:has(> :global(.tt-main):active) { background: var(--lift-pane); }
         @media (hover: hover) { .tt-row:hover { background: var(--lift-pane); } }
         @media (prefers-reduced-motion: reduce) { .tt-row { transition: none; } }
-        @media (max-width: 767px) { .tt-tools { padding: 0 8px 8px 62px; } }
+        @media (max-width: 767px) { .tt-tools { padding: 0 8px 8px 50px; } }
       `}</style>
     </section>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { CalendarCheck, ListChecks } from 'lucide-react';
@@ -30,6 +30,8 @@ import { confirmedTodos, lectureCalendarItems, mergeCalendarItems } from '../lib
 import { loadBlocks } from '../lib/calendarData';
 import { buildBlocks, buildDeadlines, classIndex } from '../lib/calendarViews.mjs';
 import { cardsDueTotal } from '../lib/cardCounts.mjs';
+import { lastInputWasKey } from '../lib/lastInput';
+import { WEEK_HREF } from '../lib/moved.mjs';
 import { classUpdates, todayTasks } from '../lib/todayTasks.mjs';
 import { deadlineTitle, safeHref } from '../lib/formatters';
 import { examReadiness, learnQuestions, nearestExam } from '../lib/examCountdown.mjs';
@@ -65,6 +67,7 @@ export default function Today() {
   const legacy = LEGACY_VIEWS[router.query.view];
   const progress = useProgress();
   const weekOpen = router.query.plan === 'week';
+  const planSlides = useRef(false); // a click slides the planner in; the keyboard and a link show it at once
 
   useEffect(() => {
     if (ready && legacy) router.replace(legacy);
@@ -209,7 +212,10 @@ export default function Today() {
     const [week, blocks] = await Promise.all([getWeek().catch(() => null), loadBlocks().catch(() => null)]);
     update(current => ({ ...current, week: Array.isArray(week?.due) ? week : null, blocks: Array.isArray(blocks?.blocks) ? blocks.blocks : current.blocks }));
   }
-  const togglePlan = () => router.replace(weekOpen ? '/dashboard' : '/dashboard?plan=week', undefined, { shallow: true, scroll: false });
+  const togglePlan = () => {
+    planSlides.current = !lastInputWasKey();
+    router.replace(weekOpen ? '/dashboard' : WEEK_HREF, undefined, { shallow: true, scroll: false });
+  };
   // Exam prep: gather the class's material into a review set and open Learn on it, paced to the
   // exam date (Learn makes the questions). A finished module's review set opens as a guide.
   async function review(alert) {
@@ -267,7 +273,7 @@ export default function Today() {
       <TodayTasks tasks={tasks} onPlan={setPlanning} />
 
       {/* The planner lists the same work, so it takes the list's place while it is open. */}
-      {weekOpen && <WeekPlan week={data?.week} onReload={reloadPlan} onSteps={setPlanning} />}
+      {weekOpen && <WeekPlan slides={planSlides.current} week={data?.week} onReload={reloadPlan} onSteps={setPlanning} />}
       {weekOpen && (coursework?.connected || calendar?.connected) ? null : coursework?.connected ? (
         <CourseWork data={coursework} onPlan={setPlanning}
           extraUpcoming={(data?.lectureItems || []).filter(item => !item.done && new Date(item.due_at).getTime() >= Date.now() - 86400000)}
@@ -295,7 +301,7 @@ export default function Today() {
               </div>
             ))}
           </div>
-        ) : calendar?.connected ? (
+        ) : calendar?.connected || !data?.canvas || data.canvas.connected ? (
           <p className="c-meta today-none">Nothing due in the next few days.</p>
         ) : (
           <CanvasConnectButton card className="c-btn c-btn--secondary" spot="canvas-connect" />

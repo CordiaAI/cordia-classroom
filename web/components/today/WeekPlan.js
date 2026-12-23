@@ -14,7 +14,7 @@ function dueLabel(value) {
 // Plan my week, open on Today in place of the course work: what is due in the next 7 days, a check on each one that
 // has no study time yet, and one button that breaks the checked ones into steps and fits them into free time.
 // week: GET /week; undefined while it loads, null when it failed. onSteps opens one item's steps.
-export default function WeekPlan({ week, onReload, onSteps }) {
+export default function WeekPlan({ slides = false, week, onReload, onSteps }) {
   const [picked, setPicked] = useState({}); // what the student changed; the rest follow "no study time yet"
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -38,7 +38,7 @@ export default function WeekPlan({ week, onReload, onSteps }) {
   }
 
   return (
-    <section className="c-section" aria-labelledby="wp-title">
+    <section className={'c-section' + (slides ? ' wp-slides' : '')} aria-labelledby="wp-title">
       <h2 id="wp-title" ref={heading} tabIndex={-1} className="c-section-title wp-title">Plan my week</h2>
       {week === undefined ? <SectionLoader height={3 * 61} label="Loading your week" /> : week === null ? (
         <div className="wp-actions" role="alert">
@@ -47,8 +47,8 @@ export default function WeekPlan({ week, onReload, onSteps }) {
         </div>
       ) : due.length ? (
         <>
-          <p className="c-meta wp-none">Due in the next 7 days. Each checked item is broken into steps and fitted into your free time.</p>
           <div className="c-card c-list">
+            <p className="c-meta wp-note">Due in the next 7 days. Each checked item is broken into steps and fitted into your free time.</p>
             {due.map(item => (
               <div key={item.id} className="c-list-row wp-row">
                 <label className="wp-pick">
@@ -72,6 +72,9 @@ export default function WeekPlan({ week, onReload, onSteps }) {
       {notice && <p className="cn-notice" role="status">{notice} <Link href="/calendar" data-agent-target="week.calendar">Open calendar</Link></p>}
       {error && <p className="cn-error" role="alert">{error}</p>}
       <style jsx>{`
+        .wp-slides { animation: wp-in 200ms cubic-bezier(0.32, 0.72, 0, 1); }
+        @keyframes wp-in { from { opacity: 0; transform: translateY(8px); } }
+        @media (prefers-reduced-motion: reduce) { .wp-slides { animation: none; } }
         .wp-title:focus { outline: none; }
         .wp-row { gap: 14px; }
         .wp-pick { display: flex; flex: 1; align-items: center; gap: 14px; min-width: 0; cursor: pointer; }
@@ -80,6 +83,7 @@ export default function WeekPlan({ week, onReload, onSteps }) {
         .wp-name { color: var(--ink); font: 600 0.9375rem/1.4 var(--font-sans); }
         .wp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
         .wp-none { margin: 0; }
+        .wp-note { margin: 0; padding: 12px 14px 8px; }
       `}</style>
     </section>
   );

@@ -33,7 +33,7 @@ function reply(body) {
   if (q.includes('cards')) return { answer: 'Opening Flashcards for Pledge Test.', action: 'navigate', link: { href: `/flashcards/study?guideId=${G}`, label: 'Pledge Test' }, pane: pane('flashcards') };
   if (q.includes('class')) return { answer: 'Opening Biology 101.', action: 'navigate', link: { href: `/folder/${C}`, label: 'Biology 101' } };
   if (q.includes('week')) return { answer: 'Opening Plan my week.', action: 'navigate', link: { href: '/week', label: 'Plan my week' }, pane: { tool: 'week' } };
-  if (q.includes('dashboard')) return { answer: 'Opening Dashboard.', action: 'navigate', link: { href: '/dashboard', label: 'Dashboard' } };
+  if (q.includes('dashboard')) return { answer: 'Opening Today.', action: 'navigate', link: { href: '/dashboard', label: 'Today' } };
   if (q.includes('cell')) return { answer: 'Opening Cell Biology Basics.', action: 'navigate', link: { href: `/guide/${G2}`, label: 'Cell Biology Basics' }, pane: { tool: 'outline', guide_id: G2, title: 'Cell Biology Basics', class_id: null } };
   if (q.includes('lost')) return { answer: 'Opening Learn.', action: 'navigate', link: { href: `/learn/${GONE}`, label: 'Learn' }, pane: { tool: 'learn', guide_id: GONE, title: 'Lost', class_id: null } };
   return { answer: 'Here is an answer.' };
@@ -187,7 +187,8 @@ function everyDestination() {
     list.push({ label: `the page of a guide in ${where}`, destination: { kind: 'guide', guideId, classId, href: `/guide/${guideId}` }, href: `/guide/${guideId}`, end: `/guide/${guideId}` });
   }
   for (const [where, id] of [['a sidebar class', C], ['a class beyond the sidebar', MUSIC]]) list.push({ label: `${where}`, destination: { kind: 'class', classId: id, href: `/folder/${id}` }, href: `/folder/${id}`, end: `/folder/${id}` });
-  for (const page of ['library', 'calendar', 'progress', 'week', 'dashboard', 'assistant']) list.push({ label: `the ${page} page`, destination: { kind: 'page', page, href: '/' + page }, href: '/' + page, end: '/' + page, start: page === 'progress' ? '/calendar' : '/progress' });
+  for (const page of ['library', 'calendar', 'progress', 'dashboard', 'assistant']) list.push({ label: `the ${page} page`, destination: { kind: 'page', page, href: '/' + page }, href: '/' + page, end: '/' + page, start: page === 'progress' ? '/calendar' : '/progress' });
+  list.push({ label: 'the planner on Today', destination: { kind: 'page', page: 'week', href: '/dashboard?plan=week' }, href: '/dashboard?plan=week', end: '/dashboard', start: '/progress' });
   list.push({ label: 'Record lecture', destination: { kind: 'record' }, href: '', end: null });
   return list;
 }
@@ -263,12 +264,12 @@ async function main() {
     } finally { await context.close(); }
   });
   await check('flow 3: in a chat, "open my class" goes through the sidebar', () => flow(browser, { start: '/home', question: 'open my class', ids: [`sidebar.class:${C}`], end: `/folder/${C}` }));
-  await check('flow 4: Plan my week from Calendar, through the sidebar', () => flow(browser, { start: '/calendar', question: 'plan my week', ids: ['sidebar.week'], end: '/week' }));
+  await check('flow 4: Plan my week from Calendar, through Today', () => flow(browser, { start: '/calendar', question: 'plan my week', ids: ['sidebar.dashboard', 'today.plan'], end: '/dashboard' }));
   await check('flow 5: Flashcards from the guide page, its own tab', () => flow(browser, { start: `/guide/${G}`, question: 'open cards', ids: ['guide.tab.flashcards'], end: '/flashcards/study' }));
   await check('flow 6: Quiz from Learn on the same guide (folded sidebar), the guide\'s tab', () => flow(browser, { start: `/learn/${G}`, question: 'open quiz', ids: ['guide.tab.quiz'], end: `/quiz/${G}` }));
-  await check('flow 7: the Dashboard from Progress, through the sidebar', () => flow(browser, { start: '/progress', question: 'open dashboard', ids: ['sidebar.dashboard'], end: '/dashboard' }));
+  await check('flow 7: Today from Progress, through the sidebar', () => flow(browser, { start: '/progress', question: 'open dashboard', ids: ['sidebar.dashboard'], end: '/dashboard' }));
   await check('flow 8: a guide in no class, through Library', () => flow(browser, { start: '/progress', question: 'open cell biology', ids: ['sidebar.library', `library.row:guide:${G2}`], end: `/guide/${G2}` }));
-  await check('flow 9: Flashcards from the Dashboard: sidebar class, Guides tab, the guide\'s row, Flashcards', () => flow(browser, { start: '/dashboard', question: 'open cards', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.flashcards'], end: '/flashcards/study' }));
+  await check('flow 9: Flashcards from Today: sidebar class, Guides tab, the guide\'s row, Flashcards', () => flow(browser, { start: '/dashboard', question: 'open cards', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.flashcards'], end: '/flashcards/study' }));
   await check('flow 10: today\'s navigation (switch off): a class through Library', () => flow(browser, { start: '/progress', question: 'open my class', ids: ['nav.library', `library.class:${C}`], end: `/folder/${C}`, shell: false }));
   await check('phone: a class through the tab bar, with the touch dot; the full-screen Tutor is closed first with its own Close (M1)', async () => {
     const { page, context } = await flow(browser, { start: '/progress', question: 'open my class', ids: ['tutor.close', 'tabbar.library', `library.class:${C}`], end: `/folder/${C}`, width: 390, height: 844, touch: true, keep: true });
