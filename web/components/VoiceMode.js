@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Mic, MicOff, X } from 'lucide-react';
 import TutorThinking from './TutorThinking';
+import CrisisReply from './CrisisReply';
 import useVoiceMode from '../lib/useVoiceMode';
-import { PRIVACY_NOTE, micHelp } from '../lib/voiceMode.mjs';
+import { CRISIS_REST_HINT, PRIVACY_NOTE, micHelp } from '../lib/voiceMode.mjs';
 
 // Tutor voice mode (F11): a full-screen view over the chat, started from the composer. The breathing Cordia mark,
 // live captions of both sides (T4b's thinking line while the Tutor works, never spoken), a microphone indicator
@@ -16,6 +17,7 @@ const STATE = {
   listening: 'Listening',
   thinking: 'Thinking',
   speaking: 'Speaking',
+  resting: 'Microphone off',
   blocked: '', // the problem card says what is wrong
 };
 const CUE = { stopped: 'Stopped. Go ahead.', missed: "Didn't catch that. Go ahead." };
@@ -45,7 +47,7 @@ export default function VoiceMode({ tutor, onClose }) {
     setTimeout(onClose, still ? 0 : LEAVE_MS);
   };
   const voice = useVoiceMode({ tutor, onClose: leave });
-  const { phase, heard, sent, said, cue, note, error, problem, micOn, meterRef, start, interrupt, end } = voice;
+  const { phase, heard, sent, said, cue, note, error, problem, micOn, quiz, crisis, meterRef, start, interrupt, end } = voice;
   const rootRef = useRef(null);
 
   // The microphone goes on now, after the student opened voice mode, and off when it closes.
@@ -67,11 +69,23 @@ export default function VoiceMode({ tutor, onClose }) {
     return () => { document.body.style.overflow = overflow; };
   }, []);
 
+  // In a short window the captions scroll: what matters now is brought into view. A card (a crisis reply, a microphone
+  // problem) always starts at the top of the space, whatever is above it; captions move only when they would be cut.
+  useEffect(() => {
+    const root = rootRef.current;
+    const card = root?.querySelector('.voice-crisis, .voice-problem');
+    if (card) card.scrollIntoView({ block: 'start' });
+    else root?.querySelector(said ? '.voice-said' : '.voice-heard')?.scrollIntoView({ block: 'nearest' });
+  }, [said, heard, phase]);
+
   // The view is drawn in a portal, but React still passes its events up to the composer's form: they stop here.
   function onKeyDown(event) {
     event.stopPropagation();
     if (event.key === 'Escape') { event.preventDefault(); end(); return; }
     if (event.key === ' ' && !event.target.closest?.('button, a, input, textarea')) { event.preventDefault(); interrupt(); return; }
+    // The captions scroll from the keyboard too (focus stays on the view, so Space keeps interrupting).
+    const step = { ArrowDown: 60, ArrowUp: -60, PageDown: 240, PageUp: -240 }[event.key];
+    if (step) { event.preventDefault(); rootRef.current?.querySelector('.voice-stage')?.scrollBy({ top: step }); return; }
     if (event.key === 'Tab') {
       const items = [...rootRef.current.querySelectorAll('button:not(:disabled), a[href]')];
       if (!items.length) return;
@@ -108,6 +122,12 @@ export default function VoiceMode({ tutor, onClose }) {
           <img className="voice-mark" src="/academic-butterfly-open-book.png" alt="" />
         </div>
         <p className="voice-state" aria-live="polite">{stateLine || ''}</p>
+        {quiz && (
+          <p className="voice-quiz" aria-label="Spoken quiz">
+            <span className="voice-quiz-title">{quiz.title ? `Quiz: ${quiz.title}` : 'Quiz'}</span>
+            <span className="voice-quiz-step">{quiz.offer ? 'Summary offered' : quiz.progress}</span>
+          </p>
+        )}
         {/* What was heard, read out once when Thinking starts (the captions below change too often to be live). */}
         <p className="sr-only" aria-live="polite" aria-atomic="true">{sent ? `You said: ${sent}` : ''}</p>
 
@@ -125,12 +145,12 @@ export default function VoiceMode({ tutor, onClose }) {
               {heard && <span className="voice-who">You</span>}
               {heard && <span className="voice-heard">{heard}</span>}
             </p>
-            <p className="voice-caption is-tutor">
-              {(phase === 'thinking' || said) && <span className="voice-who">Tutor</span>}
+            {crisis ? <div className="voice-crisis"><CrisisReply text={crisis} /></div> : <p className="voice-caption is-tutor">
+              {(phase === 'thinking' || said) && <span className="voice-who">Tutor{quiz?.verdict && phase !== 'thinking' ? <span className={`voice-verdict is-${quiz.verdict.split(' ')[0].toLowerCase()}`}>{quiz.verdict}</span> : null}</span>}
               {phase === 'thinking'
                 ? <span className="voice-thinking"><TutorThinking steps={tutor.thinking?.steps} lines={tutor.thinking?.lines} mark={false} /></span>
                 : said && <span key={said} className="voice-said">{said}</span>}
-            </p>
+            </p>}
           </div>
         )}
       </div>
@@ -138,7 +158,8 @@ export default function VoiceMode({ tutor, onClose }) {
       <footer className="voice-bottom">
         {note && <p className="voice-note" role="status">{note}</p>}
         {error && <p className="voice-note is-error" role="alert">{error}</p>}
-        <p className="voice-hint">{HINT[phase] || ''}</p>
+        <p className="voice-hint">{phase === 'resting' ? CRISIS_REST_HINT : HINT[phase] || ''}</p>
+        {phase === 'resting' && <button type="button" className="c-btn c-btn--primary voice-retry" onClick={() => { rootRef.current?.focus({ preventScroll: true }); interrupt(); }}><Mic size={20} strokeWidth={1.75} aria-hidden="true" />Talk again</button>}
         <button type="button" className="c-btn c-btn--secondary voice-end" onClick={end}>
           <X size={20} strokeWidth={1.75} aria-hidden="true" />End
         </button>
@@ -148,10 +169,10 @@ export default function VoiceMode({ tutor, onClose }) {
       <style jsx>{`
         .voice-view {
           position: fixed; inset: 0; z-index: 300; isolation: isolate;
-          display: grid; grid-template-rows: auto 1fr auto; justify-items: center;
+          display: grid; grid-template-rows: auto minmax(180px, 1fr) auto; justify-items: center;
           padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
-          background: var(--glass-sheen), var(--glass-fill-strong);
-          -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+          background: linear-gradient(var(--overlay-fill), var(--overlay-fill));
+          -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost);
           color: var(--ink); font-family: var(--font-sans); cursor: default; overflow-y: auto;
           opacity: 0; transition: opacity var(--dur-enter) var(--ease);
         }
@@ -159,7 +180,7 @@ export default function VoiceMode({ tutor, onClose }) {
         .voice-view::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--glass-grain) repeat; background-size: 180px 180px; opacity: var(--glass-grain-opacity); }
         .voice-view.voice-view:focus-visible { outline: none !important; }
         @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .voice-view { background: var(--surface-raised); } }
-        @media (prefers-reduced-transparency: reduce) { .voice-view { background: var(--surface-raised); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+        @media (prefers-reduced-transparency: reduce) { .voice-view { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
         .voice-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 760px; min-height: 52px; }
         .voice-title { margin: 0; font: 600 var(--fs-17)/1.3 var(--font-sans); color: var(--ink); }
@@ -173,8 +194,10 @@ export default function VoiceMode({ tutor, onClose }) {
         .voice-meter { position: relative; width: 22px; height: 6px; border-radius: var(--r-pill); background: var(--olive-tint); overflow: hidden; }
         .voice-meter::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--olive); transform-origin: left center; transform: scaleX(calc(0.15 + var(--voice-level, 0) * 0.85)); transition: transform 80ms linear; }
 
-        /* Anchored from the top, not centred: a longer caption grows downward and the mark never moves between states. */
-        .voice-stage { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 20px; width: 100%; max-width: 640px; padding: clamp(24px, 12vh, 132px) 0 24px; text-align: center; }
+        /* Anchored from the top, not centred: a longer caption grows downward and the mark never moves between states.
+           Captions too long for the window scroll here, between the header and End, which both stay put. */
+        .voice-stage { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 20px; width: 100%; max-width: 640px; padding: clamp(24px, 12vh, 132px) 0 24px; text-align: center; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; -webkit-mask-image: linear-gradient(black calc(100% - 24px), transparent); mask-image: linear-gradient(black calc(100% - 24px), transparent); }
+        .voice-stage > :global(*) { flex-shrink: 0; }
         .voice-orb { position: relative; display: grid; place-items: center; width: 160px; height: 160px; }
         .voice-ring {
           position: absolute; inset: 16px; border-radius: 50%;
@@ -189,11 +212,19 @@ export default function VoiceMode({ tutor, onClose }) {
 
         .voice-state { margin: 0; min-height: 1.3em; color: var(--muted-strong); font: 600 var(--fs-15)/1.3 var(--font-sans); font-variant-numeric: tabular-nums; }
 
+        /* A spoken quiz: its name and place on one quiet line under the state, so the question never moves. */
+        .voice-quiz { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin: -8px 0 0; max-width: 100%; color: var(--muted); font: 500 var(--fs-13)/1.4 var(--font-sans); font-variant-numeric: tabular-nums; }
+        .voice-quiz-title { overflow-wrap: anywhere; }
+        .voice-quiz-step { color: var(--muted-strong); font-weight: 600; }
+        .voice-verdict { margin-left: 8px; animation: voice-said-in 150ms var(--ease) both; padding: 3px 9px; border-radius: var(--r-pill); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--muted-strong); }
+        .voice-verdict.is-right { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
+        .voice-crisis { width: 100%; }
+        .voice-crisis :global(.crisis-reply) { margin: 0; }
         .voice-captions { display: grid; gap: 16px; width: 100%; }
         .voice-caption { display: grid; gap: 6px; margin: 0; }
         .voice-caption.is-you { min-height: calc(13px + 6px + 1.5em * 2); }
-        .voice-who { color: var(--muted); font: 600 var(--fs-13)/1 var(--font-sans); }
-        .voice-said { color: var(--ink); font: 500 1.375rem/1.45 var(--font-reply, var(--font-sans)); overflow-wrap: anywhere; text-wrap: balance; animation: voice-said-in 150ms var(--ease) both; }
+        .voice-who { color: var(--muted-strong); font: 600 var(--fs-13)/1 var(--font-sans); }
+        .voice-said { color: var(--ink); font: 500 1.375rem/1.45 var(--font-reply, var(--font-sans)); overflow-wrap: anywhere; text-wrap: balance; scroll-margin-bottom: 28px; animation: voice-said-in 150ms var(--ease) both; }
         .voice-heard { color: var(--muted-strong); font: 500 var(--fs-17)/1.5 var(--font-sans); overflow-wrap: anywhere; text-wrap: pretty; }
         .voice-thinking { display: flex; justify-content: center; gap: 8px; min-width: 0; font: 500 1.375rem/1.45 var(--font-reply, var(--font-sans)); }
 
@@ -221,6 +252,15 @@ export default function VoiceMode({ tutor, onClose }) {
           .voice-mark { width: 60px; }
           .voice-said, .voice-thinking { font-size: var(--fs-20); }
         }
+        /* A short window: the mark and the space over it give way to the words. */
+        @media (max-height: 720px) {
+          .voice-top { min-height: 40px; }
+          .voice-stage { gap: 12px; padding-top: 12px; }
+          .voice-bottom { gap: 6px; }
+          .voice-orb { width: 96px; height: 96px; }
+          .voice-ring { inset: 8px; }
+          .voice-mark { width: 48px; }
+        }
         .voice-view.is-leaving { opacity: 0; transition: opacity ${LEAVE_MS}ms var(--ease-exit); pointer-events: none; }
         /* Each new sentence fades in, so the eye sees the caption move on (live captions change every few seconds). */
         @keyframes voice-said-in { from { opacity: 0; } to { opacity: 1; } }
@@ -229,7 +269,7 @@ export default function VoiceMode({ tutor, onClose }) {
           .voice-view, .voice-view.is-leaving { transition: none; }
           .voice-view { opacity: 1; }
           .voice-view.is-leaving { opacity: 0; }
-          .voice-said { animation: none; }
+          .voice-said, .voice-verdict { animation: none; }
           .voice-view .voice-mark { animation: none !important; opacity: 1; }
           .voice-ring, .voice-meter::after { transition: none; }
         }
