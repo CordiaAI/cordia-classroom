@@ -123,6 +123,13 @@ class OneTapTests(ConfirmTest):
         create.assert_not_called()
         edit.assert_not_called()
 
+    def test_a_client_that_cannot_show_the_button_is_told_nothing_changed(self):
+        with agent(NO_MODEL), patch("routers.chat.edit_outline") as edit:
+            response = self.client.post("/chat", headers=AUTH, json={"question": "fix the spelling", "content": "", "skill": "edit_outline", "guide_id": MINE})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("I haven't changed anything", response.json()["answer"])
+        edit.assert_not_called()
+
     def test_opens_and_answers_never_ask(self):
         opened = self.say("open my calendar", Scripted(call("open_page", page="calendar")))
         self.assertEqual((opened["action"], opened["link"]["href"]), ("navigate", "/calendar"))

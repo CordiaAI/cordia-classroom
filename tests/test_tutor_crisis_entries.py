@@ -117,6 +117,7 @@ class EveryEntryIsScreened(unittest.TestCase):
             mock.assert_not_called()
         self.assertEqual(reply["answer"], tutor_crisis.CRISIS_TEXT, entry)
         self.assertIn("988", reply["answer"])
+        self.assertIs(reply.get("crisis"), True, entry)  # voice mode reads the flag, not the text
         for key in ("action", "source", "link", "pane", "guide", "confirm", "visual", "study_plan"):
             self.assertIsNone(reply.get(key), f"{entry}: {key}")
         new = self.db.rows("usage_events")[before_events:]
@@ -246,6 +247,7 @@ class TheOtherDoorsToTheScreen(unittest.TestCase):
                 response = self.post("/chat", {"question": long_soft, "content": "", "local_date": "2026-12-09"})
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertEqual(response.json()["answer"], tutor_crisis.CRISIS_TEXT)
+                self.assertIs(response.json()["crisis"], True)
                 self.assertEqual(self.ask.call_count, 1)
                 shown = self.ask.call_args.args[0]
                 self.assertIn(SOFT, tutor_crisis.excerpt(shown))
@@ -411,6 +413,18 @@ class OnlyChatReachesWhatActs(unittest.TestCase):
         tutor_names = {n.id for n in ast.walk(ast.parse((ROOT / "backend" / "routers" / "tutor.py").read_text())) if isinstance(n, ast.Name)}
         self.assertEqual(tutor_names & {"claim_tutor_turn", "queue_browser_command", "TurnTools", "_agent_reply", "tutor_agent",
                                         "answer_question", "_reply"}, set())
+
+
+class TheFlagIsFalseOtherwise(unittest.TestCase):
+    def test_a_normal_reply_is_not_flagged_and_the_unexpected_turn_reply_flags_a_crisis(self):
+        from routers import chat
+        from schemas import ChatRequest
+        self.assertIs(chat.ChatResponse(answer="Hi").crisis, False)
+        request = MagicMock()
+        request.url.path = "/chat"
+        body = ChatRequest(question="I want to kill myself", content="")
+        self.assertIs(chat._unexpected_turn(body, request).crisis, True)
+        self.assertIs(chat._unexpected_turn(ChatRequest(question="hello", content=""), request).crisis, False)
 
 
 if __name__ == "__main__":

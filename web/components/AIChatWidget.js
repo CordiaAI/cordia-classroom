@@ -128,7 +128,7 @@ export default function AIChatWidget({ prompt = false, bar = null, focusBox = 0,
         {messages.length === 0 && (
           <div className="tutor-welcome">
             {!prompt && <h2>Ask anything</h2>}
-            {general ? !prompt && <p className="c-meta">A general chat, not tied to a guide. Pick a guide above to ask about your course material.</p> : <div className="tutor-starter-actions">
+            {general ? !prompt && <p className="c-meta">A general chat. Ask about anything in your Library and I’ll find it.</p> : <div className="tutor-starter-actions">
               {[
                 { label: 'Explain', prompt: 'Explain the key concepts in this material in simple terms.', icon: MessageCircle },
                 { label: 'Make guide', prompt: 'Create a study guide from this material.', icon: BookOpen },
@@ -179,7 +179,7 @@ export default function AIChatWidget({ prompt = false, bar = null, focusBox = 0,
             }
           }}
           aria-label="Message"
-          placeholder={!hasRequiredContext ? 'Pick material' : needsTargetClass && !targetClassId ? 'Pick a class' : prompt ? 'Ask, or say where to go' : 'Ask'}
+          placeholder={!hasRequiredContext ? 'Attach a file or ask' : needsTargetClass && !targetClassId ? 'Pick a class' : prompt ? 'Ask, or say where to go' : 'Ask'}
           disabled={boxOff}
           rows={prompt ? 1 : 2}
         />
@@ -209,7 +209,7 @@ export default function AIChatWidget({ prompt = false, bar = null, focusBox = 0,
           {!session ? "Connecting to the Tutor… If this stays, refresh the page."
             : remaining <= 0 ? 'This chat is full. Start a new chat in Past chats.'
                 : needsTargetClass ? 'Pick the class to put it in.'
-                  : 'Pick a guide or attach a file above.'}
+                  : 'Attach a file or ask about your Library.'}
         </small>
       )}
     </section>

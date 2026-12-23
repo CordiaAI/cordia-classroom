@@ -59,7 +59,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 12. **V3b:** done (#346, merged 2026-12-16): sky tint on all backgrounds, plus a warm dawn.
 13. **ONB1:** onboarding audit and redesign (after TB1 and SB1, which change what a new student first sees).
 14. **TU1** streaming (#339).
-15. **G1:** Outline "By page" removal (mockups first).
+15. **G1:** Outline "By page" removal: built with INSTALL-CTA (one continuous outline, a topic list beside it from 1200px, every question under its topic with Got it and Explain, long words no longer push lines past the card). Not yet: a "Source" view for PDFs and slides, which needs a decision on keeping uploads.
 16. **SCALE1:** the rest of the scale and Canvas plan: load test, performance, moving servers west, Canvas, readiness.
 
 Then the backlog below, in its current order.
@@ -83,7 +83,7 @@ Then the backlog below, in its current order.
 
 ### Decided 2026-12-18
 - **V8d backfill:** dropped. It will not be run. Old chats keep their current titles; new chats already get the cleaned fallback.
-- **Three feedback items, checked live on the test account:** 4634db25 (quiz method switch) passes and 484b0bb5 (guide from pasted text) passes, so both are closed. 8a439d80 (extension download page) fails: `/install-extension` has no link or button to the Chrome Web Store. Card **INSTALL-CTA** adds an "Add to Chrome" button and a screenshot.
+- **Three feedback items, checked live on the test account:** 4634db25 (quiz method switch) passes and 484b0bb5 (guide from pasted text) passes, so both are closed. 8a439d80 (extension download page) fails: `/install-extension` has no link or button to the Chrome Web Store. Card **INSTALL-CTA** adds an "Add to Chrome" button and a screenshot (built with G1: the store button was only at the very bottom of the page; it now also sits under the opening, step 1 links to the store, and the side panel is pictured).
 - **VOICE (voice mode decisions):** all accepted as recommended.
   1. Oral quiz ("quiz me out loud on chapter 4"): asks, listens, grades with the written-answer grader.
   2. Speak while the answer is still streaming, after TU1.

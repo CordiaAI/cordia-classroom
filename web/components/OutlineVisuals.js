@@ -163,7 +163,7 @@ function closestBlock(blocks, anchor) {
   return best;
 }
 
-// The highlight menu over the Outline (components/HighlightMenu.js, the same menu as By page): Visualize leads,
+// The highlight menu over the Outline (components/HighlightMenu.js, one glass bar): Visualize leads,
 // because drawing a visual beside the line is what the Outline's highlight is for; then Make card and Ask (Ask
 // covers what Explain did: both went to the Tutor).
 export function useOutlineSelection(rootRef) {
@@ -173,7 +173,7 @@ export function useOutlineSelection(rootRef) {
 const OUTLINE_ITEMS = [
   { kind: 'visualize', label: 'Visualize', Icon: Shapes, target: 'guide.highlight.visualize' },
   { kind: 'card', label: 'Make card', Icon: Layers, spot: 'make-card', target: 'guide.highlight.card' },
-  { kind: 'ask', label: 'Ask', Icon: MessageCircle, target: 'guide.highlight.ask' },
+  { kind: 'ask', label: 'Ask', Icon: MessageCircle, spot: 'highlight-ask', target: 'guide.highlight.ask' },
 ];
 
 // rootRef: the outline page (the reading column the menu stays inside). The section the highlight is in goes

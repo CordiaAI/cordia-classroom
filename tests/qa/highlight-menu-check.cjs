@@ -1,9 +1,9 @@
-// The highlight menu (feedback V9): one component on the Outline and By page. Real browser, local dev server, mock API:
+// The highlight menu (feedback V9): one component on the Outline. Real browser, local dev server, mock API:
 //   npm run dev --prefix web -- -p 3131
 //   BASE=http://localhost:3131 node tests/qa/highlight-menu-check.cjs
 //   SHOTS=dir LABEL=after   also saves a crop of the menu over its selection for each place, width and theme
 //   ONLY=regex              runs the matching checks only
-// Select text on the Outline and on By page, at 1440 (mouse drag) and 390 (touch: the selection is set the way the
+// Select text on the Outline, at 1440 (mouse drag) and 390 (touch: the selection is set the way the
 // phone's handles set it, with no pointerup), light and dark: the menu shows only once the selection is released,
 // sits inside the viewport and the reading column, never overlaps the selection's rects, points at it (the nib's
 // tip is over the selection), measures 4.5:1 for labels and 3:1 for icons, has 44px items, follows the selection
@@ -22,7 +22,7 @@ const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
 const BASE = process.env.BASE || 'http://localhost:3131';
 const SHOTS = process.env.SHOTS || '';
 const LABEL = process.env.LABEL || 'after';
-const MENU = '.hl-menu, .ov-select, .reader-select';
+const MENU = '.hl-menu, .ov-select';
 const GUIDE = 'a0000000-0000-4000-8000-000000000002';
 const NOTES = [
   '> Cells turn food into usable energy through a chain of linked reactions, each feeding the next.',
@@ -46,14 +46,12 @@ async function check(name, fn) {
   catch (error) { results.push(false); console.log(`FAIL ${name}\n     ${String(error.message || error).split('\n').slice(0, 4).join(' | ').slice(0, 700)}`); }
 }
 
-async function open(browser, { width, theme = 'light', view, touch = width < 768, reduced = false, attrs = {}, long = false }) {
+async function open(browser, { width, theme = 'light', touch = width < 768, reduced = false, attrs = {}, long = false }) {
   const height = width < 768 ? 844 : 900;
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: reduced ? 'reduce' : 'no-preference', hasTouch: touch, isMobile: touch });
   const state = createState(true);
   const guide = state.guides.find(item => item.id === GUIDE);
   guide.notes = long ? LONG_NOTES : NOTES;
-  // Long answers By page too, for the same reason.
-  if (long) guide.study_guide = guide.study_guide.replace(/^(A\d+: )(.*)$/gm, (_, label, text) => label + Array(5).fill(text).join(' '));
   await install(context, state);
   const page = await context.newPage();
   const errors = [];
@@ -67,18 +65,14 @@ async function open(browser, { width, theme = 'light', view, touch = width < 768
   }, [TOKEN, USER, theme]);
   await page.goto(`${BASE}/guide/${GUIDE}`);
   await page.waitForSelector('.oe-page li', { timeout: 30000 });
-  if (view === 'pages') {
-    await page.click('[data-agent-target="guide.view.pages"]');
-    await page.waitForSelector('.reader-a');
-  }
   await page.evaluate(values => { for (const [name, value] of Object.entries(values)) document.documentElement.setAttribute(name, value); }, attrs);
   await page.addStyleTag({ content: 'nextjs-portal, [data-nextjs-toast] { display: none !important; } .c-tip { display: none !important; }' });
   await page.waitForTimeout(300);
   return { context, page, errors, touch };
 }
 
-// The text to select: a point on the Outline, the first answer By page. Words chars [from, to) of its first text node.
-const TARGET = { outline: '.oe-page ul > li:nth-child(1)', pages: '.reader-block:nth-child(1) .reader-a' };
+// The text to select: a point on the Outline. Words chars [from, to) of its first text node.
+const TARGET = { outline: '.oe-page ul > li:nth-child(1)' };
 async function textBox(page, sel, from, to) {
   return page.evaluate(([s, a, b]) => {
     const el = document.querySelector(s);
@@ -129,7 +123,7 @@ const measure = page => page.evaluate(sel => {
   const box = r => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height });
   const current = window.getSelection();
   const rects = current.rangeCount ? [...current.getRangeAt(0).getClientRects()].filter(r => r.width && r.height).map(box) : [];
-  const column = (document.querySelector('.reader-paper') && document.querySelector('.reader-paper').contains(current.anchorNode) ? document.querySelector('.reader-paper') : document.querySelector('.oe-page'))?.getBoundingClientRect();
+  const column = document.querySelector('.oe-page')?.getBoundingClientRect();
   const nib = el?.querySelector('.hl-nib');
   const cs = el && getComputedStyle(el);
   return {
@@ -188,7 +182,7 @@ async function crop(page, file) {
 (async () => {
   const browser = await chromium.launch();
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
-  for (const view of ['outline', 'pages']) {
+  for (const view of ['outline']) {
     for (const width of [1440, 390]) {
       for (const theme of ['light', 'dark']) {
         const name = `${view} ${width} ${theme}`;
@@ -350,7 +344,7 @@ async function crop(page, file) {
   }, dy);
 
   // Tab after the selection has scrolled out of view: nothing is caught, focus moves on as it always does.
-  for (const [view, width, theme] of ['outline', 'pages'].flatMap(v => [1440, 390].flatMap(w => ['light', 'dark'].map(t => [v, w, t])))) {
+  for (const [view, width, theme] of ['outline'].flatMap(v => [1440, 390].flatMap(w => ['light', 'dark'].map(t => [v, w, t])))) {
     await check(`${view} ${width} ${theme}: Tab is not caught once the selection has scrolled away`, async () => {
       const ctx = await open(browser, { width, theme, view, long: true });
       const { page } = ctx;
@@ -386,8 +380,8 @@ async function crop(page, file) {
     return (after.top + after.bottom) / 2;
     });
   };
-  const LAST = { outline: '.oe-page ul:last-of-type > li:last-child', pages: 'section.reader-block:last-of-type .reader-a' };
-  for (const view of ['outline', 'pages']) {
+  const LAST = { outline: '.oe-page ul:last-of-type > li:last-child' };
+  for (const view of ['outline']) {
     for (const theme of ['light', 'dark']) {
       await check(`${view} 390 ${theme}: clear of the top bar and the tab bar; hidden behind them`, async () => {
         const ctx = await open(browser, { width: 390, theme, view, long: true });
@@ -429,7 +423,7 @@ async function crop(page, file) {
   }
 
   // The Tutor drawer open beside the guide: the first Escape closes the menu only, the second closes the drawer.
-  for (const [view, theme] of ['outline', 'pages'].flatMap(v => ['light', 'dark'].map(t => [v, t]))) {
+  for (const [view, theme] of ['outline'].flatMap(v => ['light', 'dark'].map(t => [v, t]))) {
     await check(`${view} 1440 ${theme}: Escape closes the menu, not the open Tutor drawer`, async () => {
       const ctx = await open(browser, { width: 1440, theme, view });
       const { page } = ctx;
@@ -452,10 +446,10 @@ async function crop(page, file) {
     });
   }
 
-  const MIDDLE = { outline: '.oe-page ul:nth-of-type(3) > li:first-child', pages: 'section.reader-block:nth-of-type(2) .reader-a' };
+  const MIDDLE = { outline: '.oe-page ul:nth-of-type(3) > li:first-child' };
   // 390: a selection at the right end of a line, its middle at y 662, just above the floating Tutor bubble. The
   // menu (below, on touch) slides clear of the bubble and still points at the line.
-  for (const [view, theme] of ['outline', 'pages'].flatMap(v => ['light', 'dark'].map(t => [v, t]))) {
+  for (const [view, theme] of ['outline'].flatMap(v => ['light', 'dark'].map(t => [v, t]))) {
     await check(`${view} 390 ${theme}: never covers the Tutor bubble`, async () => {
       const ctx = await open(browser, { width: 390, theme, view, long: true });
       const { page } = ctx;
@@ -507,20 +501,20 @@ async function crop(page, file) {
     });
   }
 
-  // The first highlight By page closes the "Highlight to explain" tip for good.
-  await check('pages: the first highlight closes "Highlight to explain"', async () => {
-    const ctx = await open(browser, { width: 1440, view: 'pages' });
+  // The first highlight closes the "Highlight to explain" tip for good.
+  await check('outline: the first highlight closes "Highlight to explain"', async () => {
+    const ctx = await open(browser, { width: 1440, view: 'outline' });
     const { page } = ctx;
     await page.waitForSelector('.c-tip', { state: 'attached', timeout: 6000 });
     expect(/Highlight to explain/.test(await page.textContent('.c-tip')), 'another tip showed');
-    await select(ctx, 'pages');
+    await select(ctx, 'outline');
     await page.waitForTimeout(400);
     expect(!(await page.$('.c-tip')), 'the tip stayed after the first highlight');
     await ctx.context.close();
   });
 
   await check('reduced motion: no animation', async () => {
-    for (const view of ['outline', 'pages']) {
+    for (const view of ['outline']) {
       const ctx = await open(browser, { width: 1440, view, reduced: true });
       await select(ctx, view);
       const m = await measure(ctx.page);
@@ -537,8 +531,8 @@ async function crop(page, file) {
   for (const theme of ['light', 'dark']) {
     for (const [name, attrs] of looks) {
       await check(`${theme} ${name}: opaque fill, an edge and contrast`, async () => {
-        const ctx = await open(browser, { width: 1440, theme, view: 'pages', attrs });
-        await select(ctx, 'pages');
+        const ctx = await open(browser, { width: 1440, theme, view: 'outline', attrs });
+        await select(ctx, 'outline');
         const fill = await ctx.page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--lg-fill-menu').trim());
         expect(/^(#[0-9a-f]{3}|#[0-9a-f]{6}|rgb\()/i.test(fill), `menu fill ${fill} is not opaque`);
         const shadow = await ctx.page.evaluate(() => getComputedStyle(document.querySelector('.hl-menu')).boxShadow);
@@ -550,10 +544,10 @@ async function crop(page, file) {
     }
   }
   await check('reduced transparency: solid and still edged', async () => {
-    const ctx = await open(browser, { width: 1440, view: 'pages' });
+    const ctx = await open(browser, { width: 1440, view: 'outline' });
     const cdp = await ctx.context.newCDPSession(ctx.page);
     await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
-    await select(ctx, 'pages');
+    await select(ctx, 'outline');
     const cs = await ctx.page.evaluate(() => { const c = getComputedStyle(document.querySelector('.hl-menu')); return { filter: c.backdropFilter, shadow: c.boxShadow }; });
     expect(cs.filter === 'none' && /0px 0px 0px 1px/.test(cs.shadow), JSON.stringify(cs));
     if (SHOTS) await crop(ctx.page, path.join(SHOTS, 'look-light-reduced-transparency.png'));
