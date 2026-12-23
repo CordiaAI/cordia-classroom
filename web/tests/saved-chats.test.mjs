@@ -640,3 +640,13 @@ test('a page that has not got the Tutor session yet never reads the chat as move
   assert.equal(shouldRecheckConversation({ ...base, trusted: true }), false);
   assert.equal(shouldRecheckConversation({ ...base, live: false }), false);
 });
+
+test('every name a page takes from the chat store exists there (a removed one breaks the build, not a test)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const at = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
+  const exported = [...(await at('lib/chats.js')).matchAll(/export (?:const|function|async function) (\w+)/g)].map(match => match[1]);
+  const home = await at('pages/home.js');
+  const names = home.match(/import \{([^}]+)\} from '\.\.\/lib\/chats'/)[1].split(',').map(name => name.trim()).filter(Boolean);
+  for (const name of names) assert.ok(exported.includes(name), name);
+  assert.match(home, /olderChats \? store\.chats\?\.length : LIST_LIMIT/, 'the phone menu starts with the newest chats');
+});
