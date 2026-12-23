@@ -255,11 +255,13 @@ test('a see-through layer over a body (an ocean over the crust) is not taken for
   assert.equal(checkVisual(cleanSpec(spec, KINDS_ALL)).spec.scene.objects.length, 2);
 });
 
-test('a plan entry counts as built when a part, a link or a tag carries its name, and a full model is never looked at', () => {
-  const plan = { parts: [{ name: 'Crust', count: 1 }, { name: 'Rotation axis', count: 1 }, { name: 'Batteries', count: 2 }, { name: 'Ties', count: 2 }, { name: 'Maria', count: 5 }] };
-  const scene = objects => ({ kind: 'scene3d', scene: { objects, links: [{ from: [0, -5, 0], to: [0, 5, 0], label: 'Axis of rotation' }], tags: [{ position: [0, 0, 0], text: 'Tie' }] } });
-  const some = [{ shape: 'sphere', label: 'Crust' }, { shape: 'box', label: 'Battery' }];
-  assert.deepEqual(missingEntries(plan, scene(some)).map(part => part.name), ['Maria']);
-  // 11 pieces for 11 planned parts: unnamed parts may be the rest, so nothing is called missing.
-  assert.deepEqual(missingEntries(plan, scene([...some, ...Array.from({ length: 8 }, () => ({ shape: 'sphere' }))])), []);
+test('a plan entry counts as built when a part, a link or a tag carries its name; unnamed pieces of their own may stand for it', () => {
+  const plan = { parts: [{ name: 'Crust', count: 1 }, { name: 'Rotation axis', count: 1 }, { name: 'Batteries', count: 2 }, { name: 'Ties', count: 2 }, { name: 'Maria', count: 5 }, { name: 'Moon craters', count: 3 }] };
+  const scene = objects => ({ kind: 'scene3d', scene: { objects, links: [{ from: [0, -5, 0], to: [0, 5, 0], label: 'Axis of rotation' }], tags: [{ position: [0, 0, 0], text: 'Tie' }, { position: [0, 1, 0], text: 'Moon' }] } });
+  const some = [{ shape: 'sphere', size: [4], label: 'Crust' }, { shape: 'box', size: [1, 1, 1], label: 'Battery' }];
+  assert.deepEqual(missingEntries(plan, scene(some)).map(part => part.name), ['Maria', 'Moon craters']);
+  // Copies of a named part (a 64-square board) never stand for another entry.
+  assert.equal(missingEntries(plan, scene([...some, ...Array.from({ length: 64 }, () => ({ shape: 'sphere', size: [4] }))])).length, 2);
+  // 8 unnamed pieces of their own may be the 8 left-out parts: nothing is called missing.
+  assert.deepEqual(missingEntries(plan, scene([...some, ...Array.from({ length: 8 }, () => ({ shape: 'sphere', size: [0.3] }))])), []);
 });

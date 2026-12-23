@@ -228,20 +228,22 @@ const shortSets = (plan, spec) => {
 };
 // Plan entries the build left out altogether: a whole set of continents, the maria. A built name (a part's, a link's
 // or a tag's) that holds the entry's words, or whose words the entry holds, counts as the entry ("Partial melt" for
-// "Partial melt layer"). The build labels only the parts that matter, so an entry with no name may still be drawn:
-// only a model with fewer pieces than its plan has parts is looked at.
+// "Partial melt layer"); a one-word name stands only for a one-word entry ("Moon" is not "Moon craters"). The build
+// labels only the parts that matter, so a left-out entry may still be drawn unnamed: entries are missing only when the
+// model has fewer unnamed pieces of their own (not copies of a named part) than they have parts.
 const wordsOf = value => setKey(value).split(' ').map(word => word.replace(/ie$/, 'y'));
 export function missingEntries(plan, spec) {
   if (!plan || spec?.kind !== 'scene3d') return [];
   const { objects, links = [], tags = [] } = spec.scene;
-  const planned = plan.parts.reduce((sum, part) => sum + (part.count || 1), 0);
-  if (objects.length + links.length >= planned) return [];
   const names = [...objects, ...links].filter(item => item.label).map(item => wordsOf(item.label))
     .concat(tags.map(item => wordsOf(item.text)));
-  return plan.parts.filter(part => {
+  const missing = plan.parts.filter(part => {
     const words = wordsOf(part.name);
-    return !names.some(name => name.every(word => words.includes(word)) || words.every(word => name.includes(word)));
+    return !names.some(name => ((name.length > 1 || words.length === 1) && name.every(word => words.includes(word))) || words.every(word => name.includes(word)));
   });
+  const named = new Set(objects.filter(item => item.label).map(shapeOf));
+  const unnamed = objects.filter(item => !item.label && !named.has(shapeOf(item))).length + links.filter(item => !item.label).length;
+  return unnamed >= missing.reduce((sum, part) => sum + (part.count || 1), 0) ? [] : missing;
 }
 export function countProblems(plan, spec) {
   return shortSets(plan, spec).map(({ part, have }) => `${part.name}: ${have} of ${part.count} built`);
