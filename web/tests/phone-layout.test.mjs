@@ -66,3 +66,14 @@ test('the crisis reply keeps its exact words, and its numbers call and text', as
   assert.deepEqual(parts.filter(part => part.href).map(part => [part.text, part.href]), [['call', 'tel:988'], ['text 988', 'sms:988'], ['call 911', 'tel:911']]);
   assert.deepEqual(crisisParts('Another reply.'), [{ text: 'Another reply.' }]);
 });
+
+test('the crisis links use the accent made for text and hold 4.5:1 over any photo', async () => {
+  const { contrast, over, deriveAccent } = await import('../lib/accentMath.mjs');
+  const classroom = read('styles/classroom.css');
+  assert.match(classroom, /\.tutor-crisis-link \{[^}]*color: var\(--olive-ink\)/);
+  assert.match(classroom, /\[data-crisis\][^{]*\{ --glass-fill-strong: var\(--crisis-pane\); \}/);
+  const [, r, g, b, alpha] = read('styles/tokens.css').match(/--crisis-pane: color-mix\([^;]*rgba\((\d+), (\d+), (\d+), ([\d.]+)\)\);/);
+  const pane = over([+r, +g, +b], +alpha, [0, 0, 0]);
+  for (const pick of ['#536149', '#FFD400', '#FF8FB1', '#2F6FED', '#FFFFFF']) assert.ok(contrast(deriveAccent(pick).light.ink, pane) >= 4.5, pick);
+  assert.ok(contrast([83, 97, 73], pane) >= 4.5);
+});

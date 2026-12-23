@@ -1075,6 +1075,10 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   --backdrop-wash: linear-gradient(rgba(255, 255, 255, var(--wall-dim-light, 0)), rgba(255, 255, 255, var(--wall-dim-light, 0)));
 }
 :root[data-bg='own']:not([data-theme='dark']) { --muted: rgba(23, 27, 24, 0.74); --muted-strong: rgba(23, 27, 24, 0.82); }
+/* The pane under the crisis reply over a photo, light: 88% holds accent links at 4.5:1 even over a black photo at Clear. */
+:root[data-bg='own']:not([data-theme='dark']) { --crisis-pane: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(250, 251, 249, 0.88)); }
+:root[data-bg='own'][data-glass='solid']:not([data-theme='dark']) { --crisis-pane: var(--glass-solid); }
+@media (prefers-reduced-transparency: reduce) { :root[data-bg='own']:not([data-theme='dark']) { --crisis-pane: var(--glass-solid); } }
 [data-theme='dark'][data-bg='own'] {
   --canvas: #141415;
   --backdrop-field: none;
