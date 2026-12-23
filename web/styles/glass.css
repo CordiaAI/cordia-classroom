@@ -9,7 +9,7 @@
    4. ::before: the grain tile under the content (the pane isolates, the layer sits at z-index -1),
    5. ::after: the 1px rim, masked to the edge. The rim is the edge now, so the pane's 1px border
       turns clear (its width stays, so nothing moves). */
-:is(.c-card, .c-glass, .c-side, .c-rail, .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+:is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
   .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
   .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
@@ -30,7 +30,7 @@
   .nclex-card, .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
   .extension-install-step, .extension-install-footer, .c-sheet, .c-tip, .upgrade-dialog, .feedback-modal,
   .practice-toolbar, .create-split-settings, .c-search-results, .sn-notes-dropdown, .account-menu-panel) { position: relative; }
-:is(.c-card, .c-glass, .c-side, .c-rail, .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+:is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
   .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
   .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
@@ -40,7 +40,7 @@
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
   background: var(--glass-grain) repeat; background-size: 180px 180px; opacity: var(--glass-grain-opacity);
 }
-:is(.c-card, .c-glass, .c-side, .c-rail, .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+:is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
   .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
   .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
@@ -179,7 +179,7 @@
    same (the pane under it is already blurred), and a list of rows with a blurred star, menu and
    icon each made Chrome paint flat blocks for a moment while loading or scrolling. Popovers that
    float over other content keep theirs. */
-:is(.c-card, .c-glass, .c-side, .c-rail, .c-sheet, .c-topbar, .c-tabbar) :not(.c-menu, .c-sheet, .c-toast, .c-tip, .c-tutor-bubble, .c-drop-hint) {
+:is(.c-card, .c-glass, .c-side, .c-sheet, .c-topbar, .c-tabbar) :not(.c-menu, .c-sheet, .c-toast, .c-tip, .c-tutor-bubble, .c-drop-hint) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -269,8 +269,8 @@ select.c-select.c-select {
 @media (hover: hover) { .c-toast > .c-btn--quiet:hover { background: var(--lift-pane) !important; } }
 @keyframes c-toast-in { from { opacity: 0; transform: translate(-50%, 12px) scale(.98); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (min-width: 768px) {
-  /* Centred between the sidebar and the tool rail. */
-  :is(:root:has(.app-shell:not(.is-focus) .c-side), :root[data-shell='new']:has(.app-shell .c-side)) .c-toast { left: calc(50% + (var(--side-w) - var(--rail-w)) / 2); max-width: min(560px, calc(100vw - var(--side-w) - var(--rail-w) - var(--side-gap) * 2 - 48px)); }
+  /* Centred on the page, right of the sidebar. */
+  :is(:root:has(.app-shell:not(.is-focus) .c-side), :root[data-shell='new']:has(.app-shell .c-side)) .c-toast { left: calc(50% + var(--side-w) / 2); max-width: min(560px, calc(100vw - var(--side-w) - var(--side-gap) * 2 - 48px)); }
 }
 @media (prefers-reduced-motion: reduce) { .c-toast { animation: none; } }
 
@@ -655,7 +655,7 @@ textarea:not(.c-input) {
     .c-seg button, .c-seg a, .c-avatar, .c-nav a, .c-nav .c-nav-btn, .c-side-item, .c-menu [role='menuitem'], .c-card, .c-list-row, .lib-row,
     .sn-card, .calendar-item, .item-grid > *, .fc-hub-card, .fc-btn, .fc-btn-know, .fc-btn-again, .quiz-option, .quiz-explanation-btn,
     .sn-save-btn, .sn-open-btn, .cordia-tutor-attach, .cordia-tutor-evidence, .cordia-tutor-send, .tutor-dock-toggle, .account-avatar,
-    .account-menu-panel > button, .acct-bubble, .scene-tools button, .tutor-starter-actions button, .learning-style-option,
+    .account-menu-panel > button, .scene-tools button, .tutor-starter-actions button, .learning-style-option,
     .workspace-shortcuts button, .rail-create, .overview-secondary, .cn-tile, .c-tutor-bubble, .new-option, .new-make-btn, .new-sample,
     .new-drop, .learn-way, .tutor-past-chats, .tutor-chat-row, .asst-option, .class-add-trigger, .card-photo-add, .auth-google,
     .rec-start, .pricing-btn, .upgrade-intervals button, .upgrade-later, .study-aid-tab, .tutor-select-trigger):is(:hover, :active, :focus-visible, :focus-within) {
@@ -729,7 +729,7 @@ textarea:not(.c-input) {
    nothing between the band and the page holds the backdrop back (a frosted parent would hide it from the band). The
    band appears at the Clear end of the slider; the levels before it thin the fill and the frost. Long lists skip it,
    as they skip the frost. */
-:root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-rail, .c-topbar, .c-tabbar, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+:root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
   .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
   .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
@@ -738,7 +738,7 @@ textarea:not(.c-input) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-:root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-rail, .c-topbar, .c-tabbar, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+:root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
   .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
   .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,

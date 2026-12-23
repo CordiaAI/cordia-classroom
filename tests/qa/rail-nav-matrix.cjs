@@ -1,5 +1,5 @@
 // The result of the chat -> tool click, in 8 cells: desktop 1440x900 / phone 390x844 x light / dark x Clouds / wallpaper.
-// Desktop clicks the rail's Flashcards button (lands on the Library picker); the phone has no rail, so it taps the
+// Desktop clicks the sidebar's Library (lands on the full page); the phone has no sidebar, so it taps the
 // reply's tool card (lands on the flashcards page).
 //   BASE=http://localhost:3201 PHOTO=/path/photo.jpg OUT=/some/dir CHROME=/usr/bin/google-chrome node tests/qa/rail-nav-matrix.cjs
 const fs = require('fs');
@@ -31,7 +31,7 @@ fs.mkdirSync(OUT, { recursive: true });
     await page.waitForTimeout(500);
     const own = await page.evaluate(() => document.documentElement.getAttribute('data-bg'));
     if ((bg === 'wallpaper') !== (own === 'own')) { failed += 1; console.log(`FAIL ${tag}: data-bg is ${own}`); }
-    if (device === 'desktop') { await page.locator('.c-rail a[aria-label="Flashcards"]').click(); await page.waitForURL(/\/library\?for=flashcards/, { timeout: 8000 }); }
+    if (device === 'desktop') { await page.locator('.c-side a[aria-label="Library"]').click(); await page.waitForURL(/\/library$/, { timeout: 8000 }); }
     else { await page.locator('a.tool-card').first().click(); await page.waitForURL(/\/flashcards\/study/, { timeout: 8000 }); }
     await page.waitForTimeout(1500);
     await page.screenshot({ path: path.join(OUT, `${tag}.png`) });

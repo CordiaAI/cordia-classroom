@@ -41,20 +41,15 @@ import { exportToDocs, exportToNotion } from '../../lib/studyPlans';
 import MergeSheet from '../../components/MergeSheet';
 import { carryNotice, deleteGuide as deleteGuideRequest, moveGuide, offerMoveUndo } from '../../lib/guideActions';
 import { toasts } from '../../lib/toasts';
+import { isNursing, noteGuide } from '../../lib/guideInfo';
+import { useNewShell } from '../../lib/useNewShell';
+import GuideTabs from '../../components/GuideTabs';
+import { GUIDE_TABS } from '../../lib/shellTools.mjs';
 import { GUIDES_CHANGED, mergedInto, restoreMerged, useDuplicates } from '../../lib/duplicates';
-
-const NURSING_TERMS = ['nursing', 'nurse', 'nclex', 'patient', 'vital signs', 'medication administration', 'care plan', 'nursing diagnosis', 'iv therapy', 'delegation', 'scope of practice', 'sbar', 'discharge planning', 'wound care', 'fall prevention', 'infection control', 'postoperative', 'preoperative', 'lab values', 'contraindications'];
 
 // A file-name title (Chapter_12_Lecture_Notes) wraps after an underscore, not in the middle of a word.
 function breakAfterUnderscores(title) {
   return String(title || '').split('_').flatMap((part, i, all) => (i < all.length - 1 ? [`${part}_`, <wbr key={i} />] : [part]));
-}
-
-// NCLEX Mode is offered only for nursing material.
-function isNursing(guide) {
-  if (guide?.domain === 'nursing') return true;
-  const text = `${guide?.title || ''}\n${guide?.study_guide || ''}`.toLowerCase();
-  return NURSING_TERMS.filter(term => text.includes(term)).length >= 4;
 }
 
 // Whether opening this guide should write its outline: notes not yet in outline form, from material
@@ -287,6 +282,8 @@ export default function GuidePage() {
 
   // NCLEX practice appears only for nursing material, so say so the first time it does.
   const nursing = isNursing(guide);
+  useEffect(() => { noteGuide(guide); }, [guide]);
+  const shell = useNewShell();
   const [nclexNew, setNclexNew] = useState(false);
   useEffect(() => {
     if (!nursing || !guide?.id) return;
@@ -518,7 +515,8 @@ export default function GuidePage() {
   const sourceHref = externalSourceUrl
     || (guide.source_type === 'study_guide' && guide.source_id ? `/guide/${guide.source_id}` : '');
   // Quiz, Timed test and Match live in Learn's "Test yourself". The Quiz tab shows only while a
-  // walkthrough step points at it (lib/walkthrough.js).
+  // walkthrough step points at it (lib/walkthrough.js), and always in the new shell, where the strip is the
+  // guide's only tool list.
   const quizStep = activeStep()?.target === '[data-spot="quiz-pill"]';
   // Imported notes get their questions on their own (above); their study tabs open straight away
   // and wait on that same request.
@@ -530,15 +528,35 @@ export default function GuidePage() {
     // A guide that's only notes so far shows these too: opening one makes the cards and quiz first.
     { key: 'learn', label: 'Learn', icon: GraduationCap, href: '/learn/' + id, spot: 'learn-pill', needsCards: true },
     { key: 'flashcards', label: 'Flashcards', icon: Layers, href: '/flashcards/study?guideId=' + id, count: hasMaterial ? cardCount : undefined, spot: 'cards-pill', event: 'cards-opened', needsCards: true },
-    ...(quizStep ? [{ key: 'quiz', label: 'Quiz', icon: Brain, href: '/quiz/' + id, spot: 'quiz-pill', needsCards: true }] : []),
+    ...(shell || quizStep ? [{ key: 'quiz', label: 'Quiz', icon: Brain, href: '/quiz/' + id, spot: 'quiz-pill', needsCards: true }] : []),
     { key: 'practice', label: 'Practice', icon: PencilRuler, href: '/practice/' + id, needsCards: !practiceOnly },
     ...(nursing ? [{ key: 'nclex', label: 'NCLEX', icon: Stethoscope, href: '/nclex/' + id }] : []),
   ];
+  const shownTabs = tabs.filter(tab => !(practiceOnly && !hasMaterial && ['learn', 'flashcards', 'quiz'].includes(tab.key)));
+  const makesFirst = tab => tab.needsCards && !hasMaterial && !(autoSet && tab.key !== 'practice');
+  async function makeAndOpen(tab) {
+    setOpening(tab.key);
+    const made = await makeStudySet();
+    setOpening('');
+    if (made) { if (tab.event) walkthroughEvent(tab.event); router.push(tab.href); }
+  }
+  const buildTitle = autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first';
+  // The new shell's strip (the same one the study screens show), in its order and with its icons.
+  const stripTabs = shell ? GUIDE_TABS.flatMap(entry => {
+    const tab = shownTabs.find(item => item.key === entry.key);
+    if (!tab) return [];
+    return [{
+      ...entry, href: tab.href || '/guide/' + id, count: tab.count, spot: tab.spot,
+      onOpen: tab.event ? () => walkthroughEvent(tab.event) : undefined,
+      build: makesFirst(tab) ? { busy: opening === tab.key, disabled: Boolean(making), title: buildTitle, run: () => makeAndOpen(tab) } : null,
+    }];
+  }) : [];
 
   return (
     <Reveal phase={gate}>
     <article className="c-page guide">
       <Head><title>{pageTitle(guide.title)}</title></Head>
+      {shell && <GuideTabs tabs={stripTabs} current="outline" />}
       <header className="guide-head">
         <button type="button" className="c-icon-btn" onClick={() => goBack(router, guide.folder_id ? '/folder/' + guide.folder_id : '/library', previous => isToolOf(previous, id))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
         {renaming !== null ? (
@@ -635,21 +653,16 @@ export default function GuidePage() {
         </div>
       )}
 
-      <div className="guide-tabs-row">
+      {!shell && <div className="guide-tabs-row">
         <nav className="c-pills" aria-label="Study this guide">
-          {tabs.filter(tab => !(practiceOnly && !hasMaterial && ['learn', 'flashcards', 'quiz'].includes(tab.key))).map(tab => {
+          {shownTabs.map(tab => {
             const content = <><tab.icon size={20} strokeWidth={1.75} aria-hidden="true" />{tab.label}{tab.count !== undefined && <span className="c-meta">{tab.count}</span>}</>;
             if (tab.view) return <span key={tab.key} className="c-pill" aria-current="page">{content}</span>;
-            if (tab.needsCards && !hasMaterial && !(autoSet && tab.key !== 'practice')) {
+            if (makesFirst(tab)) {
               const busy = opening === tab.key;
               return (
-                <button key={tab.key} type="button" className={'c-pill' + (busy ? ' is-making' : '')} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} data-agent-builds="" disabled={Boolean(making)} aria-busy={busy} title={autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first'}
-                  onClick={async () => {
-                    setOpening(tab.key);
-                    const made = await makeStudySet();
-                    setOpening('');
-                    if (made) { if (tab.event) walkthroughEvent(tab.event); router.push(tab.href); }
-                  }}>
+                <button key={tab.key} type="button" className={'c-pill' + (busy ? ' is-making' : '')} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} data-agent-builds="" disabled={Boolean(making)} aria-busy={busy} title={buildTitle}
+                  onClick={() => makeAndOpen(tab)}>
                   {busy ? <><CordiaLoader size={20} label="" />Making cards…</> : content}
                 </button>
               );
@@ -657,7 +670,7 @@ export default function GuidePage() {
             return <Link key={tab.key} className="c-pill" href={tab.href} data-spot={tab.spot} data-agent-target={'guide.tab.' + tab.key} onClick={tab.event ? () => walkthroughEvent(tab.event) : undefined}>{content}</Link>;
           })}
         </nav>
-      </div>
+      </div>}
       {practiceOnly && !hasMaterial && (
         <p className="c-meta guide-practice-only">
           Practice problems the Tutor made{guide.source_title ? ` from ${guide.source_title}` : ''}.

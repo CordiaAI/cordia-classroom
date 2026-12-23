@@ -3,7 +3,7 @@
 // (black custom accent, Clear glass) and the Cordia default. Run the app first:
 //   npm run build --prefix web && (cd web && npx next start -p 3130)
 //   BASE=http://localhost:3130 SHOTS=/tmp/shots PHOTO=/path/to/photo.jpg node tests/qa/finish-gate-shots.cjs
-// It also prints what each check reads off the page (borders on the account bubbles, the photo's wash at Dim 0).
+// It also prints what each check reads off the page (borders on the account rows, the photo's wash at Dim 0).
 const fs = require('fs');
 const path = require('path');
 const { chromium, devices } = require(path.join(__dirname, '../../node_modules/playwright'));
@@ -57,11 +57,11 @@ async function home(browser, theme, phone, look) {
     await avatar.click();
     await page.waitForTimeout(700);
     await save(page, `menu-${tag}`);
-    const bubbles = await page.locator('.acct-bubble').evaluateAll(nodes => nodes.map(node => {
+    const rows = await page.locator('.acct-menu [role="menuitem"]').evaluateAll(nodes => nodes.map(node => {
       const css = getComputedStyle(node);
       return { label: node.textContent.trim(), border: css.borderTopWidth + ' ' + css.borderTopColor, bg: css.backgroundImage.slice(0, 60) };
     }));
-    report.push({ tag, menu: bubbles.slice(0, 2) });
+    report.push({ tag, menu: rows.slice(0, 2) });
     await page.keyboard.press('Escape');
     await page.waitForTimeout(500);
   }
