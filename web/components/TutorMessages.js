@@ -106,7 +106,7 @@ function askedBefore(messages, index) {
 export const hasUnsent = tutor => showsStandingReply(tutor.queued, tutor.unsent, tutor.unscreened) || Boolean(tutor.queued?.length || tutor.unsent?.length);
 export function UnsentMessages({ tutor }) {
   if (!hasUnsent(tutor)) return null;
-  return <div className="tutor-unsent"><TutorMessages tutor={{ ...tutor, messages: [], busy: false, localError: '' }} /></div>;
+  return <div className="tutor-unsent"><TutorMessages tutor={{ ...tutor, messages: [], busy: false, localError: '' }} cursorNote={false} /></div>;
 }
 
 const noteAnchors = new WeakMap();
@@ -119,7 +119,7 @@ function noteBelongsHere(note, messages) {
   return noteAnchors.get(note) === here;
 }
 
-export default function TutorMessages({ tutor, avatar = false }) {
+export default function TutorMessages({ tutor, avatar = false, cursorNote = true }) {
   // The queue (lib/tutorQueue.mjs) hands over only what belongs in this thread: the open conversation's waiting messages, and every
   // "Didn't send" message whose chat cannot be confirmed (or is this one).
   const waiting = tutor.queued || [];
@@ -131,7 +131,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
   return (
     <>
     {/* Marks this chat as a place the cursor's note can be read (seen only while its list is on screen). */}
-    <span ref={hostRef} hidden />
+    {cursorNote && <span ref={hostRef} hidden />}
     {messages.map((message, index) => {
       // A crisis reply (isCrisisReply) is only its words: no "Based on" label, link, tool card, visual, plan or evidence.
       const crisis = isCrisisReply(message);
@@ -191,7 +191,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
       );
     })}
     {/* Cordia's cursor: its one line under the reply (the first time, or where a stopped run stopped). */}
-    {noteBelongsHere(cursor.note, messages) && <p className="cordia-cursor-note" role="status">{cursor.note.text}</p>}
+    {cursorNote && noteBelongsHere(cursor.note, messages) && <p className="cordia-cursor-note" role="status">{cursor.note.text}</p>}
     {busy && messages.at(-1)?.role === 'user' && (
       <div className="cordia-tutor-message ai tutor-thinking">
         <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />

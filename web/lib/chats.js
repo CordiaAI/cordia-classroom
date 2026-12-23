@@ -82,9 +82,9 @@ export async function phoneTutorHref(guideId = '') {
     await store.load({ fresh: true });
     const live = liveChatHref();
     if (live) return live;
-    // A crisis reply that could not be saved has no chat to open: the Tutor page shows it (lib/tutorCrisis.mjs keeps it).
-    if (hasKeptTurns()) return '/tutor';
   }
+  // A crisis reply that could not be saved has no chat to open: the Tutor page shows it (lib/tutorCrisis.mjs keeps it).
+  if (hasKeptTurns()) return '/tutor';
   return guideId ? `${HOME_ROUTE}?guide=${encodeURIComponent(guideId)}` : HOME_ROUTE;
 }
 
