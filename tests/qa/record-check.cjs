@@ -94,16 +94,110 @@ const seconds = text => text.split(':').reduce((sum, part) => sum * 60 + Number(
     await context.close();
   });
 
+  await check('Only Stop ends a recording: Escape, a click outside, other pages, a public page and a refused reload keep it', async () => {
+    const { context, page } = await session(browser);
+    await page.click('.rec-start');
+    await page.locator('.rec-timer').waitFor({ timeout: 10000 });
+    const still = async (what, minimized = true) => {
+      await wait(400);
+      expect(await page.locator('.rec-timer').count() === 1, `${what} ended the recording`);
+      expect(await page.locator('.rec-pill').count() === (minimized ? 1 : 0), `${what}: pill ${minimized ? 'missing' : 'shown'}`);
+    };
+    await page.keyboard.press('Escape');
+    await still('Escape');
+    await page.locator('.rec-pill').click();
+    await still('The pill', false);
+    await page.mouse.click(5, 500);
+    await still('A click outside');
+    for (const url of ['/calendar', '/privacy']) {
+      await page.evaluate(to => { window.next.router.push(to); }, url);
+      await page.waitForURL('**' + url);
+      await still(url);
+      if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `pill${url.replace('/', '-')}.png`) });
+    }
+    let asked = 0;
+    page.on('dialog', dialog => { asked += 1; dialog.dismiss(); });
+    await page.reload({ timeout: 1500 }).catch(() => {});
+    expect(asked === 1, 'a reload was not questioned');
+    await still('A refused reload');
+    const before = seconds(await page.locator('.rec-pill-time').innerText());
+    await wait(2500);
+    expect(seconds(await page.locator('.rec-pill-time').innerText()) > before, 'the clock stopped');
+    await context.close();
+  });
+
+  await check('An expired sign-in keeps recording, as does signing in again; another account ends it; Sign out ends it', async () => {
+    const { context, page } = await session(browser);
+    page.on('dialog', dialog => dialog.dismiss()); // the student stays on the page
+    const record = async () => { await page.click('.rec-start'); await page.locator('.rec-timer').waitFor({ timeout: 10000 }); };
+    const other = await context.newPage();
+    await other.goto(BASE + '/privacy');
+    const signIn = user => other.evaluate(([token, id]) => {
+      if (id) { localStorage.setItem('authToken', token); localStorage.setItem('userId', id); } else { localStorage.removeItem('userId'); localStorage.removeItem('authToken'); }
+    }, [TOKEN, user]);
+    await record();
+    await signIn('');
+    await wait(800);
+    expect(await page.locator('.rec-timer').count() === 1, 'an expired sign-in ended the recording');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { window.next.router.push('/library'); }); // signed out, the app sends them to the front page
+    await page.waitForURL(BASE + '/');
+    await wait(400);
+    expect(await page.locator('.rec-pill').count() === 1, 'moving to another page after the sign-in expired ended the recording');
+    await signIn(USER);
+    await wait(800);
+    expect(await page.locator('.rec-timer').count() === 1, 'signing in again ended the recording');
+    await signIn('someone-else');
+    await page.locator('.rec-timer').waitFor({ state: 'detached', timeout: 5000 });
+    await context.close();
+
+    const own = await session(browser);
+    own.page.on('dialog', dialog => dialog.dismiss());
+    await own.page.click('.rec-start');
+    await own.page.locator('.rec-timer').waitFor({ timeout: 10000 });
+    await own.page.keyboard.press('Escape');
+    await own.page.evaluate(() => { window.next.router.push('/settings?section=account'); });
+    await own.page.locator('[data-agent-wait="wait.signout"]').first().click();
+    const keep = own.page.getByRole('button', { name: /^Keep/ }); // asked about a part not uploaded yet, if there is one
+    await Promise.race([keep.click({ timeout: 4000 }).catch(() => {}), own.page.waitForURL(BASE + '/', { timeout: 8000 })]);
+    await own.page.waitForURL(BASE + '/', { timeout: 8000 });
+    expect(!(await own.page.locator('.rec-timer').count()), 'Sign out left the recorder on');
+    await own.context.close();
+  });
+
+  await check('The sheet closed while the browser asks for the microphone: Allow records nothing and the microphone is released', async () => {
+    const { context, page } = await session(browser);
+    await page.evaluate(() => {
+      window.__tracks = [];
+      const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async options => {
+        await new Promise(resolve => { window.__allow = resolve; });
+        const stream = await open(options);
+        window.__tracks.push(...stream.getTracks());
+        return stream;
+      };
+    });
+    await page.click('.rec-start');
+    await page.waitForFunction(() => window.__allow);
+    await page.click('.new-sheet button[aria-label="Close"]');
+    await page.evaluate(() => window.__allow());
+    await page.waitForFunction(() => window.__tracks.length === 1);
+    await page.waitForFunction(() => window.__tracks.every(track => track.readyState === 'ended'), null, { timeout: 3000 });
+    expect(!(await page.locator('.rec-timer').count()), 'it recorded anyway');
+    await context.close();
+  });
+
   await check('Record: live transcript within ~12 s; 2 min with pause/resume and a 30 s drop; Stop saves it fast (as a note when lectures are not set up)', async () => {
     const { context, page, state } = await session(browser);
-    expect((await page.locator('.rec-note.rec-center').innerText()) === '84 min left', 'minutes left not shown');
+    expect((await page.locator('.rec-note.rec-center').innerText()) === '1 hr 24 min left', 'minutes left not shown');
     await page.click('.rec-start');
     await page.locator('.rec-timer').waitFor({ timeout: 10000 });
     const started = Date.now();
     await page.locator('.rec-transcript p:has-text("Part 1")').waitFor({ timeout: 15000 });
     console.log(`     first transcript after ${((Date.now() - started) / 1000).toFixed(1)} s`);
     await page.keyboard.press('Escape');
-    expect(await page.locator('.rec-timer').isVisible(), 'Escape closed the sheet mid-recording');
+    await page.locator('.rec-pill').click({ timeout: 5000 }); // Escape minimizes a recording to its pill, never ends it
+    expect(await page.locator('.rec-timer').isVisible(), 'the recorder did not open again from its pill');
     await wait(12000);
     await page.click('.rec-stage button:has-text("Pause")');
     await page.locator('.rec-stage button:has-text("Resume")').waitFor();
