@@ -187,7 +187,8 @@ export function planProblems(plan) {
 // repeat, or the same shape written out again). A set the model named but built short ("Bishops: 1 of 2") is
 // reported; a set it named some other way can't be matched and is left out. Reads only the plan and the model.
 const setKey = value => String(value).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/(\w)s\b/g, '$1').replace(/\s+/g, ' ').trim();
-const shapeOf = part => JSON.stringify([part.shape, part.size, part.profile, part.outline, part.points, part.teeth, part.sides, part.cutaway, part.cap]);
+// Patches on one body are one shape whatever their extent (five maria of different sizes are one set).
+const shapeOf = part => JSON.stringify([part.shape, part.size, part.profile, part.outline, part.points, part.teeth, part.sides, part.cutaway, part.cap ? 'patch' : 0]);
 // An unnamed part is a copy of the nearest named part before it with the same shape, wherever it stands (as the page
 // groups them, see Scene3D): inlet and exhaust valves of one shape stay two sets, and the copies a repair adds at the end
 // of the model count for the set whose shape no other named part has.
@@ -219,16 +220,20 @@ const shortSets = (plan, spec) => {
   const objects = spec.scene.objects;
   const built = builtSets(objects);
   return plan.parts.filter(part => part.count > 1).flatMap(part => {
-    const have = built.get(setKey(part.name));
-    const template = objects.find(item => item.label && setKey(item.label) === setKey(part.name));
+    // Built under its own name, or under the one word it ends in ("Craters" for "Large craters ×8").
+    const last = setKey(part.name).split(' ').at(-1);
+    const key = built.has(setKey(part.name)) ? setKey(part.name) : built.has(last) && last !== setKey(part.name) ? last : setKey(part.name);
+    const have = built.get(key);
+    const template = objects.find(item => item.label && setKey(item.label) === key);
     // Only a set whose shape is its own can be repaired: copies of a shared shape would count for another set.
-    const own = template && template.shape !== 'tube' && !objects.some(item => item.label && setKey(item.label) !== setKey(part.name) && shapeOf(item) === shapeOf(template));
+    const own = template && template.shape !== 'tube' && !objects.some(item => item.label && setKey(item.label) !== key && shapeOf(item) === shapeOf(template));
     return have !== undefined && have < part.count ? [{ part, have, template: own ? template : null }] : [];
   });
 };
 // Plan entries the build left out altogether: a whole set of continents, the maria. A built name (a part's, a link's
 // or a tag's) that holds the entry's words, or whose words the entry holds, counts as the entry ("Partial melt" for
-// "Partial melt layer"); a one-word name stands only for a one-word entry ("Moon" is not "Moon craters"). The build
+// "Partial melt layer"). A part's one-word name stands for an entry that ends in it ("Maria" for "Near-side maria",
+// "Mantle" for "Lower mantle", but "Tycho" is not "Tycho rays"); a one-word tag only for a one-word entry (a tag "Moon" is not "Moon craters"). The build
 // labels only the parts that matter, so a left-out entry may still be drawn unnamed: entries are missing only when the
 // model has fewer unnamed pieces of their own (not copies of a named part) than they have parts.
 const wordsOf = value => setKey(value).split(' ').map(word => word.replace(/ie$/, 'y'));
@@ -236,11 +241,13 @@ export function missingEntries(plan, spec) {
   // A measured molecule is placed by its own rules, never by hand.
   if (!plan || spec?.kind !== 'scene3d' || plan.molecule || spec.scene.measured) return [];
   const { objects, links = [], tags = [] } = spec.scene;
-  const names = [...objects, ...links].filter(item => item.label).map(item => wordsOf(item.label))
-    .concat(tags.map(item => wordsOf(item.text)));
+  const names = [...objects, ...links].filter(item => item.label).map(item => ({ words: wordsOf(item.label), tag: false }))
+    .concat(tags.map(item => ({ words: wordsOf(item.text), tag: true })));
+  const within = (name, words) => name.words.length > 1 ? name.words.every(word => words.includes(word))
+    : words.length === 1 ? words[0] === name.words[0] : !name.tag && words.at(-1) === name.words[0];
   const missing = plan.parts.filter(part => {
     const words = wordsOf(part.name);
-    return !names.some(name => ((name.length > 1 || words.length === 1) && name.every(word => words.includes(word))) || words.every(word => name.includes(word)));
+    return !names.some(name => within(name, words) || words.every(word => name.words.includes(word)));
   });
   const named = new Set(objects.filter(item => item.label).map(shapeOf));
   // Each unnamed set (one shape) may stand for one entry: enough pieces and enough sets.
@@ -264,7 +271,7 @@ Each place is where one more copy of that part goes, as the plan says (its known
 // The answer's shape, held by the API (structured output): the places can't come back as prose. A place's position may
 // be left out (a patch on a body is only turned).
 const POINT = { type: 'array', items: { type: 'number' } };
-const REPAIR_SCHEMA = {
+export const REPAIR_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['add'],
   properties: { add: { type: 'array', items: {
     type: 'object', additionalProperties: false, required: ['set', 'places'],
@@ -279,24 +286,29 @@ export function repairJson(text) {
   return null;
 }
 // Parts written for plan entries the build left out, in the build's own object format, held to a schema.
-const OBJECT_FORMAT = KIND_RULES.scene3d.slice(KIND_RULES.scene3d.indexOf('Anything else: ') + 'Anything else: '.length);
-const ADD_PROMPT = `You add the parts a 3D study model left out of its plan. The model so far, the plan and the entries it is missing follow. Write the parts of each missing entry, as the plan says (its shape, place, size, color and count), fitted to the model as it stands: the same scale and centre, touching what they touch in reality. Name the first part of each entry with the entry's name; leave out an entry that is not a part of its own (a cut, a label, a view) and anything already built. A set of identical parts is one part with a repeat. Reply with {"parts": [...]}, each part in this format:
-${OBJECT_FORMAT}`;
+// Every field is required and nothing is nested past a list of places: structured output compiles each optional field
+// and union into its grammar, and a schema with many of them is refused as "too complex" (it was, at 23 optional fields).
+const ADD_PROMPT = `You add the parts a 3D study model left out of its plan. The model so far, the plan and the entries it is missing follow. Write the parts of each missing entry, as the plan says (its shape, place, size, color and count), fitted to the model as it stands: the same scale and centre, touching what they touch in reality. Name the first part of each entry with the entry's name; leave out an entry that is not a part of its own (a cut, a label, a view) and anything already built. Reply with only {"parts": [...]}, every part with all of these fields:
+{"shape": "sphere" | "box" | "cylinder" | "cone" | "torus" | "capsule" | "tube", "label": the entry's name on its first part, else "", "color": a real colour name, "opacity": 0.15 to 1, "position": [x, y, z], "size": sphere [radius]; box [width, height, depth]; cylinder, cone and capsule [radius, height]; torus [radius, tube]; tube [radius], "rotation": [degrees x, y, z], "cap": 0, or degrees for only the patch of a sphere's surface around +y (a patch, a crater floor, an ice cap, a continent: centred where the body it lies on is centred, its radius just over that body's, turned by rotation so the patch faces its spot, on the side the camera sees when the subject allows), "points": a tube's path [[x, y, z], ...] or [], "at": [[x, y, z], ...] the places of more identical copies (a set of the same part), or []}`;
 const NUMBERS = { type: 'array', items: { type: 'number' } };
-const ADD_SCHEMA = {
+const PLACES = { type: 'array', items: NUMBERS };
+const ADD_FIELDS = { shape: { type: 'string' }, label: { type: 'string' }, color: { type: 'string' }, opacity: { type: 'number' }, position: NUMBERS, size: NUMBERS, rotation: NUMBERS, cap: { type: 'number' }, points: PLACES, at: PLACES };
+export const ADD_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['parts'],
-  properties: { parts: { type: 'array', items: {
-    type: 'object', additionalProperties: false, required: ['shape', 'position', 'size'],
-    properties: {
-      shape: { type: 'string' }, position: NUMBERS, size: NUMBERS, rotation: NUMBERS, color: { type: 'string' }, finish: { type: 'string' },
-      opacity: { type: 'number' }, label: { type: 'string' }, cap: { type: 'number' }, cutaway: { type: 'number' }, sides: { type: 'number' },
-      points: { type: 'array', items: NUMBERS }, profile: { type: 'array', items: NUMBERS }, outline: { type: 'array', items: NUMBERS },
-      repeat: { type: 'object', additionalProperties: false, properties: {
-        count: { type: 'number' }, axis: { type: 'string' }, about: NUMBERS, angle: { type: 'number' }, step: NUMBERS, rows: { type: 'number' }, row_step: NUMBERS,
-        alternate: { type: 'string' }, at: { type: 'array', items: NUMBERS }, scatter: { type: 'boolean' }, spread: { type: 'number' },
-      } },
-    },
-  } } },
+  properties: { parts: { type: 'array', items: { type: 'object', additionalProperties: false, required: Object.keys(ADD_FIELDS), properties: ADD_FIELDS } } },
+};
+// The add call's JSON from its reply: the whole reply, or else its last {"parts": ...} object (the call without its
+// schema, after a refused one, may still write its working first).
+export function partsJson(text) {
+  const tries = [text, text.slice(Math.max(0, text.lastIndexOf('{"parts"')))];
+  for (const attempt of tries) { try { const parsed = JSON.parse(attempt.trim()); if (Array.isArray(parsed?.parts)) return parsed; } catch { /* the next try */ } }
+  return null;
+}
+// One flat part as the model format has it: empty fields left out, its copies a repeat.
+const fromFlat = part => {
+  if (!part || typeof part !== 'object') return null;
+  const { label, cap, points, at, ...rest } = part;
+  return { ...rest, ...(label ? { label } : {}), ...(Number(cap) > 0 ? { cap } : {}), ...(Array.isArray(points) && points.length ? { points } : {}), ...(Array.isArray(at) && at.length ? { repeat: { at } } : {}) };
 };
 // Returns { parts, why }. Small and quick on purpose (low effort, a short answer, its own time limit): it only fills gaps.
 async function addMissing({ provider, plan, spec, entries, room, timeoutMs, fetchImpl, signal }) {
@@ -310,11 +322,10 @@ async function addMissing({ provider, plan, spec, entries, room, timeoutMs, fetc
     user: [`THE PLAN:\n${planText(plan)}`, `THE MODEL SO FAR (camera ${JSON.stringify(spec.scene.camera || [0, 0, 10])}), its named parts:\n${named.join('\n')}${unnamed.length ? `\nIts unnamed parts:\n${unnamed.join('\n')}` : ''}`, `MISSING ENTRIES:\n${entries.map(part => `- ${part.name}${part.count > 1 ? ` ×${part.count}` : ''}`).join('\n')}`].join('\n\n'),
     maxTokens: 2500, json: true, schema: ADD_SCHEMA, timeoutMs, retries: 0, fetchImpl, signal, effort: 'low',
   }).catch(() => null);
-  let parsed = null;
-  try { parsed = JSON.parse(reply?.text || ''); } catch { /* below */ }
-  if (!Array.isArray(parsed?.parts)) return { parts: [], why: reply?.text ? `not JSON: ${reply.text.slice(0, 200)}` : 'no answer' };
+  const parsed = partsJson(reply?.text || '');
+  if (!parsed) return { parts: [], why: reply?.text ? `not JSON: ${reply.text.slice(0, 200)}` : 'no answer' };
   // Cleaned as the model is (repeats expanded); only whole, drawable parts are kept, up to the room left.
-  const cleaned = cleanSpec({ kind: 'scene3d', title: 't', alt: 't', scene: { objects: parsed.parts } }, ['scene3d'])?.scene.objects || [];
+  const cleaned = cleanSpec({ kind: 'scene3d', title: 't', alt: 't', scene: { objects: parsed.parts.map(fromFlat).filter(Boolean) } }, ['scene3d'])?.scene.objects || [];
   const parts = cleaned.slice(0, Math.max(0, room));
   return { parts, why: parts.length ? '' : `no parts: ${String(reply?.text || '').slice(0, 200)}` };
 }
@@ -478,7 +489,7 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
   if (built.spec) {
     let { spec } = checkVisual(built.spec);
     const short = countProblems(plan, spec);
-    const missing = missingEntries(plan, spec).slice(0, 8);
+    const missing = missingEntries(plan, spec).slice(0, 10);
     trace?.({ stage: 'count check', ms: 0, counts: short, ...(missing.length ? { missing: missing.map(part => part.name) } : {}) });
     // Sets built short get their missing copies; entries left out get their parts. Both at once, each in its own short
     // time limit, so a model with gaps waits at most about 25 s more (and costs a few cents more), never past the route's.

@@ -269,3 +269,14 @@ test('a plan entry counts as built when a part, a link or a tag carries its name
   assert.deepEqual(missingEntries(plan, scene([...some, ...sets])), []);
   assert.deepEqual(missingEntries({ ...plan, molecule: true }, scene(some)), [], 'a molecule is never added to by hand');
 });
+
+test('a part named by the word its entry ends in counts for the entry; patches of one body are one set', () => {
+  const plan = { parts: [{ name: 'Lower mantle', count: 1 }, { name: 'Near-side maria', count: 5 }, { name: 'Tycho crater', count: 1 }, { name: 'Tycho rays', count: 8 }, { name: 'Highlands', count: 1 }] };
+  const body = [{ shape: 'sphere', size: [4.6], cutaway: 90, label: 'Mantle' }, { shape: 'sphere', size: [7.9], cap: 40, label: 'Maria' },
+    ...[25, 22, 18, 15].map(cap => ({ shape: 'sphere', size: [7.9], cap })), { shape: 'torus', size: [0.6, 0.15], label: 'Tycho' }];
+  const spec = { kind: 'scene3d', scene: { objects: body } };
+  // "Tycho" is not "Tycho rays"; the four unnamed maria are copies of Maria, so the set is whole.
+  assert.deepEqual(missingEntries(plan, spec).map(part => part.name), ['Tycho crater', 'Tycho rays', 'Highlands']);
+  assert.deepEqual(countProblems(plan, spec), []);
+  assert.deepEqual(countProblems(plan, { kind: 'scene3d', scene: { objects: body.slice(0, 3) } }), ['Near-side maria: 2 of 5 built']);
+});
