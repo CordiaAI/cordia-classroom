@@ -13,7 +13,7 @@ import rate_limit  # noqa: E402
 from routers import practice  # noqa: E402
 from services import exact_answer  # noqa: E402
 
-RIGHT = [("54", "54"), ("54", " 54. "), ("54", "54.0"), ("54 mL/hr", "54"), ("54 mL/hr", "54 mL/hr."), ("x\u00b2", "x\u00b2"), ("The maximum is 5", "5"), ("5 m", "5"), ("3/2", "1.5"), ("120/80", "120/80"), ("x = 54", "54"), ("54", "x=54"),
+RIGHT = [("54", "54"), ("54", " 54. "), ("54", "54.0"), ("54 mL/hr", "54"), ("54 mL/hr", "54 mL/hr."), ("x\u00b2", "x\u00b2"), ("for x in y:\n    f(x)", "for x in y:\r\n    f(x) "), ("The maximum is 5", "5"), ("5 m", "5"), ("3/2", "1.5"), ("120/80", "120/80"), ("x = 54", "54"), ("54", "x=54"),
          ("The answer is 54.", "54"), ("$1,200", "1200"), ("1,200.50", "1200.5"), ("3/4", "0.75"), ("0.5", ".5"), ("-3", "\u22123"), ("54%", "54"),
          ("Photosynthesis", "photosynthesis"), ("The French Revolution", "the french revolution"), ("print(x)", "print(x)"), ("$54$", "54")]
 UNDECIDED = [("54", "55"), ("54", "-54"), ("54 mL", "54 L"), ("54%", "0.54"), ("5.4", "54"), ("The answer is not 54", "54"), ("Chapter 3 covers osmosis and diffusion in cells", "3"),
@@ -22,7 +22,10 @@ UNDECIDED = [("54", "55"), ("54", "-54"), ("54 mL", "54 L"), ("54%", "0.54"), ("
              ("10\u00b3", "103"), ("5\u00b2", "52"), ("x\u00b2", "x2"), ("5\u00bd", "51/2"), ("5 MV", "5 mV"), ("5 M", "5 m"), ("10 MB", "10 Mb"), ("MBps", "Mbps"),
              ("5 million", "5"), ("2.5 billion", "2.5"), ("5 thousand", "5"), ("2 dozen", "2"), ("5!", "5"), ("5 K", "5"), ("$5m", "5"), ("$5", "\u20ac5"),
              ("120/80", "3/2"), ("120/80", "1.5"), ("9/11", "18/22"), ("The maximum is 5", "the minimum is 5"), ("x = 5", "y = 5"),
-             ("5", "the answer cannot be: 5"), ("5", "the minimum is 5"), ("WHO", "who")]
+             ("5", "the answer cannot be: 5"), ("5", "the minimum is 5"), ("WHO", "who"), ("True", "true"), ("String", "string"),
+             ("x >= 5", "5"), ("x != 5", "5"), ("x += 5", "5"), ("x -= 5", "5"), ("f(2) = 5", "5"), ("for x in y:\n    a\n    b", "for x in y:\n    a\nb"),
+             ("5 millionths", "5"), ("3 hundredths", "3"), ("5 lakh", "5"), ("$5MM", "$5"), ("$5 bil", "5"), ("500 BC", "500"), ("5 below zero", "5"),
+             ("5 cm", "5 mm"), ("5 apples", "5"), ("5 pairs", "5")]
 
 
 class Matching(unittest.TestCase):

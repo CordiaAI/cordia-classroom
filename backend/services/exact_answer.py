@@ -14,8 +14,13 @@ _VALUE = re.compile(
     r"\s*(?P<unit>[^\d\s,;=][^\d,;=]{0,24})?", re.IGNORECASE)
 # "3 or more", "54 ± 2", "2^x": the number is not the whole answer.
 _NOT_A_UNIT = re.compile(r"[*^×÷+±≤≥<>-]|\b(?:or|and|to|more|less|than|at|if|not|but|because)\b", re.IGNORECASE)
-# "5 million", "5 dozen", "5!", "5 K": without its unit the number is another number.
-_SCALE = re.compile(r"\b(?i:hundred|thousand|[a-z]*illion|dozen)s?\b|^(?:k|K|M|B|T|bn|mn)\b|[^\w%°/ .()]")
+# Units a student may leave out. Any other word can change the number (5 million, 5 dozen, 500 BC), so it has to be there.
+_UNITS = frozenset("""% percent \u00b0 \u00b0C \u00b0F \u00b0c \u00b0f degree degrees C F
+    ng \u03bcg mcg mg g kg gram grams kilogram kilograms lb lbs oz pound pounds ounce ounces
+    nm \u03bcm mm cm m km meter meters metre metres kilometer kilometers inch inches ft feet foot mile miles
+    \u03bcL mL dL L liter liters litre litres cup cups gal gallon gallons
+    ms s sec min h hr hrs second seconds minute minutes hour hours day days week weeks month months year years
+    J kJ cal kcal N Pa kPa atm mmHg V mV A mA W kW Hz kHz MHz mol mmol bpm mph units dollars cents euros""".split())
 _NEGATED = re.compile(r"\b(?:not|never|no|cannot|except|\w+n't)\b", re.IGNORECASE)
 _SAYS_NOTHING = {"", "answer", "the answer", "final answer", "the final answer", "it"}
 _RAISED = ("<super>", "<sub>", "<fraction>", "<circle>")  # 10\u00b3 is not 103, and 5\u00bd is not 51/2
@@ -43,6 +48,8 @@ def _value(text: str) -> Optional[tuple]:
     if match["bottom"] and int(match["bottom"]) == 0:
         return None
     lead = (match["lead"] or "").strip()
+    if not re.fullmatch(r"[^\W\d_]*(?:[ '-][^\W\d_]+)*", lead):  # "x >=", "x +=", "f(2)": more than a name for the number
+        return None
     lead = "" if lead.casefold() in _SAYS_NOTHING else lead
     return lead, match["money"] or "", Fraction(match["top"].replace(",", "")), int(match["bottom"] or 0), unit
 
@@ -54,7 +61,7 @@ def _same_value(want: tuple, got: tuple) -> bool:
         return False
     if got[1] and got[1] != money:
         return False
-    if got[4] != unit and (got[4] or _SCALE.search(unit) or (money and len(unit) == 1)):
+    if got[4] != unit and (got[4] or money or not _UNITS.issuperset(re.split(r"\s*/\s*|\s+per\s+|\s+", unit))):
         return False
     if bottom and got[3]:  # 120/80 and 9/11 are not always fractions, so two of them have to be the same pair
         return (top, bottom) == (got[2], got[3])
@@ -68,6 +75,8 @@ def matches(reference: str, answer: str) -> bool:
     left out is fine; a different one is not decided here."""
     if _raised(reference) or _raised(answer):
         return bool(str(answer).strip()) and str(reference).strip() == str(answer).strip()
+    if "\n" in str(reference).strip() or "\n" in str(answer).strip():  # code: how lines are indented matters
+        return [line.rstrip() for line in str(reference).strip().splitlines()] == [line.rstrip() for line in str(answer).strip().splitlines()]
     expected, given = _plain(reference), _plain(answer)
     if not expected or not given:
         return False
@@ -76,7 +85,8 @@ def matches(reference: str, answer: str) -> bool:
     want, got = _value(expected), _value(given)
     if want and got:
         return _same_value(want, got)
-    # Words that differ only in a first capital. Not where a capital carries meaning: code, formulas, units, initials.
-    if expected.casefold() != given.casefold() or not re.fullmatch(rf"{_WORD}{{3,}}(?:[ '-]{_WORD}{{2,}})*", expected):
+    # Words that differ only in a first capital. Not where a capital carries meaning: code, formulas, units, initials,
+    # or a short word that code also uses (True, String).
+    if len(expected) < 8 or expected.casefold() != given.casefold() or not re.fullmatch(rf"{_WORD}{{3,}}(?:[ '-]{_WORD}{{2,}})*", expected):
         return False
     return all(word[1:] == word[1:].lower() for text in (expected, given) for word in re.split(r"[ '-]", text))
