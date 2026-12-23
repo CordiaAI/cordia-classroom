@@ -4,6 +4,8 @@
 
 /* ---------- Base ---------- */
 body { font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); color: var(--ink); font-variant-numeric: tabular-nums; }
+/* A button takes the type around it, never the browser's 13.33px/400; any class that sets its own font still wins. */
+:where(button) { font: inherit; }
 :where(button, input, select, textarea, label, nav, .c-meta, .c-btn, .c-chip, .c-pill, kbd) { font-family: var(--font-sans); }
 ::selection { background: var(--selection); }
 * { scrollbar-width: thin; scrollbar-color: var(--hover-edge) transparent; }
