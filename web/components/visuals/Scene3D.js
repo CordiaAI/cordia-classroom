@@ -281,7 +281,9 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         object.scale.setScalar(0.001);
         growing.push({ object, start: performance.now() });
       };
+      const colored = []; // each part's color and the paints it was drawn with (a finished model may change a part's color)
       const addObject = item => {
+        const first = painted.length;
         const surface = FINISH[item.finish] || FINISH.satin;
         const material = paint(new THREE.MeshStandardMaterial({
           color: color(item.color), roughness: surface.roughness, metalness: surface.metalness,
@@ -375,6 +377,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         if (item.label && item.shape !== 'tube') sets.set(sig, labelled[labelled.length - 1]);
         // A part that moves or orbits is never cut: the planes reach past the body, and it would vanish as it passed them.
         if (!item.cutaway && !item.motion && !item.orbit) features.push({ mesh, cap: Boolean(item.cap), radius: item.size[0], clip: null });
+        colored.push({ color: item.color, paints: painted.slice(first) });
         return mesh;
       };
       const addLink = link => {
@@ -506,6 +509,16 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       let moved = false;
       // Adds the parts of `next` not drawn yet. Returns whether anything was added.
       const sync = (next, animate) => {
+        // A part drawn while the model streamed in can come back in another color once the model is whole (its real color).
+        let repainted = false;
+        next.objects.slice(0, added.objects).forEach((item, i) => {
+          const part = colored[i];
+          if (!part || part.color === item.color) return;
+          part.color = item.color;
+          part.paints.forEach(entry => { entry.role = item.color; });
+          repainted = true;
+        });
+        if (repainted) recolor();
         const objects = next.objects.slice(added.objects);
         const links = next.links.slice(added.links);
         const points = (next.tags || []).slice(added.tags);

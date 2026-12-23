@@ -358,6 +358,16 @@ function repeated(item, raw) {
   });
 }
 
+// A real object is drawn in its real colors: when most of a model's parts have one (an engine in metal and grey), a part
+// still in a theme color (a blue cylinder head, an orange crankcase) is a real part painted as a diagram, and takes the
+// plain real color of its finish (metal, else grey). A model of an idea (mostly theme colors) and a molecule are kept.
+const THEME = /^c[1-6]$/;
+function realColored(objects) {
+  const real = objects.filter(item => REAL_ROLES.includes(item.color)).length;
+  const theme = objects.filter(item => THEME.test(item.color)).length;
+  if (!theme || real < (real + theme) * 0.6 || objects.some(item => item.color.startsWith('el-'))) return objects;
+  return objects.map(item => (THEME.test(item.color) ? { ...item, color: item.finish === 'metal' ? 'metal' : 'grey' } : item));
+}
 export function cleanScene(scene) {
   if (!scene || typeof scene !== 'object') return null;
   if (scene.molecule) {
@@ -366,7 +376,7 @@ export function cleanScene(scene) {
     return cleanScene({ objects: made.objects, links: made.links, tags: made.tags, camera: made.camera, spin: scene.spin, measured: true });
   }
   // Up to MAX_PARTS entries: a spec cleaned once (repeats already expanded) is cleaned again in the page, and must come out the same.
-  const objects = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, MAX_PARTS).map(item => {
+  const drawn = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, MAX_PARTS).map(item => {
     if (!SHAPES.includes(item?.shape)) return null;
     const position = vec(item.position) || [0, 0, 0];
     const rawSize = Array.isArray(item.size) ? item.size : [item.size ?? 1];
@@ -421,6 +431,7 @@ export function cleanScene(scene) {
     // An id names one part: a later part with the same id (a written "rod#2" after the copies of "rod") loses it. Keeps the
     // first, so a streamed prefix and a second clean come out the same.
     .map((item, at, all) => (item.id && all.findIndex(other => other.id === item.id) !== at ? (({ id: _id, ...rest }) => rest)(item) : item));
+  const objects = realColored(drawn);
   const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);
     const to = vec(item?.to);

@@ -134,3 +134,15 @@ test('a moving copy placed and turned elsewhere turns about its own axle', async
   const still = copyAt(blade, [0, 1, 3]);
   assert.deepEqual(still.motion.about, [0, 0, 3], 'no turn: the axle only moves');
 });
+
+test('a real object keeps its real colors: a part left in a theme color takes the color of its finish', () => {
+  const part = (color, finish) => ({ shape: 'box', size: [1, 1, 1], position: [0, 0, 0], color, ...(finish ? { finish } : {}) });
+  const engine = cleanScene({ objects: [part('metal', 'metal'), part('grey'), part('metal', 'metal'), part('black'), part('c1'), part('c2', 'metal')] });
+  assert.deepEqual(engine.objects.map(item => item.color), ['metal', 'grey', 'metal', 'black', 'grey', 'metal']);
+  assert.deepEqual(cleanScene(engine), engine, 'cleaned twice, the same');
+  const idea = cleanScene({ objects: [part('c1'), part('c2'), part('c3'), part('grey')] });
+  assert.deepEqual(idea.objects.map(item => item.color), ['c1', 'c2', 'c3', 'grey'], 'a model of an idea keeps its theme colors');
+  const scene = source('components/visuals/Scene3D.js');
+  assert.match(scene, /part\.paints\.forEach\(entry => \{ entry\.role = item\.color; \}\);/, 'a part streamed in a theme color is repainted');
+  assert.match(visualPrompt(KINDS_ALL), /never in c1 to c6/);
+});
