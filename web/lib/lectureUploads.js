@@ -257,8 +257,9 @@ export async function deleteRecordingsOf(owner) {
   if (!owner) return 0;
   const theirs = new Set();
   // One transaction, so a write from any tab lands either before it (and is deleted) or after it (and is refused).
-  const clear = mark => withStore('readwrite', store => {
-    if (mark) store.put({ key: goneKey(owner), at: Date.now() });
+  const mark = store => store.put({ key: goneKey(owner), at: Date.now() });
+  const clear = marked => withStore('readwrite', store => {
+    if (marked) mark(store);
     const read = store.getAll();
     read.onsuccess = () => read.result.forEach(item => {
       if (!item || isClaimRecord(item) || item.owner !== owner || !item.recordingId) return;
@@ -267,7 +268,10 @@ export async function deleteRecordingsOf(owner) {
       store.delete(item.key);
     });
   });
-  try { await clear(true); } catch { try { await clear(false); } catch { return 0; } } // a full disk refuses the mark, not a delete
+  try { await clear(true); } catch {
+    // A full disk refuses the mark, not a delete; the delete makes room for it.
+    try { await clear(false); await withStore('readwrite', mark).catch(() => {}); } catch { return 0; }
+  }
   return theirs.size;
 }
 

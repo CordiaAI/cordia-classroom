@@ -58,7 +58,8 @@ export async function saveTranscriptNote({ title, transcript, folderId }) {
     body: JSON.stringify({ title, content: paragraphs.map(text => `<p>${escape(text)}</p>`).join(''), ...(folderId ? { folder_id: folderId } : {}) }),
   });
   if (filled && !filled.detail) return id;
-  await apiFetch(`/smart_notes/${id}`, { method: 'DELETE' }); // an empty note is not the transcript
+  // An empty note is not the transcript. No answer at all may still have filled it, so only a refused one goes.
+  if (filled) await apiFetch(`/smart_notes/${id}`, { method: 'DELETE' });
   return '';
 }
 

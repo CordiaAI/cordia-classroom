@@ -105,7 +105,7 @@ export const STORE_KEYS = [
   { name: 'cordiaAgeBlock', area: 'local', kind: 'auth', what: 'Under 13: this browser stays blocked' },
   { name: 'cordiaPendingAge', area: 'local', kind: 'auth', what: 'Birth month and year typed before the account exists, sent once' },
   // ---- IndexedDB ----
-  { name: 'cordia-lectures', area: 'idb', kind: 'account', what: 'Recorded lecture chunks not yet uploaded, and the words and typed notes of a recording not yet saved as a lecture, each with its owner account. Never deleted by sign-out (Jude round 6); only the owner is asked about them or uploads them (lib/lectureResume.js)' },
+  { name: 'cordia-lectures', area: 'idb', kind: 'account', what: 'Recorded lecture chunks not yet uploaded, and the words and typed notes of a recording not yet saved as a lecture, each with its owner account. Never deleted by sign-out (Jude round 6); only the owner is asked about them or uploads them (lib/lectureResume.js). Deleted with the account; its id stays, so a recorder still closing can save nothing more' },
 ];
 
 // Files that write with a storage object handed to them (pure modules the tests drive with a fake storage). Their
