@@ -387,7 +387,7 @@ test('the view fades by an opacity transition both ways, so End during the entra
 });
 
 test('what was heard is read to screen readers once, when Thinking starts', () => {
-  assert.match(engine, /setHeard\(text\);\s*setSent\(text\);\s*const result = await tutorRef\.current\.sendVoice\(text\)/);
+  assert.match(engine, /setHeard\(text\);\s*setSent\(text\);[^]*?const result = await tutorRef\.current\.sendVoice\(text\)/);
   assert.equal((engine.match(/setSent\(text\)/g) || []).length, 1);
   assert.match(engine, /setSent\(''\);/); // cleared when listening starts again
   assert.match(view, /<p className="sr-only" aria-live="polite" aria-atomic="true">\{sent \? `You said: \$\{sent\}` : ''\}<\/p>/);
@@ -413,8 +413,10 @@ test('a crisis reply asks for the cloud voice again after an earlier reply lost 
   assert.equal(voice.cloud(), false, 'the next ordinary reply');
   assert.equal(voice.cloud(true), true, 'the next crisis reply');
   const mode = read('../lib/useVoiceMode.js');
-  assert.match(mode, /let cloud = s\.voice\.cloud\(crisis\);/);
-  assert.match(mode, /speak\(result\.answer, turn, result\.crisis\)/);
+  assert.match(mode, /let cloud = s\.voice\.cloud\(crisisReply\);/);
+  // a Tutor reply the server flagged as the crisis reply goes through giveCrisis, which speaks it as one
+  assert.match(mode, /if \(isCrisisSpoken\(result\.answer, result\.crisis\)\) \{ giveCrisis\(result\.answer, turn\); return; \}/);
+  assert.match(mode, /speak\(text, turn, \{ crisisReply: true \}\)/);
   const chat = read('../lib/useTutorChat.js');
   assert.equal(chat.match(/ok: true, answer: [^}]*crisis: /g).length, 4, 'every answered send says whether it is a crisis reply');
 });
