@@ -512,6 +512,23 @@ const SIZES = [
       await context.close();
     });
 
+    await check(`${tag}: a turn that could not be written down is still said with the microphone off, and held Enter is one press`, async () => {
+      const { page, problems, context } = await session(browser, { ...size, theme });
+      await context.route(/\/api\/lectures\/transcribe/, async route => { await new Promise(resolve => setTimeout(resolve, 2500)); await route.fulfill({ json: { text: '' } }); });
+      await openVoice(page);
+      await inPhase(page, 'thinking');
+      await page.focus('button.voice-mic');
+      await page.keyboard.down('Enter');
+      for (let press = 0; press < 4; press += 1) await page.keyboard.down('Enter'); // the key held: repeats
+      await page.keyboard.up('Enter');
+      expect(await page.$('button.voice-mic.is-off'), 'off, not flickering');
+      await inPhase(page, 'muted');
+      const line = await page.$eval('.voice-state', node => node.textContent.trim());
+      expect(line === "Didn't catch that. Mic is off.", line);
+      expect(!problems.length, problems.join(' | '));
+      await context.close();
+    });
+
     await check(`${tag}: a crisis reply still comes when the microphone is off, or fails to open again, while the Tutor thinks`, async () => {
       for (const again of [false, true]) {
         const { page, state, problems, context } = await session(browser, { ...size, theme, chatDelay: 2500, speakShort: true });
@@ -527,6 +544,7 @@ const SIZES = [
         }
         await page.waitForSelector('.voice-crisis .crisis-reply', { timeout: 15000 });
         await inPhase(page, 'speaking');
+        expect(!(await page.$('.voice-note')), 'nothing beside the card asks for the microphone');
         expect(await page.$eval('.voice-off-note', node => node.textContent) === 'Microphone off', 'the bar says the microphone is off while the reply is spoken');
         await inPhase(page, 'resting', 20000);
         expect(state.voiceCalls.some(call => call.text.includes('988')), 'the reply was spoken');

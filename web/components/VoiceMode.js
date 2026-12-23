@@ -23,6 +23,7 @@ const STATE = {
   blocked: 'Microphone off', // the words say what is wrong
 };
 const CUE = { stopped: 'Stopped. Go ahead.', missed: "Didn't catch that. Go ahead." };
+const MISSED_OFF = "Didn't catch that. Mic is off.";
 const HINT = {
   listening: 'Pause when you finish, or tap anywhere to send now.',
   speaking: 'Tap anywhere or press Space to interrupt.',
@@ -103,6 +104,7 @@ export default function VoiceMode({ tutor, onClose }) {
     event.stopPropagation();
     if (event.key === 'Escape') { event.preventDefault(); end(); return; }
     if (event.key === ' ' && !event.target.closest?.('button, a, input, textarea')) { event.preventDefault(); if (!event.repeat) interrupt(); return; } // holding Space is one press: it never stops a crisis reply and then turns the microphone on
+    if (event.key === 'Enter' && event.repeat) { event.preventDefault(); return; } // held Enter is one press too: the microphone button doesn't flicker
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     // The captions scroll from the keyboard too (focus stays on the view, so Space keeps interrupting).
     const step = { ArrowDown: 60, ArrowUp: -60, PageDown: 240, PageUp: -240 }[event.key];
@@ -129,7 +131,7 @@ export default function VoiceMode({ tutor, onClose }) {
 
   const help = PROBLEM[problem] || PROBLEM.failed;
   const steps = help.steps || micHelp(typeof navigator !== 'undefined' ? navigator.userAgent : '');
-  const stateLine = phase === 'listening' && CUE[cue] ? CUE[cue] : STATE[phase];
+  const stateLine = phase === 'listening' && CUE[cue] ? CUE[cue] : phase === 'muted' && cue === 'missed' ? MISSED_OFF : STATE[phase];
 
   const view = (
     <div ref={node => { rootRef.current = node; meterRef.current = node; }} className={`voice-view is-${phase}${open && !leaving ? ' is-open' : ''}${leaving ? ' is-leaving' : ''}`} role="dialog" aria-modal="true" aria-labelledby="voice-title" aria-describedby="voice-privacy"

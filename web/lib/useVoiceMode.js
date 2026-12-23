@@ -190,8 +190,8 @@ export default function useVoiceMode({ tutor, onClose }) {
     const s = live.current;
     if (s.closed) return;
     // Turned off by the student: the last words stay on screen and nothing listens until they turn it on.
-    if (s.muted) { setCue(''); go('muted'); return; }
-    if (s.opening) { go('starting'); return; } // turned on again during the reply, still opening: start() listens when it is
+    if (s.muted) { setCue(nextCue === 'missed' ? nextCue : ''); go('muted'); return; }
+    if (s.opening) { s.nextCue = nextCue; go('starting'); return; } // turned on again during the reply, still opening: start() listens when it is
     go('listening');
     setCue(nextCue);
     setHeard('');
@@ -312,6 +312,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     setQuiz(null);
     setCrisis(text);
     setError('');
+    setNote(line => (line === MIC_AGAIN_NOTE ? '' : line)); // nothing beside the card asks for the microphone
     micOff();
     s.crisisRest = true;
     speak(text, turn, { crisisReply: true });
@@ -466,6 +467,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     setNote(line => (line === MIC_AGAIN_NOTE ? '' : line));
     const mic = ++s.mic;
     s.opening = true;
+    s.nextCue = '';
     if (!duringReply) {
       s.closed = false;
       s.crisisRest = false;
@@ -517,7 +519,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     // Pro and trial accounts with voice characters left hear the cloud voice; everyone else the browser's.
     apiFetch('/billing/status').then(status => { s.voice.allow(cloudVoiceAllowed(status)); });
     if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.getVoices(); // loads the list early
-    if (s.phase === 'starting') listen(); // during a reply, speak() listens when it ends
+    if (s.phase === 'starting') { const nextCue = s.nextCue; s.nextCue = ''; listen(nextCue); } // during a reply, speak() listens when it ends
   }, [frame, go, listen]);
   live.current.resume = start;
 
