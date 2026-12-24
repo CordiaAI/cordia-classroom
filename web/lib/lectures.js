@@ -53,11 +53,14 @@ export async function saveTranscriptNote({ title, transcript, folderId }) {
   const created = await apiFetch('/smart_notes', { method: 'POST', body: JSON.stringify({ title }) });
   const id = created?.note?.id;
   if (!id) return '';
-  await apiFetch(`/smart_notes/${id}`, {
+  const filled = await apiFetch(`/smart_notes/${id}`, {
     method: 'PUT',
     body: JSON.stringify({ title, content: paragraphs.map(text => `<p>${escape(text)}</p>`).join(''), ...(folderId ? { folder_id: folderId } : {}) }),
   });
-  return id;
+  if (filled && !filled.detail) return id;
+  // An empty note is not the transcript. No answer at all may still have filled it, so only a refused one goes.
+  if (filled) await apiFetch(`/smart_notes/${id}`, { method: 'DELETE' });
+  return '';
 }
 
 export function clock(ms) {

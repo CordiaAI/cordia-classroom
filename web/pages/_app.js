@@ -12,6 +12,7 @@ import '../styles/assistant.css';
 import '../styles/motion.css';
 import '../styles/cursor.css';
 import '../styles/cursor-prompt.css';
+import '../styles/phone.css';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { syncServerCopies } from '../lib/serverSync';
@@ -51,7 +52,9 @@ export default function App({ Component, pageProps }) {
     // A shared guide: signed-out visitors get the public frame, students the app.
     || (router.pathname === '/sets/[id]' && !signedIn)
     // A classroom invite: signed-out visitors see who's inviting them, then sign up.
-    || (router.pathname === '/join/[token]' && !signedIn);
+    || (router.pathname === '/join/[token]' && !signedIn)
+    // An unknown address, signed out: the public header, not the app's bars (pages/404.js).
+    || (router.pathname === '/404' && !signedIn);
 
   const [usedApp, setUsedApp] = useState(false);
   useEffect(() => { if (!isLoginPage) setUsedApp(true); }, [isLoginPage]);

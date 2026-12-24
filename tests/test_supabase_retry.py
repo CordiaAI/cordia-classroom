@@ -56,6 +56,24 @@ class SupabaseRetryTests(unittest.TestCase):
         finally:
             database._supabase_client = original
 
+    def test_the_shared_client_speaks_http1_with_a_pool_as_big_as_the_worker_threads(self):
+        # SCALE1: one shared HTTP/2 connection isn't safe across many threads; HTTP/1.1 with a pool is.
+        original = database._supabase_client
+        os.environ.setdefault("SUPABASE_URL", "https://example.supabase.co")
+        os.environ.setdefault("SUPABASE_KEY", "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.x")
+        try:
+            database._supabase_client = None
+            client = database.get_supabase()
+            rest = client.postgrest.session._transport.inner
+            storage = client.storage.session._transport
+            for transport in (rest, storage):
+                self.assertIsInstance(transport, httpx.HTTPTransport)
+                self.assertFalse(transport._pool._http2)
+                self.assertEqual(transport._pool._max_connections, database.POOL_CONNECTIONS)
+            self.assertGreaterEqual(database.POOL_CONNECTIONS, 200 if "WORKER_THREADS" not in os.environ else 40)
+        finally:
+            database._supabase_client = original
+
 
 if __name__ == "__main__":
     unittest.main()

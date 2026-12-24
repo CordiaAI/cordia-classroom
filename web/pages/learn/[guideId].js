@@ -36,7 +36,7 @@ import {
 } from '../../lib/learnLadder.mjs';
 import CordiaLoader, { LoadingArea, Reveal, useLoadGate, useWorkingMark } from '../../components/CordiaLoader';
 import Toggle from '../../components/Toggle';
-import { useNewShell } from '../../lib/useNewShell';
+import { shellOnPhone, useNewShell } from '../../lib/useNewShell';
 import { latestFolders, loadFolders } from '../../lib/folders';
 import { sidebarClasses } from '../../components/Sidebar';
 import ProgressRing from '../../components/ProgressRing';
@@ -44,6 +44,7 @@ import { examWhen, learnAskPrompt, roundDots } from '../../lib/learnShell.mjs';
 import { studentSet, deviceSet } from '../../lib/browserStore.mjs';
 import { keepTutorChat } from '../../lib/tutorKept.mjs';
 import useOnScreen from '../../lib/useOnScreen';
+import { phoneTutorHref } from '../../lib/chats';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const TYPE_NAMES = { mc: 'Choose', fill: 'Type it', written: 'Type it', cloze: 'Fill the blank', self: 'Flashcard' };
@@ -501,7 +502,8 @@ export default function LearnPage() {
 
   function backToTutor() {
     keepTutorChat(getUserId());
-    router.push('/tutor');
+    if (shellOnPhone()) phoneTutorHref().then(href => router.push(href));
+    else router.push('/tutor');
   }
 
   // "Ask the Tutor about this": the Tutor beside the page opens on this set with the question in its box

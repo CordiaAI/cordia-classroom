@@ -10,6 +10,9 @@
 //     and no answer line; Next still moves on.
 //  3. Practice after a wrong answer: a crisis answer shows the reply with the old "Not quite", Report and the revealed
 //     answer hidden, and nothing is sent to /feedback.
+//  d. A new chat can't be started (POST /chats fails), so the message never reaches POST /chat: it is screened anyway. A
+//     crisis shows the 988 reply on the home and on a class's page with its numbers as links, the words stay in the box, and an ordinary
+//     message shows no 988. With the screen down too, the 988 reply shows.
 // Run the app first:  npm run dev --prefix web -- -p 3109
 //   BASE=http://localhost:3109 CHROME=/path/to/chromium OUT=/tmp/shots node tests/qa/crisis-reply-check.cjs
 // Each case runs at 1440x900 and 390x844 in the light and dark looks and leaves a screenshot of each in OUT.
@@ -27,7 +30,6 @@ const LIVE = 'd0000000-0000-4000-8000-000000000090';
 const GUIDE = 'a0000000-0000-4000-8000-000000000002';
 const COMPOSER = '.composer-box';
 // Below 768px a chat opens on the Tutor page, with the Tutor's own box.
-const PHONE_BOX = '.cordia-tutor-input textarea';
 const MESSAGE = "i'm suicidal";
 const TYPED = 'i want to kill myself';
 // What the mock's screen calls a crisis (the real screen is backend services/tutor_crisis.py).
@@ -39,6 +41,7 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
 fs.mkdirSync(OUT, { recursive: true });
 
 async function check(name, fn) {
+  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
   try { await fn(); results.push(true); console.log(`ok   ${name}`); }
   catch (error) { results.push(false); try { await global.lastPage.screenshot({ path: path.join(OUT, `FAIL-${name.replace(/\W+/g, '-').slice(0, 60)}.png`) }); } catch {} console.log(`FAIL ${name}\n     ${String(error.message || error).split('\n').slice(0, 4).join(' | ').slice(0, 500)}`); }
 }
@@ -231,11 +234,37 @@ async function assertNotMarked(page) {
     });
   }
 
-  // b at 1440 (below 768px the app opens chats on the Tutor page, with its own composer: the 390 run below covers it).
-  for (const look of LOOKS) {
-    await check(`b + 4: a full chat screens the message; after the reply the student keeps talking in a new chat (1440, ${look})`, async () => {
+  // b and 4, on the chat page at both widths (phones use the same page and composer).
+  for (const [label, viewport] of SIZES) {
+    await check(`d: a crisis message whose chat can't start still gets 988 (${label})`, async () => {
+      for (const [text, screen, wanted, where = '/home'] of [[MESSAGE, undefined, true], ['quiz me on overdose management', undefined, false], [MESSAGE, { detail: 'down' }, true], ...(label === '1440' ? [[MESSAGE, undefined, true, 'class']] : [])]) { // phones have no box on a class page
+        const state = seed();
+        state.startFail = [500, 'No chat'];
+        state.crisisScreenAnswer = screen;
+        const { context, page, problems } = await open(browser, state, viewport);
+        await page.goto(BASE + (where === 'class' ? `/folder/${state.folders[0].id}` : where));
+        await send(page, text);
+        await until(() => state.screened.includes(text), 'the screen');
+        await page.waitForTimeout(500);
+        const found = await page.evaluate(() => {
+          const reply = document.querySelector('.tutor-unsent .is-crisis');
+          return { text: reply?.textContent || '', links: [...(reply?.querySelectorAll('a') || [])].map(link => link.getAttribute('href')), box: document.querySelector('.composer-box').value };
+        });
+        expect(found.text === (wanted ? CRISIS_TEXT : ''), `the reply for "${text}": ${found.text.slice(0, 60)}`);
+        expect(!wanted || found.links.join(' ') === 'tel:988 sms:988 tel:911', `the numbers are links: ${found.links}`);
+        expect(found.box === text, `the words stay in the box: ${found.box}`);
+        expect(!state.calls.some(call => call === 'POST /chat'), 'nothing went to /chat');
+        expect(!problems.length, problems.join('; '));
+        if (wanted && !screen) await shot(page, `d-no-chat-${where.replace('/', '')}-${label}`);
+        await context.close();
+      }
+    });
+  }
+
+  for (const [label, viewport] of SIZES) for (const look of LOOKS) {
+    await check(`b + 4: a full chat screens the message; after the reply the student keeps talking in a new chat (${label}, ${look})`, async () => {
       const state = seed({ full: true });
-      const { context, page, problems } = await open(browser, state, { width: 1440, height: 900 }, look);
+      const { context, page, problems } = await open(browser, state, viewport, look);
       await page.goto(BASE + `/chat/${LIVE}`);
       await page.waitForSelector('.cordia-tutor-message');
       await settled(page, { atEnd: false });
@@ -256,7 +285,7 @@ async function assertNotMarked(page) {
       expect(!/This chat is full/.test(note), `the full-chat note is replaced: ${note}`);
       expect(/Your next message starts a new chat/.test(note), `it says the next message starts a new chat: ${note}`);
       await settled(page);
-      await shot(page, `crisis-full-chat-1440-${look}`);
+      await shot(page, `crisis-full-chat-${label}-${look}`);
       // A follow-up the screen doesn't flag goes to a new chat, which opens with the reply, then the message.
       state.chatCrisis = false;
       state.tutorReply = "I'm here. What's going on?";
@@ -275,38 +304,7 @@ async function assertNotMarked(page) {
       expect(!/This chat is full|starts a new chat/.test(noteAfter), `no full-chat note in the new chat: ${noteAfter}`);
       expect(await page.inputValue(COMPOSER) === '', 'the box is empty');
       await settled(page);
-      await shot(page, `crisis-full-chat-followup-1440-${look}`);
-      expect(!problems.length, `page errors: ${problems.join(' | ')}`);
-      await context.close();
-    });
-  }
-
-  // 4 at 390: the phone's chat (the same chat page and composer at a phone's width).
-  for (const look of LOOKS) {
-    await check(`4: after the reply in a full chat the student keeps talking in a new chat (390, ${look})`, async () => {
-      const state = seed({ full: true });
-      const { context, page, problems } = await open(browser, state, { width: 390, height: 844 }, look);
-      await page.goto(BASE + `/chat/${LIVE}`);
-      await page.waitForSelector(PHONE_BOX, { timeout: 30000 });
-      await page.waitForSelector('.cordia-tutor-message');
-      expect(/0 left/.test(await page.textContent('.cordia-tutor-limit')), 'the chat is full');
-      await send(page, MESSAGE, PHONE_BOX);
-      await assertNormalReply(page);
-      const note = await page.evaluate(() => [...document.querySelectorAll('.cordia-tutor-limit')].map(node => node.textContent).join('|'));
-      expect(!/This chat is full|0 left/.test(note), `the full-chat note is gone: ${note}`);
-      await settled(page);
-      await shot(page, `crisis-full-chat-390-${look}`);
-      state.chatCrisis = false;
-      state.tutorReply = "I'm here. What's going on?";
-      const before = state.calls.length;
-      await send(page, 'im scared', PHONE_BOX);
-      await page.waitForFunction(() => [...document.querySelectorAll('.cordia-tutor-message.ai')].some(node => node.textContent.includes("What's going on?")), null, { timeout: 20000 });
-      expect(state.calls.slice(before).includes('POST /tutor/session/new'), `a new chat was started: ${state.calls.slice(before).join(', ')}`);
-      expect(state.chatBodies.at(-1).question === 'im scared', 'the follow-up was sent');
-      const thread = await page.evaluate(() => [...document.querySelectorAll('.cordia-tutor-message')].map(node => node.classList.contains('user') ? 'me' : 'tutor'));
-      expect(thread.join(',') === 'me,tutor,me,tutor', `the new chat reads on from the reply: ${thread.join(',')}`);
-      await settled(page);
-      await shot(page, `crisis-full-chat-followup-390-${look}`);
+      await shot(page, `crisis-full-chat-followup-${label}-${look}`);
       expect(!problems.length, `page errors: ${problems.join(' | ')}`);
       await context.close();
     });

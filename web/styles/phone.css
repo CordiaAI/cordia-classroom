@@ -1,0 +1,94 @@
+/* Phones (under 768px). Page layout and touch sizes only: the navigation around the pages has its own section, so
+   either can change without the other. Loaded last; colours and glass come from tokens.css. */
+
+/* ---------- Navigation: the top bar and the tab bar ---------- */
+@media (max-width: 767px) {
+  /* Pages scroll under both bars, and at Clear glass a pane has no frost, so the page's words read through the labels.
+     The bars keep a dense frost at every glass level, as the form dialogs do (glass.css). Solid and a look keep their
+     own solid fill. */
+  :root:not([data-look]):not([data-glass='solid']) :is(.c-topbar, .c-tabbar) {
+    background: var(--glass-sheen), linear-gradient(color-mix(in srgb, var(--lg-fill-menu) 82%, transparent), color-mix(in srgb, var(--lg-fill-menu) 82%, transparent)) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(130%);
+    backdrop-filter: blur(28px) saturate(130%);
+  }
+  :root:not([data-look]):not([data-glass='solid']) :is(.c-topbar, .c-tabbar)::before { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .c-topbar :is(.c-searchbtn, .c-avatar, .c-icon-btn) { width: 44px; height: 44px; min-height: 44px; }
+  .c-topbar .c-brand { min-height: 44px; }
+
+  /* A chat is full screen: its own header has the way back, and the message box sits where the tab bar was. */
+  .app-shell:is(.is-chat-route, :has(.chat-home.is-chat)) :is(.c-topbar, .c-tabbar) { display: none; }
+}
+@media (max-width: 767px) and (prefers-reduced-transparency: reduce) {
+  :root:root:not([data-look]):not([data-glass='solid']) :is(.c-topbar, .c-tabbar) { background: var(--lg-menu) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* ---------- Menus: the bars' reason (no frost at Clear), so the page never reads through a row ---------- */
+@media (max-width: 767px) {
+  :root:root:root:not([data-look]):not([data-glass='solid']) :is(.c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel, .profile-menu,
+    .context-menu, .class-guide-popover, .cls-suggest, .ins-suggest, .hl-menu) {
+    background: var(--glass-sheen), var(--menu-frost-dense) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(130%) !important;
+    backdrop-filter: blur(28px) saturate(130%) !important;
+  }
+}
+@media (max-width: 767px) and (prefers-reduced-transparency: reduce) {
+  :root:root:root:root:not([data-look]):not([data-glass='solid']) :is(.c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel, .profile-menu,
+    .context-menu, .class-guide-popover, .cls-suggest, .ins-suggest, .hl-menu) { background: var(--lg-menu) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
+
+/* ---------- Touch targets: 44px ---------- */
+@media (max-width: 767px) {
+  .c-icon-btn, .composer-icon, .composer-send { width: 44px; height: 44px; }
+  .c-btn.c-btn--sm { height: 44px !important; min-height: 44px !important; }
+  .c-chip, .c-class-picker, .c-class-picker.is-sm, .chat-home-pill, .c-pill { min-height: 44px; }
+  .c-seg > :is(button, a) { min-height: 44px; min-width: 44px; }
+  .c-toast-dismiss { width: 44px; height: 44px; }
+  .c-btn { min-width: 44px; }
+  /* Small on purpose, or a line of text: the look stays, and the area a finger can hit grows around it. */
+  .practice-page .practice-swatch { position: relative; margin: 4px; }
+  .practice-page .practice-swatch::after { content: ''; position: absolute; inset: -8px; }
+  .practice-page input[type='range'] { height: 44px; }
+  .practice-page :is(.practice-source-answer, textarea) { min-height: 44px; }
+  .vis.vis .c-icon-btn { height: 44px; min-height: 44px; }
+  nav.settings-links a { display: inline-flex; align-items: center; min-height: 44px; }
+  .library .lib-group-name, .today-due .today-due-link { padding-block: 11px; margin-block: -11px; }
+  .today-continue-main { min-height: 44px; }
+}
+
+/* ---------- Chat ---------- */
+@media (max-width: 767px) {
+  /* --visible-h and --visible-top follow the keyboard (lib/visibleHeight.js). */
+  .chat-home.is-chat {
+    position: fixed; top: var(--visible-top, 0px); left: 0; right: 0; z-index: 80; height: var(--visible-h, 100dvh); min-height: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) max(8px, env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  }
+  /* The page's entrance moves its wrapper, and a moved wrapper would hold the fixed chat inside the page's padding. */
+  .workspace-route:has(.chat-home.is-chat) { animation: none; }
+  .chat-home.is-chat .chat-home-top {
+    display: grid; grid-template: "back title menu new" auto "back scope menu new" auto / 44px minmax(0, 1fr) auto 44px;
+    column-gap: 8px; align-content: center; justify-items: center; height: 60px; padding: 0 12px;
+  }
+  .chat-home-back { grid-area: back; }
+  .chat-home-new { grid-area: new; }
+  .chat-home.is-chat .chat-home-menu { grid-area: menu; }
+  .chat-home-top h1.chat-home-title { grid-area: title; max-width: 100%; margin: 0; }
+  .chat-home-top .chat-home-rename { grid-row: 1 / 3; grid-column: 2; width: 100%; min-width: 0; height: 44px; margin: 0; }
+  /* What the chat is about reads as the title's second line, not a third button. */
+  .chat-home.is-chat .chat-home-chip { grid-area: scope; height: auto; max-width: 100%; padding: 0; background: none; box-shadow: none; color: var(--muted-strong); font-weight: 500; }
+  .chat-home.is-chat .chat-home-thread { padding: 8px 16px 16px; }
+  /* The Tutor's words take the full width: its mark sits above them instead of holding a column. */
+  .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking) { padding-left: 0; }
+  .chat-home-thread .cordia-tutor-message.ai:not(.tutor-thinking) > .cordia-tutor-avatar { display: none; }
+  .chat-home-thread .cordia-tutor-message.tutor-thinking > .cordia-tutor-avatar { position: static; }
+  .chat-home-thread .cordia-tutor-message.user { max-width: 86%; }
+  .chat-home.is-chat .chat-home-composer { padding: 0 12px; }
+  .chat-home .chat-home-assignment { width: calc(100% - 24px); margin: 0 auto; padding: 6px 6px 6px 16px; }
+  .chat-home.is-chat .chat-home-note { margin: 0; font-size: 0.75rem; }
+  /* Over the student's own photo an answer fills the screen, so it reads on a pane, as the student's own message does.
+     The photo itself stays as they set it. */
+  :root[data-bg='own'] .chat-home.is-chat .chat-home-top,
+  :root[data-bg='own'] .chat-home-thread .cordia-tutor-message.ai { background: var(--glass-sheen), var(--glass-fill-strong); box-shadow: var(--glass-shadow-rest); text-shadow: none; }
+  :root[data-bg='own'] .chat-home-thread .cordia-tutor-message.ai { padding: 12px 14px; border-radius: 20px; }
+  :root[data-bg='own'] .chat-home.is-chat .chat-home-top { margin: 4px 8px 0; padding: 0 4px; border-radius: 30px; }
+  :root[data-bg='own'] .chat-home :is(.chat-home-pill, .chat-home-assignment, .chat-home-top .c-class-picker) { background: var(--glass-sheen), var(--glass-fill-strong) !important; text-shadow: none; }
+}

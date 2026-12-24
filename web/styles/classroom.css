@@ -145,6 +145,26 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .cordia-tutor-answer .tutor-numbered-mark { flex: none; min-width: 1.25em; color: var(--accent-strong); font-weight:600; font-variant-numeric: tabular-nums; }
 .cordia-tutor-answer .tutor-code { margin: 8px 0; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--hover-wash); font-family: var(--font-mono, ui-monospace, monospace); font-size:0.8125rem; line-height: 1.5; white-space: pre; }
 .cordia-tutor-answer .tutor-inline-code { padding: 1px 4px; border-radius: 4px; background: var(--olive-tint); font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.875em; }
+/* The crisis reply's numbers: each phrase calls or texts. Lines sit a little apart and each phrase fills its own line's
+   height, never the next one's: a tap meant for 988 must not reach 911. The accent leans toward the text colour, so the
+   numbers hold 4.5:1 straight on every built-in background too (Dusk is the darkest). */
+.tutor-crisis-text { margin: 0; line-height: 1.75; }
+.tutor-crisis-link { position: relative; color: color-mix(in srgb, var(--olive-ink) 75%, var(--ink)); font-weight: 700; white-space: nowrap; }
+.tutor-crisis-link::after { content: ''; position: absolute; inset: -0.25em -4px; }
+/* The pane under the crisis reply over a photo, light: 88% holds accent links at 4.5:1 even over a black photo at Clear. */
+:root[data-bg='own']:not([data-theme='dark']) { --crisis-pane: color-mix(in srgb, var(--glass-solid) max(88%, var(--gl-solid, 0%)), transparent); }
+:root[data-bg='own'][data-glass='solid']:not([data-theme='dark']) { --crisis-pane: var(--glass-solid); }
+@media (prefers-reduced-transparency: reduce) { :root[data-bg='own']:not([data-theme='dark']) { --crisis-pane: var(--glass-solid); } }
+/* Over the student's own photo the crisis reply always reads on a pane dense enough for its links, whatever the photo and
+   the Glass slider, wherever it shows (a chat, /tutor, the drawer, unsent on Home): saved ([data-crisis]) or standing
+   (.is-crisis). Light glass keeps the floor --crisis-pane; dark glass has its own floor. */
+:root[data-bg='own']:not([data-theme='dark']) .cordia-tutor-message.ai:is([data-crisis], .is-crisis) { background: var(--glass-sheen), var(--crisis-pane); box-shadow: var(--glass-shadow-rest); }
+/* A desktop chat's answers have no pane of their own in light, so this one needs its shape (dark: glass.css, phones: phone.css). */
+@media (min-width: 768px) {
+  :root[data-bg='own']:not([data-theme='dark']) .chat-home-thread .cordia-tutor-message.ai:is([data-crisis], .is-crisis) { padding: 16px 20px 16px 60px; border-radius: 20px; }
+  :root[data-bg='own']:not([data-theme='dark']) .chat-home-thread .cordia-tutor-message.ai[data-crisis]:has(.msg-actions) { padding-bottom: 8px; }
+  :root[data-bg='own']:not([data-theme='dark']) .chat-home-thread .cordia-tutor-message.ai:is([data-crisis], .is-crisis) > .cordia-tutor-avatar { left: 16px; top: 14px; }
+}
 .cordia-tutor-answer .tutor-link { color: var(--accent-strong); font-weight: 600; }
 .cordia-tutor-answer .tutor-link-host { color: var(--muted-ink); font-size: 0.875em; }
 .cordia-tutor-input { margin: 12px; padding: 8px; border: 1px solid var(--glass-edge); border-radius: var(--r-input); background: var(--reading-surface); }

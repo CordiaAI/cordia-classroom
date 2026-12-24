@@ -162,9 +162,9 @@ async function until_watching(done, ok, what, timeout = 40000) {
   }
 }
 
-// The surfaces: the chat page (the composer at 1440, the Tutor's own box on a phone), the full Tutor page and the side panel.
+// The surfaces: the chat page (1440 and 390), the full Tutor page and the side panel.
 const SURFACES = {
-  chat: (label) => ({ url: `/chat/${LIVE}`, box: label === '390' ? '.cordia-tutor-input textarea' : '.composer-box' }),
+  chat: () => ({ url: `/chat/${LIVE}`, box: '.composer-box' }),
   tutorPage: () => ({ url: '/tutor', box: 'textarea[aria-label="Message"]' }),
   drawer: () => ({ url: '/guide/a0000000-0000-4000-8000-000000000002', box: '.cordia-prompt textarea[aria-label="Message"]', drawer: true }),
 };
@@ -299,9 +299,8 @@ async function assertCrisisReply(page, question) {
       await page.evaluate(id => window.next.router.push(`/chat/${id}`), OTHER);
       await page.waitForFunction(() => /An older question/.test(document.body.innerText), null, { timeout: 20000 });
       await wait(1200);
-      // The chat page knows chat one's real id: the other chat does not show it. A phone's Tutor page has no chat id to confirm it
-      // against, so there it shows in whatever chat is open: never hidden (H2b rule C).
-      expect((await unsentBubbles(page)).length === (label === '390' ? 1 : 0), label === '390' ? "the Tutor page shows the unsent message in the other chat too" : "the other chat does not show chat one's unsent message");
+      // The chat page knows chat one's real id: the other chat does not show it.
+      expect((await unsentBubbles(page)).length === 0, "the other chat does not show chat one's unsent message");
       await page.evaluate(id => window.next.router.push(`/chat/${id}`), LIVE);
       await until(async () => (await unsentBubbles(page)).length === 1, "the Didn't send bubble to be back", 20000);
       // (moving to another chat clears the box, as it always has) type something new, then put the message back after it
@@ -316,7 +315,7 @@ async function assertCrisisReply(page, question) {
     });
 
     // ---- 4 ----
-    await check(`4: a reload with messages waiting: ${label === '390' ? 'on a page with no chat id they are "Didn\'t send", never sent, never hidden' : 'they go out in order, once each, in their own chat'}; sign-out leaves no key (${label})`, async () => {
+    await check(`4: a reload with messages waiting: they go out in order, once each, in their own chat; sign-out leaves no key (${label})`, async () => {
       const state = seed();
       const { context, page, problems, control } = await open(browser, state, viewport);
       await load(page, surface);
@@ -328,28 +327,14 @@ async function assertCrisisReply(page, question) {
       control.holdNext = 0;
       await page.reload();
       await page.waitForSelector(surface.box, { state: 'visible', timeout: 30000 });
-      if (label === '390') {
-        // A phone's chat is the Tutor page: no chat id, and it opens on a NEW chat after a reload. The waiting messages cannot be
-        // confirmed as this chat's: they are never sent into it and never hidden: "Didn't send", each with its two choices.
-        expect(recorded.every(id => id === ''), `a page with no chat id records none: ${recorded.join(',')}`);
-        await until(async () => (await unsentBubbles(page)).length === 3, 'the three messages as "Didn\'t send"', 30000);
-        await wait(2500);
-        expect(control.posts.join('|') === 'first question', `nothing is sent into the new chat: ${control.posts.join('|')}`);
-        expect((await unsentBubbles(page)).join('|').match(/alpha|bravo|charlie/g).join(',') === 'alpha,bravo,charlie', 'in order, each with its text');
-        await assertOnScreen(page, '.cordia-tutor-message.is-unsent', 'the last "Didn\'t send" message');
-        await shot(page, `4-reload-no-chat-id-${label}`);
-        for (let n = 0; n < 3; n += 1) await page.getByRole('button', { name: 'Dismiss' }).first().click();
-        await until(async () => (await keys(page)).length === 0, 'the dismissed messages to leave storage');
-      } else {
-        expect(recorded.every(id => id === LIVE), `each records the real chat id: ${recorded.join(',')}`);
-        await until(() => control.posts.length >= 4, 'the restored messages to be sent', 40000);
-        await until(async () => (await keys(page)).length === 0, 'the queue to empty');
-        await wait(1500);
-        expect(control.posts.join('|') === 'first question|alpha|bravo|charlie', `in order, once each: ${control.posts.join('|')}`);
-        const order = await page.evaluate(() => document.body.innerText);
-        expect(order.indexOf('alpha') < order.indexOf('bravo') && order.indexOf('bravo') < order.indexOf('charlie'), 'in order in the thread');
-        expect((await queuedBubbles(page)).length === 0, 'none still pending');
-      }
+      expect(recorded.every(id => id === LIVE), `each records the real chat id: ${recorded.join(',')}`);
+      await until(() => control.posts.length >= 4, 'the restored messages to be sent', 40000);
+      await until(async () => (await keys(page)).length === 0, 'the queue to empty');
+      await wait(1500);
+      expect(control.posts.join('|') === 'first question|alpha|bravo|charlie', `in order, once each: ${control.posts.join('|')}`);
+      const order = await page.evaluate(() => document.body.innerText);
+      expect(order.indexOf('alpha') < order.indexOf('bravo') && order.indexOf('bravo') < order.indexOf('charlie'), 'in order in the thread');
+      expect((await queuedBubbles(page)).length === 0, 'none still pending');
       // sign-out with one waiting
       control.holdNext = 1;
       await runTurn(page, control, surface, 'running again');

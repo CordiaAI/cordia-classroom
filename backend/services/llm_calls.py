@@ -10,13 +10,129 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Optional
 
+import os
+
 import httpx
-from anthropic import APITimeoutError
+from anthropic import NOT_GIVEN, APITimeoutError
 from postgrest.exceptions import APIError
 
 from services import ai_budget, models, request_watch
 
 logger = logging.getLogger(__name__)
+
+
+# ---- Deadlines and the busy limit (SCALE1) ----
+# Every model call gets a deadline by role, and at most MODEL_SLOTS calls run at once in this process: a call that can't
+# get a slot within the wait raises ModelBusy instead of piling up worker threads behind a slow provider. A route that
+# doesn't catch it answers 503 with Retry-After (main.py); the Tutor catches it and says "try again"; a queued study set
+# goes back in the queue (services.generation_jobs). On Claude the deadline closes a stream that runs past it (the SDK
+# bounds connecting itself); on the other providers it is each attempt's timeout (the SDK may retry a failed attempt).
+# The crisis check is EXEMPT from both: it is never queued, refused or given a deadline here. It keeps its own short
+# timeout (services.tutor_crisis.check_request), and any failure of it is treated as a crisis, so the student gets the
+# crisis reply. tests/test_model_deadlines.py fails if this set and tutor_crisis.FEATURE part ways.
+EXEMPT = frozenset({"tutor_crisis_check"})
+DEFAULT_DEADLINES = {models.LIGHT: 90.0, models.VISION: 240.0, models.BUILD: 900.0}
+REQUEST_WAIT_SECONDS = 1.0      # a student's request waits this long for a slot (holding its worker thread), then is busy
+BACKGROUND_WAIT_SECONDS = 120.0  # work outside a request (the job queue, the extension's guide builds) waits longer
+RETRY_AFTER_SECONDS = 15
+
+
+def _env_number(name: str, default: float) -> float:
+    try:
+        value = float(os.environ.get(name) or default)
+        return value if value > 0 else default
+    except ValueError:
+        return default
+
+
+# Well under the worker thread pool (WORKER_THREADS, or anyio's 40), so a slow provider can't hold every thread; a
+# request waiting for a slot holds its thread for at most REQUEST_WAIT_SECONDS.
+MODEL_SLOTS = int(_env_number("MODEL_SLOTS", max(4, int(_env_number("WORKER_THREADS", 40) * 0.6))))
+_slots = threading.BoundedSemaphore(MODEL_SLOTS)
+
+
+class ModelBusy(Exception):
+    """Every model slot in this process stayed taken for the whole wait."""
+
+
+class ModelDeadline(TimeoutError):
+    """A model call ran past its role's whole-call deadline. A TimeoutError, so code that already handles one still does."""
+
+
+def deadline_for(feature: str) -> Optional[float]:
+    """The whole-call deadline in seconds (MODEL_DEADLINE_<ROLE>_SECONDS overrides), or None for an exempt feature."""
+    if feature in EXEMPT:
+        return None
+    role = models.FEATURES[feature].role if feature in models.FEATURES else models.LIGHT
+    return _env_number(f"MODEL_DEADLINE_{role.upper()}_SECONDS", DEFAULT_DEADLINES.get(role, DEFAULT_DEADLINES[models.LIGHT]))
+
+
+class _Watch:
+    """One deadline: .is_set() once it passed (and the stream was closed); .cancel() when the call ended first."""
+    __slots__ = ("due", "stream", "fired", "cancelled")
+
+    def __init__(self, due: float, stream):
+        self.due, self.stream, self.fired, self.cancelled = due, stream, False, False
+
+    def is_set(self) -> bool:
+        return self.fired
+
+    def cancel(self) -> None:
+        self.cancelled, self.stream = True, None  # drop the stream now: the entry may wait in the heap for minutes
+
+
+class _Watchdog:
+    """ONE thread for every call's deadline, instead of a timer thread per model call: it closes each stream still
+    running at its due time. Started when this module loads."""
+
+    def __init__(self):
+        import heapq
+        self._heap, self._push, self._pop = [], heapq.heappush, heapq.heappop
+        self._wake = threading.Condition()
+        self._count = 0
+        threading.Thread(target=self._run, name="model-deadlines", daemon=True).start()
+
+    def watch(self, stream, seconds: float) -> _Watch:
+        entry = _Watch(time.monotonic() + seconds, stream)
+        with self._wake:
+            self._count += 1
+            self._push(self._heap, (entry.due, self._count, entry))
+            self._wake.notify()
+        return entry
+
+    def _run(self) -> None:
+        while True:
+            with self._wake:
+                while not self._heap or self._heap[0][0] > time.monotonic():
+                    self._wake.wait(None if not self._heap else max(0.0, self._heap[0][0] - time.monotonic()))
+                _due, _n, entry = self._pop(self._heap)
+            if entry.cancelled:
+                continue
+            entry.fired = True
+            try:
+                entry.stream.close()
+            except Exception:
+                pass
+
+
+_watchdog = _Watchdog()
+
+
+@contextlib.contextmanager
+def admitted(feature: str):
+    """Hold one model slot for the call, or raise ModelBusy. An exempt feature never waits and never takes a slot."""
+    if feature in EXEMPT:
+        yield
+        return
+    wait = REQUEST_WAIT_SECONDS if request_watch.current_record() is not None else BACKGROUND_WAIT_SECONDS
+    if not _slots.acquire(timeout=wait):
+        request_watch.count_event("model_busy")
+        logger.warning("model busy feature=%s waited=%.0fs", feature, wait)
+        raise ModelBusy(feature)
+    try:
+        yield
+    finally:
+        _slots.release()
 
 
 def _insert_usage(row: dict) -> None:
@@ -106,6 +222,8 @@ def _chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Opti
             limit += REASONING_HEADROOM
             kwargs["extra_body"] = {**extra, **(kwargs.get("extra_body") or {})}
         offered = {"tools": tools, "tool_choice": kwargs.pop("tool_choice", "auto")} if tools else {}
+        if kwargs.get("timeout") is None and deadline_for(feature):
+            kwargs["timeout"] = deadline_for(feature)  # not streamed, so the read timeout bounds the whole answer
         try:
             response = client.chat.completions.create(model=model, max_tokens=limit, **offered, **kwargs)
         except Exception as error:
@@ -124,7 +242,7 @@ def _chat(client, feature: str, *, model: Optional[str] = None, max_tokens: Opti
 @functools.wraps(_chat)
 def chat(client, feature: str, **kwargs):
     """_chat, timed: the wall time of the call is added to the request it runs for (request_watch's end line, O2)."""
-    with request_watch.model_call(feature):
+    with admitted(feature), request_watch.model_call(feature):
         return _chat(client, feature, **kwargs)
 
 
@@ -360,9 +478,15 @@ def _whole_call_cap(stream, seconds: float) -> threading.Event:
     return capped
 
 
-def agent_call(client, feature: str, *, system: list, messages: list, tools: list, model: Optional[str] = None,
-               max_tokens: Optional[int] = None, tool_choice: str = "auto", timeout: Optional[float] = None,
-               max_retries: int = 1) -> AgentStep:
+def agent_call(client, feature: str, **kwargs) -> AgentStep:
+    """_agent_call, holding one model slot (admitted): a busy process answers ModelBusy instead of queueing threads."""
+    with admitted(feature):
+        return _agent_call(client, feature, **kwargs)
+
+
+def _agent_call(client, feature: str, *, system: list, messages: list, tools: list, model: Optional[str] = None,
+                max_tokens: Optional[int] = None, tool_choice: str = "auto", timeout: Optional[float] = None,
+                max_retries: int = 1) -> AgentStep:
     """One step of a tool-use loop: the model answers in text, or calls tools (any number at once). system: up to
     four blocks, each cached on Claude (prompt caching), so a conversation's later steps and turns read them from the
     cache. tool_choice "none" keeps the tools in the request (earlier steps used them) but asks for text. Logged to
@@ -462,9 +586,23 @@ def _claude(client, feature: str, model: str, limit: int, *, messages: list, res
         **({"system": [{"type": "text", "text": system}]} if system else {}),
         messages=turns,
         **({"tools": claude_tools(tools), "tool_choice": {"type": "auto"}} if tools else {}),
-        **({"timeout": timeout} if timeout else {}),
+        # Each network read is bounded too (closing a socket from another thread doesn't wake a read that is stuck).
+        timeout=timeout or (httpx.Timeout(min(deadline_for(feature), 120.0), connect=10.0) if deadline_for(feature) else NOT_GIVEN),
     ) as stream:
-        message = stream.get_final_message()
+        # The SDK's timeout bounds each network read; the deadline bounds the whole streamed answer.
+        cap = deadline_for(feature)
+        capped = _watchdog.watch(stream, cap) if cap else None
+        try:
+            message = stream.get_final_message()
+        except Exception:
+            if capped is not None and capped.is_set():
+                raise ModelDeadline(f"{feature}: the call ran past {cap:.0f}s") from None
+            raise
+        finally:
+            if capped is not None:
+                capped.cancel()
+        if capped is not None and capped.is_set():  # closed at the deadline but ended quietly: a partial answer
+            raise ModelDeadline(f"{feature}: the call ran past {cap:.0f}s")
     text = "".join(block.text for block in message.content if getattr(block, "type", "") == "text").strip()
     if json_mode:
         text = text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()

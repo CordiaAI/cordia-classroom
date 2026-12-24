@@ -10,6 +10,9 @@ import { hasOpenDialog } from '../lib/dialogFocus.mjs';
 import { deviceSet, onStudentReset } from '../lib/browserStore.mjs';
 import { dropKeptTutorChat, keepTutorChat } from '../lib/tutorKept.mjs';
 import { getUserId } from '../lib/api';
+import { phoneTutorHref } from '../lib/chats';
+import { pageGuideId } from '../lib/shellTools.mjs';
+import { shellOnPhone } from '../lib/useNewShell';
 
 // Cordia's cursor, summoned (GLASS.md "The Tutor drawer goes away"): ⌘/ (Ctrl+/ on Windows), or the small glass button,
 // opens a small glass prompt on any page. It asks through the same Tutor as the chat home (lib/useTutorChat.js: one crisis
@@ -68,7 +71,8 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
 
   function summon(byKeys = false) {
     walkthroughEvent('ask');
-    if (isPhone()) { router.push('/tutor'); return; }
+    // Phones: the chat home on this page's guide (the full Tutor page with the new shell's switch off).
+    if (isPhone()) { if (shellOnPhone()) phoneTutorHref(pageGuideId(router.pathname, router.query)).then(href => router.push(href)); else router.push('/tutor'); return; }
     changeOpen(true, { byKeys });
     setFocusBox(count => count + 1);
   }
@@ -158,6 +162,15 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
     window.dispatchEvent(new CustomEvent('cordia:tutor-visibility', { detail: { open: next, keep: keep || (next && open) } }));
   }
 
+  // The full-size Tutor: its page, or on a phone this conversation on the chat page. The chat and a message begun go with it.
+  function openFull(event) {
+    changeOpen(false, { byCursor: true });
+    keepTutorChat(getUserId(), shellRef.current?.querySelector('textarea')?.value || '');
+    if (!shellOnPhone()) return;
+    event.preventDefault();
+    phoneTutorHref().then(href => router.push(href));
+  }
+
   function changeWidth(next) {
     const clamped = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, next));
     setWidth(clamped);
@@ -203,7 +216,7 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
         <aside id="cordia-prompt" className="cordia-prompt c-glass" aria-label="Tutor" aria-hidden={!open} inert={!open}>
           <AIChatWidget preferredGuideId={preferredGuideId} preferredNoteId={preferredNoteId} initialPrompt={draft} prompt focusBox={focusBox}
             bar={<>
-              <Link href="/tutor" className="c-icon-btn" aria-label="Open full page" title="Open full page" onClick={() => { changeOpen(false, { byCursor: true }); keepTutorChat(getUserId(), shellRef.current?.querySelector('textarea')?.value || ''); }}>
+              <Link href="/tutor" className="c-icon-btn" aria-label="Open full page" title="Open full page" onClick={openFull}>
                 <Maximize2 size={18} strokeWidth={1.75} aria-hidden="true" />
               </Link>
               <button type="button" className="c-icon-btn" data-spot="tutor-close" data-agent-target="tutor.close" aria-label="Close Tutor" title="Close (Esc)"

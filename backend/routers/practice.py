@@ -116,7 +116,7 @@ def save_practice_progress(guide_id: str, body: PracticeProgressRequest, request
     return {"saved": True}
 
 
-@router.post("/grade", dependencies=[Depends(ai_rate_limit(max_calls=30))])
+@router.post("/grade", dependencies=[Depends(ai_rate_limit(max_calls=30, shared=False))])
 @limiter.limit("60/minute")
 def grade_practice(body: PracticeGradeRequest, request: Request, authorization: str = Header(default="")):
     """Mark one answer right or wrong; a wrong answer's explanation goes to the Tutor."""

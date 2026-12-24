@@ -21,6 +21,7 @@
 export const STORE_KEYS = [
   // ---- student: chats, drafts, scope, the Tutor and the cursor ----
   { name: 'cordiaTutorKept', area: 'session', kind: 'student', what: 'The chat (and unsent draft) Cordia\'s cursor closed on a phone, to reopen on /tutor: { user, at, draft }, 1 hour at most' },
+  { name: 'cordiaChatAssignment', area: 'session', kind: 'student', what: 'The assignment the open chat page is about, so a reload keeps it: { user, chat, key, title }; lib/chatAssignment.mjs writes it' },
   { name: 'cordiaTutorKeep', area: 'session', kind: 'student', what: 'Old name of cordiaTutorKept (before round 5): removed' },
   { name: 'cordiaTutorDraft', area: 'session', kind: 'student', what: 'Old unsent-draft key (before round 5): removed' },
   { name: 'cordiaTutorQueue', area: 'session', kind: 'student', what: 'Messages the student sent while the Tutor was still answering, waiting to go out, and any that did not send, kept per account (each with the chat it was sent in, when known) so a reload does not lose them: cordiaTutorQueue:<user> (H2b); lib/tutorQueue.mjs via lib/useTutorChat.js writes it, sign-out clears it' },
@@ -104,7 +105,7 @@ export const STORE_KEYS = [
   { name: 'cordiaAgeBlock', area: 'local', kind: 'auth', what: 'Under 13: this browser stays blocked' },
   { name: 'cordiaPendingAge', area: 'local', kind: 'auth', what: 'Birth month and year typed before the account exists, sent once' },
   // ---- IndexedDB ----
-  { name: 'cordia-lectures', area: 'idb', kind: 'account', what: 'Recorded lecture chunks not yet uploaded, each with its owner account. Never deleted by sign-out (Jude round 6); only the owner is asked about them or uploads them (lib/lectureResume.js)' },
+  { name: 'cordia-lectures', area: 'idb', kind: 'account', what: 'Recorded lecture chunks not yet uploaded, and the words and typed notes of a recording not yet saved as a lecture, each with its owner account. Never deleted by sign-out (Jude round 6); only the owner is asked about them or uploads them (lib/lectureResume.js). Deleted with the account; its id stays, so a recorder still closing can save nothing more' },
 ];
 
 // Files that write with a storage object handed to them (pure modules the tests drive with a fake storage). Their
