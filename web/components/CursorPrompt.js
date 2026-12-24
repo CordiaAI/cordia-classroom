@@ -62,12 +62,12 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
   useEffect(() => { if (!owned) boxRef.current = shellRef.current?.querySelector('textarea') || null; });
   useEffect(() => {
     if (!owned) return;
-    setDraft(open ? boxRef.current?.value || '' : '');
+    setDraft(boxRef.current?.value || ''); // also when it was closed: words wait in a closed prompt too
     if (!open) return;
     keptRef.current = true;
     setOpen(false);
   }, [owned]);
-  useEffect(() => onStudentReset(() => { keptRef.current = false; setDraft(''); }), []);
+  useEffect(() => onStudentReset(() => { keptRef.current = false; boxRef.current = null; setDraft(''); }), []);
 
   function summon(byKeys = false) {
     walkthroughEvent('ask');
