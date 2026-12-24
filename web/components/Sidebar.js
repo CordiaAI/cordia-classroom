@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { BookOpen, Calendar, CalendarCheck, CalendarDays, ChartLine, ChartNoAxesColumn, CircleHelp, Compass, CreditCard, Ellipsis, FilePlus, House, Library, Link2, LogOut, MessageCircle, MessagesSquare, Megaphone, Mic, PanelLeftClose, PanelLeftOpen, Palette, PenLine, Plus, Search, Settings, SquarePen, Stethoscope, User, Users, Zap } from 'lucide-react';
+import { CalendarDays, ChartNoAxesColumn, CircleHelp, CreditCard, Ellipsis, House, Library, Link2, LogOut, MessageCircle, MessagesSquare, Megaphone, PanelLeftClose, PanelLeftOpen, Palette, Plus, Search, Settings, SquarePen, User, Users } from 'lucide-react';
 import { apiFetch, cacheUserIdentity, getUserEmail, getUserName } from '../lib/api';
 import { signOut as signOutCarefully } from '../lib/signOut';
 import FeedbackModal from './FeedbackModal';
@@ -13,7 +13,6 @@ import AccountMenu from './AccountMenu';
 import ShortcutsSheet from './ShortcutsSheet';
 import TutorBubble from './TutorBubble';
 import NotificationBell from './NotificationBell';
-import ProgressRing from './ProgressRing';
 import ShellMenu from './ShellMenu';
 import { COVER_ICON_COMPONENTS } from './CoverArt';
 import { ShellTipLayer, useShellTips } from './ShellTips';
@@ -31,17 +30,21 @@ import { openMakeItYours } from '../lib/makeItYours.mjs';
 import { tierName } from '../lib/plans';
 import { loadClassReadiness } from '../lib/classReadiness';
 import { useChats } from '../lib/chats';
-import { MAX_LIMIT } from '../lib/chatStore.mjs';
-import { moreHref, moreTools, placeCurrent, recentChats, sidebarCurrent, sidebarPlaces } from '../lib/shellTools.mjs';
+import '../lib/lastInput';
+import { MAX_LIMIT, newestChats } from '../lib/chatStore.mjs';
+import { moreHref, placeCurrent, recentChats, sidebarCurrent } from '../lib/shellTools.mjs';
+import { NAV_ITEMS, navLayout, openEditSidebar } from '../lib/navItems.mjs';
+import { NAV_ICONS } from './navIcons';
+import { useProgress } from '../lib/progress';
 import { useWhatsNew } from '../lib/whatsNew';
 import { walkthroughEvent } from '../lib/walkthrough';
 import SidebarChats from './SidebarChats';
+import SidebarClasses from './SidebarClasses';
 import ChatToast from './ChatToast';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
 import { deviceSet } from '../lib/browserStore.mjs';
 
-// The icons lib/shellTools.mjs names.
-const PLACE_ICONS = { BookOpen, Calendar, CalendarCheck, ChartLine, Compass, House, MessageCircle, Mic, PenLine, Stethoscope, Zap };
+const TOP_KEYS = ['make', 'search'];
 const DISCOVER = process.env.NEXT_PUBLIC_DISCOVER === '1';
 
 // Phones (under 768px) keep the top bar and tab bar until the phone layout (T9). The top bar's
@@ -91,8 +94,8 @@ function isMac() {
 }
 
 // The sidebar (DESIGN-SPEC 3.2), from 768px up: the mark and "cordia" with the bell and the fold
-// toggle; New chat, Make guide and Search; then one scroll with the places (lib/shellTools.mjs SIDEBAR_PLACES and
-// More), every class with its icon (and a readiness ring when an exam is coming) and the recent chats; the account
+// toggle; New chat, Make guide and Search; then one scroll with the places (lib/navItems.mjs, as the student arranged
+// them in Edit sidebar) and More, which holds the rest, every class with its icon (and a readiness ring when an exam is coming) and the recent chats; the account
 // row. A guide's study tools are not here: they are the tabs on the guide (components/GuideTabs.js), and a class's
 // are on its page. Folded, it is 72px of icons, each with a tooltip and a name.
 export default function Sidebar({ studyFold = false, onStudyFold = null }) {
@@ -197,7 +200,17 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
   const saved = useChats();
   const chats = recentChats(saved.chats, MAX_LIMIT);
   const query = router.query || {};
+  // What the student keeps in the sidebar, in their order; the rest is in More. A walkthrough points at Make guide, so
+  // it is there while one runs.
+  const whatsNew = useWhatsNew();
+  const progress = useProgress();
+  const nav = navLayout(progress.nav, { discover: DISCOVER, nursing: Boolean(whatsNew.user?.nursing), keep: progress.wt?.status === 'active' ? ['make'] : [] });
+  // Make guide and Search stand under New chat while they come first; anything after another item is in the scroll.
+  const split = nav.shown.findIndex(item => !TOP_KEYS.includes(item.key));
+  const topItems = split < 0 ? nav.shown : nav.shown.slice(0, split);
+  const listItems = split < 0 ? [] : nav.shown.slice(split);
   const current = sidebarCurrent(router.pathname, query, {
+    shown: nav.shown.map(item => item.key),
     classIds: shownClasses.map(item => String(item.id)),
     liveChatId: chats.find(chat => chat.live)?.id || '',
   });
@@ -331,25 +344,46 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
   // only: a new chat becomes the current row on its first message, and must not scroll the places away.
   const navRef = useRef(null);
   useEffect(() => { navRef.current?.querySelector("[aria-current='page'][data-agent-target^='sidebar.class:']")?.scrollIntoView({ block: 'nearest' }); }, [current, classKey, folded]);
-  const whatsNew = useWhatsNew();
-  const places = sidebarPlaces({ discover: DISCOVER });
-  const moreItems = moreTools({ nursing: Boolean(whatsNew.user?.nursing) }).map(item => {
+  // The page that is open but not in the sidebar: More is lit, and says which one.
+  const openInMore = current === 'place:more' ? NAV_ITEMS.find(item => item.key === placeCurrent(router.pathname))?.label || '' : '';
+  // What a button item does; an item with an address is a link.
+  const navActions = {
+    make: makeGuide,
+    search: () => setSearch({ instant: false }),
+    record: () => { walkthroughEvent('record-opened'); openNewSheet('record'); },
+  };
+  const moreItems = [
+    ...nav.more.map(item => ({
+      key: item.key, label: item.label, meta: item.meta, icon: NAV_ICONS[item.icon], target: 'sidebar.' + item.key,
+      href: moreHref(item.key, router.pathname, query), onSelect: navActions[item.key],
+      current: current === 'place:more' && placeCurrent(router.pathname) === item.key,
+    })),
+    { key: 'edit', label: 'Edit sidebar…', target: 'sidebar.edit', separated: nav.more.length > 0, onSelect: openEditSidebar },
+  ];
+  const navItem = item => {
+    const Icon = NAV_ICONS[item.icon];
     const href = moreHref(item.key, router.pathname, query);
-    return {
-      key: item.key, label: item.label, meta: item.meta, icon: PLACE_ICONS[item.icon], target: 'sidebar.' + item.key, href,
-      onSelect: item.key === 'record' ? () => { walkthroughEvent('record-opened'); openNewSheet('record'); } : undefined,
-      current: placeCurrent(router.pathname) === 'more' && href === router.pathname,
+    const name = item.key === 'search' ? `Search (${shortcut})` : item.label;
+    const shared = {
+      className: 'c-side-item c-side-link', 'aria-label': name, 'data-nav-item': item.key, 'data-agent-target': 'sidebar.' + item.key,
+      'data-spot': item.key === 'make' ? 'new' : undefined, 'data-tip': item.key === 'calendar' ? 'calendar' : undefined, ...tipFor('place:' + item.key),
     };
-  });
+    const body = <><Icon size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">{item.label}</span></>;
+    if (href) return <Link {...shared} href={href} aria-current={current === 'place:' + item.key ? 'page' : undefined}>{body}</Link>;
+    if (item.key !== 'search') return <button {...shared} type="button" onClick={navActions[item.key]}>{body}</button>;
+    return (
+      <button {...shared} type="button" onClick={navActions.search} data-search-button aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'}>
+        {body}<kbd className="c-side-kbd" aria-hidden="true">{shortcut}</kbd>
+      </button>
+    );
+  };
   const sideTips = [
     { key: 'home', title: 'Home' },
     { key: 'toggle', title: shut ? 'Expand sidebar' : 'Collapse sidebar' },
     { key: 'bell', title: 'Notifications' },
     { key: 'new', title: 'New chat' },
-    { key: 'make', title: 'Make guide' },
-    { key: 'search', title: `Search (${shortcut})` },
-    ...places.map(place => ({ key: 'place:' + place.key, title: place.label })),
-    { key: 'more', title: 'More' },
+    ...nav.shown.map(item => ({ key: 'place:' + item.key, title: item.key === 'search' ? `Search (${shortcut})` : item.label })),
+    { key: 'more', title: 'More', line: openInMore },
     { key: 'add', title: 'Add a class' },
     // A class: its name, then its code and readiness on the line under it.
     ...shownClasses.map(item => ({
@@ -381,31 +415,16 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
           <Link href={HOME_ROUTE} className="c-btn c-btn--primary c-side-new" aria-label="New chat" aria-current={current === 'new' ? 'page' : undefined} onClick={newChat} {...tipFor('new')}>
             <SquarePen size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">New chat</span>
           </Link>
-          <button type="button" className="c-side-item c-side-link" data-spot="new" data-agent-target="sidebar.make" onClick={makeGuide} aria-label="Make guide" {...tipFor('make')}>
-            <FilePlus size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">Make guide</span>
-          </button>
-          <button type="button" className="c-side-item c-side-search" onClick={() => setSearch({ instant: false })} data-search-button aria-label={`Search (${shortcut})`} aria-keyshortcuts={shortcut === '⌘K' ? 'Meta+K' : 'Control+K'} {...tipFor('search')}>
-            <Search size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">Search</span><kbd className="c-side-kbd" aria-hidden="true">{shortcut}</kbd>
-          </button>
+          {topItems.map(item => <Fragment key={item.key}>{navItem(item)}</Fragment>)}
         </div>
 
         <nav ref={navRef} className="c-side-nav" aria-label="Places, classes and chats" onScroll={hide}>
           <ul className="c-side-list">
-            {places.map(place => {
-              const Icon = PLACE_ICONS[place.icon];
-              return (
-                <li key={place.key}>
-                  <Link className="c-side-item c-side-link" href={place.href} aria-label={place.label} aria-current={current === 'place:' + place.key ? 'page' : undefined}
-                    data-agent-target={'sidebar.' + place.key} data-tip={place.key === 'calendar' ? 'calendar' : undefined} {...tipFor('place:' + place.key)}>
-                    <Icon size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">{place.label}</span>
-                  </Link>
-                </li>
-              );
-            })}
+            {listItems.map(item => <li key={item.key}>{navItem(item)}</li>)}
             <li>
-              <button ref={moreRef} type="button" className="c-side-item c-side-link" aria-label="More" aria-haspopup="menu" aria-expanded={moreOpen} aria-current={current === 'place:more' ? 'page' : undefined}
+              <button ref={moreRef} type="button" className="c-side-item c-side-link" aria-label={openInMore ? `More, ${openInMore} is open` : 'More'} aria-haspopup="menu" aria-expanded={moreOpen} aria-current={current === 'place:more' ? 'page' : undefined}
                 data-agent-target="sidebar.more" {...tipFor('more')} onClick={event => { hide(); setMoreInstant(event.detail === 0); setMoreOpen(open => !open); }}>
-                <Ellipsis size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">More</span>
+                <Ellipsis size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">More</span>{openInMore && <span className="c-side-label c-side-open" aria-hidden="true">{openInMore}</span>}
               </button>
             </li>
           </ul>
@@ -414,36 +433,11 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
             <div className="c-side-heading-row">
               <h2 id="c-side-classes" className="c-side-heading">Classes</h2>
             </div>
-            {shownClasses.length > 0 && (
-              <ul className="c-side-list">
-                {shownClasses.map(item => {
-                  const ready = readiness[item.id];
-                  const ClassIcon = COVER_ICON_COMPONENTS[item.icon];
-                  return (
-                    <li key={item.id}>
-                      <Link className="c-side-item c-side-class" href={`/folder/${item.id}`} data-agent-target={'sidebar.class:' + item.id} aria-current={current === 'class:' + item.id ? 'page' : undefined}
-                        aria-label={[item.code === item.name ? item.name : `${item.code}, ${item.name}`, ready && `${ready.percent}% ready for the next exam`].filter(Boolean).join(', ')}
-                        {...tipFor('class:' + item.id)}>
-                        <span className="c-side-dot" style={{ '--dot': `var(--cover-ink-${item.tone})`, '--dot-wash': `var(--cover-${item.tone})` }} aria-hidden="true">
-                          <span className="c-side-initials">{ClassIcon ? <ClassIcon size={20} strokeWidth={1.75} aria-hidden="true" /> : item.initials}</span>
-                        </span>
-                        <span className="c-side-label">{item.code}</span>
-                        {ready && (
-                          <span className="c-side-ready" aria-hidden="true">
-                            <span className="c-side-label">{ready.percent}%</span>
-                            <ProgressRing value={ready.percent / 100} size={16} stroke={2.25} label={false} title={`${ready.percent}% ready for the next exam`} />
-                          </span>
-                        )}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+            {shownClasses.length > 0 && <SidebarClasses classes={shownClasses} chats={chats} current={current} readiness={readiness} tipFor={tipFor} />}
             {classes && classes.length === 0 && <Link className="c-side-item c-side-link" href="/library?add=class" aria-label="Add a class" {...tipFor('add')}><Plus size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">Add a class</span></Link>}
           </div>
 
-          <SidebarChats chats={chats} current={current} editable={saved.editable} classes={classes || []} failed={saved.failed} loaded={saved.loaded} more={saved.more} limited={saved.limited} />
+          <SidebarChats chats={chats} current={current} editable={saved.editable} classes={classes || []} failed={saved.failed} loaded={saved.loaded} limited={saved.limited} />
           {/* Folded, the chats open from one icon, in a menu beside the sidebar. */}
           <button ref={chatsRef} type="button" className="c-side-item c-side-chats-icon" aria-label="Recent chats" aria-haspopup="menu" aria-expanded={chatsOpen}
             aria-current={folded && current.startsWith('chat:') ? 'page' : undefined} {...tipFor('chats')} onClick={() => { hide(); setChatsOpen(open => !open); }}>
@@ -462,7 +456,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
       </aside>
       <ShellTipLayer tip={menuOpen || chatsOpen || moreOpen ? null : tip} items={sideTips} />
       <ShellMenu open={chatsOpen && folded} onClose={closeChats} anchorRef={chatsRef} side="right" label="Recent chats"
-        items={chats.slice(0, 12).map(chat => ({ key: chat.key, label: chat.title, href: chat.href, current: current === chat.key }))} />
+        items={newestChats(chats, 12, current).map(chat => ({ key: chat.key, label: chat.title, href: chat.href, current: current === chat.key }))} />
       <ShellMenu open={moreOpen} onClose={closeMore} anchorRef={moreRef} side="right" label="More" items={moreItems} instant={moreInstant} />
       <ChatToast />
 

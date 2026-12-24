@@ -1085,7 +1085,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   --backdrop-sky-origin: var(--wall-pos, 50% 50%);
   --backdrop-wash: linear-gradient(rgba(255, 255, 255, var(--wall-dim-light, 0)), rgba(255, 255, 255, var(--wall-dim-light, 0)));
 }
-:root[data-bg='own']:not([data-theme='dark']) { --muted: rgba(23, 27, 24, 0.74); --muted-strong: rgba(23, 27, 24, 0.82); }
+:root[data-bg='own']:not([data-theme='dark']) { --muted: rgba(23, 27, 24, 0.74); --muted-strong: rgba(23, 27, 24, 0.82); --photo-side-quiet: rgba(23, 27, 24, 0.90); }
 [data-theme='dark'][data-bg='own'] {
   --canvas: #141415;
   --backdrop-field: none;
@@ -1097,6 +1097,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
    backdrop: pane and card .72, raised .86, field and control .68, segmented and filter tracks .70. Solid, a level near Solid (--gl-solid), no frost
    and reduced transparency still win (they come later or mix in --glass-solid). Light theme is unchanged. */
 [data-theme='dark'][data-bg='own']:where(:not([data-glass='solid'])) {
+  --photo-side-quiet: rgba(255, 255, 255, 0.86);
   --photo-text-halo-near: rgba(0, 0, 0, 0.60); --photo-text-halo-mid: rgba(0, 0, 0, 0.50); --photo-text-halo-far: rgba(0, 0, 0, 0.40);
   --glass-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(26, 26, 28, 0.72));
   --glass-fill-strong: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(26, 26, 28, 0.86));

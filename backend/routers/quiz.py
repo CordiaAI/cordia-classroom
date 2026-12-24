@@ -9,8 +9,8 @@ import json
 import random
 import logging
 import threading
-from fastapi import APIRouter, HTTPException, Header, Depends
-from rate_limit import ai_rate_limit
+from fastapi import APIRouter, HTTPException, Header, Depends, Request
+from rate_limit import ai_rate_limit, failed_sign_in, route_limit
 from pydantic import BaseModel, Field
 from typing import List, Literal, Optional
 from database import get_supabase
@@ -814,7 +814,7 @@ def printable_items(guide_id: str, body: PrintRequest, authorization: str = Head
     """Everything a printable quiz can use, per type, from the guide's own questions and answers.
     Multiple choice comes from the saved quiz (built first if the guide has none yet); ready matching
     terms and short-answer questions are picked without AI, and short answers are only ever the
-    guide's own stored questions. Fill-in sentences, and matching terms beyond the ready ones, are
+    guide's own stored questions (the ones Quiz can ask in Written). Fill-in sentences, and matching terms beyond the ready ones, are
     written by Haiku only when asked for (write) and not cached yet. Everything written in one request counts as one AI quiz, and with none left that
     request is a 402 before any AI spend (the free types come from a request without write). Written
     items are cached on the guide, so reprinting or changing the format reuses them."""
@@ -887,14 +887,18 @@ def printable_items(guide_id: str, body: PrintRequest, authorization: str = Head
     }
 
 
-@router.post("/{guide_id}/grade", dependencies=[Depends(ai_rate_limit(max_calls=30))])
-def grade_written(guide_id: str, body: WrittenAnswer, authorization: str = Header(default="")):
+@router.post("/{guide_id}/grade")
+def grade_written(guide_id: str, body: WrittenAnswer, authorization: str = Header(default=""), request: Request = None):
     """Mark one written answer with full, partial or no credit, signed so the score can be trusted."""
     require_uuid(guide_id, "guide ID")
-    user_id = get_user_id(authorization)
+    try:
+        user_id = get_user_id(authorization)
+    except HTTPException as error:
+        raise failed_sign_in(request, error)
     # Hotfix C2: the typed answer gets the POST /chat crisis screen before anything is read or any model is called.
     if tutor_crisis.screens_typed(body.answer):
         return tutor_crisis.crisis_response(user_id)
+    route_limit(request, 30)  # after the screen: a crisis answer is never refused by the limit
     questions, _ = _questions_for(get_supabase(), guide_id, user_id)
     if body.concept >= len(questions):
         raise HTTPException(status_code=400, detail="Unknown question")
@@ -913,14 +917,18 @@ def grade_written(guide_id: str, body: WrittenAnswer, authorization: str = Heade
     }
 
 
-@router.post("/{guide_id}/why", dependencies=[Depends(ai_rate_limit(max_calls=30))])
-def explain_miss(guide_id: str, body: MissRequest, authorization: str = Header(default="")):
+@router.post("/{guide_id}/why")
+def explain_miss(guide_id: str, body: MissRequest, authorization: str = Header(default=""), request: Request = None):
     """Feedback under a missed question: why the answer is right and why the choice was not."""
     require_uuid(guide_id, "guide ID")
-    user_id = get_user_id(authorization)
+    try:
+        user_id = get_user_id(authorization)
+    except HTTPException as error:
+        raise failed_sign_in(request, error)
     # Hotfix C2: the chosen answer text gets the POST /chat crisis screen before any lookup or model call.
     if tutor_crisis.screens_typed(body.chosen):
         return tutor_crisis.crisis_response(user_id)
+    route_limit(request, 30)  # after the screen
     supabase = get_supabase()
     try:
         questions, content = _saved_questions(supabase, guide_id, user_id), None

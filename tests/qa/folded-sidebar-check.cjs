@@ -84,7 +84,7 @@ async function open(page, url) {
 
 // The column's buttons, top to bottom, as the student sees them.
 const BUTTONS = [
-  ['bell', '.c-side .nb-side'], ['toggle', '.c-side .c-side-toggle'], ['new', '.c-side .c-side-new'], ['search', '.c-side .c-side-search'],
+  ['bell', '.c-side .nb-side'], ['toggle', '.c-side .c-side-toggle'], ['new', '.c-side .c-side-new'], ['search', '.c-side [data-nav-item="search"]'],
   ['make', '.c-side [data-agent-target="sidebar.make"]'], ['place', '.c-side .c-side-nav > .c-side-list .c-side-link'], ['class', '.c-side .c-side-class'], ['chats', '.c-side .c-side-chats-icon'], ['account', '.c-side .c-side-account'],
 ];
 // Icon buttons: More's states exactly. New chat (olive) and the class initials (their colours) keep their fills.
@@ -391,7 +391,7 @@ async function samePixels(page, a, b) {
   await check('reduced motion: no press scale; reduced transparency look stays round', async () => {
     const s = await session(browser, { reduced: true });
     await open(s.page, '/home');
-    const pressed = await inState(s.page, '.c-side .c-side-search', 'press');
+    const pressed = await inState(s.page, '.c-side [data-nav-item="search"]', 'press');
     expect(pressed.transform === 'none', `pressed transform ${pressed.transform}`);
     await s.page.evaluate(() => document.documentElement.setAttribute('data-glass', 'solid'));
     await s.page.waitForTimeout(200);

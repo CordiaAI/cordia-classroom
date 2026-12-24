@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LIMIT_EVENT, apiFetch, authOnlyHeaders, authorizedFetch } from './api';
+import { heardStudent } from './agentCursor';
+import { crisisShown, whileScreening } from './crisisStay.mjs';
+import { LIMIT_EVENT, apiFetch, authOnlyHeaders, authorizedFetch, getUserId } from './api';
 import { applyResults, dictationInterim, dictationText, finishDictation, startDictation } from './dictation.mjs';
 import { tutorVoice } from './tutorPrefs';
 import {
   cloudVoiceAllowed, createBargeIn, createTurnDetector, createVoiceChoice, fallbackNote, levelFrom, micProblem, pickBrowserVoice,
-  MIC_AGAIN_NOTE, listenFallback, recordingType, speakableReply, splitSentences, isCrisisSpoken,
+  MIC_AGAIN_NOTE, isListeningNote, listenFallback, recordingType, speakableReply, splitSentences, isCrisisSpoken,
 } from './voiceMode.mjs';
 import { QUIZ_COUNT, advance, eventFor, progressLine, screenAfterQuizFailure, spokenIntent, startQuiz, turnBody, VERDICT_LABEL } from './voiceQuiz.mjs';
 
@@ -36,6 +38,7 @@ const FRAME_MS = 50;
 const MAX_TURN_MS = 60000; // one turn is at most a minute of talking
 const IDLE_RESTART_MS = 20000; // nobody talking: the recording starts over, so it never grows
 const SETTLE_MS = 700; // speech recognition's last words arrive after it is told to stop
+const WRITE_DOWN_MS = 60000; // the longest wait for a turn's audio to be written down
 const MIN_AUDIO_BYTES = 1200;
 
 export default function useVoiceMode({ tutor, onClose }) {
@@ -59,7 +62,19 @@ export default function useVoiceMode({ tutor, onClose }) {
   const live = useRef(null);
   if (!live.current) live.current = { turn: 0, mic: 0, phase: 'starting', voice: createVoiceChoice(), whisper: true, fetches: new Map(), aborts: new Set() };
 
-  const go = useCallback(next => { live.current.phase = next; setPhase(next); }, []);
+  // From the first sound of a turn until its answer is here, no page opens over voice mode (lib/crisisStay.mjs): the words are not
+  // written down, or read by the crisis screen, yet. Every way out of the turn goes through go() or closes voice mode.
+  const holdTurn = useCallback(() => {
+    const s = live.current;
+    heardStudent();
+    if (!s.turnHeard) whileScreening(new Promise(resolve => { s.turnHeard = resolve; }));
+  }, []);
+  const turnOver = useCallback(() => { live.current.turnHeard?.(); live.current.turnHeard = null; }, []);
+  const go = useCallback(next => {
+    live.current.phase = next;
+    setPhase(next);
+    if (next !== 'thinking') turnOver();
+  }, [turnOver]);
 
   // ---- Speaking ----
 
@@ -156,6 +171,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     const item = { recognition, state: startDictation(''), ended: false, onEnded: null };
     recognition.onresult = event => {
       if (s.recognition !== item) return;
+      if (!s.analyser) holdTurn();
       item.state = applyResults(item.state, event);
       const words = [dictationText(item.state), dictationInterim(item.state)].filter(Boolean).join(' ');
       if (words && s.phase === 'listening') { setHeard(words); setCue(''); }
@@ -208,9 +224,11 @@ export default function useVoiceMode({ tutor, onClose }) {
   const transcribe = useCallback(async blob => {
     const s = live.current;
     if (!s.whisper || !blob || blob.size < MIN_AUDIO_BYTES) return '';
+    const controller = new AbortController(); // one that never answers doesn't hold the turn (and every page) for good
+    const timer = setTimeout(() => controller.abort(), WRITE_DOWN_MS);
     try {
       const response = await fetch('/api/lectures/transcribe', {
-        method: 'POST', headers: { ...authOnlyHeaders(), 'Content-Type': blob.type || s.type }, body: blob,
+        method: 'POST', signal: controller.signal, headers: { ...authOnlyHeaders(), 'Content-Type': blob.type || s.type }, body: blob,
       });
       const data = await response.json().catch(() => null);
       if (response.status === 503 || response.status === 415) { s.whisper = false; return ''; }
@@ -222,6 +240,8 @@ export default function useVoiceMode({ tutor, onClose }) {
       return response.ok ? String(data?.text || '').trim() : '';
     } catch {
       return '';
+    } finally {
+      clearTimeout(timer);
     }
   }, []);
 
@@ -250,6 +270,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     if (s.closed) return;
     s.closed = true;
     s.turn += 1;
+    turnOver();
     stopSpeaking();
     micOff();
     closeRef.current?.();
@@ -307,12 +328,13 @@ export default function useVoiceMode({ tutor, onClose }) {
   // A crisis reply: the quiz (if any) is over, the 988 card shows, the microphone goes off now (nothing is listened to while
   // it is spoken, and nothing after), and the reply is spoken; speak() then rests instead of listening.
   const giveCrisis = useCallback((text, turn) => {
+    crisisShown(); // before the turn is over: the Tutor can write this reply itself, with no screen to say so (lib/crisisStay.mjs)
     const s = live.current;
     s.quiz = null;
     setQuiz(null);
     setCrisis(text);
     setError('');
-    setNote(line => (line === MIC_AGAIN_NOTE ? '' : line)); // nothing beside the card asks for the microphone
+    setNote(line => (isListeningNote(line) ? '' : line)); // nothing beside the card is about the microphone or writing words down
     micOff();
     s.crisisRest = true;
     speak(text, turn, { crisisReply: true });
@@ -343,17 +365,27 @@ export default function useVoiceMode({ tutor, onClose }) {
     const s = live.current;
     const state = s.quiz;
     if (!state || state.phase === 'done') return false;
+    const user = getUserId();
     const intent = spokenIntent(text, state.phase);
     if (intent === 'other') { showQuiz(advance(state, { type: 'decline' })); return false; } // something else: the quiz is over, the Tutor answers
     const kind = intent === 'stop' && state.phase === 'offer' ? 'decline' : { answer: 'answer', skip: 'skip', repeat: 'repeat', stop: 'stop', yes: 'summary', no: 'decline' }[intent];
     const data = await apiFetch('/tutor/voice-quiz/turn', { method: 'POST', withStatus: true, reportFailure: true, body: JSON.stringify(turnBody(state, kind, text)) });
-    if (s.turn !== turn) return true;
+    if (s.turn !== turn) {
+      // Voice mode was closed meanwhile: a crisis the server could not save, or never answered, shows in the chat.
+      if (data?.crisis && data.say && !data.saved) tutorRef.current.keepSpokenCrisis(text, data.say, user);
+      else if (!data?.say) await tutorRef.current.screenSpoken(text, user);
+      return true;
+    }
     if (!data?.say) {
       // The server never saw (or never answered) these words, so they are screened here before anything else: a crisis gets
       // the 988 reply; an unreachable screen sends them through the Tutor path (POST /chat screens); only words the screen
       // cleared go back to listening.
       const after = await screenAfterQuizFailure(apiFetch, text);
-      if (s.turn !== turn) return true;
+      if (s.turn !== turn) {
+        if (after.next === 'crisis') tutorRef.current.keepSpokenCrisis(text, after.reply, user);
+        else await tutorRef.current.screenSpoken(text, user); // closed before the full screen (the Tutor path) could read them
+        return true;
+      }
       if (after.next === 'crisis') { giveCrisis(after.reply, turn); return true; }
       // A plan limit or the month's AI limit (402, its upgrade window already open): words the screen cleared end voice
       // mode, as a 402 on the Tutor path does, rather than being sent to the Tutor for a second 402.
@@ -370,17 +402,24 @@ export default function useVoiceMode({ tutor, onClose }) {
     return true;
   }, [end, giveCrisis, listen, showQuiz]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const finishTurn = useCallback(async () => {
+  const takeTurn = useCallback(async () => {
     const s = live.current;
     if (s.phase !== 'listening' || s.closed) return;
     const turn = s.turn;
+    const user = getUserId(); // whose words these are, if the account changes while they are out
     go('thinking');
     setError('');
     const [blob, recognized] = await Promise.all([stopRecorder(true), stopRecognition()]);
-    if (s.turn !== turn) return;
+    // Ended while the words were being written down: they are not sent, only screened (a crisis shows in the chat).
+    const dropped = words => (words ? tutorRef.current.screenSpoken(words, user) : null);
+    if (s.turn !== turn && (recognized || getUserId() !== user)) { await dropped(recognized); return; } // (nothing recognized: the audio is written down first)
     const written = await transcribe(blob);
-    if (s.turn !== turn) return;
+    if (s.turn !== turn) { await dropped((typeof written === 'string' && written) || recognized); return; }
     if (written?.limit) {
+      // Voice mode closes on this limit, so words the browser heard would go nowhere: they are screened first.
+      const checked = recognized ? await tutorRef.current.screenSpoken(recognized, user) : null;
+      if (s.turn !== turn) return;
+      if (checked?.crisis) { setHeard(recognized); setSent(recognized); giveCrisis(checked.answer, turn); return; }
       window.dispatchEvent(new CustomEvent(LIMIT_EVENT, { detail: written.limit }));
       end();
       return;
@@ -415,6 +454,9 @@ export default function useVoiceMode({ tutor, onClose }) {
     if (s.turn !== turn) return;
     speak(result.answer, turn);
   }, [beginQuiz, end, giveCrisis, go, listen, quizTurn, speak, stopRecognition, stopRecorder, transcribe]);
+  // The turn is one hold to its end, also when voice mode is closed meanwhile: its words are still written down and screened, and
+  // no page opens before that (lib/crisisStay.mjs).
+  const finishTurn = useCallback(() => whileScreening(takeTurn()), [takeTurn]);
 
   // Talking over the Tutor, a tap or Space: the voice stops at once and Cordia listens. While listening, a tap
   // after the student has talked sends the turn without waiting for the silence.
@@ -443,13 +485,14 @@ export default function useVoiceMode({ tutor, onClose }) {
     meterRef.current?.style.setProperty('--voice-level', Math.min(1, level * 6).toFixed(3));
     if (s.phase === 'listening') {
       const event = s.vad.step(level, now);
-      if (event === 'start') { s.heardAt = now; setCue(''); }
+      if (event === 'start') { s.heardAt = now; setCue(''); holdTurn(); }
       if (event === 'end') s.finishTurn();
       else if (s.heardAt === null && now - s.turnStart > IDLE_RESTART_MS) {
         s.turnStart = now;
         stopRecorder(false).then(() => { if (s.phase === 'listening' && !s.closed) startRecorder(); });
       } else if (s.heardAt !== null && now - s.heardAt > MAX_TURN_MS) s.finishTurn();
     } else if (s.phase === 'speaking' && s.barge.step(level, now)) {
+      heardStudent();
       s.interrupt();
     }
   }, [startRecorder, stopRecorder]);
@@ -544,6 +587,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     const s = live.current;
     s.closed = true;
     s.turn += 1;
+    turnOver();
     stopSpeaking();
     clearInterval(s.timer);
     try { s.recognition?.recognition.abort(); } catch { /* already stopped */ }

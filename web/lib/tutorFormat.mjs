@@ -1,5 +1,5 @@
 // Turns a Tutor answer into display blocks: bold main points, numbered steps with the work beneath, plain-language
-// notes, bullets and nested lists, code, links, and real math symbols. Same rules as the extension side panel
+// notes, headings, tables, rules, bullets, checklists and nested lists, code, links, and real math symbols. Same rules as the extension side panel
 // (extension/tutor-chat.js; tests/tutor-format-extension.test.cjs checks they agree). FB2-5: safe markdown. The
 // result is plain data (text, flags, a checked href) that the renderers turn into elements and text nodes; model text
 // is never treated as HTML, raw HTML shows as typed, and images are never loaded (![alt](url) stays as text). Links:
@@ -71,18 +71,20 @@ const INLINE = new RegExp([
   String.raw`\*\*(?=[^\s*])([^\n]{1,500}?)(?<=[^\s*])\*\*`,
   String.raw`(?<![\w*])\*(?=[^\s*])([^*\n]{1,500}?)(?<=[^\s*])\*(?![\w*])`,
   String.raw`(?<![\w_])_(?=[^\s_])([^_\n]{1,500}?)(?<=[^\s_])_(?![\w_])`,
+  String.raw`(?<!~)~~(?=[^\s~])([^~\n]{1,500}?)(?<=[^\s~])~~(?!~)`,
 ].join('|'), 'g');
 
-function emphasis(source, parts, bold, italic, depth) {
-  const plain = value => { if (value) parts.push({ text: value, bold, italic }); };
+function emphasis(source, parts, bold, italic, depth, strike = false) {
+  const plain = value => { if (value) parts.push({ text: value, bold, italic, ...(strike ? { strike } : {}) }); };
   if (depth > NEST) { plain(source); return; }
   let at = 0;
   for (const match of source.matchAll(INLINE)) {
     plain(source.slice(at, match.index));
-    const [, both, strong, star, under] = match;
-    if (both !== undefined) emphasis(both, parts, true, true, depth + 1);
-    else if (strong !== undefined) emphasis(strong, parts, true, italic, depth + 1);
-    else emphasis(star ?? under, parts, bold, true, depth + 1);
+    const [, both, strong, star, under, struck] = match;
+    if (both !== undefined) emphasis(both, parts, true, true, depth + 1, strike);
+    else if (strong !== undefined) emphasis(strong, parts, true, italic, depth + 1, strike);
+    else if (struck !== undefined) emphasis(struck, parts, bold, italic, depth + 1, true);
+    else emphasis(star ?? under, parts, bold, true, depth + 1, strike);
     at = match.index + match[0].length;
   }
   plain(source.slice(at));
@@ -117,7 +119,7 @@ export function inlineParts(text) {
   return parts.reduce((joined, part) => {
     const last = joined[joined.length - 1];
     const simple = value => value && !value.code && !value.href;
-    if (simple(last) && simple(part) && last.bold === part.bold && last.italic === part.italic) last.text += part.text;
+    if (simple(last) && simple(part) && last.bold === part.bold && last.italic === part.italic && last.strike === part.strike) last.text += part.text;
     else joined.push({ ...part });
     return joined;
   }, []);
@@ -137,9 +139,56 @@ function indentOf(raw) {
 const QUOTE_IN_LIST = /^>\s+(.*)$/;
 const stripQuote = value => value.replace(/^>\s+/, '');
 
-// Blocks: { type: 'paragraph' | 'note', text }, { type: 'bullet', text, depth? } and { type: 'numbered', number, text,
-// depth } (depth 1: nested), { type: 'code', lang, text } (a fenced block, exactly as written), and
-// { type: 'step', number, title, children: [{ type: 'work' | 'bullet' | 'numbered' | 'note' | 'code', ... }] }.
+// Headings ("## Title"), a rule ("---" or "***"; a line of underscores is a blank to fill in and stays) and checklist items.
+const HEADING = /^(#{1,6})\s+(\S.*)$/;
+const RULE = /^(?:-\s*){3,}$|^(?:\*\s*){3,}$/;
+const TASK = /^\[([ xX])\]\s+(\S.*)$/;
+const MAX_DEPTH = 3;
+const MAX_COLUMNS = 12;
+
+// One table row's cells: split at each | that isn't escaped (\|) or inside `code`; the outer pipes are optional.
+function tableCells(raw) {
+  const row = raw.trim();
+  const cells = [''];
+  let code = false;
+  for (let at = 0; at < row.length; at += 1) {
+    const char = row[at];
+    if (char === '\\' && row[at + 1] === '|') { cells[cells.length - 1] += '|'; at += 1; continue; }
+    if (char === '`') code = !code && row.indexOf('`', at + 1) !== -1;
+    if (char === '|' && !code) cells.push('');
+    else cells[cells.length - 1] += char;
+  }
+  if (cells.length > 1 && !cells[0].trim()) cells.shift();
+  if (cells.length > 1 && !cells[cells.length - 1].trim()) cells.pop();
+  return cells.map(cell => cell.trim());
+}
+
+// A table starting at this line, { block, last } (last: its final line), or null: a header row, a row of dashes with as many
+// cells, then every following line with a | in it. A short row is filled, and a long one keeps the rest in its last cell.
+function tableAt(lines, index) {
+  const head = lines[index];
+  const under = lines[index + 1];
+  if (!head.includes('|') || !under?.includes('-') || !under.includes('|')) return null;
+  const marks = tableCells(under);
+  const header = tableCells(head);
+  if (header.length !== marks.length || header.length > MAX_COLUMNS || !marks.every(mark => /^:?-+:?$/.test(mark))) return null;
+  const align = marks.map(mark => (mark.endsWith(':') ? (mark.startsWith(':') ? 'center' : 'right') : 'left'));
+  const rows = [];
+  let last = index + 1;
+  const outer = head.trim().startsWith('|'); // then its rows start with one too: "The value |x| is 3" is a new paragraph
+  while (lines[last + 1]?.includes('|') && (!outer || lines[last + 1].trim().startsWith('|'))) {
+    last += 1;
+    const cells = tableCells(lines[last]);
+    if (cells.length > header.length) cells.push(cells.splice(header.length - 1).join(' | ')); // nothing written is dropped
+    rows.push(header.map((_, column) => mathOutsideCode(cells[column] || '')));
+  }
+  return { block: { type: 'table', align, header: header.map(mathOutsideCode), rows }, last };
+}
+
+// Blocks: { type: 'paragraph' | 'note', text }, { type: 'heading', level: 1 | 2, text }, { type: 'rule' },
+// { type: 'table', align, header, rows }, { type: 'bullet', text, depth?, done? } (done: a checklist item) and
+// { type: 'numbered', number, text, depth } (depth 1-3: nested), { type: 'code', lang, text } (a fenced block, exactly as written), and
+// { type: 'step', number, title, children: [{ type: 'work' | 'bullet' | 'numbered' | 'note' | 'code' | 'table', ... }] }.
 // A fence with no closing line stays as typed.
 export function parseTutorAnswer(text) {
   const lines = String(text || '').split('\n');
@@ -148,7 +197,10 @@ export function parseTutorAnswer(text) {
   const blocks = [];
   let step = null;
   let fence = null;
+  let tableEnd = -1;
+  let indents = []; // how far in each open level of nested items sits
   lines.forEach((raw, index) => {
+    if (index <= tableEnd) return;
     if (fence) {
       if (FENCE_CLOSE.test(raw)) {
         (step ? step.children : blocks).push({ type: 'code', lang: fence.lang, text: fence.lines.join('\n') });
@@ -160,22 +212,41 @@ export function parseTutorAnswer(text) {
     }
     const open = raw.match(FENCE_OPEN);
     if (open && lastClose > index) { fence = { lang: open[1], lines: [] }; return; }
+    const table = tableAt(lines, index);
+    if (table) {
+      (step ? step.children : blocks).push(table.block);
+      tableEnd = table.last;
+      return;
+    }
     const line = mathOutsideCode(raw.trim());
     if (!line) { step = null; return; }
-    const nested = indentOf(raw) >= INDENTED;
+    const heading = line.match(HEADING);
+    if (heading) {
+      step = null;
+      blocks.push({ type: 'heading', level: heading[1].length <= 2 ? 1 : 2, text: heading[2].replace(/\s#+$/, '') });
+      return;
+    }
+    if (RULE.test(line)) { step = null; blocks.push({ type: 'rule' }); return; }
+    const indent = indentOf(raw);
+    const nested = indent >= INDENTED;
     const numbered = line.match(/^(\d{1,4})[.)]\s+(.*)$/);
     const bullet = line.match(/^[-•*+]\s+(.*)$/);
     const target = step ? step.children : blocks;
+    if (!nested) indents = [];
+    else if (numbered || bullet) indents = [...indents.filter(open => open < indent), indent];
+    const depth = Math.min(indents.length, MAX_DEPTH);
     if (numbered && !nested) {
       step = { type: 'step', number: numbered[1], title: stripQuote(numbered[2]), children: [] };
       blocks.push(step);
     } else if (numbered) {
-      target.push({ type: 'numbered', number: numbered[1], text: stripQuote(numbered[2]), depth: 1 });
+      target.push({ type: 'numbered', number: numbered[1], text: stripQuote(numbered[2]), depth });
     } else if (line.startsWith('>')) {
       target.push({ type: 'note', text: line.replace(/^>\s?/, '') });
     } else if (bullet) {
       const quoted = bullet[1].match(QUOTE_IN_LIST);
-      target.push(quoted ? { type: 'note', text: quoted[1] } : { type: 'bullet', text: bullet[1], ...(nested ? { depth: 1 } : {}) });
+      const task = bullet[1].match(TASK);
+      target.push(quoted ? { type: 'note', text: quoted[1] }
+        : { type: 'bullet', text: task ? task[2] : bullet[1], ...(nested ? { depth } : {}), ...(task ? { done: task[1] !== ' ' } : {}) });
     } else {
       target.push({ type: step ? 'work' : 'paragraph', text: line });
     }
@@ -220,6 +291,22 @@ export function uncheckedLine(claims) {
 export function isCrisisReply(message) {
   return Boolean(message) && message.crisis === true;
 }
+// The reply cut into its words and its numbers: "Please call or text 988 ... call 911" becomes links that call 988, text 988
+// and call 911. The parts joined are always the reply itself, unchanged.
+const CRISIS_NUMBERS = /\b(call)(?= or text 988\b)|\b(text 988)\b|\b(call 911)\b/gi;
+export function crisisParts(text) {
+  const words = String(text || '');
+  const parts = [];
+  let at = 0;
+  for (const match of words.matchAll(CRISIS_NUMBERS)) {
+    if (match.index > at) parts.push({ text: words.slice(at, match.index) });
+    parts.push({ text: match[0], ...(match[1] ? { href: 'tel:988', label: 'Call 988' } : match[2] ? { href: 'sms:988', label: 'Text 988' } : { href: 'tel:911', label: 'Call 911' }) });
+    at = match.index + match[0].length;
+  }
+  if (at < words.length) parts.push({ text: words.slice(at) });
+  return parts;
+}
+
 // The material label under a reply: the message's source, or null when there is none or the reply is a crisis reply.
 export function scopeLabel(message) {
   if (!message || isCrisisReply(message)) return null;

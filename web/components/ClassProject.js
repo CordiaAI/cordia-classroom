@@ -22,13 +22,13 @@ import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onCh
 import { GUIDE_TABS, chatTitle, classToolHref } from '../lib/shellTools.mjs';
 import { loadClassPage } from '../lib/classPageData';
 import { saveShareDefault } from '../lib/classShare';
-import { DEFAULT_TAB, classTabs, dueSoon, dueWhen, gradeEstimate, guideMeta, isReviewSet, masteredLine, masteryParts, orderGuides, pickTab, shortDay, syncAgo, syncLine } from '../lib/classPage.mjs';
+import { DEFAULT_TAB, classTabs, dueSoon, dueWhen, gradeEstimate, guideMeta, isReviewSet, masteredLine, masteryParts, orderGuides, pickTab, shortDay, visibleChats, syncAgo, syncLine } from '../lib/classPage.mjs';
 import { deadlineTitle } from '../lib/formatters';
 import { LoadingArea, Reveal, useLoadGate } from './CordiaLoader';
 import { COVER_ICON_COMPONENTS } from './CoverArt';
 import { sidebarClasses } from './Sidebar';
 import Composer, { buildGuideFrom } from './Composer';
-import TutorMessages from './TutorMessages';
+import TutorMessages, { UnsentMessages } from './TutorMessages';
 import SegmentedControl from './SegmentedControl';
 import Menu from './Menu';
 import ProgressRing from './ProgressRing';
@@ -37,6 +37,7 @@ import AddClass from './AddClass';
 import AddToClassroom from './AddToClassroom';
 import ClassCoverSheet from './ClassCoverSheet';
 import AssignmentSheet from './AssignmentSheet';
+import { lastInputWasKey } from '../lib/lastInput';
 import ClassGrades from './ClassGrades';
 import CourseClassrooms from './CourseClassrooms';
 import { ClassDeadlines, ClassSets } from './ClassSets';
@@ -53,6 +54,17 @@ const MORE = 'c-icon-btn cls-more';
 const dot = tone => function ClassDot() {
   return <span className={'c-class-dot' + (tone ? '' : ' is-none')} style={tone ? { '--dot': `var(--cover-ink-${tone})` } : undefined} aria-hidden="true" />;
 };
+
+// Whether opening a class puts the cursor in its composer: with a mouse (on a touch screen it would raise the
+// keyboard), not while the student is typing somewhere, moving by keyboard or has a dialog or
+// a menu open, and not when the address asks for something else.
+function canFocusComposer(query) {
+  if (typeof window === 'undefined' || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return false;
+  if (query.rename || query.chat || query.tab || lastInputWasKey()) return false;
+  const active = document.activeElement;
+  if (active && active !== document.body && active.matches('input, textarea, select, [contenteditable="true"], [role="dialog"] *')) return false;
+  return !document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"]');
+}
 
 // Focus after the row that had it leaves or changes (F3): run once React has drawn the change.
 function focusSoon(find) {
@@ -238,7 +250,7 @@ export default function ClassProject() {
   // What the conversation shows: the Tutor's while this chat is its live conversation, else the chat's
   // own saved messages until it is carried on.
   const live = !chat || chat.here || chat.live;
-  const messages = live || tutor.loading ? tutor.messages : chat.messages || [];
+  const messages = live || tutor.loading ? tutor.messages : tutor.withCrisis(chat.messages || []);
   const chatting = !closed && (Boolean(chat) || (tutor.sentHere && tutor.messages.length > 0));
   // While the chat shows here, Recent chats keeps it as the open one.
   useEffect(() => { keepOpenChat(chat && chatting ? { ...chat, title: chat.title || chatTitle(messages) } : null); }, [chat?.id, chat?.title, chatting, messages[0]?.text]);
@@ -258,6 +270,7 @@ export default function ClassProject() {
   const [planning, setPlanning] = useState(null); // a deadline whose assignment sheet is open
   const [setsOpen, setSetsOpen] = useState(router.query.tab === 'sets');
   const [syncing, setSyncing] = useState(false);
+  const [everyChat, setEveryChat] = useState(false); // the Chats tab shows them all (See all)
   const classMenuButton = useRef(null);
   const chatMenuButton = useRef(null);
   const renameChatDone = useRef(false); // the open chat's rename ends once (Enter, then the box's blur)
@@ -282,7 +295,7 @@ export default function ClassProject() {
     const refresh = () => {
       clearTimeout(timer);
       timer = setTimeout(() => classChats(folderId).then(result => {
-        if (alive.current && !result.failed) update(() => ({ chats: result.chats, chatsEditable: result.editable }));
+        if (alive.current && !result.failed) update(() => ({ chats: result.chats, chatsEditable: result.editable, chatsFailed: false }));
       }), 300);
     };
     const off = onChatsChanged(refresh);
@@ -295,6 +308,14 @@ export default function ClassProject() {
     setRenaming(classLabel(data.folder.name).title || data.folder.name);
     router.replace({ pathname: router.pathname, query: { id } }, undefined, { shallow: true });
   }, [data?.folder?.id, router.query.rename]);
+
+  // Chat first: the composer takes focus once per visit to a class, when the class has drawn.
+  const drawn = gate !== 'waiting' && gate !== 'loader' ? folderId : '';
+  useEffect(() => {
+    if (!drawn) return;
+    setEveryChat(false);
+    if (canFocusComposer(router.query)) document.querySelector('.cls-composer textarea')?.focus({ preventScroll: true });
+  }, [drawn]);
 
   // The sidebar's Make guide builds from the files already in the composer, through the New sheet.
   useEffect(() => {
@@ -321,7 +342,7 @@ export default function ClassProject() {
   );
   if (!data || gate === 'waiting' || gate === 'loader') return <LoadingArea phase={gate === 'waiting' ? 'waiting' : 'loader'} label="Loading class" />;
 
-  const { folder, folders, cls, course, classData, deadlines, exam, tallies, chats, chatsEditable } = data;
+  const { folder, folders, cls, course, classData, deadlines, exam, tallies, chats, chatsEditable, chatsFailed } = data;
   const label = classLabel(folder.name);
   const name = label.title || folder.name;
   const code = cls?.code || label.code || '';
@@ -774,9 +795,19 @@ export default function ClassProject() {
   }
 
   const setCount = classData?.sets?.length || 0;
+  const shownChats = visibleChats(chats, everyChat);
   const panels = {
     chats: chats.length ? (
-      <ul className="cls-pane cls-rows">{chats.map(chatRow)}</ul>
+      <>
+        <ul id="cls-chats" className="cls-pane cls-rows">{shownChats.rows.map(chatRow)}</ul>
+        {shownChats.more && <button type="button" className="c-btn c-btn--quiet cls-chats-all" aria-expanded={everyChat} aria-controls="cls-chats" onClick={() => setEveryChat(all => !all)}>{everyChat ? 'Show fewer' : `See all ${shownChats.total}`}</button>}
+      </>
+    ) : chatsFailed ? (
+      <div className="cls-pane cls-empty" role="alert">
+        <MessageCircle size={24} strokeWidth={1.75} aria-hidden="true" />
+        <p className="cls-line">This class’s chats didn’t load</p>
+        <button type="button" className="c-btn c-btn--secondary" onClick={load}>Retry</button>
+      </div>
     ) : (
       <div className="cls-pane cls-empty">
         <MessageCircle size={24} strokeWidth={1.75} aria-hidden="true" />
@@ -928,6 +959,7 @@ export default function ClassProject() {
         </header>
 
         <div className="cls-composer">
+          <UnsentMessages tutor={tutor} />
           <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" showError />
           {/* The class's own study tools: each opens on this class's sets. */}
           {guides.length > 0 && (
@@ -1028,6 +1060,7 @@ function ClassProjectStyles() {
       .cls-head-actions .cls-share .lucide { color: var(--muted); }
 
       .cls-composer { display: grid; gap: 12px; min-width: 0; }
+      .cls-chats-all { align-self: flex-start; }
       .cls-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 
       /* Two columns: the tabs and list (flex 2, at least 520px) and the exam aside (flex 1, at least
@@ -1097,7 +1130,7 @@ function ClassProjectStyles() {
       @media (hover: hover) { .cls-v2 :is(.cls-row, .cp-row, .cls-due-item, .cls-exam):hover .cls-more { opacity: 1; } }
       @media (hover: none) {
         .cls-v2 .cls-more { position: relative; opacity: 1; }
-        .cls-v2 .cls-more::after { content: ''; position: absolute; inset: -2px; }
+        .cls-v2 .cls-more::after { content: ''; position: absolute; inset: -3px; }
       }
 
       .cls-empty { display: grid; justify-items: center; gap: 6px; padding: 32px 24px; text-align: center; color: var(--muted); }

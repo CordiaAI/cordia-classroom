@@ -3,30 +3,16 @@
 // components/Sidebar.js and components/GuideTabs.js render it. To reorder or rename the navigation, change these
 // lists: nothing else holds an order.
 
-// The sidebar's places, top to bottom. `icon` names a lucide icon (Sidebar maps it). `flag` shows a place only
-// where that site switch is on.
-export const SIDEBAR_PLACES = [
-  { key: 'dashboard', label: 'Dashboard', icon: 'House', href: '/dashboard' },
-  { key: 'library', label: 'Library', icon: 'BookOpen', href: '/library' },
-  { key: 'calendar', label: 'Calendar', icon: 'Calendar', href: '/calendar' },
-  { key: 'week', label: 'Plan my week', icon: 'CalendarCheck', href: '/week' },
-  { key: 'progress', label: 'Progress', icon: 'ChartLine', href: '/progress' },
-  { key: 'discover', label: 'Discover', icon: 'Compass', href: '/explore', flag: 'discover' },
-];
+import { NAV_ITEMS } from './navItems.mjs';
+
+// The sidebar's items are in lib/navItems.mjs, with the student's own choice of them. These are today's layout, split
+// the way the shell first had it: the pages, and More's tools.
+export const SIDEBAR_PLACES = NAV_ITEMS.filter(item => !item.more && item.href);
+export const MORE_TOOLS = NAV_ITEMS.filter(item => item.more);
 
 export function sidebarPlaces({ discover = false } = {}) {
   return SIDEBAR_PLACES.filter(item => item.flag !== 'discover' || discover);
 }
-
-// The sidebar's More menu: every other tool in the feature map (docs/redesign/PLAN.md). NCLEX shows only when the
-// student has nursing material.
-export const MORE_TOOLS = [
-  { key: 'write', label: 'Write cards', icon: 'PenLine', meta: 'Your own cards, or import a set', href: '/create' },
-  { key: 'record', label: 'Record lecture', icon: 'Mic', meta: 'Notes write themselves in class' },
-  { key: 'nclex', label: 'NCLEX', icon: 'Stethoscope', meta: 'Nursing questions, NCLEX style', nursing: true },
-  { key: 'study', label: 'Study now', icon: 'Zap', meta: 'Due cards from every guide', href: '/session' },
-  { key: 'assistant', label: 'Assistant', icon: 'MessageCircle', meta: 'Cordia Assistant settings', href: '/assistant' },
-];
 
 // The tabs on a guide, in order: the outline and each way to study it. The guide page and every study screen show
 // the same strip in the same place (components/GuideTabs.js), so the tools are inside the guide.
@@ -95,35 +81,37 @@ export function classToolHref(key, classId) {
   return `/library?for=${key}&class=${encodeURIComponent(classId)}`;
 }
 
-// Where a More item goes. Record opens the New sheet (null). NCLEX opens on the page's guide when there is one.
+// Where a sidebar item goes. Make guide, Search and Record lecture open something instead (null). NCLEX opens on the page's guide when there is one.
 export function moreHref(key, pathname = '', query = {}) {
   const guide = pageGuideId(pathname, query);
   if (key === 'nclex') return guide ? guideTabHref('nclex', guide) : '/library?filter=guides';
-  return MORE_TOOLS.find(item => item.key === key)?.href || null;
+  return NAV_ITEMS.find(item => item.key === key)?.href || null;
 }
 
 // The place in the sidebar this page is under, or ''. A guide and its study screens are in the Library.
 const LIBRARY_PAGES = ['/library', '/smartnotes', '/lecture/[id]', '/practice', ...Object.keys(TAB_ROUTES)];
-const MORE_PAGES = ['/assistant', '/session', '/create'];
+const MORE_PAGES = { '/assistant': 'assistant', '/session': 'study', '/create': 'write' };
 export function placeCurrent(pathname) {
   if (LIBRARY_PAGES.includes(pathname)) return 'library';
   if (pathname === '/calendar' || pathname.startsWith('/calendar/')) return 'calendar';
   if (pathname === '/explore') return 'discover';
-  if (MORE_PAGES.includes(pathname)) return 'more';
+  if (MORE_PAGES[pathname]) return MORE_PAGES[pathname];
   return ['/dashboard', '/week', '/progress'].includes(pathname) ? pathname.slice(1) : '';
 }
 
+const DEFAULT_SHOWN = SIDEBAR_PLACES.map(item => item.key);
 // The one sidebar item for this page, or '': 'new' (the chat home, or a new Tutor chat), 'chat:<id>' (the
 // open chat: /chat/<id>, or the Tutor page's live conversation, liveChatId), 'class:<id>' (a class
-// listed in the sidebar), 'account' (Settings, Billing), 'place:<key>' (Dashboard, Library and so on, or More).
-export function sidebarCurrent(pathname, query = {}, { classIds = [], liveChatId = '' } = {}) {
+// listed in the sidebar), 'account' (Settings, Billing), 'place:<key>' (Dashboard, Library and so on) or 'place:more'
+// for a page whose item is not in the sidebar. `shown`: the keys that are (navLayout), else today's layout.
+export function sidebarCurrent(pathname, query = {}, { classIds = [], liveChatId = '', shown = DEFAULT_SHOWN } = {}) {
   if (pathname === '/home') return 'new';
   if (pathname === '/chat/[id]') return one(query.id) ? 'chat:' + one(query.id) : 'new';
   if (pathname === '/tutor') return liveChatId ? 'chat:' + liveChatId : 'new';
   if (pathname === '/folder/[id]' && classIds.includes(String(one(query.id) || ''))) return 'class:' + one(query.id);
   if (pathname === '/settings' || pathname.startsWith('/settings/') || pathname === '/billing') return 'account';
   const place = placeCurrent(pathname);
-  return place ? 'place:' + place : '';
+  return place ? 'place:' + (shown.includes(place) ? place : 'more') : '';
 }
 
 // What a chat is called before the server has named it (V8d). The server writes the title: the model's, else a

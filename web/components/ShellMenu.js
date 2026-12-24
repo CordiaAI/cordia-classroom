@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import BodyPortal from './BodyPortal';
 
@@ -10,7 +10,7 @@ const EXIT_MS = 100;
 // to its right. Its bottom lines up with its button and it never covers the pane it came
 // from. Opens with a 150ms fade from 6px out (none when opened from the keyboard, DESIGN-SPEC 6.1),
 // closes with a 100ms fade. Arrow keys, Home and End move, Escape closes and returns focus.
-// items: [{ key, label, meta, icon, href, onSelect, current }]
+// items: [{ key, label, meta, icon, href, onSelect, current, separated }] (separated: a line above it)
 export default function ShellMenu({ open, onClose, anchorRef, side = 'right', label, items, instant = false }) {
   const [phase, setPhase] = useState(open ? 'open' : 'closed'); // open | closing | closed
   const [place, setPlace] = useState(null);
@@ -43,10 +43,22 @@ export default function ShellMenu({ open, onClose, anchorRef, side = 'right', la
     return () => window.removeEventListener('resize', position);
   }, [open, anchorRef, side]);
 
+  // A long menu beside a button near the top would run off the window: it moves down until it fits.
+  useLayoutEffect(() => {
+    const menu = listRef.current;
+    if (!open || !place || !menu) return;
+    const bottom = Math.max(EDGE, Math.min(place.bottom, window.innerHeight - EDGE - menu.offsetHeight));
+    if (bottom !== place.bottom) setPlace({ ...place, bottom });
+  }, [open, place, items.length]);
+
   useEffect(() => {
     if (!open) return undefined;
     const raf = requestAnimationFrame(() => listRef.current?.querySelector('[role="menuitem"]')?.focus({ preventScroll: true }));
-    const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); onClose(true); } };
+    // Tab closes too, from the button: the browser then moves on from there, not from the end of the page.
+    const onKey = event => {
+      if (event.key === 'Escape') event.preventDefault();
+      if (event.key === 'Escape' || event.key === 'Tab') onClose(true);
+    };
     const onPointer = event => {
       if (listRef.current?.contains(event.target) || anchorRef.current?.contains(event.target)) return;
       onClose(false);
@@ -67,7 +79,6 @@ export default function ShellMenu({ open, onClose, anchorRef, side = 'right', la
     if (move) { event.preventDefault(); list[(index + move + list.length) % list.length]?.focus(); }
     if (event.key === 'Home') { event.preventDefault(); list[0]?.focus(); }
     if (event.key === 'End') { event.preventDefault(); list[list.length - 1]?.focus(); }
-    if (event.key === 'Tab') onClose(false);
   }
 
   if (phase === 'closed' || !place) return null;
@@ -87,13 +98,14 @@ export default function ShellMenu({ open, onClose, anchorRef, side = 'right', la
           );
           const className = item.meta ? 'has-meta' : undefined;
           const current = item.current ? 'page' : undefined;
-          return item.href ? (
-            <Link key={item.key} href={item.href} role="menuitem" tabIndex={-1} className={className} aria-current={current} data-agent-target={item.target}
+          const row = item.href ? (
+            <Link href={item.href} role="menuitem" tabIndex={-1} className={className} aria-current={current} data-agent-target={item.target}
               onClick={() => { onClose(false); item.onSelect?.(); }}>{body}</Link>
           ) : (
-            <button key={item.key} type="button" role="menuitem" tabIndex={-1} className={className} aria-current={current} data-agent-target={item.target}
+            <button type="button" role="menuitem" tabIndex={-1} className={className} aria-current={current} data-agent-target={item.target}
               onClick={() => { onClose(true); item.onSelect?.(); }}>{body}</button>
           );
+          return <Fragment key={item.key}>{item.separated && <hr />}{row}</Fragment>;
         })}
       </div>
     </BodyPortal>

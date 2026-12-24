@@ -14,6 +14,8 @@ from pillow_heif import register_heif_opener
 from pptx import Presentation
 from pypdf import PdfReader
 
+from services.guide_sources import join_pages
+
 register_heif_opener()  # lets Pillow open iPhone photos (HEIC/HEIF)
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -94,17 +96,22 @@ def open_pdf(data: bytes) -> PdfReader:
     return reader
 
 
-def pdf_text(reader: PdfReader) -> str:
+def pdf_pages(reader: PdfReader) -> list:
+    """[(page number, text), ...] for the pages that have text."""
     try:
-        return "\n\n".join(filter(None, (page.extract_text() for page in reader.pages)))
+        return [(number, text) for number, text in enumerate((page.extract_text() for page in reader.pages), 1) if text]
     except Exception:
         raise HTTPException(status_code=422, detail="Could not extract text from PDF. Use a text-based PDF.")
 
 
+def pdf_text(reader: PdfReader) -> str:
+    return join_pages(pdf_pages(reader))[0]
+
+
 def pdf_page_scans(reader: PdfReader) -> list:
-    """The largest JPEG/PNG on each of the first pages, as data URLs, for PDFs with no text layer."""
+    """[(page number, data URL), ...]: the largest JPEG/PNG on each of the first pages, for PDFs with no text layer."""
     scans = []
-    for page in reader.pages[:MAX_SCANNED_PAGES]:
+    for number, page in enumerate(reader.pages[:MAX_SCANNED_PAGES], 1):
         try:
             images = [image for image in page.images if extension_of(image.name) in ("jpg", "jpeg", "png")]
         except Exception:
@@ -114,7 +121,7 @@ def pdf_page_scans(reader: PdfReader) -> list:
         scan = max(images, key=lambda image: len(image.data))
         if len(scan.data) > MAX_IMAGE_BYTES:
             continue
-        scans.append(image_data_url(scan.data, extension_of(scan.name)))
+        scans.append((number, image_data_url(scan.data, extension_of(scan.name))))
     return scans
 
 
@@ -162,11 +169,8 @@ def pptx_slides(data: bytes) -> dict:
         ]
     except Exception:
         raise HTTPException(status_code=422, detail="Could not read PPTX file.")
-    marked = "\n\n".join(
-        f"--- Slide {slide['number']} ---\n" + "\n".join(slide["texts"])
-        for slide in slides if slide["texts"]
-    )
-    return {"text": marked[:MAX_TEXT_CHARS], "slides": slides}
+    marked, marks = join_pages([(slide["number"], "\n".join(slide["texts"])) for slide in slides if slide["texts"]], "Slide")
+    return {"text": marked[:MAX_TEXT_CHARS], "slides": slides, "pages": {"kind": "slide", "marks": marks}}
 
 
 def plain_text(data: bytes, extension: str) -> str:

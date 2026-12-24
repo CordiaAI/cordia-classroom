@@ -232,7 +232,7 @@ export default function ClassPageLegacy() {
       <div className="cls-tabs-row">
         <SegmentedControl kind="tabs" label="Class" className="cls-tabs" scroller innerRef={tabsRef}>
           {tabs.map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-active' : ''} onClick={() => setTab(key)}>{label}</button>
+            <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-active' : ''} data-agent-target={key === 'material' ? 'class.tab.guides' : undefined} onClick={() => setTab(key)}>{label}</button>
           ))}
         </SegmentedControl>
         {tab === 'material' && items.length > 0 && <ViewToggle view={view} onChange={chooseView} />}
@@ -248,7 +248,7 @@ export default function ClassPageLegacy() {
                 {/* A guide shows how far it's been read; one not opened yet shows its page icon, not an empty ring (F3). */}
                 {item.kind === 'guide' ? (item.progress > 0 ? <ProgressRing value={item.progress} size={36} label={false} /> : <FileText {...ICON} />)
                   : item.kind === 'note' ? <NotebookPen {...ICON} /> : <AudioLines {...ICON} />}
-                <Link href={item.href} className="c-grow folder-row-link ig-main">
+                <Link href={item.href} className="c-grow folder-row-link ig-main" data-agent-target={item.kind === 'guide' ? 'guide.row:' + item.id : undefined}>
                   <span className="folder-row-title c-truncate ig-title">{item.title}</span>
                   <span className="c-meta">{[item.kind === 'note' ? 'Note' : item.kind === 'lecture' ? 'Lecture' : '', shortDate(item.date)].filter(Boolean).join(' · ')}</span>
                 </Link>

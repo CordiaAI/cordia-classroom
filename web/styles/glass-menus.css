@@ -20,11 +20,59 @@
 :root:root .cls-suggest, :root:root .ins-suggest { padding: 6px; }
 /* The highlight menu floats over the text being read: the dense fill, so that text never reads through. */
 :root:root .hl-menu { background: var(--glass-sheen), var(--menu-frost-dense) !important; }
+/* So does the sidebar's More menu, and Edit sidebar: both open over the page's own text, and Glass at its clear end
+   leaves almost no fill or frost, so there they keep a fill and a deep frost: enough to hide the words, with
+   the photo's own light still coming through (never a white sheet). */
+:root:root .c-shell-menu { background: var(--glass-sheen), var(--menu-frost-dense) !important; }
+:root:root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look]) :is(.c-shell-menu, .es-panel) {
+  background: var(--glass-sheen), linear-gradient(color-mix(in srgb, var(--lg-fill-menu) var(--menu-clear-fill, 66%), transparent), color-mix(in srgb, var(--lg-fill-menu) var(--menu-clear-fill, 66%), transparent)) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(160%) !important; backdrop-filter: blur(28px) saturate(160%) !important;
+}
+[data-theme='dark'] :is(.c-shell-menu, .es-panel) { --menu-clear-fill: 84%; }
+@media (prefers-reduced-transparency: reduce) {
+  :root:root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look]) :is(.c-shell-menu, .es-panel) {
+    background: var(--lg-menu) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  }
+}
+/* The sidebar over the student's own photo: its words sit on whatever the photo has there, so a dark or busy photo
+   swallowed them (1.0:1 at Clear in light, 2.5:1 at Frosted). At every level but Solid it keeps a floor of the glass's
+   own tint, just enough for 4.5:1 on a pure black photo (light) or a pure white one (dark), and the photo's colours
+   still come through. Clear also gets a soft frost, so the photo's shapes don't cut through the letters. Quiet words
+   and icons go a step stronger, so the floor can stay thin. A look, Solid and reduced transparency keep their own
+   fills. Measured: tests/qa/sidebar-contrast-check.cjs. */
+:root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side {
+  --muted: var(--photo-side-quiet);
+  background: var(--glass-sheen), color-mix(in srgb, var(--glass-solid) max(var(--side-floor, 62%), var(--gl-solid, 0%)), transparent) !important;
+}
+[data-theme='dark'][data-bg='own']:not([data-look], [data-glass='solid']) .c-side { --side-floor: 77%; }
+:root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side .c-side-avatar { color: var(--ink); }
+:root[data-bg='own'][data-glass='clear']:not([data-look]) .c-side { -webkit-backdrop-filter: blur(10px) saturate(150%); backdrop-filter: blur(10px) saturate(150%); }
+:root[data-bg='own'][data-glass='clear']:not([data-look]) .c-side::before { -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side { background: var(--glass-solid) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side { background: var(--glass-solid) !important; }
+}
 /* Rows: one height, radius, padding and state. */
 :root:root :is(.c-menu [role='menuitem'], .c-menu [role='option'], .tutor-select-options [role='option'], .cls-suggest button, .ins-suggest button,
   .context-menu-item, .profile-menu > button) {
   min-height: 44px; border-radius: 12px; padding-inline: 14px;
 }
+/* One dropdown: the class picker's and the Tutor picker's lists (.c-picker-list). 16px corners, rows as separate
+   tiles, a check in the chosen one, which is lit (glass.css, "Where you are, on glass"). */
+:root:root .c-picker-list.c-picker-list { gap: 6px; padding: 8px; border-radius: var(--r-row) !important; }
+:root:root .c-picker-list.c-menu { display: flex; flex-direction: column; }
+:root:root .c-picker-list.c-picker-list > :is([role='option'], [role='menuitem']) {
+  display: flex; position: relative; flex-shrink: 0; gap: 3px; width: 100%; height: auto; padding: 11px 40px 11px 14px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); text-align: left; font: 500 0.9375rem/1.5 var(--font-sans); cursor: pointer;
+}
+:root:root .c-picker-list.c-picker-list > [role='menuitem'] { gap: 12px; }
+/* The menu grows from its trigger (both pickers line up with the trigger's left edge). */
+:root .c-picker-list.c-menu { transform-origin: left top; }
+:root .c-picker-list.c-menu[data-side='above'] { transform-origin: left bottom; }
+.c-picker-list .c-menu-label::after { content: none !important; }
+.c-picker-list .c-picker-check { position: absolute; top: 50%; right: 10px; translate: 0 -50%; }
 :root:root :is(.c-menu [role='menuitem']:focus-visible, .tutor-select-options [role='option']:focus-visible, .cls-suggest button:focus-visible, .ins-suggest button:focus-visible, .context-menu-item:focus-visible, .profile-menu > button:focus-visible) {
   background: var(--lift-pane); box-shadow: var(--glass-inner-shadow); outline: none;
 }

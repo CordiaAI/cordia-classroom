@@ -332,7 +332,7 @@ async function checks(browser) {
     expect(!(await reply.locator('.msg-chip, .msg-suggest').count()), 'chips on crisis');
     expect(await reply.locator('.msg-action[aria-label="Copy"]').count() === 1, 'Copy on crisis');
     await crisis.page.evaluate(() => {
-      const target = document.querySelector('.cordia-tutor-message.ai[data-crisis] .cordia-tutor-answer p');
+      const target = document.querySelector('.cordia-tutor-message.ai[data-crisis] .tutor-crisis-text');
       const range = document.createRange();
       range.selectNodeContents(target);
       const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);

@@ -7,7 +7,7 @@ Set B is merged into set A (the one kept):
   - the owner's progress follows each idea: B's progress on an idea A doesn't have comes along, and
     on a shared idea the stronger of the two is kept
   - B's study history (quiz attempts, study sessions, Tutor chats, visuals) moves to A; the rows that
-    are deleted with a set (retain_misses, study_aids) are kept in the backup
+    are deleted with a set (retain_misses, study_aids, guide_sources) are kept in the backup
   - a full copy of B goes to guide_merge_backups, then B is deleted the normal way, so nothing else
     that reads study_guides has to know about merges. Restore puts B back as it was (same id) and
     moves its history back; A keeps what it got.
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 SAME_IDEA = 0.85          # ideas.similarity at or above this: the same question
 KEEP_DAYS = 30
 MOVED_TABLES = ("quiz_attempts", "study_sessions", "tutor_chats", "guide_visuals")
-SAVED_TABLES = ("retain_misses", "study_aids")   # deleted with the set: kept in the backup
+SAVED_TABLES = ("retain_misses", "study_aids", "guide_sources")   # deleted with the set: kept in the backup
 GENERATED = {"search_doc"}                         # study_guides columns that can't be inserted
 MAX_CARDS = 500
 
@@ -336,6 +336,28 @@ def backups_for(db, user_id: str, keep_id: str) -> list:
     return out
 
 
+def forget_pages(db, user_id: str, guide_id: str) -> None:
+    """A deleted guide's page text goes from the merge backups too: its own, and that of every set still merged into it (one that was
+    restored is a guide of its own again)."""
+    try:
+        rows = db.table("guide_merge_backups").select("id,kept_guide_id,merged_guide_id,restored_at,saved_rows").eq("user_id", user_id).execute().data or []
+    except Exception:
+        logger.warning("Merge backups could not be read for a deleted guide", exc_info=True)
+        return
+    gone = {guide_id.lower()}
+    while True:
+        more = {row["merged_guide_id"] for row in rows if row["kept_guide_id"] in gone and not row.get("restored_at")} - gone
+        if not more:
+            break
+        gone |= more
+    for row in rows:
+        if row["merged_guide_id"] in gone and (row.get("saved_rows") or {}).get("guide_sources"):
+            try:
+                db.table("guide_merge_backups").update({"saved_rows": {**row["saved_rows"], "guide_sources": []}}).eq("id", row["id"]).eq("user_id", user_id).execute()
+            except Exception:
+                logger.warning("A deleted guide's page text is still in a merge backup", exc_info=True)
+
+
 def restore(db, user_id: str, backup_id: str) -> dict:
     if not available(db):
         raise MergeError(503, "Merging sets isn't available yet.")
@@ -360,11 +382,14 @@ def restore(db, user_id: str, backup_id: str) -> dict:
                 db.table(table).update({"guide_id": guide["id"]}).in_("id", ids).eq("user_id", user_id).execute()
             except Exception:
                 logger.warning("Moving %s back failed", table, exc_info=True)
-    for table, rows in (row.get("saved_rows") or {}).items():
+    saved = dict(row.get("saved_rows") or {})
+    for table, rows in list(saved.items()):
         if table in SAVED_TABLES and rows:
             try:
                 db.table(table).upsert(rows).execute()
+                if table == "guide_sources":  # back with its guide: no second copy may outlive that guide
+                    saved[table] = []
             except Exception:
                 logger.warning("Putting %s back failed", table, exc_info=True)
-    db.table("guide_merge_backups").update({"restored_at": datetime.now(timezone.utc).isoformat()}).eq("id", backup_id).execute()
+    db.table("guide_merge_backups").update({"restored_at": datetime.now(timezone.utc).isoformat(), "saved_rows": saved}).eq("id", backup_id).execute()
     return {"restored": guide["id"], "title": guide.get("title") or "Untitled"}

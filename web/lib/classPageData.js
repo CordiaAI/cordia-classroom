@@ -119,5 +119,6 @@ export async function loadClassPage(folderId, today = dayKey()) {
     exam,
     chats: Array.isArray(chats?.chats) ? chats.chats : [],
     chatsEditable: Boolean(chats?.editable),
+    chatsFailed: !chats || Boolean(chats.failed),
   };
 }

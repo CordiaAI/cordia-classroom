@@ -1,8 +1,9 @@
-import { ChevronDown, FileText } from 'lucide-react';
+import { Check, ChevronDown, FileText } from 'lucide-react';
 import Menu from './Menu';
 
 // One class or "All classes", for the chat home's top bar and the composer (DESIGN-SPEC 4.1, 4.2):
-// a quiet button with the class's colour dot, its code and a chevron, opening a small glass menu.
+// the class's colour dot, its code and a chevron, opening a small glass menu.
+// It is the app's one dropdown (.c-picker, .c-picker-list: the same look as the Tutor's picker, components/TutorSelect.js).
 // classes: [{ id, code, name, tone }] (components/Sidebar.js sidebarClasses); value: an id or ''.
 // guide: a guide the chat is about ({ id, title }), shown as the picker's value in place of a class until a class
 // or All classes is picked (lib/chatScope.mjs); onChange then clears it.
@@ -45,7 +46,9 @@ export default function ClassPicker({ classes = [], value = '', onChange, size =
       label={guide ? `Scope: ${guideLabel}` : `Class: ${picked ? picked.code : 'All classes'}`}
       align="left"
       items={items}
-      triggerClassName={`c-class-picker is-${size}`}
+      triggerClassName={`c-class-picker c-picker is-${size}`}
+      menuClassName="c-picker-list"
+      currentMark={<Check className="c-picker-check" size={16} strokeWidth={1.75} aria-hidden="true" />}
       trigger={<>
         {guide && <FileText size={16} strokeWidth={1.75} aria-hidden="true" />}
         {picked && <span className="c-class-dot" style={{ '--dot': `var(--cover-ink-${picked.tone})` }} aria-hidden="true" />}

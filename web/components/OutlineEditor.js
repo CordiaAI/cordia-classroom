@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, Heading2, List, ListIndentIncrease, Pencil, Undo2 } from 'lucide-react';
+import { Check, Heading2, List, ListIndentIncrease, Mic, Pencil, Undo2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { domToOutline, outlineToHtml } from '../lib/outlineDoc';
+import { domToOutline, nestPoints, outlineToHtml, unnestPoints } from '../lib/outlineDoc';
 import { prefersReducedMotion } from '../lib/motion';
 import { lineForQuestion } from '../lib/outlineTopics.mjs';
 import { finishTip } from '../lib/tips';
+import useDictation from '../lib/useDictation';
 import { walkthroughEvent } from '../lib/walkthrough';
+import DictationLine from './DictationLine';
 import { KeptVisual, OutlineSelectMenu, PendingVisual, findAnchorBlock, ownText, sectionTextOf, useGuideVisuals, useOutlineSelection } from './OutlineVisuals';
 
 const SAVE_MS = 900;
@@ -23,7 +25,7 @@ const UNDO_LIMIT = 50;
 // goes back to reading. Undo steps back one saved change at a time (a regenerated outline too).
 // find: { question, answer } to bring the line that covers it into view and light it for a moment.
 // tools: extra toolbar buttons from the page (Regenerate outline on a guide with material).
-export default function OutlineEditor({ guide, version = 0, find = null, onSaved, onAction, tools = null, placeholder = 'Type your notes…' }) {
+export default function OutlineEditor({ guide, version = 0, find = null, onSaved, onAction, tools = null, placeholder = 'Type your notes…', readTools = null, narrow = false }) {
   const pageRef = useRef(null);
   const gutterRef = useRef(null);
   const saved = useRef(guide.notes || '');
@@ -42,6 +44,7 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
   // The page is filled once per guide (and after the outline is rewritten); typing then owns it.
   useEffect(() => {
     if (!pageRef.current) return;
+    if (spot.current) { spot.current = null; setHeard(''); stopMic(); } // the line being dictated into is going away
     // A rewritten outline (same guide) can be undone like any other change.
     if (version && saved.current !== (guide.notes || '')) remember(saved.current);
     pageRef.current.innerHTML = outlineToHtml(guide.notes || '');
@@ -83,7 +86,98 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
     } else setSaving('Not saved. Keep typing to try again.');
   }
 
+  // Dictation: the words go into one text node at the caret (lib/useDictation fills a plain text box, so `heard` is
+  // that box). Typing while the mic is on stops it and keeps what was heard.
+  const [heard, setHeard] = useState('');
+  const spot = useRef(null); // { node, lead, tail }
+  const { Recognition, listening, interim, error: micError, toggle: toggleMic, abort: stopMic } = useDictation({ text: heard, setText: setHeard });
+  useLayoutEffect(() => {
+    if (!spot.current || !heard) return;
+    const { node, lead, tail } = spot.current;
+    node.nodeValue = lead + heard + tail;
+    changed();
+  }, [heard]);
+  useEffect(() => {
+    if (listening || !spot.current) return;
+    const { node, tail } = spot.current;
+    spot.current = null;
+    setHeard('');
+    if (node.nodeValue && pageRef.current?.contains(node)) getSelection().collapse(node, node.nodeValue.length - tail.length);
+    else node.remove();
+  }, [listening]);
+
+  function dictate() {
+    if (listening) { toggleMic(); return; }
+    const page = pageRef.current;
+    const picked = getSelection();
+    let range = picked.rangeCount ? picked.getRangeAt(0) : null;
+    if (!range || !page.contains(range.commonAncestorContainer) || range.commonAncestorContainer === page) {
+      // No caret in a line: at the end of the last one.
+      range = document.createRange();
+      range.selectNodeContents([...page.querySelectorAll('li, h2, p')].pop() || page);
+      range.collapse(false);
+    }
+    page.focus({ preventScroll: true });
+    if (!range.collapsed) { // after selected words, never over them: the mic may hear nothing
+      const first = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement).closest('li, h2, p');
+      if (!range.endOffset && first) { // a whole line ends at the next one's start
+        const details = [...first.childNodes].findIndex(node => /^[UO]L$/.test(node.nodeName));
+        range.setEnd(first, details < 0 ? first.childNodes.length : details);
+      }
+      range.collapse(false);
+    }
+    const start = range.startContainer;
+    const line = (start.nodeType === 1 ? start : start.parentElement).closest('li, h2, p, div');
+    const beside = (from, to) => { const part = document.createRange(); part.selectNodeContents(line); if (from) part.setStart(...from); if (to) part.setEnd(...to); return part.toString(); };
+    const before = beside(null, [start, range.startOffset]);
+    const after = beside([start, range.startOffset]);
+    const node = document.createTextNode('');
+    range.insertNode(node);
+    spot.current = { node, lead: /\S$/.test(before) ? ' ' : '', tail: /^\S/.test(after) ? ' ' : '' };
+    setHeard('');
+    toggleMic({ start: 0, end: 0 });
+  }
+
+  // Tab nests a point under the one above it, Shift+Tab brings it back. Escape first lets Tab leave the page, so the
+  // keyboard is never stuck in it.
+  const tabLeaves = useRef(false);
+  function onKeyDown(event) {
+    if (event.key === 'Escape') { tabLeaves.current = true; return; }
+    if (event.key === 'Shift') return;
+    const leaving = tabLeaves.current;
+    tabLeaves.current = false;
+    if (event.key !== 'Tab' || leaving || event.ctrlKey || event.metaKey || event.altKey || !editing) return;
+    const points = pickedPoints();
+    if (!points.length) return; // a heading or a plain line: Tab moves on as usual
+    event.preventDefault();
+    nest(points, event.shiftKey);
+  }
+
+  // The points the caret or the selection is in, in page order. A point counts for its own line, not for its details.
+  function pickedPoints() {
+    const picked = getSelection();
+    if (!picked.rangeCount || !pageRef.current?.contains(picked.getRangeAt(0).commonAncestorContainer)) return [];
+    const range = picked.getRangeAt(0);
+    const closest = node => (node.nodeType === 1 ? node : node.parentElement)?.closest('li');
+    const ends = [closest(range.startContainer), closest(range.endContainer)];
+    return [...pageRef.current.querySelectorAll('li')].filter(point => ends.includes(point) || (range.intersectsNode(point) && !ends.some(end => end && point.contains(end))));
+  }
+
+  // Moving a line's element drops the selection, so it is put back (a line that lost its details holds fewer places).
+  function nest(points, out = false) {
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = getSelection();
+    if (!(out ? unnestPoints(points) : nestPoints(points))) return;
+    const place = (node, offset) => [node, Math.min(offset, node.nodeType === 1 ? node.childNodes.length : node.length)];
+    getSelection().setBaseAndExtent(...place(anchorNode, anchorOffset), ...place(focusNode, focusOffset));
+    onInput();
+  }
+
   function onInput() {
+    if (listening) { spot.current = null; setHeard(''); stopMic(); }
+    changed();
+  }
+
+  function changed() {
     setDirty(true);
     setSaving('');
     clearTimeout(timer.current);
@@ -93,6 +187,7 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
 
   // Undo: put back the version saved before the last change, and save that.
   async function undo() {
+    stopMic();
     clearTimeout(timer.current);
     const current = domToOutline(pageRef.current);
     // Unsaved typing is the last change: undo goes back to what was last saved.
@@ -109,6 +204,7 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
   }
 
   function finishEditing() {
+    stopMic();
     clearTimeout(timer.current);
     save();
     setEditing(false);
@@ -117,8 +213,8 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
   function format(kind) {
     pageRef.current?.focus();
     if (kind === 'heading') document.execCommand('formatBlock', false, 'h2');
-    else if (kind === 'list') document.execCommand('insertUnorderedList');
-    else document.execCommand('indent');
+    else if (kind === 'indent' && pickedPoints().length) { nest(pickedPoints()); return; }
+    else document.execCommand('insertUnorderedList');
     onInput();
   }
 
@@ -196,7 +292,7 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
     if (!page) return;
     for (const block of page.querySelectorAll('[data-oe-gap]')) { block.style.marginBottom = ''; block.removeAttribute('data-oe-gap'); }
     if (!gutter) return;
-    const side = window.matchMedia('(min-width: 1100px)').matches;
+    const side = !narrow && window.matchMedia('(min-width: 1100px)').matches;
     const nodes = [...gutter.children].filter(node => node.dataset.anchor !== undefined);
     const blocks = nodes.map(node => findAnchorBlock(page, node.dataset.anchor));
     // Each visual fits the height of the lines it was made from (never under MIN_FIT, to stay readable).
@@ -257,29 +353,33 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
     if (gutterRef.current) for (const node of gutterRef.current.children) observer.current.observe(node);
     window.addEventListener('resize', place);
     return () => { cancelAnimationFrame(frame); observer.current.disconnect(); observer.current = null; window.removeEventListener('resize', place); if (pageRef.current) for (const block of pageRef.current.querySelectorAll('[data-oe-gap]')) { block.style.marginBottom = ''; block.removeAttribute('data-oe-gap'); } };
-  }, [hasSide]);
+  }, [hasSide, narrow]);
 
   return (
-    <div className={'oe' + (hasSide ? ' has-side' : '')}>
+    <div className={'oe' + (hasSide ? ' has-side' : '') + (narrow ? ' is-narrow' : '')}>
       {editing ? (
         <div className="oe-tools" role="toolbar" aria-label="Notes formatting">
-          <button type="button" className="c-btn c-btn--quiet c-btn--sm" onMouseDown={event => event.preventDefault()} onClick={() => format('heading')}><Heading2 size={16} strokeWidth={1.75} aria-hidden="true" />Heading</button>
-          <button type="button" className="c-btn c-btn--quiet c-btn--sm" onMouseDown={event => event.preventDefault()} onClick={() => format('list')}><List size={16} strokeWidth={1.75} aria-hidden="true" />Bullet</button>
-          <button type="button" className="c-btn c-btn--quiet c-btn--sm" onMouseDown={event => event.preventDefault()} onClick={() => format('indent')}><ListIndentIncrease size={16} strokeWidth={1.75} aria-hidden="true" />Detail</button>
-          <button type="button" className="c-btn c-btn--quiet c-btn--sm" onMouseDown={event => event.preventDefault()} onClick={undo} disabled={!canUndo && !dirty} aria-label="Undo last change"><Undo2 size={16} strokeWidth={1.75} aria-hidden="true" />Undo</button>
+          <button type="button" className="c-btn c-btn--quiet c-btn--sm" onMouseDown={event => event.preventDefault()} onClick={() => format('heading')}><Heading2 size={16} strokeWidth={1.75} aria-hidden="true" /><span className="oe-word">Heading</span></button>
+          <button type="button" className="c-btn c-btn--quiet c-btn--sm" onMouseDown={event => event.preventDefault()} onClick={() => format('list')}><List size={16} strokeWidth={1.75} aria-hidden="true" /><span className="oe-word">Bullet</span></button>
+          <button type="button" className="c-btn c-btn--quiet c-btn--sm" onMouseDown={event => event.preventDefault()} onClick={() => format('indent')}><ListIndentIncrease size={16} strokeWidth={1.75} aria-hidden="true" /><span className="oe-word">Detail</span></button>
+          <button type="button" className="c-btn c-btn--quiet c-btn--sm" onMouseDown={event => event.preventDefault()} onClick={undo} disabled={!canUndo && !dirty} aria-label="Undo last change"><Undo2 size={16} strokeWidth={1.75} aria-hidden="true" /><span className="oe-word">Undo</span></button>
+          {Recognition && <button type="button" className="c-btn c-btn--quiet c-btn--sm oe-mic" aria-pressed={listening} onMouseDown={event => event.preventDefault()} onClick={dictate}><Mic size={16} strokeWidth={1.75} aria-hidden="true" /><span className="oe-word">Dictate</span></button>}
           {tools}
           <span className="c-spacer" />
           <span className="c-meta oe-status" role="status">{saving}</span>
           <button type="button" className="c-btn c-btn--primary c-btn--sm" onMouseDown={event => event.preventDefault()} onClick={finishEditing}><Check size={16} strokeWidth={1.75} aria-hidden="true" />Done</button>
         </div>
       ) : (
-        <div className="oe-tools oe-tools--read">
+        // With Source here too, the tip hangs under this row: above the page it would cover the buttons.
+        <div className="oe-tools oe-tools--read" data-tip={readTools ? 'highlight' : undefined}>
           <span className="c-spacer" />
           <span className="c-meta oe-status" role="status">{saving}</span>
+          {readTools}
           <button type="button" className="c-btn c-btn--secondary c-btn--sm" data-agent-target="guide.edit-outline" onClick={() => { setEditing(true); setSaving(''); requestAnimationFrame(() => pageRef.current?.focus()); }}><Pencil size={16} strokeWidth={1.75} aria-hidden="true" />Edit</button>
         </div>
       )}
       <div className="oe-main">
+        {editing && <DictationLine available={Boolean(Recognition)} listening={listening} interim={interim} error={micError} />}
         <div
           ref={pageRef}
           className={'oe-page c-study' + (editing ? ' is-editing' : '')}
@@ -290,8 +390,10 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
           aria-label={editing ? 'Outline and notes' : undefined}
           data-placeholder={editing ? placeholder : 'No notes yet. Press Edit to write some.'}
           data-spot="note-new"
-          data-tip="highlight"
+          data-tip={readTools && !editing ? undefined : 'highlight'}
+          aria-description={editing ? 'Tab nests a point, Shift+Tab brings it back. Press Escape, then Tab, to leave.' : undefined}
           onInput={onInput}
+          onKeyDown={onKeyDown}
           onBlur={() => { clearTimeout(timer.current); save(); }}
         />
       </div>
@@ -316,6 +418,7 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
         .oe-main { display: grid; gap: 12px; min-width: 0; }
         .oe-tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin: -8px 0 0 -12px; }
         .oe-status { font-size: 0.8125rem; }
+        .oe-tools :global(.oe-mic[aria-pressed='true']) { color: var(--olive-ink); background: var(--olive-tint); }
         .oe-tools--read { margin-top: -8px; }
         /* Writing: the box spans the card under the toolbar (reading keeps the 68ch measure). */
         .oe-page.is-editing { max-width: none; box-shadow: 0 0 0 1px var(--line); border-radius: var(--r-input); padding: 12px; margin: -12px; }
@@ -336,6 +439,18 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
         .oe-page :global(ul ul) { margin-top: 6px; gap: 4px; list-style: circle; color: var(--muted-ink); }
         .oe-page :global(p), .oe-page :global(div) { margin: 0; }
         .oe-page :global(strong) { font-weight: 600; color: var(--ink); }
+        /* Beside the Source view the column is as narrow as a phone's: visuals go under their lines there too. */
+        .oe.is-narrow.has-side { grid-template-columns: minmax(0, 1fr); }
+        .is-narrow .oe-side { position: absolute; inset: 0; pointer-events: none; }
+        .is-narrow .oe-side-item { left: 0; right: 0; pointer-events: auto; }
+        .is-narrow .oe-side-item + .oe-side-item { margin-top: 0; }
+        .oe-main :global(.dictation-slot) { margin: 0 0 12px; }
+        /* Phone: the writing buttons are their icons, so they stay on one row. */
+        @media (max-width: 767px) {
+          .oe-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+          .oe-tools :global(.c-btn:has(> .oe-word)) { width: 44px; padding: 0; gap: 0; }
+          .oe-tools:not(.oe-tools--read) .oe-status { order: 1; flex: 1 0 100%; height: 1.25rem; line-height: 1.25rem; padding-left: 12px; } /* its own line, so saving never moves the page */
+        }
         @media (max-width: 1099px) {
           .oe.has-side { grid-template-columns: minmax(0, 1fr); }
           .oe-side { position: absolute; inset: 0; pointer-events: none; }

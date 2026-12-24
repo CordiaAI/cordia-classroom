@@ -1,7 +1,8 @@
 import { clearAuth, getUserId } from './api';
 import { flushLearningEvents } from './learningEvents';
 import { countUnsent, uploadUnsent } from './lectureResume';
-import { endNewSheet } from './newSheet';
+import { flushProgress } from './progress';
+import { endNewSheet, stopRecording } from './newSheet';
 
 // A sign-out the student clicked (the account menus, Settings). TU4a round 6, Jude:
 //  1. "Unsent learning events: at sign-out, try to send them first (2-second timeout), then clear."
@@ -17,7 +18,7 @@ function ask(count) {
   return new Promise(resolve => {
     let answered = false;
     const answer = choice => { if (!answered) { answered = true; resolve(choice); } };
-    window.dispatchEvent(new CustomEvent(ASK_EVENT, { detail: { count, answer, upload: () => uploadUnsent(getUserId(), { includeLive: true }) } }));
+    window.dispatchEvent(new CustomEvent(ASK_EVENT, { detail: { count, answer, upload: () => stopRecording().then(() => uploadUnsent(getUserId(), { includeLive: true })) } }));
     setTimeout(() => { if (!window.__cordiaRecordingsPromptMounted) answer('keep'); }, 0);
   });
 }
@@ -27,7 +28,7 @@ export function signOut() {
   if (running) return running;
   running = (async () => {
     const owner = getUserId();
-    try { await flushLearningEvents(2000); } catch { /* sent or not, sign-out goes on */ }
+    await Promise.allSettled([flushLearningEvents(2000), flushProgress(2000)]); // sent or not, sign-out goes on
     let count = 0;
     try { count = owner ? await countUnsent(owner, { includeLive: true }) : 0; } catch { count = 0; }
     if (count > 0) await ask(count);

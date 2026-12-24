@@ -11,13 +11,13 @@ import logging
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import access
 from access import Ctx
 from ids import require_uuid
-from rate_limit import ai_rate_limit
+from rate_limit import ai_rate_limit, paid_check, route_limit
 from services import guide_access
 from services import guide_review as review
 from services import minors
@@ -228,8 +228,8 @@ class AskRequest(BaseModel):
     detail: Literal["short", "long"] = "short"
 
 
-@router.post("/{guide_id}/ask", dependencies=[Depends(ai_rate_limit(20, 60))])
-def ask_guide(body: AskRequest, ctx: Ctx = Depends(access.guide("view"))):
+@router.post("/{guide_id}/ask")
+def ask_guide(body: AskRequest, request: Request, ctx: Ctx = Depends(access.guide("view"))):
     """Ask the Tutor about a guide you can see. It answers only from this guide (services/
     guide_tutor.py), names the ideas it used, and says so when the guide doesn't cover it. Short
     answers use the light model; detail "long" uses the build model. Uses your Tutor allowance."""
@@ -237,8 +237,9 @@ def ask_guide(body: AskRequest, ctx: Ctx = Depends(access.guide("view"))):
     from services.entitlements import record, require
     # The typed question gets the same layered screen as POST /chat (layer 1, then the soft list and its one light check),
     # before the allowance check and any answering model call.
-    if tutor_crisis.screens(body.question, light=True):
+    if tutor_crisis.screens(body.question, light=paid_check(ctx.user_id, request)):
         return tutor_crisis.crisis_response(ctx.user_id)
+    route_limit(request, 20)  # after the screen: a crisis question is never refused by the limit
     require(ctx.user_id, "tutor")
     extra = (ctx.db.table("study_guides").select("quiz_questions,external_source_id").eq("id", ctx.guide["id"]).limit(1).execute().data or [{}])[0]
     result = guide_tutor.ask({**ctx.guide, **extra}, body.question.strip(), body.detail)

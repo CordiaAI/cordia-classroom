@@ -232,12 +232,32 @@ test('M1: on phones with the Tutor open, the walk first closes it with its own r
   assert.equal(resolvePath({ kind: 'page', page: 'library', href: '/library' }, { ...phone, pathname: '/library' }).direct, true);
 });
 
+test('on phones a chat is full screen with no tab bar, so the walk first goes Back to the home', () => {
+  const chat = { pathname: '/chat/[id]', query: { id: 'k1' }, layout: 'phone', chatOpen: true };
+  for (const destination of [
+    { kind: 'page', page: 'library', href: '/library' },
+    { kind: 'class', classId: 'c1', href: '/folder/c1' },
+    { kind: 'guide', guideId: 'g1', classId: 'c1', href: '/guide/g1' },
+    { kind: 'tool', tool: 'learn', guideId: 'g1', classId: 'c1', href: '/learn/g1' },
+    { kind: 'record' },
+  ]) {
+    const steps = resolvePath(destination, chat).steps.map(item => item.target);
+    assert.equal(steps[0], 'chat.back', destination.kind);
+    assert.match(steps[1], /^tabbar\./, destination.kind);
+    assert.deepEqual(steps.slice(1), resolvePath(destination, { ...chat, chatOpen: false }).steps.map(item => item.target));
+  }
+  assert.ok(isAgentTarget('chat.back'));
+  // No way through the navigation opens it straight away, and wide windows keep their sidebar beside the chat.
+  assert.equal(resolvePath({ kind: 'page', page: 'progress', href: '/progress' }, chat).direct, true);
+  assert.notEqual(resolvePath({ kind: 'page', page: 'library', href: '/library' }, { ...chat, layout: 'shell' }).steps[0].target, 'chat.back');
+});
+
 test('L2/M4: the ring lands on the destination\'s own registered element (a tool, a guide, a class, Settings)', () => {
   for (const layout of ['shell', 'legacy', 'phone']) {
     const tool = arrivalTargets({ kind: 'tool', tool: 'learn', guideId: 'g1' }, layout);
     assert.ok(tool.includes('learn.start'), layout);
     assert.deepEqual(arrivalTargets({ kind: 'guide', guideId: 'g1' }, layout), ['guide.title']);
-    assert.equal(arrivalTargets({ kind: 'class', classId: 'c1' }, layout)[0], 'class.tab.guides');
+    assert.equal(arrivalTargets({ kind: 'class', classId: 'c1' }, layout)[0], layout === 'shell' ? 'class.tab.chats' : 'class.tab.guides');
     assert.deepEqual(arrivalTargets({ kind: 'page', page: 'settings', href: '/settings' }, layout), ['settings.tab.account']);
     assert.deepEqual(arrivalTargets({ kind: 'page', page: 'settings', href: '/settings?section=tutor' }, layout), ['settings.tab.tutor']);
     for (const page of ['library', 'calendar', 'progress', 'dashboard', 'assistant', 'week', 'settings', 'canvas']) {
@@ -246,11 +266,21 @@ test('L2/M4: the ring lands on the destination\'s own registered element (a tool
   }
   assert.deepEqual(arrivalTargets({ kind: 'page', page: 'canvas', href: '/canvas' }, 'shell'), [], 'Canvas has nothing to ring yet (Settings copy says "most")');
   assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'phone'), []);
-  assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'shell'), ['sidebar.progress']);
+  assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'shell'), ['sidebar.progress', 'sidebar.more'], 'in the sidebar, else in More, which is lit');
+});
+
+test('Edit sidebar: an item the student took out of the sidebar is pressed in More, and one they put in is one press', () => {
+  const place = { ...HOME, sidebarItems: ['make', 'assistant', 'record', 'library'] };
+  const walk = (destination, state = place) => resolvePath(destination, state).steps.map(item => item.target);
+  assert.deepEqual(walk({ kind: 'page', page: 'calendar', href: '/calendar' }), ['sidebar.more', 'sidebar.calendar']);
+  assert.deepEqual(walk({ kind: 'page', page: 'assistant', href: '/assistant' }), ['sidebar.assistant']);
+  assert.deepEqual(walk({ kind: 'record' }), ['sidebar.record', 'record.start']);
+  assert.deepEqual(walk({ kind: 'guide', guideId: 'g1', classId: '' }, { ...HOME, sidebarItems: [] }).slice(0, 2), ['sidebar.more', 'sidebar.library'], 'a guide in no class goes through the Library, wherever that is');
 });
 
 test('the stop note: every stop by the student; none for their own turn or a reply that took over', () => {
   assert.equal(stopNote({ status: 'stopped', reason: 'esc', done: ['Opening your class'], at: 'Opening Guides' }, { kind: 'guide' }), 'Stopped while opening Guides. Done: opened your class.');
+  assert.equal(stopNote({ status: 'stopped', reason: 'esc', done: ['Leaving the chat'], at: 'Opening Library' }, { kind: 'page', page: 'library' }), 'Stopped while opening Library. Done: left the chat.');
   assert.equal(stopNote({ status: 'stopped', reason: 'click', done: [], at: '' }, { kind: 'class' }), 'Stopped while opening your class. Nothing was opened yet.');
   assert.equal(stopNote({ status: 'stopped', reason: 'turn', done: [], at: 'x' }), null);
   assert.equal(stopNote({ status: 'stopped', reason: 'superseded', done: [], at: 'x' }), null);

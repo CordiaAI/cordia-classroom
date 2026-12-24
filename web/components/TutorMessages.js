@@ -8,10 +8,22 @@ import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import ToolCard from './ToolCard';
 import { paneFromMessage, paneHref } from '../lib/toolPane.mjs';
-import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip } from '../lib/tutorFormat.mjs';
+import { crisisParts, inlineParts, isCrisisReply, parseTutorAnswer, sourceChip } from '../lib/tutorFormat.mjs';
 import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
 import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
 import { AnswerActions, AnswerSelectionMenu, CopyButton, UserActions, UserEdit } from './MessageActions';
+
+// The crisis reply (lib/tutorCrisis.mjs) with its numbers one tap away. The words are the server's, letter for letter: the
+// phrases it already uses open the phone or a text, and any other reply shows as it came.
+export function CrisisText({ text }) {
+  return (
+    <p className="tutor-crisis-text">
+      {crisisParts(text).map((part, index) => (part.href
+        ? <a key={index} href={part.href} className="tutor-crisis-link" aria-label={part.label}>{part.text}</a>
+        : part.text))}
+    </p>
+  );
+}
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams (strict Mermaid, the visuals'
 // colors) and keep the rest as text.
@@ -36,8 +48,9 @@ function TutorInline({ text }) {
         </span>
       );
     }
-    const shown = part.italic ? <em key={`i${index}`}>{part.text}</em> : part.text;
-    return part.bold ? <strong key={index}>{shown}</strong> : (part.italic ? <span key={index}>{shown}</span> : shown);
+    const struck = part.strike ? <del key={`d${index}`}>{part.text}</del> : part.text;
+    const shown = part.italic ? <em key={`i${index}`}>{struck}</em> : struck;
+    return part.bold ? <strong key={index}>{shown}</strong> : (part.italic || part.strike ? <span key={index}>{shown}</span> : shown);
   });
 }
 
@@ -52,16 +65,33 @@ function TutorLine({ block }) {
       </div>
     );
   }
-  const className = [TUTOR_LINE_CLASS[block.type], block.depth ? 'tutor-depth-1' : ''].filter(Boolean).join(' ');
+  if (block.type === 'rule') return <hr className="tutor-rule" />;
+  if (block.type === 'heading') {
+    const Heading = block.level === 1 ? 'h3' : 'h4';
+    return <Heading className={`tutor-heading tutor-heading-${block.level}`}><TutorInline text={block.text} /></Heading>;
+  }
+  if (block.type === 'table') {
+    return (
+      <div className="tutor-table-wrap" role="group" aria-label="Table" tabIndex={0}>
+        <table className="tutor-table">
+          <thead><tr>{block.header.map((cell, at) => <th key={at} scope="col" style={{ textAlign: block.align[at] }}><TutorInline text={cell} /></th>)}</tr></thead>
+          <tbody>{block.rows.map((row, index) => <tr key={index}>{row.map((cell, at) => <td key={at} style={{ textAlign: block.align[at] }}><TutorInline text={cell} /></td>)}</tr>)}</tbody>
+        </table>
+      </div>
+    );
+  }
+  const task = block.done === undefined ? '' : `tutor-task${block.done ? ' is-done' : ''}`;
+  const className = [TUTOR_LINE_CLASS[block.type], task, block.depth ? `tutor-depth-${block.depth}` : ''].filter(Boolean).join(' ');
   return (
     <p className={className || undefined}>
+      {task && <span className="sr-only">{block.done ? 'Done: ' : 'To do: '}</span>}
       {block.type === 'numbered' && <span className="tutor-numbered-mark">{block.number}.</span>}
       <TutorInline text={block.text} />
     </p>
   );
 }
 
-// Bold main points, numbered steps with the work beneath, bullets and nested lists, code, links, and notes.
+// Bold main points, headings, tables, numbered steps with the work beneath, bullets and nested lists, code, links, and notes.
 function TutorAnswer({ text }) {
   return (
     <div className="cordia-tutor-answer">
@@ -95,6 +125,14 @@ function askedBefore(messages, index) {
   return '';
 }
 
+// What is still unsent, for a page with no chat open (the home, a class's page): messages waiting or not sent, and the standing
+// 988 reply. Nothing when there is none.
+export const hasUnsent = tutor => showsStandingReply(tutor.queued, tutor.unsent, tutor.unscreened) || Boolean(tutor.queued?.length || tutor.unsent?.length);
+export function UnsentMessages({ tutor }) {
+  if (!hasUnsent(tutor)) return null;
+  return <div className="tutor-unsent"><TutorMessages tutor={{ ...tutor, messages: [], busy: false, localError: '' }} cursorNote={false} /></div>;
+}
+
 const noteAnchors = new WeakMap();
 function noteBelongsHere(note, messages) {
   const last = messages.at(-1);
@@ -105,7 +143,7 @@ function noteBelongsHere(note, messages) {
   return noteAnchors.get(note) === here;
 }
 
-export default function TutorMessages({ tutor, avatar = false }) {
+export default function TutorMessages({ tutor, avatar = false, cursorNote = true }) {
   // The queue (lib/tutorQueue.mjs) hands over only what belongs in this thread: the open conversation's waiting messages, and every
   // "Didn't send" message whose chat cannot be confirmed (or is this one).
   const waiting = tutor.queued || [];
@@ -144,7 +182,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
   return (
     <div ref={threadRef} className="tutor-thread-root">
     {/* Marks this chat as a place the cursor's note can be read (seen only while its list is on screen). */}
-    <span ref={hostRef} hidden />
+    {cursorNote && <span ref={hostRef} hidden />}
     {messages.map((message, index) => {
       // A crisis reply (isCrisisReply) is only its words: no "Based on" label, link, tool card, visual, plan or evidence.
       const crisis = isCrisisReply(message);
@@ -174,7 +212,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
         )}
         {mine ? <TutorMessageText text={message.text} plain /> : (
           <div className="cordia-tutor-body" ref={element => { if (element) answerRefs.current.set(index, element); else answerRefs.current.delete(index); }}>
-            <TutorMessageText text={message.text} />
+            {crisis ? <CrisisText text={message.text} /> : <TutorMessageText text={message.text} />}
           </div>
         )}
         {/* A visual the student described: the Tutor wrote its text, Claude picks how to show it, 3D included
@@ -222,7 +260,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
     {/* Text highlighted in an answer: Copy, Explain this, Make flashcards. */}
     <AnswerSelectionMenu rootRef={threadRef} tutor={tutor} />
     {/* Cordia's cursor: its one line under the reply (the first time, or where a stopped run stopped). */}
-    {noteBelongsHere(cursor.note, messages) && <p className="cordia-cursor-note" role="status">{cursor.note.text}</p>}
+    {cursorNote && noteBelongsHere(cursor.note, messages) && <p className="cordia-cursor-note" role="status">{cursor.note.text}</p>}
     {busy && messages.at(-1)?.role === 'user' && (
       <div className="cordia-tutor-message ai tutor-thinking">
         <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />
@@ -251,7 +289,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
         the chat is full), so the standing 988 reply (the same words the server gives) is shown, once. */}
     {showsStandingReply(waiting, unsent, tutor.unscreened) && (
       <div className="cordia-tutor-message ai is-crisis" role="status">
-        <TutorMessageText text={CRISIS_TEXT} plain />
+        <CrisisText text={CRISIS_TEXT} />
       </div>
     )}
     </div>

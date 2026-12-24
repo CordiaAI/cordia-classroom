@@ -327,7 +327,7 @@ test('H2b 5: when the crisis screen call fails, the message is queued and flagge
   assert.match(CRISIS_TEXT, /988/);
   const thread = read('components/TutorMessages.js');
   assert.match(thread, /showsStandingReply\(waiting, unsent, tutor\.unscreened\)/);
-  assert.match(thread, /<TutorMessageText text=\{CRISIS_TEXT\} plain \/>/);
+  assert.match(thread, /<CrisisText text=\{CRISIS_TEXT\} \/>/); // the same words (phone-layout.test.mjs), with the numbers as links
   // a reachable screen that says "not a crisis" does not flag it
   student.fake.state.down = false;
   assert.equal((await student.send('what is a fugue')).screenFailed, false);
@@ -658,6 +658,7 @@ test('a crisis verdict that arrives after the student switched chats is shown wh
   assert.equal(student.queue.getSnapshot().queued.length, 0, 'and it is not queued');
   const hook = read('lib/useTutorChat.js');
   assert.match(hook, /keepCrisisTurn\(\[now\.turnsKey, now\.sessionId\]/);
+  assert.match(hook, /if \(outcome\.gone\) keepForNextPage\(question, outcome\.crisis\);/);
   assert.match(hook, /window\.dispatchEvent\(new CustomEvent\(CRISIS_TURNS_EVENT\)\)/);
 });
 
@@ -793,6 +794,7 @@ test('QA: the thread scrolls to a pending or unsent message and the 988 line und
 
 test('QA: a crisis reply with messages waiting under it is scrolled to from its first line', () => {
   const hook = read('lib/useTutorChat.js');
-  assert.match(hook, /isCrisisReply\(messages\.at\(-1\)\) \? \[\.\.\.container\.querySelectorAll\('\[data-crisis="true"\]'\)\]\.at\(-1\)/);
+  assert.match(hook, /const shownReply = \[\.\.\.container\.querySelectorAll\('\[data-crisis="true"\], \.is-crisis'\)\]\.at\(-1\);/);
+  assert.match(hook, /const reply = readingCrisis\.current \|\| \(grew && isCrisisReply\(messages\.at\(-1\)\)\) \? shownReply : null;/);
   assert.match(read('components/TutorMessages.js'), /data-crisis=\{crisis \? 'true' : undefined\}/);
 });

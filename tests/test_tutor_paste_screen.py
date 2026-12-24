@@ -163,7 +163,7 @@ class PastedChipsAreScreened(base.CrisisBlocksEveryEntry):
     def test_the_chip_is_screened_right_after_the_typed_message_and_before_anything_else(self):
         body = ast.parse(inspect.getsource(chat._chat).lstrip()).body[0].body
         typed, pasted, after = body[0], body[1], body[2]
-        for statement, test in ((typed, "tutor_crisis.screens(body.question, light=not (body.tool or body.confirm))"), (pasted, "tutor_crisis.screens_pasted(body.pasted_text)")):
+        for statement, test in ((typed, "tutor_crisis.screens(body.question, light=False if body.tool or body.confirm else paid_check(user_id))"), (pasted, "tutor_crisis.screens_pasted(body.pasted_text, whole=not body.pasted_text or chip_allowance(user_id))")):
             self.assertIsInstance(statement, ast.If)
             self.assertEqual(ast.unparse(statement.test), test)
             self.assertEqual(ast.unparse(statement.body[0]), "return _crisis_turn(body, user_id)")   # the one crisis reply

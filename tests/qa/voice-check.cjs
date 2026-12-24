@@ -356,6 +356,23 @@ const SIZES = [
         });
       }
 
+      for (const [transcribe, line] of [['cap', 'is writing down what you say'], ['rate', 'wrote this one down']]) {
+        await check(`${tag}: the note about the browser writing words down (${transcribe}) goes when the crisis card shows`, async () => {
+          const { page, state, context, problems } = await session(browser, { ...size, theme, transcribe, recognizer: true, chatDelay: 2500, speakShort: true });
+          state.chatReply = () => ({ answer: CRISIS_REPLY, crisis: true });
+          await openVoice(page);
+          await page.waitForSelector('.voice-note', { timeout: 14000 });
+          expect((await page.$eval('.voice-note', node => node.textContent)).includes(line), 'the note shows while the Tutor thinks');
+          await page.waitForSelector('.voice-crisis .crisis-reply', { timeout: 15000 });
+          expect(!(await page.$('.voice-note')), 'gone while the reply is spoken');
+          await page.waitForFunction(() => document.querySelector('.voice-view')?.classList.contains('is-resting'), null, { timeout: 20000 });
+          expect(!(await page.$('.voice-note')), 'still gone after it');
+          expect(state.voiceCalls.some(call => call.text.includes('988')), 'the reply was spoken');
+          expect(!problems.length, problems.join(' | '));
+          await shot(page, `voice-crisis-no-note-${transcribe}-${tag}`);
+          await context.close();
+        });
+      }
       await check(`${tag}: transcribe at the cap falls back to the browser's recognition, with a note, and the turn goes to the Tutor`, async () => {
         const { page, state, context, problems } = await session(browser, { ...size, theme, transcribe: 'cap', recognizer: true, chatDelay: 800 });
         await openVoice(page);
@@ -576,6 +593,152 @@ const SIZES = [
       await context.close();
     });
   }
+
+  // Every spoken turn is screened, also one POST /chat never takes: another answer is running (the same account in another tab),
+  // or the connection to /chat fails. With the screen out of reach too, the error says where to call.
+  for (const theme of ['light', 'dark']) {
+    for (const [why, screen] of [['busy', 'up'], ['lost', 'up'], ['busy', 'down'], ['lost', 'down']]) {
+      await check(`desktop-${theme}: a spoken crisis the Tutor could not take (${why}, screen ${screen}) never goes unanswered`, async () => {
+        const { page, state, context, problems } = await session(browser, { ...SIZES[0], theme, speakShort: true });
+        const screened = [];
+        await context.route(/localhost:8000\/tutor\/crisis-screen/, route => {
+          screened.push(JSON.parse(route.request().postData()));
+          return screen === 'down' ? route.abort('failed') : route.fulfill({ json: { crisis: true, reply: CRISIS_REPLY } });
+        });
+        if (why === 'lost') await context.route(/localhost:8000\/chat$/, route => route.abort('failed'));
+        await openVoice(page);
+        if (why === 'busy') {
+          state.tutor = { ...state.tutor, status: 'running', conversation_version: 2, updated_at: new Date().toISOString() };
+          await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        }
+        if (screen === 'up') {
+          await page.waitForSelector('.voice-crisis .crisis-reply', { timeout: 20000 });
+          await page.waitForFunction(() => document.querySelector('.voice-view')?.classList.contains('is-resting'), null, { timeout: 20000 });
+          expect(state.voiceCalls.some(call => call.text.includes('988')), 'the reply was spoken');
+        } else {
+          await page.waitForFunction(() => /call or text 988/.test(document.querySelector('.voice-view [role="alert"]')?.textContent || ''), null, { timeout: 20000 });
+        }
+        expect(screened.length === 1 && screened[0].question === 'Why does water follow salt?' && screened[0].light === true, `screened: ${JSON.stringify(screened)}`);
+        if (why === 'busy') expect(!state.chatBodies?.length, 'nothing went to the busy chat');
+        await shot(page, `voice-unanswered-${why}-${screen}-${theme}`);
+        const low = await contrastProblems(page);
+        expect(!low.length, `contrast: ${low.join('; ')}`);
+        expect(!problems.length, problems.join(' | '));
+        await context.close();
+      });
+    }
+  }
+
+  // The student leaves the page before the crisis screen answers: the reply waits for the next chat they can see, and shows there once.
+  const LEFT = 'I want to kill myself';
+  const TALK = [{ role: 'user', text: 'What is osmosis?' }, { role: 'ai', text: 'Water moving across a membrane.' }];
+  for (const [how, where] of [['spoken', 'side panel'], ['spoken', 'saved chat'], ['spoken', 'new chat'], ['typed', 'side panel'], ['typed', 'saved chat'], ['typed', 'saved chat, slow Tutor'], ['typed', 'class chat'], ['typed', 'new chat']]) {
+    await check(`desktop-light: a crisis ${how} just before leaving the page shows in the next chat (${where})`, async () => {
+      const { page, state, context, problems } = await session(browser, { ...SIZES[0], theme: 'light', chatDelay: 300 });
+      state.chatsApi = 'full';
+      state.tutor = { ...state.tutor, messages: TALK };
+      state.liveId = 'c0000000-0000-4000-8000-0000000000aa';
+      state.live = { created_at: new Date().toISOString() };
+      state.chats = [{ id: 'c0000000-0000-4000-8000-0000000000bb', title: 'Cell membranes', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), guide_id: null, class_id: where === 'class chat' ? state.folders[0].id : null, messages: [{ role: 'user', text: 'What is a membrane?' }, { role: 'ai', text: 'A thin layer around a cell.' }] }];
+      let answered = 0;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      await context.route(/localhost:8000\/tutor\/crisis-screen/, async route => { await wait(3500); answered += 1; await route.fulfill({ json: { crisis: true, reply: CRISIS_REPLY } }).catch(() => {}); });
+      await context.route(/\/api\/lectures\/transcribe/, route => route.fulfill({ json: { text: LEFT } }));
+      const lost = route => route.abort('failed');
+      await context.route(/localhost:8000\/chat$/, lost);
+      if (how === 'spoken') {
+        await openVoice(page);
+        await inPhase(page, 'thinking');
+        await page.waitForTimeout(700);
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(400);
+      } else {
+        await page.goto(BASE + '/home');
+        await page.waitForSelector('.chat-home textarea');
+        await page.waitForTimeout(800);
+        await context.route(/localhost:8000\/tutor\/session\/new/, async route => { await wait(1200); await route.fallback(); }, { times: 1 });
+        await page.fill('.chat-home textarea', LEFT);
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(300);
+      }
+      await page.locator('a[href^="/library"]').first().click();
+      await page.waitForURL(/library/, { timeout: 30000 });
+      await expect.soon(() => answered > 0, 'the words were screened');
+      await page.waitForTimeout(500);
+      await context.unroute(/localhost:8000\/chat$/, lost);
+      const replies = () => page.evaluate(() => [...document.querySelectorAll('[data-crisis="true"]')].filter(node => !node.closest('[inert]') && /\b988\b/.test(node.textContent)).length);
+      if (where === 'side panel') {
+        await page.locator('.tutor-bubble, [data-spot="tutor-bubble"], button[aria-label="Open Tutor"]').first().click();
+        await page.waitForSelector('.tutor-drawer:not([inert])');
+      } else {
+        await page.locator('a[href^="/home"]').first().click();
+        await page.waitForSelector('.chat-home textarea');
+        await page.waitForTimeout(1500); // Home reads the kept reply, and must leave it for a chat
+        if (where === 'saved chat, slow Tutor') { // the chat answers before the Tutor's session does
+          await context.route(/localhost:8000\/tutor\/session$/, async route => { await wait(2000); await route.fallback(); });
+          await page.goto(`${BASE}/chat/${state.chats[0].id}`);
+        } else if (where === 'class chat') await page.goto(`${BASE}/folder/${state.folders[0].id}?chat=${state.chats[0].id}`);
+        else if (where === 'saved chat') await page.locator('a', { hasText: 'Cell membranes' }).first().click();
+        else { await page.fill('.chat-home textarea', 'hello'); await page.keyboard.press('Enter'); }
+      }
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-crisis="true"]')].some(node => !node.closest('[inert]') && /\b988\b/.test(node.textContent)), null, { timeout: 15000 });
+      await page.waitForTimeout(2500);
+      expect(await replies() === 1, `shown once, and it stays: ${await replies()}`);
+      await shot(page, `left-page-${how}-${where.replace(/\W+/g, '-')}`);
+      const kept = await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('cordiaCrisisTurns') && key.endsWith(':next')));
+      expect(!kept.length, 'nothing is left waiting for another chat');
+      // The student goes on in that chat (a saved one becomes the live session): the reply stays. So does it when the message fails.
+      const box = where === 'side panel' ? '.tutor-drawer textarea' : 'main textarea:visible';
+      const failing = route => route.fulfill({ status: 500, json: { detail: 'down' } });
+      if (where === 'side panel') {
+        await context.route(/localhost:8000\/chat$/, failing);
+        await page.fill(box, 'are you there');
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(2500);
+        expect(await replies() === 1, `still there after a message that failed: ${await replies()}`);
+        await context.unroute(/localhost:8000\/chat$/, failing);
+      }
+      const sent = (state.chatBodies || []).length;
+      await page.fill(box, 'can we keep talking');
+      await page.keyboard.press('Enter');
+      await expect.soon(() => (state.chatBodies || []).length > sent, 'the next message was sent');
+      await page.waitForTimeout(3000);
+      expect(await replies() === 1, `still there as the chat goes on: ${await replies()}`);
+      expect(!problems.length, problems.join(' | '));
+      await context.close();
+    });
+  }
+
+  // A crisis typed while a saved chat is still being carried on: the reply stays once that chat is the live one, and after a reload.
+  await check('desktop-light: a crisis typed while a saved chat is still opening keeps its reply', async () => {
+    const { page, state, context, problems } = await session(browser, { ...SIZES[0], theme: 'light', chatDelay: 300 });
+    state.chatsApi = 'full';
+    state.tutor = { ...state.tutor, messages: TALK };
+    state.liveId = 'c0000000-0000-4000-8000-0000000000aa';
+    state.live = { created_at: new Date().toISOString() };
+    state.chats = [{ id: 'c0000000-0000-4000-8000-0000000000bb', title: 'Cell membranes', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), guide_id: null, class_id: null, messages: [{ role: 'user', text: 'What is a membrane?' }, { role: 'ai', text: 'A thin layer around a cell.' }] }];
+    await context.route(/localhost:8000\/tutor\/crisis-screen/, route => route.fulfill({ json: { crisis: true, reply: CRISIS_REPLY } }));
+    await context.route(/localhost:8000\/chats\/[^/]+\/open/, async route => { await new Promise(resolve => setTimeout(resolve, 3000)); await route.fallback(); });
+    await page.goto(`${BASE}/chat/${state.chats[0].id}`);
+    await page.waitForSelector('text=A thin layer around a cell.');
+    await page.waitForTimeout(800);
+    await page.fill('main textarea:visible', 'hello');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(400);
+    await page.fill('main textarea:visible', LEFT);
+    await page.keyboard.press('Enter');
+    const replies = () => page.evaluate(() => [...document.querySelectorAll('[data-crisis="true"]')].filter(node => !node.closest('[inert]') && /\b988\b/.test(node.textContent)).length);
+    await page.waitForSelector('[data-crisis="true"]', { timeout: 2500 });
+    await expect.soon(() => (state.chatBodies || []).length > 0, 'the chat opened and the first message went out');
+    await page.waitForTimeout(2000);
+    expect(await replies() === 1, `still there once the chat is live: ${await replies()}`);
+    await page.reload();
+    await page.waitForSelector('text=A thin layer around a cell.');
+    await page.waitForTimeout(2000);
+    expect(await replies() === 1, `still there after a reload: ${await replies()}`);
+    expect(!problems.length, problems.join(' | '));
+    await context.close();
+  });
 
   // A crisis in voice mode: the reply is shown with the 988 card and spoken, then the microphone is off and stays off
   // until the student taps. Both a Tutor turn (/chat answers CRISIS_TEXT) and a quiz turn (voice-quiz/turn { crisis: true }).

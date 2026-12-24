@@ -43,7 +43,12 @@ test('a class opens each tool on its own sets', () => {
 test('the lit place: a guide and its study screens are in the Library, and More lights for its own pages', () => {
   for (const path of ['/library', '/guide/[id]', '/learn/[guideId]', '/quiz/[guideId]', '/nclex/[guideId]', '/flashcards/study']) assert.equal(placeCurrent(path), 'library', path);
   for (const place of sidebarPlaces({ discover: true })) assert.equal(placeCurrent(place.href), place.key);
-  for (const item of MORE_TOOLS.filter(tool => tool.href)) assert.equal(placeCurrent(item.href), 'more', item.key);
+  for (const item of MORE_TOOLS.filter(tool => tool.href)) {
+    assert.equal(placeCurrent(item.href), item.key);
+    assert.equal(sidebarCurrent(item.href), 'place:more', item.key);
+    assert.equal(sidebarCurrent(item.href, {}, { shown: [item.key] }), 'place:' + item.key, 'in the sidebar, it lights itself');
+  }
+  assert.equal(sidebarCurrent('/guide/[id]', { id: 'g' }, { shown: ['calendar'] }), 'place:more', 'the Library is in More');
   assert.equal(placeCurrent('/settings'), '');
   assert.equal(placeCurrent('/folder/[id]'), '');
 });
@@ -101,10 +106,12 @@ test('the shell wiring: one sidebar with every class, tabs on study screens, fol
   const layout = read('components/Layout.js');
   assert.ok(!existsSync(new URL('../components/ToolRail.js', import.meta.url)), 'no second column of tools');
   assert.match(layout, /\{shell && focus && <StudyTabs \/>\}/);
-  assert.match(sidebar, /sidebarPlaces\(/);
+  assert.match(sidebar, /navLayout\(progress\.nav,/, "the student's own choice of items");
+  assert.match(layout, /<EditSidebarHost \/>/);
   assert.doesNotMatch(sidebar, /MAX_CLASSES/, 'every class is listed');
   assert.match(sidebar, /aria-label="New chat"/);
-  assert.match(sidebar, /readiness for the next exam|ready for the next exam/);
+  assert.match(sidebar, /<SidebarClasses classes=\{shownClasses\}/);
+  assert.match(read('components/SidebarClasses.js'), /ready for the next exam/);
   assert.match(sidebar, /aria-haspopup="menu"/);
   assert.match(tips, /aria-hidden=\"true\"/, 'a tip only repeats the accessible name');
   assert.match(tips, /HOVER_DELAY = 300/);

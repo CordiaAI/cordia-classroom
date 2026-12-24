@@ -16,13 +16,14 @@ from auth_utils import get_user_id
 from rate_limit import limiter
 from schemas import GenerateRequest, GenerateResponse, IngestRequest, IngestResponse
 from services import file_extraction as files
+from services import guide_sources
 from services.entitlements import record, release, require, reserve
 from services.guidance import learning_guidance
 from services.llm import (
     analyze_images_for_slides, generate_flashcards, generate_notes_ai, generate_study_guide,
     study_guide_is_complete, study_guide_to_flashcards, transcribe_document_pages, transcribe_study_image,
 )
-from services.pptx_rendering import PptxRenderError, PptxRenderTimeout, PptxRenderUnavailable, render_pptx_to_pdf
+from services.pptx_rendering import PptxRenderBusy, PptxRenderError, PptxRenderTimeout, PptxRenderUnavailable, render_pptx_to_pdf
 from services.text_processing import (
     build_review_sections, chunk_text, clean_text, extract_slideshow_content, format_slideshow_text,
     inject_image_descriptions, inject_page_image_descriptions, is_slideshow_content, mark_noise_slides,
@@ -73,38 +74,44 @@ def extract_file_text(request: Request, file: UploadFile = None, authorization: 
     return readable_text(user_id, file.filename, files.read_upload(file))
 
 
-def _ppt_text(data: bytes) -> str:
-    """An old .ppt deck read through the same LibreOffice conversion as the slide viewer (/render-pptx)."""
+def _ppt_pages(data: bytes) -> list:
+    """The slides' text of an old .ppt deck read through the same LibreOffice conversion as the slide viewer (/render-pptx)."""
     try:
         pdf = render_pptx_to_pdf(data, ".ppt")
+    except PptxRenderBusy:
+        raise HTTPException(status_code=503, detail="Cordia is busy reading other slides. Try again in a moment.")
     except PptxRenderTimeout:
         raise HTTPException(status_code=504, detail="This PowerPoint file took too long to read. Save it as .pptx and try again.")
     except PptxRenderUnavailable:
         raise HTTPException(status_code=503, detail="Old PowerPoint files can't be read right now. Save it as .pptx and try again.")
     except PptxRenderError:
         raise HTTPException(status_code=422, detail="Could not read this PowerPoint file. Save it as .pptx and try again.")
-    return files.pdf_text(files.open_pdf(pdf))
+    return files.pdf_pages(files.open_pdf(pdf))
 
 
 def readable_text(user_id: str, filename: str, data: bytes) -> dict:
-    """{"text": …} for a file's bytes (PPTX also returns its slides). Scans and photos are read
+    """{"text": …} for a file's bytes (PPTX also returns its slides). A PDF or slides also have "pages": which part of
+    the text is which page or slide (services/guide_sources.py). Scans and photos are read
     by vision, charged as one light action. Also used for Canvas files read server-side."""
     extension = files.extension_of(filename)
     if extension not in files.UPLOAD_TYPES:
         raise HTTPException(status_code=415, detail=files.unsupported_detail(extension))
 
+    marks = []
     if extension == "pptx":
         return files.pptx_slides(data)
     if extension == "ppt":
-        text = _ppt_text(data)
+        text, marks = guide_sources.join_pages(_ppt_pages(data))
     elif extension == "pdf":
         reader = files.open_pdf(data)
-        text = files.pdf_text(reader)
+        text, marks = guide_sources.join_pages(files.pdf_pages(reader))
         if len(text.strip()) < 200:
             scans = files.pdf_page_scans(reader)
             if scans:
                 require(user_id, "light", images=len(scans))
-                text = transcribe_document_pages(scans) or text
+                transcribed = transcribe_document_pages([scan for _, scan in scans])
+                if transcribed:
+                    text, marks = transcribed, guide_sources.scan_marks(transcribed, [number for number, _ in scans])
                 record(user_id, "light")
     elif extension == "docx":
         text = files.docx_text(data)
@@ -120,7 +127,8 @@ def readable_text(user_id: str, filename: str, data: bytes) -> dict:
 
     if len(text.strip()) < 10:
         raise HTTPException(status_code=422, detail="No readable text found in this file.")
-    return {"text": text[:files.MAX_TEXT_CHARS]}
+    pages = {"pages": {"kind": "slide" if extension == "ppt" else "page", "marks": marks}} if marks else {}
+    return {"text": text[:files.MAX_TEXT_CHARS], **pages}
 
 
 @router.post("/ingest", response_model=IngestResponse)

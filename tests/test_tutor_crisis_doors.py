@@ -98,8 +98,8 @@ class OversizedDoor(unittest.TestCase):
     def test_over_the_allowance_no_light_call_but_layer_1_still_replies(self, _auth):
         for _ in range(30):
             self.assertTrue(user_allowance(ME, ALLOWANCE, 30, 60))
-        soft = self.post(LONG_SOFT)
-        self.assertEqual(soft.status_code, 422)  # layer 1 only: the soft phrase is not checked
+        soft = self.post(LONG_SOFT)  # no light call over the allowance: the soft phrase counts as a crisis (fail safe)
+        self.assertEqual((soft.status_code, soft.json()["answer"]), (200, tutor_crisis.CRISIS_TEXT))
         self.ask.assert_not_called()
         layer_1 = self.post(LONG_LAYER_1)  # always the reply when layer 1 fires
         self.assertEqual((layer_1.status_code, layer_1.json()["answer"]), (200, tutor_crisis.CRISIS_TEXT))

@@ -6,7 +6,8 @@
   fill in          Haiku writes one sentence per answer with 1-2 blanks; every blank must be words
                    copied from the stored answer and the sentence may say nothing the question and
                    answer don't, or the item is dropped
-  short answer     the guide's own why / how / describe questions, with the stored answer as key.
+  short answer     the guide's own why / how / describe questions, then the other questions Quiz can
+                   ask in Written (an answer of a sentence or more), with the stored answer as key.
                    Only the guide's stored questions: nothing is written for this type
   written          when the guide has too few ready matching terms, Haiku writes more from the same
                    Q/A (checked like fill-in: nothing the question and answer don't say)
@@ -25,7 +26,7 @@ import re
 from typing import Optional
 
 from services.distractor_check import keep_valid
-from services.retain import concept_answer, normalize
+from services.retain import answer_shape, concept_answer, normalize
 
 VERSION = 1
 SHORT_POINTS = 4
@@ -268,14 +269,20 @@ def matching(pairs: list) -> list:
 # ---- short answer ----
 
 def short_answer(pairs: list) -> list:
-    """The guide's own why / how / describe questions with an answer long enough to explain,
-    keyed with the stored answer."""
+    """The guide's own questions a student can answer in sentences, keyed with the stored answer:
+    why / how / describe questions first, then the rest Quiz can ask in Written (answer_shape),
+    and last the ones a matching set could use, so a mixed printout keeps its matching terms."""
+    terms = {item["source"] for item in matching(pairs)}
     items = []
     for index, pair in enumerate(pairs):
-        if _shown(pair) and _EXPLAIN.search(pair["question"]) and len(pair["answer"].split()) >= 8:
-            items.append({"id": f"s{index}", "source": index, "question": pair["question"].strip(),
-                          "key": pair["answer"].strip(), "points": SHORT_POINTS})
-    return items
+        question, answer = pair["question"].strip(), pair["answer"].strip()
+        if not _shown(pair) or len(answer.split()) < 8 or answer_shape(question, answer) == "term":
+            continue
+        if _YES_NO.match(question):  # "Is it...?" can be answered in one word
+            continue
+        rank = 0 if _EXPLAIN.search(question) else 2 if index in terms else 1
+        items.append((rank, {"id": f"s{index}", "source": index, "question": question, "key": answer, "points": SHORT_POINTS}))
+    return [item for _, item in sorted(items, key=lambda entry: entry[0])]
 
 
 # ---- matching, written when the guide has too few ready ones ----
@@ -373,9 +380,10 @@ def matching_items(pairs: list, indexes: list, generated: list) -> list:
 
 def fill_candidates(pairs: list, limit: int = 40) -> list:
     """Q/A pairs worth asking Haiku to turn into fill-in sentences: answers with something to blank
-    but short enough for one sentence. Ideas matching and short answer can't use come first, so a
-    mixed printout covers more of the guide."""
-    used = {item["source"] for item in matching(pairs) + short_answer(pairs)}
+    but short enough for one sentence. Ideas matching and the why / how short answers don't claim
+    come first, so a mixed printout covers more of the guide."""
+    used = {item["source"] for item in matching(pairs)}
+    used |= {item["source"] for item in short_answer(pairs) if _EXPLAIN.search(item["question"])}
     fits = [index for index, pair in enumerate(pairs) if _shown(pair) and 1 <= len(pair["answer"].split()) <= 35]
     ordered = [index for index in fits if index not in used] + [index for index in fits if index in used]
     return sorted(ordered[:limit])

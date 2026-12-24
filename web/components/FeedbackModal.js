@@ -61,19 +61,51 @@ function hideGrain() {
   });
 }
 
+// The page's backdrop is drawn by <html> and by ::before and ::after layers. A picture of <body> leaves <html> out, so
+// it came out see-through, which shows as black, and photos on ::before layers are never loaded into it. While the
+// picture is taken, real elements with the same look stand in for those layers.
+const BACKDROP_LOOK = ['top', 'right', 'bottom', 'left', 'background-color', 'background-image', 'background-size', 'background-position', 'background-repeat', 'filter', 'opacity', 'transform'];
+
+function standInBackdrop() {
+  const layers = [[document.documentElement, '::before'], [document.body, '::before'], [document.body, '::after']];
+  const copies = layers.map(([owner, layer]) => {
+    const look = getComputedStyle(owner, layer);
+    if (look.content === 'none') return null;
+    const copy = document.createElement('div');
+    for (const name of BACKDROP_LOOK) copy.style.setProperty(name, look.getPropertyValue(name));
+    copy.style.position = 'fixed';
+    copy.style.zIndex = '-2';
+    copy.style.pointerEvents = 'none';
+    copy.setAttribute('aria-hidden', 'true');
+    return copy;
+  }).filter(Boolean);
+  const hide = document.createElement('style');
+  hide.textContent = 'html::before, body::before, body::after { content: none !important; }';
+  document.head.append(hide);
+  document.body.prepend(...copies);
+  return {
+    color: getComputedStyle(document.documentElement).backgroundColor,
+    remove: () => { hide.remove(); copies.forEach(copy => copy.remove()); },
+  };
+}
+
 // A picture of the page behind the panel, as it is on screen. The feedback panel is left out
 // (it carries data-feedback-skip). Gives up after 10 seconds.
 async function capturePage() {
   const { toBlob } = await import('html-to-image');
   const width = window.innerWidth;
   const height = window.innerHeight;
-  const restore = hideGrain();
+  const backdrop = standInBackdrop();
+  let restore = null;
   try {
+    restore = hideGrain();
     const capture = toBlob(document.body, {
       width,
       height,
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-      backgroundColor: getComputedStyle(document.body).backgroundColor,
+      backgroundColor: backdrop.color,
+      // Everything as it looks now: a copied animation starts over, and the picture would catch its first frame.
+      includeStyleProperties: [...getComputedStyle(document.documentElement)].filter(name => !/^(animation|transition)/.test(name)),
       style: { transform: `translate(${-window.scrollX}px, ${-window.scrollY}px)`, transformOrigin: 'top left' },
       filter: node => !(node instanceof HTMLElement && node.dataset.feedbackSkip !== undefined),
     });
@@ -82,7 +114,8 @@ async function capturePage() {
     if (!blob) throw new Error('empty');
     return new File([blob], 'page.png', { type: 'image/png' });
   } finally {
-    restore();
+    restore?.();
+    backdrop.remove();
   }
 }
 
@@ -283,7 +316,7 @@ export default function FeedbackModal({ onClose, initialCategory = 'bug', initia
         .feedback-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px; background: var(--scrim); }
         .feedback-modal { width: min(540px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; padding: 30px; border: 1px solid var(--line); border-radius:20px; background: var(--lg-panel); -webkit-backdrop-filter: var(--lg-filter); backdrop-filter: var(--lg-filter); border-color: var(--lg-edge); color: var(--ink); box-shadow: var(--lg-highlight), var(--lg-shadow); }
         .feedback-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
-        .feedback-kicker { margin: 0 0 8px; color: var(--olive); font-size: 0.8125rem; font-weight:600; letter-spacing:0; }
+        .feedback-kicker { margin: 0 0 8px; color: var(--olive-ink); font-size: 0.8125rem; font-weight:600; letter-spacing:0; }
         h2 { margin: 0; color: var(--ink); font-size: max(0.8125rem, clamp(1.65rem, 4vw, 2.15rem)); line-height:1.15; letter-spacing:-0.015em; }
         .feedback-heading p:last-child { margin: 9px 0 0; color: var(--text-secondary); font-size:0.9375rem; }
         label { display: block; margin-bottom: 8px; color: var(--ink); font-size: 0.8125rem; font-weight:600; }
@@ -291,6 +324,7 @@ export default function FeedbackModal({ onClose, initialCategory = 'bug', initia
         /* The dropdown is the app's own (c-select): its chevron sits 14px in from the edge. */
         .feedback-select { width: 100%; min-height: 48px; margin-bottom: 20px; }
         textarea { padding: 14px; resize: none; line-height:1.5; }
+        textarea::placeholder { color: var(--muted); opacity: 1; }
         .feedback-select:focus-visible, textarea:focus, button:focus-visible { outline: 2px solid var(--olive); outline-offset: 2px; }
         .feedback-shots { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
         .feedback-shot { position: relative; width: 72px; height: 72px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
@@ -308,7 +342,7 @@ export default function FeedbackModal({ onClose, initialCategory = 'bug', initia
            text on a white fill in dark mode). */
         .feedback-submit { min-height: 46px; }
         .feedback-success { display: grid; justify-items: center; padding: 24px 8px; text-align: center; }
-        .feedback-success span { width: 50px; height: 50px; display: grid; place-items: center; border-radius:50%; background: var(--accent-glow); color: var(--olive); font-size:1.25rem; font-weight:600; }
+        .feedback-success span { width: 50px; height: 50px; display: grid; place-items: center; border-radius:50%; background: var(--accent-glow); color: var(--olive-ink); font-size:1.25rem; font-weight:600; }
         .feedback-success h2 { margin-top: 16px; }
         .feedback-success p { margin: 9px 0 0; color: var(--text-secondary); }
         @media (max-width: 560px) {

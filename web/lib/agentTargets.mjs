@@ -11,14 +11,14 @@
 // or leave for the Chrome Web Store (components/ConnectorsSettings.js, the connectors panel of pages/settings.js);
 // web/tests/agent-targets.test.mjs asserts they carry no id.
 
-import { MORE_TOOLS, SIDEBAR_PLACES } from './shellTools.mjs';
+import { NAV_ITEMS } from './navItems.mjs';
 
 // Ids written in the source (as data-agent-target="…" or a component's target="…"): { id, file, what }. file is
 // relative to web/.
 export const AGENT_TARGETS = [
   { id: 'picker.all-classes', file: 'components/ToolPicker.js', what: 'Tool picker on one class: show every class' },
   { id: 'sidebar.more', file: 'components/Sidebar.js', what: 'More (opens the menu)' },
-  { id: 'sidebar.make', file: 'components/Sidebar.js', what: 'Make guide (opens the New sheet)' },
+  { id: 'sidebar.edit', file: 'components/Sidebar.js', what: "More: Edit sidebar… (opens the panel with each item's switch)" },
   { id: 'sidebar.toggle', file: 'components/Sidebar.js', what: 'Fold or bring back the sidebar (also on study screens)' },
   { id: 'guide.back', file: 'pages/guide/[id].js', what: 'Back' },
   { id: 'guide.title', file: 'pages/guide/[id].js', what: 'The title (click to rename)' },
@@ -28,6 +28,7 @@ export const AGENT_TARGETS = [
   { id: 'guide.visibility', file: 'components/VisibilityChip.js', what: 'Who can see this (opens the menu; its public and shared choices are point-only)' },
   { id: 'guide.study-now', file: 'pages/guide/[id].js', what: 'Study now' },
   { id: 'guide.edit-outline', file: 'components/OutlineEditor.js', what: 'Outline: Edit' },
+  { id: 'guide.source', file: 'pages/guide/[id].js', what: 'Outline: Source, the text of the pages or slides the guide was made from (shows only when it was kept)' },
   { id: 'guide.highlight.visualize', file: 'components/OutlineVisuals.js', what: 'Highlight menu on the Outline: Visualize (shows only while text is highlighted)' },
   { id: 'guide.highlight.card', file: 'components/OutlineVisuals.js', what: 'Outline highlight menu: Make card, opens the new-card sheet' },
   { id: 'guide.highlight.ask', file: 'components/OutlineVisuals.js', what: 'Outline highlight menu: Ask, opens the Tutor with "Explain …" filled in' },
@@ -124,6 +125,7 @@ export const AGENT_TARGETS = [
   { id: 'settings.phone', file: 'components/PhoneSettings.js', what: 'Add or change phone' },
   // TU4a: the shell's own places, so the cursor can walk to the opens the Tutor does today (lib/agentPaths.mjs).
   { id: 'composer.input', file: 'components/Composer.js', what: 'The message box (where the cursor starts and ends)' },
+  { id: 'chat.back', file: 'pages/home.js', what: 'Phones: Back to the home from a full-screen chat (the cursor leaves the chat before it walks)' },
   { id: 'tutor.close', file: 'components/TutorDrawer.js', what: "The Tutor drawer's own Close (phones: the cursor closes the full-screen Tutor before it walks)" },
   { id: 'nav.new', file: 'components/LegacySidebar.js', what: "Today's navigation, wide windows: New" },
   { id: 'tabbar.new', file: 'components/LegacySidebar.js', what: 'Phone tab bar: New' },
@@ -133,8 +135,7 @@ export const AGENT_TARGETS = [
 // Ids made from a key or a record id: { pattern, file, source (the expression in the file), keys? }.
 // keys lists every value when they are fixed; '<id>' patterns take a guide, set, class or record id.
 export const AGENT_TARGET_PATTERNS = [
-  { pattern: 'sidebar.<place>', file: 'components/Sidebar.js', source: "'sidebar.' + place.key", keys: SIDEBAR_PLACES.map(place => place.key), what: 'A place in the sidebar' },
-  { pattern: 'sidebar.<more tool>', file: 'components/Sidebar.js', source: "'sidebar.' + item.key", keys: MORE_TOOLS.map(item => item.key), what: 'A More menu item (sidebar.record is Record lecture; sidebar.nclex shows with nursing material)' },
+  { pattern: 'sidebar.<item>', file: 'components/Sidebar.js', source: "'sidebar.' + item.key", keys: NAV_ITEMS.map(item => item.key), what: 'An item of the sidebar, in it or in its More menu, wherever the student keeps it (lib/navItems.mjs; sidebar.record is Record lecture, sidebar.nclex shows with nursing material)' },
   { pattern: 'guide.tab.<tool>', file: 'pages/guide/[id].js', source: "'guide.tab.' + tab.key", keys: ['learn', 'flashcards', 'quiz', 'practice', 'nclex'], what: 'A guide page study tab (phones and today\'s navigation); the new shell\'s strip uses the same ids' },
   { pattern: 'class.tool.<tool>', file: 'components/ClassProject.js', source: "'class.tool.' + tool.key", keys: ['learn', 'flashcards', 'quiz', 'practice'], what: 'Class page: a study tool on this class\'s sets' },
   { pattern: 'guide.tab.<tab>', file: 'components/GuideTabs.js', source: "'guide.tab.' + tab.key", keys: ['outline'], what: 'The new shell: a tab on a guide, on its page and on every study screen of it (the study tabs are guide.tab.<tool>)' },
@@ -177,8 +178,10 @@ export const AGENT_TARGET_PATTERNS = [
   { pattern: 'settings.connector:<connector>', file: 'components/ConnectorsSettings.js', source: "'settings.connector:' + connector.id", what: 'Settings › Connectors: open a connector (its Connect button inside is point-only: wait.connect:<connector>)' },
   { pattern: 'settings.tab.<section>', file: 'pages/settings.js', source: "'settings.tab.' + section.key", keys: ['account', 'tutor', 'plan', 'connectors'], what: 'Settings: a tab. settings.tab.plan only opens the tab (read-only); nothing inside it that pays or changes the plan has an id' },
   // TU4a (lib/agentPaths.mjs).
-  { pattern: 'sidebar.class:<id>', file: 'components/Sidebar.js', source: "'sidebar.class:' + item.id", what: 'Sidebar: open a class (also its dot in the folded sidebar)' },
-  { pattern: 'class.tab.<tab>', file: 'components/ClassProject.js', source: "'class.tab.' + item.key", keys: ['chats', 'guides', 'files', 'deadlines', 'grades'], what: 'Class page: a tab (Files and Grades with Canvas)' },
+  { pattern: 'sidebar.class:<id>', file: 'components/SidebarClasses.js', source: "'sidebar.class:' + item.id", what: 'Sidebar: open a class (also its dot in the folded sidebar)' },
+  { pattern: 'sidebar.class.toggle:<id>', file: 'components/SidebarClasses.js', source: "'sidebar.class.toggle:' + item.id", what: "Sidebar: open or close a class's chats (open sidebar only)" },
+  { pattern: 'sidebar.class.chat:<id>', file: 'components/SidebarClasses.js', source: "'sidebar.class.chat:' + chat.id", what: 'Sidebar: open a chat under its class' },
+  { pattern: 'class.tab.<tab>', file: 'components/ClassProject.js', source: "'class.tab.' + item.key", keys: ['chats', 'guides', 'files', 'deadlines', 'grades'], what: "Class page: a tab (Files and Grades with Canvas). Phones and today's navigation: 'guides' is Your material (components/ClassPageLegacy.js)" },
   { pattern: 'guide.row:<id>', file: 'components/ClassProject.js', source: "'guide.row:' + guide.id", what: "Class page › Guides: open a guide's row" },
   { pattern: 'nav.<place>', file: 'components/LegacySidebar.js', source: "'nav.' + item.key", keys: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], what: "Today's navigation, wide windows: a place" },
   { pattern: 'tabbar.<place>', file: 'components/LegacySidebar.js', source: "'tabbar.' + item.key", keys: ['dashboard', 'library', 'calendar', 'assistant'], what: 'Phone tab bar: a place' },

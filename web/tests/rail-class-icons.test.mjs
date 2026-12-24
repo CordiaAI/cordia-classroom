@@ -9,7 +9,7 @@ test("a class in the sidebar shows the class's cover icon, and its letters only 
   const sidebar = read('components/Sidebar.js');
   assert.match(sidebar, /const cover = coverFor\(folder\);/, 'the same cover the class header reads');
   assert.match(sidebar, /icon: COVER_ICON_COMPONENTS\[cover\.icons\[0\]\] \? cover\.icons\[0\] : ''/);
-  assert.match(sidebar, /<span className="c-side-initials">\{ClassIcon \? <ClassIcon size=\{20\}.*?\/> : item\.initials\}<\/span>/);
+  assert.match(read('components/SidebarClasses.js'), /<span className="c-side-initials">\{Icon \? <Icon size=\{20\}.*?\/> : item\.initials\}<\/span>/);
   assert.match(read('styles/system.css'), /\.c-side-initials > svg \{ display: block; width: 16px; height: 16px; \}/);
 });
 

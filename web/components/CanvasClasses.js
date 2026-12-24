@@ -46,7 +46,7 @@ const shownName = name => String(name || 'Untitled file').replace(/\.(pdf|pptx?|
 async function readFile(courseId, file) {
   const data = await apiFetch(`/canvas/courses/${courseId}/files/${file.id}/text`, { method: 'POST', timeoutMs: 180000, reportFailure: true });
   if (typeof data?.text !== 'string') throw new Error(apiErrorMessage(data?.detail, 'Cordia could not read this file.'));
-  return { name: data.name || file.name || 'Canvas file', type: file.type || '', size: file.size || 0, lastModified: 0, readText: data.text };
+  return { name: data.name || file.name || 'Canvas file', type: file.type || '', size: file.size || 0, lastModified: 0, readText: data.text, readPages: data.pages };
 }
 
 // One Canvas file as a browser File, through Cordia (the token never reaches the page).
