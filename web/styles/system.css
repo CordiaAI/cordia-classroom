@@ -1425,7 +1425,7 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
 .c-class-dot { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--dot, transparent); box-shadow: inset 0 0 0 1px var(--hairline); }
 .c-menu [role='menuitem'] > .c-class-dot { margin: 0 5px; }
 .c-class-dot.is-none { box-shadow: none; }
-/* Small controls keep their look and get a 40px target (DESIGN-SPEC 6.1; the same idea as .c-side-add). */
+/* Small controls keep their look and get a 40px target (DESIGN-SPEC 6.1; the same idea as .c-side-add); 44px on touch (refine.css). */
 .c-class-picker.is-sm, .composer-file-remove { position: relative; }
 .c-class-picker.is-sm::after, .composer-file-remove::after { content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 40px); height: max(100%, 40px); translate: -50% -50%; }
 

@@ -95,7 +95,7 @@ body { font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); color: var(--ink)
    control's own ::after still wins. Chips use ::before (their ::after is the chosen-pane layer); segments grow up
    and down only, since they sit edge to edge. The sidebar and Tutor drawer keep their own icon-button sizes. */
 @media (pointer: coarse) {
-  :where(.c-btn--sm, .c-pill, .c-icon-btn, .c-seg > button, .c-seg > a) { position: relative; }
+  :where(.c-btn--sm, .c-pill, .c-icon-btn, .c-chip:not(.calendar-kind), .c-seg > button, .c-seg > a) { position: relative; }
   :where(.c-btn--sm, .c-pill, .c-icon-btn:not(.c-side *, .tutor-drawer *))::after,
   :where(.c-chip:not(.calendar-kind))::before { content: ''; position: absolute; inset: min(0px, calc((100% - var(--hit)) / 2)); }
   :where(.c-seg > button, .c-seg > a)::after { content: ''; position: absolute; inset: min(0px, calc((100% - var(--hit)) / 2)) 0; }
