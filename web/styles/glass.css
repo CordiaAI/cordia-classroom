@@ -78,28 +78,58 @@
   background: var(--glass-sheen), var(--menu-frost) !important;
   box-shadow: var(--glass-shadow-edge), var(--lg-depth-float) !important;
 }
-/* Dialogs with a form (Send feedback, Upgrade) float over the page's text too, and people read and type in them: at
-   every glass level, Clear included, they keep a dense fill (the menu fill at 92%) and a full frost, so nothing
-   behind reads through (Jude, 2026-12-17: "feedback tab is wayyy too clear"). */
+/* Dialogs with a form (Send feedback, Upgrade) float over the page's text too, and people read and type in them. Under
+   Solid and a look they keep a dense fill (the menu fill at 92%) and a full frost; on Cordia's glass they take the sheet
+   frost below, with every other sheet. */
 :is(.upgrade-dialog, .feedback-modal) {
   background: var(--glass-sheen), linear-gradient(color-mix(in srgb, var(--lg-fill-menu) 92%, transparent), color-mix(in srgb, var(--lg-fill-menu) 92%, transparent)) !important;
   -webkit-backdrop-filter: blur(28px) saturate(120%) !important;
   backdrop-filter: blur(28px) saturate(120%) !important;
 }
+/* The sheet frost: thin enough that the background's colour comes through (never a plain white panel), over a wide blur
+   that keeps the words readable (4.5:1 or better over a busy photo). Below Frosted the Glass slider mixes in its solid
+   fill (--gl-solid). In light, a sheet's muted, accent and status words go a step towards ink to hold over the thinner
+   fill. The same frost as the phone bars (styles/phone.css), a little denser for text people read and type in. */
+:root {
+  --sheet-frost: 62%;
+  --sheet-frost-blur: blur(44px) saturate(180%);
+  --sheet-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), color-mix(in srgb, var(--lg-fill-menu) var(--sheet-frost), transparent));
+  --sheet-muted: color-mix(in srgb, var(--ink) 84%, transparent);
+  --sheet-olive-ink: color-mix(in srgb, var(--olive-ink) 60%, var(--ink));
+  --sheet-error: color-mix(in srgb, var(--error) 75%, var(--ink));
+  --sheet-success: color-mix(in srgb, var(--success) 75%, var(--ink));
+  --sheet-warning: color-mix(in srgb, var(--warning) 80%, var(--ink));
+}
+:root[data-theme='dark'] { --sheet-frost: 72%; --sheet-frost-blur: blur(44px) saturate(130%); }
+:root:not([data-look]):not([data-glass='solid']) :is(.upgrade-dialog, .feedback-modal) {
+  background: var(--glass-sheen), linear-gradient(var(--sheet-fill), var(--sheet-fill)) !important;
+  -webkit-backdrop-filter: var(--sheet-frost-blur) !important;
+  backdrop-filter: var(--sheet-frost-blur) !important;
+}
 /* Every sheet and dialog gets the same floor on the see-through side of the Glass slider (Clearer, Clear and the levels
-   between, where the sheet's own fill is nearly gone and a photo read straight through its words): the dense fill and
-   frost above. That is .c-sheet (New, Record lecture and every sheet built on it), and the dialogs drawn without it:
-   Search, the full-screen 3D model and the walkthrough's label. Frosted, Solid, a look and reduced transparency keep
-   their own fills; panes, cards, menus and the sidebar stay as the slider has them. */
+   between, where the sheet's own fill is nearly gone and a photo read straight through its words): the sheet frost
+   above. That is .c-sheet (New, Record lecture and every sheet built on it; not the phone menu, which frosts its own
+   copy of the background, styles/phone.css), and the dialogs drawn without it: Search, the full-screen 3D model and the
+   walkthrough's label. Frosted, Solid, a look and reduced transparency keep their own fills; panes, cards, menus and
+   the sidebar stay as the slider has them. */
 :root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look])
-  :is(.c-sheet, .c-search-palette > :is(.search-pill, .search-bubble), .mx, .mx-panel, .spot-label, .spot-skip) {
-  background: var(--glass-sheen), var(--lg-grain), linear-gradient(color-mix(in srgb, var(--lg-fill-menu) 92%, transparent), color-mix(in srgb, var(--lg-fill-menu) 92%, transparent)) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(120%) !important;
-  backdrop-filter: blur(28px) saturate(120%) !important;
+  :is(.c-sheet:not(.phone-menu), .c-search-palette > :is(.search-pill, .search-bubble), .mx, .mx-panel, .spot-label, .spot-skip) {
+  background: var(--glass-sheen), var(--lg-grain), linear-gradient(var(--sheet-fill), var(--sheet-fill)) !important;
+  -webkit-backdrop-filter: var(--sheet-frost-blur) !important;
+  backdrop-filter: var(--sheet-frost-blur) !important;
+}
+:root:not([data-theme='dark']):not([data-look]):not([data-glass='solid']) :is(.upgrade-dialog, .feedback-modal, .miy-sheet),
+:root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look]):not([data-theme='dark'])
+  :is(.c-sheet:not(.phone-menu), .c-search-palette > :is(.search-pill, .search-bubble), .mx, .mx-panel, .spot-label, .spot-skip) {
+  --muted: var(--sheet-muted); --muted-strong: var(--sheet-muted); --muted-ink: var(--sheet-muted);
+  --text-muted: var(--sheet-muted); --text-secondary: var(--sheet-muted);
+  --olive-ink: var(--sheet-olive-ink);
+  --error: var(--sheet-error); --success: var(--sheet-success); --warning: var(--sheet-warning);
 }
 @media (prefers-reduced-transparency: reduce) {
+  :root:root:root :is(.upgrade-dialog, .feedback-modal) { background: var(--lg-menu) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   :root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look])
-    :is(.c-sheet, .c-search-palette > :is(.search-pill, .search-bubble), .mx, .mx-panel, .spot-label, .spot-skip) {
+    :is(.c-sheet:not(.phone-menu), .c-search-palette > :is(.search-pill, .search-bubble), .mx, .mx-panel, .spot-label, .spot-skip) {
     background: var(--lg-menu) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
   }
 }
@@ -109,13 +139,13 @@
    sheen and grain over the strong glass fill with the glass frost, following the Glass slider, never the solid menu
    fill (that read as a flat white card, Jude 2026-12-18 "incorrect style"). A look and Solid set those tokens solid. */
 .c-menu.composer-tools { isolation: isolate; } /* only its motion and size are its own (system.css); the surface is the shared menu glass */
-/* Make it yours is the same kind of dialog: the same dense frost on Cordia's glass, in place of the solid menu fill
+/* Make it yours is the same kind of dialog: the same sheet frost on Cordia's glass, in place of the solid menu fill
    that read as a plain white panel. Solid, a look and reduced transparency keep the solid fill (--lg-menu); under
    reduced transparency that holds at every glass level, Frosted included, since people type and read in it. */
 :root:not([data-look]):not([data-glass='solid']) .miy-sheet {
-  background: var(--glass-sheen), linear-gradient(color-mix(in srgb, var(--lg-fill-menu) 92%, transparent), color-mix(in srgb, var(--lg-fill-menu) 92%, transparent));
-  -webkit-backdrop-filter: blur(28px) saturate(120%);
-  backdrop-filter: blur(28px) saturate(120%);
+  background: var(--glass-sheen), linear-gradient(var(--sheet-fill), var(--sheet-fill));
+  -webkit-backdrop-filter: var(--sheet-frost-blur);
+  backdrop-filter: var(--sheet-frost-blur);
 }
 @media (prefers-reduced-transparency: reduce) {
   :root:not([data-look]):not([data-glass='solid']) .miy-sheet { background: var(--lg-menu); -webkit-backdrop-filter: none; backdrop-filter: none; }
