@@ -19,7 +19,7 @@ import { pageForPane } from './agentPaths.mjs';
 import { takeKeptTutorChat } from './tutorKept.mjs';
 import { timeZone } from './studyPlans';
 import { requestClass, scopedKey } from './chatScope.mjs';
-import { CRISIS_TEXT, END, FULL_CHAT_MESSAGE, addTurn, anchorFor, continuesInNewChat, dropTurns, isUnsavedCrisisReply, loadTurns, needsScreen, saveSettled, settleTurns, turnFits, withCrisisLine, withTurns } from './tutorCrisis.mjs';
+import { CRISIS_TEXT, END, FULL_CHAT_MESSAGE, NEXT_CHAT, addTurn, anchorFor, continuesInNewChat, dropTurns, isUnsavedCrisisReply, loadTurns, needsScreen, saveSettled, settleTurns, takeNextTurns, turnFits, withCrisisLine, withTurns } from './tutorCrisis.mjs';
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
 import { isCrisisReply } from './tutorFormat.mjs';
@@ -457,9 +457,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const seen = new Set();
     // A chat opened by its own id reads only what was kept under that id: the shared session id is read only where there is no
     // chat id (the Tutor page and the panel), whose chat changes only through startChat or New chat (leaveCrisisTurns).
-    // A reply for a page the student had left (at END) is the exception: it shows in the chat they are in now, wherever that is.
-    const shared = loadTurns(storage, turnsUser, session?.id);
-    setCrisisTurns([...(openedKey ? shared.filter(turn => turn.at === END) : shared), ...loadTurns(storage, turnsUser, openedKey)].filter(turn => {
+    // A reply for a page the student had left (NEXT_CHAT) shows in the chat they are in now, wherever that is.
+    setCrisisTurns([...(openedKey ? [] : loadTurns(storage, turnsUser, session?.id)), ...loadTurns(storage, turnsUser, openedKey), ...loadTurns(storage, turnsUser, NEXT_CHAT)].filter(turn => {
       const id = `${turn.at}:${turn.question}`;
       return seen.has(id) ? false : seen.add(id);
     }).map(turn => ({ ...turn, for: openedKey || session?.id || '', convo: crisisConvo.current })));
@@ -515,15 +514,19 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const convo = crisisConvo.current;
     const justStarted = lastCounted.current.key === turnsKey && lastCounted.current.convo === convo && lastCounted.current.length === 0;
     lastCounted.current = { key: turnsKey, convo, length: counted.length };
-    const mine = crisisTurns.filter(turn => turn.for === turnsKey && turn.convo === convo);
+    // A reply waiting for the next chat is tied to one only where the student can see it: not to Home's empty list, a closed side
+    // panel, or a chat that is being replaced by a new one.
+    const seen = Boolean(turnsKey) && !freshPending && !sendingRef.current && Boolean(endRef.current) && !endRef.current.closest('[inert]');
+    const mine = crisisTurns.filter(turn => turn.for === turnsKey && turn.convo === convo && (turn.at !== END || seen));
     const settled = settleTurns(counted, mine, Date.now(), { justStarted });
     if (!settled.changed) return;
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     const bare = ({ for: _key, convo: _convo, ...turn }) => turn;
     saveSettled(storage, getUserId(), [session?.id, openedKey], mine.map(bare), settled.turns.map(bare), turnsKey);
+    takeNextTurns(storage, getUserId(), mine.filter(turn => turn.at === END).map(bare));
     // A settled turn keeps which chat and conversation it was read for, so it can settle again (an END turn landing in an empty chat).
     setCrisisTurns(current => current.map(turn => (mine.includes(turn) ? { ...settled.turns[mine.indexOf(turn)], for: turn.for, convo: turn.convo } : turn)));
-  }, [counted, crisisTurns]);
+  }); // after every render: whether the chat can be seen (its thread is on the page, the side panel is open) is not state here
   const busy = loading || freshPending || (session?.status && session.status !== 'idle');
 
   // "Explain" and "Ask why" send at once so the Tutor explains without another tap.
@@ -625,8 +628,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   // The student has left this page: the reply shows in whichever chat of theirs is open next.
   function keepForNextPage(question, reply) {
-    const now = latest.current;
-    keepCrisisTurn([now.turnsKey, now.sessionId], END, question, reply, { show: false, list: now.counted });
+    keepCrisisTurn(NEXT_CHAT, END, question, reply, { show: false, list: [] });
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CRISIS_TURNS_EVENT));
   }
 
@@ -646,16 +648,18 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // message was screened when it joined the queue.
   async function sendScreened(question, options = {}) {
     const user = getUserId();
+    // A press's words are the button's (a guide's title may be in them), so they get the word screen only, as on the server.
+    const press = [pendingTool.current, pendingConfirm.current].some(named => named?.prompt === question);
     const result = await send(question, options);
-    return needsScreen(question, result) && getUserId() === user ? screenUnsent(question, result, options) : result;
+    return needsScreen(question, result) && getUserId() === user ? screenUnsent(question, result, { ...options, light: !press }) : result;
   }
 
   // A crisis is answered with the 988 reply: spoken words get it as their answer (kept in the chat too), typed words stay in the
   // box with the standing reply. When the screen can't be reached, the error says where to call.
-  async function screenUnsent(question, result, { voice = false } = {}) {
+  async function screenUnsent(question, result, { voice = false, light = true } = {}) {
     const user = getUserId();
     const { reply, clearIds, failed } = result.unreachable ? { failed: true }
-      : await screenWhileBusy(apiFetch, question, attachments, material?.kind === 'attachment', { light: true });
+      : await screenWhileBusy(apiFetch, question, attachments, material?.kind === 'attachment', { light });
     if (getUserId() !== user) return { ok: false, status: 0, message: '' };
     if (reply && voice) {
       if (clearIds.length) setAttachments(current => withoutSentPastes(current, clearIds));
@@ -691,10 +695,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // Shown where the student is NOW: if they moved to another chat while the screen was out, that chat's key, and (the page
       // they left being gone) every chat of this account, which share the one Tutor session.
       const now = latest.current;
-      if (outcome.switched) {
-        keepCrisisTurn([now.turnsKey, now.sessionId], outcome.gone ? END : now.countedLength, question, outcome.crisis, { show: !outcome.gone, list: now.counted });
-        if (outcome.gone && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CRISIS_TURNS_EVENT));
-      } else keepCrisisTurn(turnsKey, counted.length, question, outcome.crisis, { list: counted });
+      if (outcome.gone) keepForNextPage(question, outcome.crisis);
+      else if (outcome.switched) keepCrisisTurn([now.turnsKey, now.sessionId], now.countedLength, question, outcome.crisis, { list: now.counted });
+      else keepCrisisTurn(turnsKey, counted.length, question, outcome.crisis, { list: counted });
       return { ok: true, answer: outcome.crisis, action: '', crisis: true };
     }
     if (outcome.full) return { ok: false, status: 0, message: FULL_CHAT_MESSAGE };
@@ -746,7 +749,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const user = getUserId();
     const { reply, failed } = await screenWhileBusy(apiFetch, question, attachments, material?.kind === 'attachment', { light: true });
     if (getUserId() !== user) return false;
-    if (reply || failed) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
+    if (reply && goneRef.current) keepForNextPage(question, reply);
+    else if (reply || failed) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
     return Boolean(reply);
   }
 
@@ -762,18 +766,21 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (remaining <= 0 && !carryOn) {
       // A full chat still screens the message (POST /tutor/crisis-screen: nothing is saved, no model is called): a
       // crisis gets the supportive reply as a normal Tutor message; anything else is "This chat is full".
+      const user = getUserId();
       if (sendingRef.current) return { ok: false, status: 0, message: '', screened: sendingRef.current === question }; // the same words, pressed twice: already being screened
       sendingRef.current = question;
       let screened = { reply: '', clearIds: [], failed: true };
       try { screened = await screenWhileBusy(apiFetch, question, attachments, material?.kind === 'attachment', { light: voice }); } finally { sendingRef.current = false; }
       const { reply, clearIds, failed } = screened;
+      if (getUserId() !== user) return { ok: false, status: 0, message: '', screened: true }; // another account now: nothing of the first one is shown or kept
       if (!reply) { setLocalError(''); return { ok: false, status: 0, message: FULL_CHAT_MESSAGE, full: true, screened: !failed, unreachable: failed }; }
       // L1b: the pasted chips this crisis message carried clear, like the typed text, so the next message is not sent with them.
       if (clearIds.length) setAttachments(current => withoutSentPastes(current, clearIds));
       stopDictation();
       if (!voice && !button) setInput(current => withoutSent(current, question)); // only what was sent (H2b M-1)
       setLocalError('');
-      keepCrisisTurn(turnsKey, counted.length, question, reply, { list: counted });
+      if (goneRef.current) keepForNextPage(question, reply);
+      else keepCrisisTurn(turnsKey, counted.length, question, reply, { list: counted });
       return { ok: true, answer: reply, action: '', crisis: true };
     }
     // Over the limit: said here, before anything is sent, with the message left in the box.
@@ -1048,7 +1055,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     }
     if (!resumeChatId && freshOnMount && !keepRef.current) setFreshPending(true);
     // Reopened after Cordia's cursor closed it to show a page (detail.keep): the same chat, not a new one (M1).
-    const onVisibility = event => { if (event.detail?.open && !event.detail?.keep) setFreshPending(true); };
+    const onVisibility = event => {
+      if (event.detail?.open && !event.detail?.keep) setFreshPending(true);
+      if (event.detail?.open) setTurnsStamp(count => count + 1); // a crisis reply that waited for the next chat is read again, now that this one shows
+    };
     // The sidebar's New chat, pressed while the full Tutor page is already open.
     const onNew = () => {
       stopDictation();

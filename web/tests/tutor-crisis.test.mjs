@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pastedTextField, withoutSentPastes } from '../lib/tutorLimits.mjs';
-import { CRISIS_LINE, crisisLineIf, needsScreen, screenMarked, withCrisisLine, CRISIS_TEXT, END, END_MS, FULL_CHAT_MESSAGE, TURNS_PREFIX, addTurn, anchorFor, clearTurns, saveSettled, settleTurns, continuesInNewChat, crisisReply, dropTurns, isUnsavedCrisisReply, loadTurns, screenFullChat, screenFullChatSend, screenTyped, turnFits, withTurns } from '../lib/tutorCrisis.mjs';
+import { CRISIS_LINE, crisisLineIf, needsScreen, screenMarked, withCrisisLine, CRISIS_TEXT, END, END_MS, FULL_CHAT_MESSAGE, NEXT_CHAT, takeNextTurns, TURNS_PREFIX, addTurn, anchorFor, clearTurns, saveSettled, settleTurns, continuesInNewChat, crisisReply, dropTurns, isUnsavedCrisisReply, loadTurns, screenFullChat, screenFullChatSend, screenTyped, turnFits, withTurns } from '../lib/tutorCrisis.mjs';
 
 // Hotfix C2 (Jude 2026-12-09), items b and c on the web: a full chat still screens the message; the supportive reply the
 // server returns unsaved is a normal Tutor message kept in the chat.
@@ -154,6 +154,30 @@ test('FB-PHANTOM: a reply for a page the student left is tied to the chat it fir
   saveSettled(storage, 'u1', ['session-1'], [turn], turns, 'chat-9');
   assert.equal(loadTurns(storage, 'u1', 'session-1')[0].at, 2, 'replaced where it was kept');
   assert.equal(loadTurns(storage, 'u1', 'chat-9')[0].at, 2, 'and kept with the chat it shows in');
+});
+
+test('a reply for a page the student left waits apart from every chat until one shows it, then belongs to that chat alone', () => {
+  const storage = memory();
+  const turn = { at: END, question: 'q', answer: CRISIS_TEXT, ...anchorFor([], END) };
+  addTurn(storage, 'u1', NEXT_CHAT, [], turn);
+  dropTurns(storage, 'u1', 'session-1'); // New chat, or the side panel opening on a new chat
+  const waiting = loadTurns(storage, 'u1', NEXT_CHAT);
+  assert.equal(waiting.length, 1, 'opening a chat does not drop it');
+  assert.deepEqual(loadTurns(storage, 'u2', NEXT_CHAT), [], 'another account never sees it');
+  const chat = [{ role: 'user', text: 'hi' }, { role: 'ai', text: 'hello' }];
+  const { turns } = settleTurns(chat, waiting);
+  saveSettled(storage, 'u1', ['session-1', 'chat-9'], waiting, turns, 'chat-9');
+  takeNextTurns(storage, 'u1', waiting);
+  assert.deepEqual([...storage.map.keys()], ['cordiaCrisisTurns:u1:chat-9'], 'no second copy waits for another chat');
+  assert.equal(withTurns(chat, loadTurns(storage, 'u1', 'chat-9')).length, 4);
+  clearTurns(storage);
+  assert.equal(storage.map.size, 0);
+});
+
+test('every place a crisis verdict can arrive after the page was left keeps the reply for the next chat', () => {
+  const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
+  assert.equal((hook.match(/keepForNextPage\(question, (reply|outcome\.crisis)\)/g) || []).length, 5 + 1, 'spoken, unsent, queued, no chat made, full chat, and the function itself');
+  assert.match(hook, /light: !press/, 'a button press gets the word screen only, as on the server');
 });
 
 test('a crisis message the student DOES type still gets the 988 reply, shown in place', () => {
@@ -413,7 +437,7 @@ test('spoken and typed messages all go through the screened send; a queued one w
   // send() itself is called by the screened send and the queue only.
   assert.deepEqual([...code.matchAll(/await send\(([^)]*)\)|return send\(/g)].map(found => found[1]), ['question, options', 'item.question, { fromQueue: item }']);
   assert.equal(code.match(/return sendScreened\(|await sendScreened\(/g).length, 3, 'the box, a button or an edit, and voice');
-  assert.match(code, /return needsScreen\(question, result\) && getUserId\(\) === user \? screenUnsent\(question, result, options\) : result;/);
+  assert.match(code, /return needsScreen\(question, result\) && getUserId\(\) === user \? screenUnsent\(question, result, \{ \.\.\.options, light: !press \}\) : result;/);
   assert.match(code, /screenWhileBusy\(apiFetch, question, attachments, material\?\.kind === 'attachment', \{ light: true \}\)/);
   // Typed while busy: over the limit is the one way out before the queue's screen.
   assert.match(code, /\{ screened: true, \.\.\.\(await sendWhileTutorBusy\(question\)\) \}/);

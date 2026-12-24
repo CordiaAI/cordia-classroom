@@ -119,6 +119,8 @@ const turnsKey = (userId, chatId) => `${TURNS_PREFIX}${userId}:${chatId}`;
 // `at` = END (the page that sent it was gone before the reply came) shows last, only for END_MS after it was written.
 export const END = Number.MAX_SAFE_INTEGER;
 export const END_MS = 10 * 60 * 1000;
+// Where a turn at END waits: apart from every chat, so leaving or opening a chat never drops it before it has been shown.
+export const NEXT_CHAT = 'next';
 const textOf = message => String(message?.text ?? message?.content ?? '');
 export function anchorFor(messages, at, now = Date.now()) {
   const list = Array.isArray(messages) ? messages : [];
@@ -185,6 +187,15 @@ export function settleTurns(messages, turns, now = Date.now(), { justStarted = f
     return turn;
   });
   return { turns: next, changed };
+}
+
+// A reply that waited for the student's next chat (NEXT_CHAT) has been shown: it now belongs to that chat alone (saveSettled).
+export function takeNextTurns(storage, userId, shown) {
+  const waiting = loadTurns(storage, userId, NEXT_CHAT);
+  const left = waiting.filter(turn => !shown.some(old => sameTurn(old, turn)));
+  if (left.length === waiting.length) return;
+  if (left.length) writeTurns(storage, userId, NEXT_CHAT, left);
+  else dropTurns(storage, userId, NEXT_CHAT);
 }
 
 // The settled turns replace the ones they came from under each key (other turns kept there stay as they are). Under `home`, the
