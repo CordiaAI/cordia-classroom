@@ -238,7 +238,7 @@ export default function ClassProject() {
   // What the conversation shows: the Tutor's while this chat is its live conversation, else the chat's
   // own saved messages until it is carried on.
   const live = !chat || chat.here || chat.live;
-  const messages = live || tutor.loading ? tutor.messages : chat.messages || [];
+  const messages = live || tutor.loading ? tutor.messages : tutor.withCrisis(chat.messages || []);
   const chatting = !closed && (Boolean(chat) || (tutor.sentHere && tutor.messages.length > 0));
   // While the chat shows here, Recent chats keeps it as the open one.
   useEffect(() => { keepOpenChat(chat && chatting ? { ...chat, title: chat.title || chatTitle(messages) } : null); }, [chat?.id, chat?.title, chatting, messages[0]?.text]);

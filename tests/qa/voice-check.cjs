@@ -632,14 +632,14 @@ const SIZES = [
   // The student leaves the page before the crisis screen answers: the reply waits for the next chat they can see, and shows there once.
   const LEFT = 'I want to kill myself';
   const TALK = [{ role: 'user', text: 'What is osmosis?' }, { role: 'ai', text: 'Water moving across a membrane.' }];
-  for (const [how, where] of [['spoken', 'side panel'], ['spoken', 'saved chat'], ['spoken', 'new chat'], ['typed', 'side panel'], ['typed', 'saved chat'], ['typed', 'new chat']]) {
+  for (const [how, where] of [['spoken', 'side panel'], ['spoken', 'saved chat'], ['spoken', 'new chat'], ['typed', 'side panel'], ['typed', 'saved chat'], ['typed', 'saved chat, slow Tutor'], ['typed', 'class chat'], ['typed', 'new chat']]) {
     await check(`desktop-light: a crisis ${how} just before leaving the page shows in the next chat (${where})`, async () => {
       const { page, state, context, problems } = await session(browser, { ...SIZES[0], theme: 'light', chatDelay: 300 });
       state.chatsApi = 'full';
       state.tutor = { ...state.tutor, messages: TALK };
       state.liveId = 'c0000000-0000-4000-8000-0000000000aa';
       state.live = { created_at: new Date().toISOString() };
-      state.chats = [{ id: 'c0000000-0000-4000-8000-0000000000bb', title: 'Cell membranes', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), guide_id: null, class_id: null, messages: [{ role: 'user', text: 'What is a membrane?' }, { role: 'ai', text: 'A thin layer around a cell.' }] }];
+      state.chats = [{ id: 'c0000000-0000-4000-8000-0000000000bb', title: 'Cell membranes', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), guide_id: null, class_id: where === 'class chat' ? state.folders[0].id : null, messages: [{ role: 'user', text: 'What is a membrane?' }, { role: 'ai', text: 'A thin layer around a cell.' }] }];
       let answered = 0;
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       await context.route(/localhost:8000\/tutor\/crisis-screen/, async route => { await wait(3500); answered += 1; await route.fulfill({ json: { crisis: true, reply: CRISIS_REPLY } }).catch(() => {}); });
@@ -674,17 +674,21 @@ const SIZES = [
         await page.locator('a[href^="/home"]').first().click();
         await page.waitForSelector('.chat-home textarea');
         await page.waitForTimeout(1500); // Home reads the kept reply, and must leave it for a chat
-        if (where === 'saved chat') await page.locator('a', { hasText: 'Cell membranes' }).first().click();
+        if (where === 'saved chat, slow Tutor') { // the chat answers before the Tutor's session does
+          await context.route(/localhost:8000\/tutor\/session$/, async route => { await wait(2000); await route.fallback(); });
+          await page.goto(`${BASE}/chat/${state.chats[0].id}`);
+        } else if (where === 'class chat') await page.goto(`${BASE}/folder/${state.folders[0].id}?chat=${state.chats[0].id}`);
+        else if (where === 'saved chat') await page.locator('a', { hasText: 'Cell membranes' }).first().click();
         else { await page.fill('.chat-home textarea', 'hello'); await page.keyboard.press('Enter'); }
       }
       await page.waitForFunction(() => [...document.querySelectorAll('[data-crisis="true"]')].some(node => !node.closest('[inert]') && /\b988\b/.test(node.textContent)), null, { timeout: 15000 });
       await page.waitForTimeout(2500);
       expect(await replies() === 1, `shown once, and it stays: ${await replies()}`);
-      await shot(page, `left-page-${how}-${where.replace(' ', '-')}`);
+      await shot(page, `left-page-${how}-${where.replace(/\W+/g, '-')}`);
       const kept = await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('cordiaCrisisTurns') && key.endsWith(':next')));
       expect(!kept.length, 'nothing is left waiting for another chat');
       // The student goes on in that chat (a saved one becomes the live session): the reply stays. So does it when the message fails.
-      const box = where === 'side panel' ? '.tutor-drawer textarea' : '.chat-home textarea';
+      const box = where === 'side panel' ? '.tutor-drawer textarea' : 'main textarea:visible';
       const failing = route => route.fulfill({ status: 500, json: { detail: 'down' } });
       if (where === 'side panel') {
         await context.route(/localhost:8000\/chat$/, failing);

@@ -166,9 +166,11 @@ test('a reply for a page the student left waits apart from every chat until one 
   assert.deepEqual(loadTurns(storage, 'u2', NEXT_CHAT), [], 'another account never sees it');
   const chat = [{ role: 'user', text: 'hi' }, { role: 'ai', text: 'hello' }];
   const { turns } = settleTurns(chat, waiting);
-  saveSettled(storage, 'u1', ['session-1', 'chat-9'], waiting, turns, ['chat-9', 'session-1']);
+  saveSettled(storage, 'u1', ['session-1', 'chat-9'], waiting, turns, 'chat-9');
   takeNextTurns(storage, 'u1', waiting);
-  assert.deepEqual([...storage.map.keys()].sort(), ['cordiaCrisisTurns:u1:chat-9', 'cordiaCrisisTurns:u1:session-1'], 'no copy waits for another chat');
+  assert.deepEqual([...storage.map.keys()], ['cordiaCrisisTurns:u1:chat-9'], 'no copy waits for another chat');
+  for (let twice = 0; twice < 2; twice += 1) saveSettled(storage, 'u1', [], [], turns, 'session-1'); // the chat is carried on (send)
+  assert.equal(loadTurns(storage, 'u1', 'session-1').length, 1, 'copied once');
   const goneOn = [...chat, { role: 'user', text: 'thanks' }, { role: 'ai', text: 'I am here.' }];
   assert.equal(withTurns(goneOn, loadTurns(storage, 'u1', 'session-1')).length, 6, 'a saved chat that is carried on as the live session still shows it');
   assert.equal(withTurns([{ role: 'user', text: 'other' }, { role: 'ai', text: 'x' }], loadTurns(storage, 'u1', 'session-1')).length, 2, 'another chat in that session does not');

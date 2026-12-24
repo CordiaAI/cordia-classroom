@@ -92,6 +92,9 @@ const MAX_MESSAGES = 30;
 // pass nothing: the server's session payload carries no chat id, so a stored message shows there as "Didn't send".
 const CRISIS_TURNS_EVENT = 'cordia:crisis-turns';
 
+// A kept crisis turn as it is stored: `for` and `convo` are in memory only.
+const bare = ({ for: _key, convo: _convo, ...turn }) => turn;
+
 export function useTutorChat({ guides: providedGuides = null, preferredGuideId = '', preferredNoteId = '', freshOnMount = false, resumeChatId = '', assignment = null, initialPrompt = '', freshOnSend = false, startWith = null, startMessages = null, onSendFailed = null, scopeClassId = '', chatContext = null, dropFiles = true, startGeneral = false, startNewChat = null, realChat = null } = {}) {
   // An assignment being worked on: its instructions and rubric go with every question until cleared.
   const [working, setWorking] = useState(assignment);
@@ -522,8 +525,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const settled = settleTurns(counted, mine, Date.now(), { justStarted });
     if (!settled.changed) return;
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
-    const bare = ({ for: _key, convo: _convo, ...turn }) => turn;
-    saveSettled(storage, getUserId(), [session?.id, openedKey], mine.map(bare), settled.turns.map(bare), [turnsKey, session?.id]); // both: a saved chat that is carried on becomes the live session
+    saveSettled(storage, getUserId(), [session?.id, openedKey], mine.map(bare), settled.turns.map(bare), turnsKey);
     takeNextTurns(storage, getUserId(), mine.filter(turn => turn.at === END).map(bare));
     // A settled turn keeps which chat and conversation it was read for, so it can settle again (an END turn landing in an empty chat).
     setCrisisTurns(current => current.map(turn => (mine.includes(turn) ? { ...settled.turns[mine.indexOf(turn)], for: turn.for, convo: turn.convo } : turn)));
@@ -641,7 +643,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (goneRef.current) { keepForNextPage(question, reply); return; }
     // With no chat open (the home, a class page) there is no thread to keep it in: the standing reply shows there instead.
     if (now.noChat) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
-    else keepCrisisTurn([now.turnsKey, now.sessionId], now.countedLength, question, reply, { list: now.counted });
+    else keepCrisisTurn(now.turnsKey, now.countedLength, question, reply, { list: now.counted });
   }
 
   // Every message the student types or says is read by a crisis screen. One that goes out is screened by the server; one that
@@ -698,7 +700,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       const now = latest.current;
       if (outcome.gone) keepForNextPage(question, outcome.crisis);
       else if (outcome.switched) keepCrisisTurn([now.turnsKey, now.sessionId], now.countedLength, question, outcome.crisis, { list: now.counted });
-      else keepCrisisTurn([turnsKey, session?.id], counted.length, question, outcome.crisis, { list: counted });
+      else keepCrisisTurn(turnsKey, counted.length, question, outcome.crisis, { list: counted });
       return { ok: true, answer: outcome.crisis, action: '', crisis: true };
     }
     if (outcome.full) return { ok: false, status: 0, message: FULL_CHAT_MESSAGE };
@@ -851,6 +853,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       current = started.session;
       // Written before the new chat becomes the open one, so it loads with the reply already in it.
       if (lastCrisis) keepCrisisTurn(current.id, 0, lastCrisis.question, lastCrisis.answer, { show: false, anchor: { first: question, after: '' } });
+      // A saved chat that is carried on becomes the live conversation, read by the session's id: its crisis replies go with it.
+      const carried = carryOn ? [] : crisisTurns.filter(turn => turn.at !== END && turnFits(counted, turn)).map(bare);
+      if (carried.length) saveSettled(window.sessionStorage, getUserId(), [], [], carried, current.id);
       setSession({ ...current, status: 'running', messages: [...(current.messages || []), asked] });
     }
     const selectedContent = material?.kind === 'guide'
@@ -956,7 +961,11 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       giveBack();
       setLocalError(message);
       // A crisis reply in a chat that was still empty was tied to this message (settleTurns): with it gone, it waits for the next one.
-      if (!(current.messages || []).length) setCrisisTurns(turns => turns.map(turn => (turn.at === 0 && turn.first === question ? { ...turn, first: '' } : turn)));
+      if (!(current.messages || []).length) {
+        const loose = crisisTurns.filter(turn => turn.at === 0 && turn.first === '').map(bare);
+        if (loose.length) saveSettled(window.sessionStorage, getUserId(), [current.id, openedKey], loose.map(turn => ({ ...turn, first: question })), loose);
+        setCrisisTurns(turns => turns.map(turn => (turn.at === 0 && turn.first === question ? { ...turn, first: '' } : turn)));
+      }
       setLoading(false);
       onSendFailed?.({ status: data?.httpStatus || 0, detail: data?.detail, failed: data?.failed, question });
       const refreshed = await apiFetch('/tutor/session');
