@@ -1702,7 +1702,14 @@ class TurnTools:
             self.read[item["id"]] = {key: item[key] for key in ("type", "id", "title", "folder_id")}
             self.looked_inside = True
             tutor_status.note_step(f"Reading {item['title']}")
+            if self.wrote_from(item):  # first, so a long part never cuts it off
+                found = f"{tutor_agent.READ_BEFORE}\n{found}"
         return tutor_agent.Reading(found)
+
+    def wrote_from(self, item: dict) -> bool:
+        """An earlier reply in this chat names this guide, lecture or note as what it was written from. One that names a class
+        (several of its items) doesn't say which, so it counts for none."""
+        return any(source.get("id") == item["id"] for source in tutor_agent.material_sources((self.turn or {}).get("messages")))
 
     def tool_read_chat(self, args: dict, _text_=""):
         if self.spent_reading(args.get("id")):
@@ -1895,7 +1902,7 @@ class TurnTools:
             # Should the turn break here, what the guide had no part in is not shown as if it did: the button is.
             self.held = reply.model_copy(update={"answer": ready}) if buttons else reply
             self.held_none_fit = False
-            return tutor_agent.Unread(f"You had not read what you offered. The student has not seen your answer yet.\n{unread}\n\nWrite your whole answer again "
+            return tutor_agent.Unread(f"You wrote that without reading what you offered. The student has not seen your answer yet.\n{unread}\n\nWrite your whole answer again "
                                       "from this, and call offer_guides in that same message: with the ids that cover what they asked, or an empty list if none does.")
         if not found:
             return reply

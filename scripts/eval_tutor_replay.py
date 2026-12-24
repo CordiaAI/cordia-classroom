@@ -145,6 +145,7 @@ def run(cases: list, mocked: bool, max_usd: float, client=None, report=print) ->
     import tutor_eval_harness as harness
     from services import models, tutor_cache
     from services.llm import write_visual_text
+    from services.tutor_agent import SHOWN_KEYS
     failed, turns, dollars = 0, 0, 0.0
     for case in cases:
         history = [dict(message) for message in case.get("history") or []]
@@ -174,7 +175,8 @@ def run(cases: list, mocked: bool, max_usd: float, client=None, report=print) ->
                 report("     " + "; ".join(found) + f"\n     reply: {(body.get('answer') or '')[:1500]!r}")
                 for number, line in enumerate(kept.get("trace") or [], 1):  # what each model step did, or the error that ended the turn
                     report(f"     step {number}: {line}")
-            history += [{"role": "user", "text": turn["say"]}, {"role": "ai", "text": body.get("answer") or "", "source": body.get("source")}]
+            history += [{"role": "user", "text": turn["say"]}, {"role": "ai", "text": body.get("answer") or "", "source": body.get("source"),
+                                                                       **{key: body[key] for key in SHOWN_KEYS if body.get(key)}}]
     return failed, turns, dollars
 
 

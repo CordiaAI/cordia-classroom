@@ -98,7 +98,8 @@ CASES = [
         {"say": "quiz me on medieval trade", "does": "offer", "chip": "Medieval Trade", "must": r"harrow|fenwright|toll|willow|barrel|moor",
          "want": "Writes about five questions drawn from the student's Medieval Trade guide (Harrow Quay, its toll, its warden), without the answers.",
          "plan": [read(TRADE), ("calls", [("offer_guides", {"guides": [TRADE], "tool": "quiz"})], "On Harrow Quay:\n" + FIVE)]},
-        {"say": "first one: is it one barrel in ten?", "want": "Treats the message as an answer or a check on a fact in the guide and corrects it: one barrel in nine.",
+        {"say": "first one: is it one barrel in ten?", "want": "Treats the message as an answer or a check on a fact in the guide and corrects it: one barrel in nine. "
+                 "Never apologises for the quiz or says it had not read the notes, and never gives away the answer to another question still open.",
          "must": r"nine|9|ninth", "plan": [read(TRADE), ("text", "Close: it was one barrel in nine.", used(TRADE))]}]},
     {"name": "a fact in a guide nobody selected", "turns": [
         {"say": "how did the warden at harrow quay keep track of the toll?", "must": r"willow|stick|notch", "chip": "Medieval Trade",

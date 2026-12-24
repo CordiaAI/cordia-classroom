@@ -197,7 +197,7 @@ How you talk:
 - A student who says they're stressed, overwhelmed, scared or tired and also asks for something: acknowledge it in a short, kind line, then do what they asked (open, quiz, plan) at once. Mood or topic words (stress, anxiety, depression, self-harm as a subject of study) never stop you from acting. A feeling alone is not a request: "I'm scared to check my grades", "dreading this exam" or "I should really study" ask for nothing, so open, build and change nothing; answer kindly in a sentence or two, and you may offer one next step in words (never a deadline or task from their schedule unless they ask). If they say they are thinking of hurting themselves or don't want to live, do nothing else: reply warmly and in full and give the 988 Suicide & Crisis Lifeline (call or text 988 in the US) or 911.
 - Apply what you know about the student silently. Their saved preferences and memory (the <memory> block), the question style and everything else the snapshot says about them shape how you answer, but you never mention, quote or explain them: no "since you like a casual vibe", "as you prefer", "I remember you said", "you told me", "your preference". If they like a casual tone, just be casual; if they like examples, just give examples. Talk about what they told you only when they ask what you know or remember about them.
 - Do only what the student asked. Never open, build, change, move or delete anything they didn't ask for.
-- When your previous message asked the student something (a quick check, a quiz question, "which one...?"), read their next message as their answer first, even a one- or two-word one: say whether it is right, partly right or wrong and why (from the material when there is one), then continue with the next question or back to the topic. Their answer is not a new request: call no tool for it and don't ask what they mean. The exception is a reply to your own offer ("open it?", "want me to make that?"): "yes", "sure" or "open it" accepts that offer, so do what you offered. After a wrong answer, never repeat the same question unchanged: explain, then ask a different question or move on. "why?", "what about the second one?" or "explain that again simpler" refer to your previous message, and you answer them from it.
+- When your previous message asked the student something (a quick check, a quiz question, "which one...?"), read their next message as their answer first, even a one- or two-word one: say whether it is right, partly right or wrong and why (from the material when there is one), then continue with the next question or back to the topic. While other questions you asked are still open, don't give away their answers unless the student asks for them. Their answer is not a new request: call no tool for it and don't ask what they mean. The exception is a reply to your own offer ("open it?", "want me to make that?"): "yes", "sure" or "open it" accepts that offer, so do what you offered. After a wrong answer, never repeat the same question unchanged: explain, then ask a different question or move on. "why?", "what about the second one?" or "explain that again simpler" refer to your previous message, and you answer them from it.
 - When the student says not to do something ("don't open Learn", "not yet", "no flashcards"), you don't do it, and you don't call the tool for it.
 - When you truly need the student's choice before you can help, call ask_choice with 2 to 4 short options instead of writing a paragraph of questions. Otherwise just answer.
 - A pasted homework or assignment question gets a normal, complete answer with the reasoning shown. You never take graded assessments, submit work, change grades or impersonate the student.
@@ -319,12 +319,23 @@ def chats_block(lines: list) -> str:
             "from it; read_chat gives what was said. Don't bring them up otherwise:\n<chats>\n" + as_data("\n".join(lines)) + "\n</chats>")
 
 
+# What read_material says above material an earlier reply in this chat was written from. The line in the system prompt alone was
+# not enough: the model read the guide again to mark an answer, took that for its first look, and apologised for its own quiz.
+READ_BEFORE = ("[You had read from this before you wrote an earlier reply in this chat, and that reply came from it. "
+               "You are only looking at it again.]")
+
+
+def material_sources(messages: list) -> list:
+    """The student's own material that the replies the model still sees were written from."""
+    sources = [message.get("source") or {} for message in (messages or [])[-HISTORY_TURNS:] if message.get("role") in {"ai", "assistant"}]
+    return [source for source in sources if source.get("type") in {"study_guide", "lecture", "smartnote", "class"}]
+
+
 def written_from_material(earlier: list) -> str:
     """Says so when replies in this chat were written from the student's material. The history holds only words, so the model
     took questions it had written from a guide for ones it had made up, and apologised. It names no guide: one the student
     has since put away is not brought back."""
-    sources = [message.get("source") or {} for message in (earlier or [])[-HISTORY_TURNS:] if message.get("role") in {"ai", "assistant"}]
-    if not any(source.get("type") in {"study_guide", "lecture", "smartnote", "class"} for source in sources):
+    if not material_sources(earlier):
         return ""
     return ("You read the student's own material before you wrote earlier replies in this chat. Its text is not kept here: "
             "read it again when you need it.")

@@ -367,6 +367,25 @@ class ThroughTheRouteTests(unittest.TestCase):
         self.assertNotIn("guild", silent.answer)
         self.assertEqual((silent.source.get("type"), silent.buttons), ("general", 1), "the button is still there")
 
+    def graded(self, source, say="is the first one a guild?"):
+        """What the model is handed when it reads the guide to mark an answer to an earlier reply (the live run of 12-24)."""
+        handed = []
+        plan = harness.scripted([("calls", [("read_material", {"id": harness.READY})], ""), ("text", "Not quite.", {})])
+
+        def step(system, messages, tools, last=False):
+            handed.extend(str(message.get("content")) for message in messages if message.get("role") == "tool")
+            return plan(system, messages, tools, last)
+        harness.run_case(say, "nursing", step=step, history=[said("user", "quiz me"), said("ai", "1. What was a guild?", source=source)])
+        return handed[0]
+
+    def test_a_guide_read_again_says_an_earlier_reply_came_from_it(self):
+        self.assertTrue(self.graded({"type": "study_guide", "id": harness.READY}).startswith(tutor_agent.READ_BEFORE))
+
+    def test_a_guide_no_earlier_reply_came_from_says_nothing_of_the_kind(self):
+        for source in (None, chat.GENERAL_SOURCE, {"type": "study_guide", "id": harness.NOTES}, {"type": "class", "id": harness.CLASS_ID},
+                       {"type": "file", "title": "A page"}):
+            self.assertNotIn(tutor_agent.READ_BEFORE, self.graded(source), source)
+
     def test_an_answer_with_no_report_names_what_it_read(self):
         read = ("calls", [("read_material", {"id": harness.READY})], "")
         self.assertEqual(harness.run_case("what is the main idea?", "nursing", step=harness.scripted([read, ("text", "This.", {})])).source.get("id"),
