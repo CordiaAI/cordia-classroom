@@ -4,6 +4,7 @@ import { useRouter } from 'next/router';
 import { AudioLines, Eye, ListChecks, Mic, NotebookPen, X } from 'lucide-react';
 import { SectionLoader } from './CordiaLoader';
 import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
+import { sayKept } from '../lib/toasts';
 import { listLectures, localDate, saveLecture } from '../lib/lectures';
 import { openNewSheet } from '../lib/newSheet';
 import { walkthroughEvent } from '../lib/walkthrough';
@@ -40,7 +41,7 @@ export default function LectureList({ folders = [], adding, onAddingChange, show
     });
     setSaving(false);
     if (saved?.lecture?.id && !(await mayLeave(since))) { // a 988 reply showed meanwhile: the student stays here
-      setError('Saved. It is in your Library, under Lectures.');
+      sayKept('Your lecture is in your Library');
       setForm(current => ({ ...current, text: '' }));
       listLectures().then(setData);
     } else if (saved?.lecture?.id) router.push('/lecture/' + saved.lecture.id);

@@ -17,7 +17,7 @@ import { VISIBILITY_LABELS, copyGuide, guideLink, loadPublicGuide, saveForLater 
 import { outlineLine } from '../../lib/guideVisibility.mjs';
 import { CLASSROOMS_ON, PER_VIEWER_PROGRESS } from '../../lib/featureFlags';
 import AddToClassroom from '../../components/AddToClassroom';
-import { toasts } from '../../lib/toasts';
+import { sayKept, toasts } from '../../lib/toasts';
 import { crisisMark, mayLeave } from '../../lib/crisisStay.mjs';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
@@ -69,7 +69,11 @@ export default function SetPage() {
     const { guideId, error } = await copyGuide(guide.id, Boolean(guide.my_copy_id));
     setBusy('');
     if (error) { setToast(error); return; }
-    if (!await mayLeave(since)) { setToast('Your copy is in your Library'); return; }
+    if (!await mayLeave(since)) {
+      setResult(current => (current?.guide?.id === guide.id ? { guide: { ...current.guide, my_copy_id: guideId } } : current)); // Study again opens this copy, not a second one
+      sayKept('Your copy is in your Library');
+      return;
+    }
     router.push('/guide/' + guideId);
   }
 
