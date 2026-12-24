@@ -218,7 +218,7 @@ export function arrivalTargets(destination, layout = 'shell') {
       return [...own, ...(layout === 'shell' ? ['guide.tab.' + destination.tool] : [])];
     }
     case 'guide': return ['guide.title'];
-    case 'class': return ['class.tab.guides', ...(layout === 'shell' ? ['sidebar.class:' + destination.classId] : [])];
+    case 'class': return [layout === 'shell' ? 'class.tab.chats' : 'class.tab.guides', ...(layout === 'shell' ? ['sidebar.class:' + destination.classId] : [])];
     case 'record': return ['record.start'];
     case 'page': {
       // Settings rings the tab it opens on (?section=tutor), else Account.

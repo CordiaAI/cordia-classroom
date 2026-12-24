@@ -91,6 +91,7 @@
     String.raw`\*\*(?=[^\s*])([^\n]{1,500}?)(?<=[^\s*])\*\*`,
     String.raw`(?<![\w*])\*(?=[^\s*])([^*\n]{1,500}?)(?<=[^\s*])\*(?![\w*])`,
     String.raw`(?<![\w_])_(?=[^\s_])([^_\n]{1,500}?)(?<=[^\s_])_(?![\w_])`,
+    String.raw`(?<!~)~~(?=[^\s~])([^~\n]{1,500}?)(?<=[^\s~])~~(?!~)`,
   ].join('|'), 'g');
   const FENCE_OPEN = /^\s*```([\w+#.-]{0,30})\s*$/;
   const FENCE_CLOSE = /^\s*```\s*$/;
@@ -128,16 +129,17 @@
     return labelHost === host ? '' : host;
   }
 
-  function emphasis(source, parts, bold, italic, depth) {
-    const plain = value => { if (value) parts.push({ text: value, bold, italic }); };
+  function emphasis(source, parts, bold, italic, depth, strike = false) {
+    const plain = value => { if (value) parts.push({ text: value, bold, italic, ...(strike ? { strike } : {}) }); };
     if (depth > NEST) { plain(source); return; }
     let at = 0;
     for (const match of source.matchAll(INLINE)) {
       plain(source.slice(at, match.index));
-      const [, both, strong, star, under] = match;
-      if (both !== undefined) emphasis(both, parts, true, true, depth + 1);
-      else if (strong !== undefined) emphasis(strong, parts, true, italic, depth + 1);
-      else emphasis(star ?? under, parts, bold, true, depth + 1);
+      const [, both, strong, star, under, struck] = match;
+      if (both !== undefined) emphasis(both, parts, true, true, depth + 1, strike);
+      else if (strong !== undefined) emphasis(strong, parts, true, italic, depth + 1, strike);
+      else if (struck !== undefined) emphasis(struck, parts, bold, italic, depth + 1, true);
+      else emphasis(star ?? under, parts, bold, true, depth + 1, strike);
       at = match.index + match[0].length;
     }
     plain(source.slice(at));
@@ -169,7 +171,7 @@
     return parts.reduce((joined, part) => {
       const last = joined[joined.length - 1];
       const simple = value => value && !value.code && !value.href;
-      if (simple(last) && simple(part) && last.bold === part.bold && last.italic === part.italic) last.text += part.text;
+      if (simple(last) && simple(part) && last.bold === part.bold && last.italic === part.italic && last.strike === part.strike) last.text += part.text;
       else joined.push({ ...part });
       return joined;
     }, []);
@@ -184,6 +186,52 @@
     return raw.match(/^[ \t]*/)[0].replace(/\t/g, '    ').length;
   }
 
+  // Headings ("## Title"), a rule ("---" or "***"; a line of underscores is a blank to fill in and stays) and checklist items.
+  const HEADING = /^(#{1,6})\s+(\S.*)$/;
+  const RULE = /^(?:-\s*){3,}$|^(?:\*\s*){3,}$/;
+  const TASK = /^\[([ xX])\]\s+(\S.*)$/;
+  const MAX_DEPTH = 3;
+  const MAX_COLUMNS = 12;
+
+  // One table row's cells: split at each | that isn't escaped (\|) or inside `code`; the outer pipes are optional.
+  function tableCells(raw) {
+    const row = raw.trim();
+    const cells = [''];
+    let code = false;
+    for (let at = 0; at < row.length; at += 1) {
+      const char = row[at];
+      if (char === '\\' && row[at + 1] === '|') { cells[cells.length - 1] += '|'; at += 1; continue; }
+      if (char === '`') code = !code && row.indexOf('`', at + 1) !== -1;
+      if (char === '|' && !code) cells.push('');
+      else cells[cells.length - 1] += char;
+    }
+    if (cells.length > 1 && !cells[0].trim()) cells.shift();
+    if (cells.length > 1 && !cells[cells.length - 1].trim()) cells.pop();
+    return cells.map(cell => cell.trim());
+  }
+
+  // A table starting at this line, { block, last } (last: its final line), or null: a header row, a row of dashes with as many
+  // cells, then every following line with a | in it. A short row is filled, and a long one keeps the rest in its last cell.
+  function tableAt(lines, index) {
+    const head = lines[index];
+    const under = lines[index + 1];
+    if (!head.includes('|') || !under?.includes('-') || !under.includes('|')) return null;
+    const marks = tableCells(under);
+    const header = tableCells(head);
+    if (header.length !== marks.length || header.length > MAX_COLUMNS || !marks.every(mark => /^:?-+:?$/.test(mark))) return null;
+    const align = marks.map(mark => (mark.endsWith(':') ? (mark.startsWith(':') ? 'center' : 'right') : 'left'));
+    const rows = [];
+    let last = index + 1;
+    const outer = head.trim().startsWith('|'); // then its rows start with one too: "The value |x| is 3" is a new paragraph
+    while (lines[last + 1]?.includes('|') && (!outer || lines[last + 1].trim().startsWith('|'))) {
+      last += 1;
+      const cells = tableCells(lines[last]);
+      if (cells.length > header.length) cells.push(cells.splice(header.length - 1).join(' | ')); // nothing written is dropped
+      rows.push(header.map((_, column) => mathOutsideCode(cells[column] || '')));
+    }
+    return { block: { type: 'table', align, header: header.map(mathOutsideCode), rows }, last };
+  }
+
   function parseAnswer(text) {
     const lines = String(text || '').split('\n');
     let lastClose = -1;
@@ -191,7 +239,10 @@
     const blocks = [];
     let step = null;
     let fence = null;
+    let tableEnd = -1;
+    let indents = []; // how far in each open level of nested items sits
     lines.forEach((raw, index) => {
+      if (index <= tableEnd) return;
       if (fence) {
         if (FENCE_CLOSE.test(raw)) {
           (step ? step.children : blocks).push({ type: 'code', lang: fence.lang, text: fence.lines.join('\n') });
@@ -203,22 +254,41 @@
       }
       const open = raw.match(FENCE_OPEN);
       if (open && lastClose > index) { fence = { lang: open[1], lines: [] }; return; }
+      const table = tableAt(lines, index);
+      if (table) {
+        (step ? step.children : blocks).push(table.block);
+        tableEnd = table.last;
+        return;
+      }
       const line = mathOutsideCode(raw.trim());
       if (!line) { step = null; return; }
-      const nested = indentOf(raw) >= INDENTED;
+      const heading = line.match(HEADING);
+      if (heading) {
+        step = null;
+        blocks.push({ type: 'heading', level: heading[1].length <= 2 ? 1 : 2, text: heading[2].replace(/\s#+$/, '') });
+        return;
+      }
+      if (RULE.test(line)) { step = null; blocks.push({ type: 'rule' }); return; }
+      const indent = indentOf(raw);
+      const nested = indent >= INDENTED;
       const numbered = line.match(/^(\d{1,4})[.)]\s+(.*)$/);
       const bullet = line.match(/^[-•*+]\s+(.*)$/);
       const target = step ? step.children : blocks;
+      if (!nested) indents = [];
+      else if (numbered || bullet) indents = [...indents.filter(open => open < indent), indent];
+      const depth = Math.min(indents.length, MAX_DEPTH);
       if (numbered && !nested) {
         step = { type: 'step', number: numbered[1], title: stripQuote(numbered[2]), children: [] };
         blocks.push(step);
       } else if (numbered) {
-        target.push({ type: 'numbered', number: numbered[1], text: stripQuote(numbered[2]), depth: 1 });
+        target.push({ type: 'numbered', number: numbered[1], text: stripQuote(numbered[2]), depth });
       } else if (line.startsWith('>')) {
         target.push({ type: 'note', text: line.replace(/^>\s?/, '') });
       } else if (bullet) {
         const quoted = bullet[1].match(QUOTE_IN_LIST);
-        target.push(quoted ? { type: 'note', text: quoted[1] } : { type: 'bullet', text: bullet[1], ...(nested ? { depth: 1 } : {}) });
+        const task = bullet[1].match(TASK);
+        target.push(quoted ? { type: 'note', text: quoted[1] }
+          : { type: 'bullet', text: task ? task[2] : bullet[1], ...(nested ? { depth } : {}), ...(task ? { done: task[1] !== ' ' } : {}) });
       } else {
         target.push({ type: step ? 'work' : 'paragraph', text: line });
       }
@@ -245,6 +315,7 @@
         return;
       }
       let node = document.createTextNode(part.text);
+      if (part.strike) { const del = document.createElement('del'); del.appendChild(node); node = del; }
       if (part.italic) { const em = document.createElement('em'); em.appendChild(node); node = em; }
       if (part.bold) { const strong = document.createElement('strong'); strong.appendChild(node); node = strong; }
       parent.appendChild(node);
@@ -254,6 +325,30 @@
 
   const LINE_CLASS = { paragraph: '', bullet: 'tutor-bullet', note: 'tutor-note', work: 'tutor-work', numbered: 'tutor-numbered' };
 
+  function table(block) {
+    const wrap = Object.assign(document.createElement('div'), { className: 'tutor-table-wrap', tabIndex: 0 });
+    wrap.setAttribute('role', 'group');
+    wrap.setAttribute('aria-label', 'Table');
+    const grid = Object.assign(document.createElement('table'), { className: 'tutor-table' });
+    const row = (cells, tag) => {
+      const line = document.createElement('tr');
+      cells.forEach((text, at) => {
+        const cell = inline(document.createElement(tag), text);
+        cell.className = `is-${block.align[at]}`;
+        if (tag === 'th') cell.setAttribute('scope', 'col');
+        line.appendChild(cell);
+      });
+      return line;
+    };
+    const head = document.createElement('thead');
+    head.appendChild(row(block.header, 'th'));
+    const body = document.createElement('tbody');
+    block.rows.forEach(cells => body.appendChild(row(cells, 'td')));
+    grid.append(head, body);
+    wrap.appendChild(grid);
+    return wrap;
+  }
+
   function line(block) {
     if (block.type === 'code') {
       const pre = document.createElement('pre');
@@ -261,16 +356,23 @@
       pre.appendChild(Object.assign(document.createElement('code'), { textContent: block.text }));
       return pre;
     }
+    if (block.type === 'rule') return Object.assign(document.createElement('hr'), { className: 'tutor-rule' });
+    if (block.type === 'heading') {
+      return inline(Object.assign(document.createElement(block.level === 1 ? 'h3' : 'h4'), { className: `tutor-heading tutor-heading-${block.level}` }), block.text);
+    }
+    if (block.type === 'table') return table(block);
     const node = document.createElement('p');
-    const className = [LINE_CLASS[block.type], block.depth ? 'tutor-depth-1' : ''].filter(Boolean).join(' ');
+    const task = block.done === undefined ? '' : `tutor-task${block.done ? ' is-done' : ''}`;
+    const className = [LINE_CLASS[block.type], task, block.depth ? `tutor-depth-${block.depth}` : ''].filter(Boolean).join(' ');
     if (className) node.className = className;
+    if (task) node.setAttribute('aria-label', `${block.done ? 'Done' : 'To do'}: ${inlineParts(block.text).map(part => part.text).join('')}`);
     if (block.type === 'numbered') {
       node.appendChild(Object.assign(document.createElement('span'), { className: 'tutor-numbered-mark', textContent: `${block.number}.` }));
     }
     return inline(node, block.text);
   }
 
-  // Bold main points, numbered steps with the work beneath, bullets and nested lists, code, links, and grey notes.
+  // Bold main points, headings, tables, numbered steps with the work beneath, bullets and nested lists, code, links, and grey notes.
   function renderAnswer(container, text) {
     const source = String(text || '').replace(/```mermaid[\s\S]*?```/g, '\n> Open this chat in Classroom to see the diagram.\n');
     parseAnswer(source).forEach(block => {

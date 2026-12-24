@@ -61,19 +61,51 @@ function hideGrain() {
   });
 }
 
+// The page's backdrop is drawn by <html> and by ::before and ::after layers. A picture of <body> leaves <html> out, so
+// it came out see-through, which shows as black, and photos on ::before layers are never loaded into it. While the
+// picture is taken, real elements with the same look stand in for those layers.
+const BACKDROP_LOOK = ['top', 'right', 'bottom', 'left', 'background-color', 'background-image', 'background-size', 'background-position', 'background-repeat', 'filter', 'opacity', 'transform'];
+
+function standInBackdrop() {
+  const layers = [[document.documentElement, '::before'], [document.body, '::before'], [document.body, '::after']];
+  const copies = layers.map(([owner, layer]) => {
+    const look = getComputedStyle(owner, layer);
+    if (look.content === 'none') return null;
+    const copy = document.createElement('div');
+    for (const name of BACKDROP_LOOK) copy.style.setProperty(name, look.getPropertyValue(name));
+    copy.style.position = 'fixed';
+    copy.style.zIndex = '-2';
+    copy.style.pointerEvents = 'none';
+    copy.setAttribute('aria-hidden', 'true');
+    return copy;
+  }).filter(Boolean);
+  const hide = document.createElement('style');
+  hide.textContent = 'html::before, body::before, body::after { content: none !important; }';
+  document.head.append(hide);
+  document.body.prepend(...copies);
+  return {
+    color: getComputedStyle(document.documentElement).backgroundColor,
+    remove: () => { hide.remove(); copies.forEach(copy => copy.remove()); },
+  };
+}
+
 // A picture of the page behind the panel, as it is on screen. The feedback panel is left out
 // (it carries data-feedback-skip). Gives up after 10 seconds.
 async function capturePage() {
   const { toBlob } = await import('html-to-image');
   const width = window.innerWidth;
   const height = window.innerHeight;
-  const restore = hideGrain();
+  const backdrop = standInBackdrop();
+  let restore = null;
   try {
+    restore = hideGrain();
     const capture = toBlob(document.body, {
       width,
       height,
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-      backgroundColor: getComputedStyle(document.body).backgroundColor,
+      backgroundColor: backdrop.color,
+      // Everything as it looks now: a copied animation starts over, and the picture would catch its first frame.
+      includeStyleProperties: [...getComputedStyle(document.documentElement)].filter(name => !/^(animation|transition)/.test(name)),
       style: { transform: `translate(${-window.scrollX}px, ${-window.scrollY}px)`, transformOrigin: 'top left' },
       filter: node => !(node instanceof HTMLElement && node.dataset.feedbackSkip !== undefined),
     });
@@ -82,7 +114,8 @@ async function capturePage() {
     if (!blob) throw new Error('empty');
     return new File([blob], 'page.png', { type: 'image/png' });
   } finally {
-    restore();
+    restore?.();
+    backdrop.remove();
   }
 }
 

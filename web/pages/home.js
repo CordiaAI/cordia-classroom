@@ -22,9 +22,9 @@ import { dayOneFinished, startWalkthrough } from '../lib/walkthrough';
 import { chatTitle, recentChats } from '../lib/shellTools.mjs';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
 import { pageTitle } from '../lib/pageTitle';
-import { MESSAGES, outcome, sameConversation, shouldRecheckConversation } from '../lib/chatStore.mjs';
+import { LIST_LIMIT, MESSAGES, outcome, sameConversation, shouldRecheckConversation } from '../lib/chatStore.mjs';
 import {
-  chatHref, deleteChat, getChat, keepOpenChat, loadChats, moveChat, openChat, renameChat, showChatMessage, showMoreChats, startChat, tutorPageFor, useChats,
+  chatHref, deleteChat, getChat, keepOpenChat, loadChats, moveChat, openChat, renameChat, showChatMessage, startChat, tutorPageFor, useChats,
 } from '../lib/chats';
 import { sidebarClasses } from '../components/Sidebar';
 import { LoadGate } from '../components/CordiaLoader';
@@ -123,6 +123,7 @@ export default function ChatHome() {
 function ChatScreen({ routeId, goTo, progress, phone }) {
   const router = useRouter();
   const store = useChats();
+  const [olderChats, setOlderChats] = useState(false); // phones: the Recent chats menu lists every chat once asked
   const [classId, setClassId] = useState('');
   // The open chat: its summary and the messages it had when it was loaded (a saved chat shows these
   // until it is continued). null on the home until the first message makes one.
@@ -538,8 +539,8 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
   const today = contextLine(data?.nextExam);
   const shown = { ...tutor, messages, localError: notice ? '' : tutor.localError, toolCards: true };
   const pastChats = [
-    ...recentChats(store.chats, store.chats?.length || 0).map(item => ({ key: item.key, label: item.title, onSelect: () => router.push(item.href) })),
-    ...(store.more ? [{ key: 'more', label: 'Show older chats', onSelect: () => showMoreChats() }] : []),
+    ...recentChats(store.chats, olderChats ? store.chats?.length : LIST_LIMIT).map(item => ({ key: item.key, label: item.title, onSelect: () => router.push(item.href) })),
+    ...(!olderChats && store.chats?.length > LIST_LIMIT ? [{ key: 'more', label: 'Show older chats', onSelect: () => setOlderChats(true) }] : []),
   ];
   useVisibleHeight(phone && chatting);
   const pageReady = routeId ? phase !== 'loading' : loaded;

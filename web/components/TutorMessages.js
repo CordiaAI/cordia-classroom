@@ -48,8 +48,9 @@ function TutorInline({ text }) {
         </span>
       );
     }
-    const shown = part.italic ? <em key={`i${index}`}>{part.text}</em> : part.text;
-    return part.bold ? <strong key={index}>{shown}</strong> : (part.italic ? <span key={index}>{shown}</span> : shown);
+    const struck = part.strike ? <del key={`d${index}`}>{part.text}</del> : part.text;
+    const shown = part.italic ? <em key={`i${index}`}>{struck}</em> : struck;
+    return part.bold ? <strong key={index}>{shown}</strong> : (part.italic || part.strike ? <span key={index}>{shown}</span> : shown);
   });
 }
 
@@ -64,16 +65,33 @@ function TutorLine({ block }) {
       </div>
     );
   }
-  const className = [TUTOR_LINE_CLASS[block.type], block.depth ? 'tutor-depth-1' : ''].filter(Boolean).join(' ');
+  if (block.type === 'rule') return <hr className="tutor-rule" />;
+  if (block.type === 'heading') {
+    const Heading = block.level === 1 ? 'h3' : 'h4';
+    return <Heading className={`tutor-heading tutor-heading-${block.level}`}><TutorInline text={block.text} /></Heading>;
+  }
+  if (block.type === 'table') {
+    return (
+      <div className="tutor-table-wrap" role="group" aria-label="Table" tabIndex={0}>
+        <table className="tutor-table">
+          <thead><tr>{block.header.map((cell, at) => <th key={at} scope="col" style={{ textAlign: block.align[at] }}><TutorInline text={cell} /></th>)}</tr></thead>
+          <tbody>{block.rows.map((row, index) => <tr key={index}>{row.map((cell, at) => <td key={at} style={{ textAlign: block.align[at] }}><TutorInline text={cell} /></td>)}</tr>)}</tbody>
+        </table>
+      </div>
+    );
+  }
+  const task = block.done === undefined ? '' : `tutor-task${block.done ? ' is-done' : ''}`;
+  const className = [TUTOR_LINE_CLASS[block.type], task, block.depth ? `tutor-depth-${block.depth}` : ''].filter(Boolean).join(' ');
   return (
     <p className={className || undefined}>
+      {task && <span className="sr-only">{block.done ? 'Done: ' : 'To do: '}</span>}
       {block.type === 'numbered' && <span className="tutor-numbered-mark">{block.number}.</span>}
       <TutorInline text={block.text} />
     </p>
   );
 }
 
-// Bold main points, numbered steps with the work beneath, bullets and nested lists, code, links, and notes.
+// Bold main points, headings, tables, numbered steps with the work beneath, bullets and nested lists, code, links, and notes.
 function TutorAnswer({ text }) {
   return (
     <div className="cordia-tutor-answer">
