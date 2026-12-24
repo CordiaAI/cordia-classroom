@@ -8,7 +8,7 @@
 //      command, so an answer that happens to contain "stop" or "skip" is still an answer.
 // Every spoken turn, a command or an answer, is sent to POST /tutor/voice-quiz/turn, which crisis-screens it first.
 
-import { crisisReply, forScreen } from './tutorCrisis.mjs';
+import { screenTyped } from './tutorCrisis.mjs';
 
 export const QUIZ_COUNT = 8;
 
@@ -121,10 +121,6 @@ export const VERDICT_LABEL = { right: 'Right', partial: 'Partly right', wrong: '
 // for everything else, a clear verdict included: the words then go through the normal Tutor voice path, whose POST /chat
 // runs the full screen. It never resolves to "just listen again" for words the full screen has not read.
 export async function screenAfterQuizFailure(apiFetch, text) {
-  try {
-    const verdict = await apiFetch('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text) }) });
-    const reply = crisisReply(verdict);
-    if (reply) return { next: 'crisis', reply };
-  } catch { /* unreachable: the Tutor path screens it */ }
-  return { next: 'tutor' };
+  const reply = await screenTyped(apiFetch, text);
+  return reply ? { next: 'crisis', reply } : { next: 'tutor' };
 }

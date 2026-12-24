@@ -11,6 +11,7 @@
 
 // Byte for byte the server's tutor_crisis.CRISIS_TEXT (tests/test_crisis_clients_web keeps the two in step).
 import { pastedTextField, sentPasteIds } from './tutorLimits.mjs';
+import { screenOnDevice } from './crisisWords.mjs';
 export const CRISIS_TEXT = "I'm really glad you told me, and I'm sorry you're hurting. I'm not able to help with this the way a person "
   + "can. Please call or text 988 (Suicide & Crisis Lifeline) now, or call 911 if you're in danger. I'm here "
   + "if you want to keep talking.";
@@ -28,8 +29,10 @@ export function crisisReply(data) {
 }
 
 // Asks the server (POST /tutor/crisis-screen: the screen alone, nothing saved, no model) whether typed text is a crisis.
-// Resolves to the reply text, or '' when it is not one or the screen couldn't be reached (the page then carries on as
-// it did before: a full chat says it is full, a card marks the answer).
+// When the server gives no verdict (no connection, an error, a limit), the same words are looked for on this device
+// (lib/crisisWords.mjs), so losing the connection never hides the number from someone who typed or said them.
+// Resolves to the reply text, or '' when it is not one (the page then carries on as it did before: a full chat says it is
+// full, a card marks the answer).
 // The server reads up to 2 x 20,000 characters whole (the first 20,000 and the last 20,000 of anything longer, the way
 // /chat's screen reads an oversized message), so a longer text is sent as its first and last 20,000.
 export const SCREEN_HALF = 20_000;
@@ -42,14 +45,18 @@ export const forScreen = text => {
 // `pasted`: the student's own "Pasted text" chips (the same pastedTextField source /chat uses), screened whole there.
 // `light`: the full screen POST /chat runs on typed text (the soft phrases and their one light check too), for words that
 // may never reach /chat.
-export async function screenTyped(call, text, pasted = {}, { light = false } = {}) {
+// `limitMs`: an answer that has started but never finishes counts as none (`call`'s own timeout ends with the headers), so the
+// device reads the words and nothing waits on it for ever. Just under the queue's own limit (SCREEN_LIMIT_MS, tutorQueue.mjs).
+export async function screenTyped(call, text, pasted = {}, { light = false, limitMs = 17_000 } = {}) {
+  const chips = Array.isArray(pasted?.pasted_text) ? { pasted_text: pasted.pasted_text } : {};
+  let timer;
+  const limit = new Promise(resolve => { timer = setTimeout(resolve, limitMs, null); });
   try {
-    const chips = Array.isArray(pasted?.pasted_text) ? { pasted_text: pasted.pasted_text } : {};
-    const data = await call('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text), ...chips, ...(light ? { light: true } : {}) }) });
-    return crisisReply(data);
-  } catch {
-    return '';
-  }
+    const answer = call('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text), ...chips, ...(light ? { light: true } : {}) }) });
+    const data = await Promise.race([answer, limit]);
+    if (typeof data?.crisis === 'boolean') return crisisReply(data);
+  } catch { /* no answer: the device reads it */ } finally { clearTimeout(timer); }
+  return screenOnDevice(text, chips.pasted_text, { light }) ? CRISIS_TEXT : '';
 }
 
 // A message from a full chat (30 questions).

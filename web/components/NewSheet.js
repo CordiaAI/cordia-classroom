@@ -210,7 +210,7 @@ export default function NewSheet({ inApp = true }) {
   }
   // The name an opened-with text comes with (an imported Doc), used instead of a made-up one.
   const pasteTitleRef = useRef('');
-  const [notice, setNotice] = useState(''); // said above the pasted text, outside its label (an import that came in only in part)
+  const [notice, setNotice] = useState(''); // said in the sheet; above the pasted text, outside its label, in Paste (an import that came in only in part)
   // Opened to build straight away (the composer's "make a guide"): Create runs once the files,
   // link or text are in, through the same steps as pressing it.
   const [autoCreate, setAutoCreate] = useState(false);
@@ -561,6 +561,7 @@ export default function NewSheet({ inApp = true }) {
             : <button type="button" className="c-icon-btn" onClick={close} aria-label="Close"><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
         </header>
 
+        {notice && !recording && (mode !== 'paste' || status === 'building') && <p className="cn-warning" role="status">{notice}</p>}
         {status === 'building' ? (
           <div className="new-build" data-spot="new-headings">
             {buildTitle && <p className="new-build-title">{buildTitle}</p>}

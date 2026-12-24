@@ -521,6 +521,8 @@ body { touch-action: manipulation; }
 .cn-error { margin: 0; color: var(--error); font: 600 0.9375rem/1.4 var(--font-sans); }
 /* Said when something was left out (an import that came in only in part): a warning, not an error and not a success. */
 .cn-warning { margin: 0; padding: 0.5rem 0.75rem; border-radius: var(--r-input); background: var(--warning-bg); color: var(--warning); font: 600 0.9375rem/1.4 var(--font-sans); }
+/* A line said for the whole sheet, above its choices or steps. */
+.new-sheet > .cn-warning { margin-bottom: 0.75rem; }
 .cn-hub { display: grid; gap: 0.5rem; }
 .cn-hub .c-meta { margin: 0; }
 /* The sub-page names scroll inside the sheet. The padding keeps the 2px focus ring (2px outside the

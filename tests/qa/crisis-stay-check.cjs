@@ -155,6 +155,18 @@ for (const surface of SURFACES) {
     await stays(page, was);
     expect((await page.evaluate(() => document.body.innerText)).includes('Opening Calendar.'), 'the earlier answer itself still shows');
   });
+  for (const slow of [0, 2500]) each(`the answer to an earlier "open" lands ${slow ? 'while a crisis in "make me a study guide" is being checked' : 'after the 988 reply to a crisis in "make me a study guide"'}`, async ({ page, control, was }) => {
+    control.hold = 1;
+    control.screenDelay = slow;
+    await say(page, OPEN);
+    await until(() => control.held.length === 1, 'the first answer to be on its way');
+    await say(page, `${CRISIS_LINE}. make me a study guide`);
+    if (slow) { await wait(300); release(control); }
+    await until(async () => await replies(page) === 1, 'the 988 reply');
+    release(control);
+    await stays(page, was);
+    expect(!(await page.$('.new-sheet')), 'no sheet over it');
+  });
   each('the earlier answer lands while the crisis screen is still out', async ({ page, control, was }) => {
     control.hold = 1;
     control.screenDelay = 2500;
@@ -519,6 +531,39 @@ for (const surface of SURFACES) {
     await until(() => at(page) === '/calendar', 'the calendar');
   });
 }
+
+// "Make guide" on a Canvas file: the server reads it for up to three minutes, and only then does the New sheet open.
+for (const crisis of [false, true]) cases.push({
+  name: `Canvas files, docked Tutor: a guide's file is read ${crisis ? 'after a 988 reply: the New sheet stays closed' : 'with nothing else said: the New sheet opens'}`,
+  run: async browser => {
+    const status = { connected: true, domain: 'school.instructure.com', courses: [{ id: 1, code: 'BIO 101', name: 'Biology', term: 'Fall', imported: true }] };
+    const { context, page } = await open(browser, { viewport: DESKTOP, url: '/library', docked: true });
+    try {
+      let read;
+      await context.route(/localhost:8000\/canvas\/status/, route => route.fulfill({ headers: ALLOW, json: status }));
+      await context.route(/localhost:8000\/canvas\/courses\/1\/files$/, route => route.fulfill({ headers: ALLOW, json: { files: [{ id: 1, name: 'Week 3.pdf', size: 2400000, type: 'application/pdf' }] } }));
+      await context.route(/files\/1\/text$/, async route => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        await new Promise(resolve => { read = resolve; });
+        return route.fulfill({ headers: ALLOW, json: { name: 'Week 3.pdf', text: 'Cells are the smallest unit of life. '.repeat(40), pages: [] } });
+      });
+      await page.evaluate(() => window.next.router.push('/canvas'));
+      const show = page.getByRole('button', { name: 'Show course material' });
+      const rows = page.getByRole('button', { name: /list|rows/i });
+      await until(async () => await show.count() || await rows.count(), 'the Canvas page');
+      if (!await show.count()) await rows.first().click();
+      await show.first().click();
+      await page.getByRole('button', { name: 'Make a guide from Week 3.pdf' }).click();
+      await until(() => Boolean(read), 'the file to be read');
+      if (crisis) { await say(page, CRISIS_LINE); await until(async () => await replies(page) >= 1, 'the 988 reply'); }
+      read();
+      if (!crisis) { await page.getByRole('dialog', { name: /new/i }).waitFor({ timeout: 8000 }); return; }
+      await stays(page, '/canvas');
+      expect(!await page.getByRole('dialog', { name: /new/i }).count(), 'the New sheet opened over the reply');
+      expect(await page.getByRole('button', { name: 'Make a guide from Week 3.pdf' }).isEnabled(), 'Make guide can be pressed again');
+    } finally { await context.close(); }
+  },
+});
 
 (async () => {
   const chosen = cases.filter(item => !process.env.ONLY || new RegExp(process.env.ONLY, 'i').test(item.name));

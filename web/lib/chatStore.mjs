@@ -135,7 +135,7 @@ export function tutorChatList(saved, session, classes = {}) {
 // Whether the Tutor session still holds the conversation this chat showed: the same first question
 // (or the chat had none yet). Another tab that started or opened a different chat changes it.
 export function sameConversation(chatMessages, sessionMessages) {
-  const first = list => (list || []).find(message => message?.role === 'user')?.text;
+  const first = list => (list || []).find(message => message?.role === 'user' && !message.local)?.text;
   const before = first(chatMessages);
   return !before || before === first(sessionMessages);
 }

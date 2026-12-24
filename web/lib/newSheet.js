@@ -8,7 +8,7 @@ export const NEW_SHEET_EVENT = 'cordia:new';
 // text, title: text to start Paste with (e.g. an imported Doc), and the guide's name for it.
 // folderId: the class the guide goes in; without one, the open class page or class-scoped chat's class (lib/sheetClass.mjs).
 // url: a link to start Link with.
-// notice: a line shown above the text, e.g. that an imported page came in only in part.
+// notice: a line shown in the sheet (above the text in Paste), e.g. that an imported page came in only in part.
 // create: build straight away, exactly as if Create were pressed (the composer's "make a guide").
 export function openNewSheet(mode = '', { files, text, title, url, folderId, notice = '', create = false } = {}) {
   if (typeof window === 'undefined') return;

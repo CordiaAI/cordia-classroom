@@ -209,6 +209,8 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
     // goes back to the home it was, the same move in reverse, with the question still in the box.
     if (createdHere.current) {
       createdHere.current = false;
+      // The student is on another page now, maybe reading a 988 reply: they stay there, unless this message needs one (onSendFailed).
+      if (!alive.current) return () => goTo('');
       setReturned(true);
       setChat(null);
       keepOpenChat(null);

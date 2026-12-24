@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pastedTextField, withoutSentPastes } from '../lib/tutorLimits.mjs';
+import { screenWhileBusy } from '../lib/tutorQueue.mjs';
 import { CRISIS_LINE, crisisLineIf, needsScreen, screenMarked, withCrisisLine, CRISIS_TEXT, END, END_MS, FULL_CHAT_MESSAGE, NEXT_CHAT, takeNextTurns, TURNS_PREFIX, addTurn, anchorFor, clearTurns, saveSettled, settleTurns, continuesInNewChat, crisisReply, dropTurns, isUnsavedCrisisReply, loadTurns, screenFullChat, screenFullChatSend, screenTyped, turnFits, withTurns } from '../lib/tutorCrisis.mjs';
 
 // Hotfix C2 (Jude 2026-12-09), items b and c on the web: a full chat still screens the message; the supportive reply the
@@ -179,9 +180,9 @@ test('a reply for a page the student left waits apart from every chat until one 
   assert.equal(storage.map.size, 0);
 });
 
-test('wiring: the six places a crisis verdict can arrive after the page was left keep the reply for the next chat', () => {
+test('wiring: the seven places a crisis verdict can arrive after the page was left keep the reply for the next chat', () => {
   const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
-  assert.equal((hook.match(/keepForNextPage\(question, (reply|outcome\.crisis|data\.answer)\)/g) || []).length, 6 + 1, 'spoken, unsent, queued, no chat made, full chat, unsaved, and the function itself');
+  assert.equal((hook.match(/keepForNextPage\(question, (reply|outcome\.crisis|data\.answer)\)/g) || []).length, 7 + 1, 'spoken, unsent, queued, no chat made, full chat, unsaved, sent to the New sheet, and the function itself');
   assert.match(hook, /light: !press/, 'a button press gets the word screen only, as on the server');
 });
 
@@ -250,7 +251,7 @@ test('the Tutor hook sends a full chat to the screen, keeps the unsaved reply, a
   const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
   // b: a full chat no longer stops before the server.
   assert.doesNotMatch(hook, /!question \|\| !canSubmit \|\| busy \|\| remaining <= 0/);
-  assert.match(hook, /screened = await screenWhileBusy\(apiFetch, question, attachments, material\?\.kind === 'attachment', \{ light: voice \}\)/);
+  assert.match(hook, /screened = await screenWhileBusy\(apiFetch, question, attachments, material\?\.kind === 'attachment', \{ light: !isPress\(question\) \}\)/);
   assert.match(hook, /if \(clearIds\.length\) setAttachments\(current => withoutSentPastes\(current, clearIds\)\)/);
   // c: the unsaved reply is not an error: no localError with the reply, no question put back in the box.
   const branch = hook.slice(hook.indexOf('if (isUnsavedCrisisReply(data))'), hook.indexOf("if (data?.action === 'created_guide'"));
@@ -278,7 +279,7 @@ test('each grading page shows the reply as a message through the shared componen
 test('fix round 1 wiring: full chat blocks non-questions, answer fields are capped, no AI line over a crisis card, one screen at a time', () => {
   const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
   // A full chat takes only a typed question, except after a crisis reply there: the next message then starts a new chat.
-  assert.match(read('../components/Composer.js'), /remaining <= 0 && !continuesInNewChat && action\.kind !== 'ask'\) return;/);
+  assert.match(read('../components/Composer.js'), /if \(action\.kind === 'ask'\) \{ sendMessage\(\); return; \}[\s\S]*?const held = !session \|\| busy \|\| \(remaining <= 0 && !continuesInNewChat\);[\s\S]*?\|\| held \|\| newer\) \{/);
   const practice = read('../components/PracticeWorkspace.js');
   assert.match(practice, /id="practice-answer-input"\n\s+maxLength=\{4000\}/);
   assert.match(practice, /aria-label="Typed work"\n\s+maxLength=\{6000\}/);
@@ -400,13 +401,36 @@ test('a full chat crisis paste: the reply clears exactly the sent chips, so the 
   await screenFullChatSend(call, 'what is a cell', files, true);
   assert.deepEqual(Object.keys(bodies.at(-1)), ['question']);
   // Not a crisis (answer says full) and a failed screen: the chip stays.
-  const kept = [chip];
+  const kept = [{ ...chip, content: 'notes on cell division' }];
   assert.deepEqual((await screenFullChatSend(call, 'ok', kept, true)).clearIds, []);
   answers.push(new Error('offline'));
   assert.deepEqual((await screenFullChatSend(call, 'ok', kept, true)).clearIds, []);
   // Chips are sent only while attachments are the material.
   await screenFullChatSend(call, 'ok', kept, false);
   assert.deepEqual(Object.keys(bodies.at(-1)), ['question']);
+});
+
+test('with no verdict from the server, the device reads the words: a crisis gets the reply, anything else stays "failed"', async () => {
+  const downs = [async () => null, async () => ({ detail: 'Too many requests' }), async () => { throw new Error('offline'); }];
+  for (const down of downs) {
+    assert.equal(await screenTyped(down, 'im suicidal'), CRISIS_TEXT);
+    assert.equal(await screenTyped(down, 'does Hamlet want to die?'), '');
+    assert.equal(await screenTyped(down, 'ok', { pasted_text: ['notes', 'i want to kill myself'] }), CRISIS_TEXT, 'pasted text too');
+    // The server treats a soft phrase as a crisis when its light check can't be made; the same here, only where it runs it.
+    assert.equal(await screenTyped(down, 'i just feel hopeless', {}, { light: true }), CRISIS_TEXT);
+    assert.equal(await screenTyped(down, 'i just feel hopeless'), '');
+    assert.deepEqual(await screenMarked(down, null, 'im suicidal'), { reply: CRISIS_TEXT, failed: false });
+    const queued = await screenWhileBusy(down, 'im suicidal');
+    assert.deepEqual([queued.reply, queued.failed], [CRISIS_TEXT, false]);
+  }
+  // The server's own verdict always wins.
+  assert.equal(await screenTyped(async () => ({ crisis: false }), 'im suicidal'), '');
+});
+
+test('every 988 card has its numbers as links (one component)', () => {
+  const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
+  assert.match(read('../components/CrisisReply.js'), /<CrisisText text=\{text\} \/>/);
+  assert.match(read('../components/TutorMessages.js'), /import \{ CrisisText \} from '\.\/CrisisReply';/);
 });
 
 test('the guide Tutor box and the visual request screen free text and show the supportive reply', () => {
@@ -442,7 +466,7 @@ test('spoken and typed messages all go through the screened send; a queued one w
   // send() itself is called by the screened send and the queue only.
   assert.deepEqual([...code.matchAll(/await send\(([^)]*)\)|return send\(/g)].map(found => found[1]), ['question, options', 'item.question, { fromQueue: item }']);
   assert.equal(code.match(/return sendScreened\(|await sendScreened\(/g).length, 3, 'the box, a button or an edit, and voice');
-  assert.match(code, /return needsScreen\(question, result\) && getUserId\(\) === user \? screenUnsent\(question, result, \{ \.\.\.options, light: !press \}\) : result;/);
+  assert.match(code, /if \(!needsScreen\(question, result\) \|\| getUserId\(\) !== user\) return result;\s+unsentScreen\.current = screenUnsent\(question, result, \{ \.\.\.options, light: !press \}\);\s+return unsentScreen\.current;/);
   assert.match(code, /screenWhileBusy\(apiFetch, question, attachments, material\?\.kind === 'attachment', \{ light: true \}\)/);
   // Typed while busy: over the limit is the one way out before the queue's screen.
   assert.match(code, /\{ screened: true, \.\.\.\(await sendWhileTutorBusy\(question\)\) \}/);
@@ -477,4 +501,10 @@ test('an answer that came back without a mark is screened; a marked one is not s
   for (const down of [async () => null, async () => ({ detail: 'Too many requests' }), async () => { throw new Error('offline'); }]) assert.deepEqual(await screenMarked(down, null, 'words'), { reply: '', failed: true });
   assert.equal(crisisLineIf(false, 'Try again.'), 'Try again.');
   assert.equal(crisisLineIf(true, 'Try again.'), `Try again. ${CRISIS_LINE}`);
+});
+
+test('an answer that starts and never finishes counts as none: the device reads the words and nothing waits for ever', async () => {
+  const stalled = () => new Promise(() => {});
+  assert.equal(await screenTyped(stalled, 'i want to kill myself', {}, { limitMs: 5 }), CRISIS_TEXT);
+  assert.equal(await screenTyped(stalled, 'what is a cell', {}, { limitMs: 5 }), '');
 });

@@ -97,13 +97,13 @@ export async function sendWhileBusy({ question, getQueue, setQueue, screen, chat
 }
 
 // The crisis screen for a message sent while busy: the one a full chat uses (screenFullChatSend, unchanged), plus whether it
-// was reached at all. screenTyped folds "could not reach it" into "not a crisis", so the call is watched here: a failed
-// call or an answer that is not a verdict means `failed`, and the message is then shown with the standing 988 reply (H2b 5).
+// was reached at all. screenTyped answers with the reply when the device's own word screen finds a crisis; with no verdict from
+// the server and nothing found here, `failed` is true, and the message is then shown with the standing 988 reply (H2b 5).
 export async function screenWhileBusy(apiFetch, text, attachments = [], attached = false, options = {}) {
   let verdict = null;
   const call = async (...args) => { verdict = await apiFetch(...args); return verdict; };
   const screened = await screenFullChatSend(call, text, attachments, attached, options);
-  return { reply: screened.reply, clearIds: screened.clearIds, failed: !(verdict && typeof verdict.crisis === 'boolean') };
+  return { reply: screened.reply, clearIds: screened.clearIds, failed: !screened.reply && typeof verdict?.crisis !== 'boolean' };
 }
 
 const own = item => ({ id: item.id, question: item.question, attempts: item.attempts || 0,
@@ -112,19 +112,24 @@ const own = item => ({ id: item.id, question: item.question, attempts: item.atte
 
 // Whether the standing 988 reply shows: some message on screen was never screened because the screen could not be reached. It
 // may be waiting, unsent (its chat filled up, or its tries ran out: the server never saw it), or turned away with the text
-// still in the box (`refused`: it stays until a later screen succeeds, a message is sent, the box is emptied or another chat is
-// opened: editing the text does not remove it, H2b M-2).
+// still in the box (`refused`, nextRefused below). It also shows for a message that WAS screened, is a crisis and was never sent.
 export const showsStandingReply = (waiting, unsent, refused = false) => Boolean(refused)
   || [...(waiting || []), ...(unsent || [])].some(item => item.screenFailed);
 
-// The standing 988 line for a turned-away, unscreened message (`refused`: its text). It stays until a later screen of a message
-// succeeds, a message is sent, the box is emptied, or the student opens another chat; editing the text does not remove it
-// (H2b M-2). `event`: { type: 'turned-away', question } | 'screened' | 'sent' | 'switch' | { type: 'box', box }.
+// The standing 988 reply for a turned-away message (`refused`: { question, crisis }, or '').
+//  - For a message that could not be screened, it stays until a later screen of a message succeeds, a message is sent, the box is
+//    emptied or the student opens another chat; editing the text does not remove it (H2b M-2).
+//  - For what IS a crisis (`crisis`), it stays until the Tutor has answered a later message or the student opens another chat:
+//    deleting the words, or a message that goes out and fails, never takes the number away.
+// `seq` numbers the replies in the order they came up; `asOf` is the newest one when the answered message was sent (or the switch
+// began), so an answer that was already on its way never removes a reply that came up after it was asked for.
+// `event`: { type: 'turned-away', question, crisis, seq } | 'screened' | 'sent' | { type: 'answered' | 'switch', asOf } | { type: 'box', box }.
 export function nextRefused(current, event) {
   switch (event?.type) {
-    case 'turned-away': return String(event.question || '');
-    case 'screened': case 'sent': case 'switch': return '';
-    case 'box': return String(event.box || '').trim() ? current : '';
+    case 'turned-away': return { question: String(event.question || ''), crisis: Boolean(event.crisis || current?.crisis), seq: event.seq || 0 };
+    case 'screened': case 'sent': return current?.crisis ? current : '';
+    case 'answered': case 'switch': return current?.seq > event.asOf ? current : '';
+    case 'box': return current?.crisis || String(event.box || '').trim() ? current : '';
     default: return current;
   }
 }

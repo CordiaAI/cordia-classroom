@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { ArrowUpRight, ChevronDown, Download, FileImage, FileSpreadsheet, FileText, FileVideo, Images, Presentation, Search, Settings2, Sparkles } from 'lucide-react';
 import { apiErrorMessage, apiFetch, authorizedFetch } from '../lib/api';
 import { openNewSheet } from '../lib/newSheet';
+import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
+import { sayKept } from '../lib/toasts';
 import { SectionLoader } from './CordiaLoader';
 import CanvasCourseList from './CanvasCourseList';
 import ClassCard from './ClassCard';
@@ -73,8 +75,13 @@ export function CourseFiles({ course }) {
     setBusy(`${kind}:${file.id}`);
     setError('');
     try {
-      if (kind === 'guide') openNewSheet('upload', { files: [await readFile(course.id, file)] });
-      else {
+      if (kind === 'guide') {
+        const since = crisisMark();
+        const read = await readFile(course.id, file);
+        // A 988 reply showed while the file was read: the sheet doesn't open over it (lib/crisisStay.mjs).
+        if (await mayLeave(since)) openNewSheet('upload', { files: [read] });
+        else sayKept('Your file is ready. Choose Make guide again to use it.');
+      } else {
         const picked = await fetchFile(course.id, file);
         const url = URL.createObjectURL(picked);
         const link = document.createElement('a');
