@@ -529,6 +529,41 @@ async function assertNotMarked(page) {
     await context.close();
   });
 
+  // The same in the docked Tutor and the full chat, with and without earlier messages, and after a reload.
+  for (const where of ['docked', 'chat']) for (const empty of [true, false]) await check(`e: a 988 reply under a message that then fails stays, also after a reload (${where}, ${empty ? 'no' : 'with'} earlier messages)`, async () => {
+    const state = seed();
+    if (!empty) state.tutor.messages = [{ role: 'user', text: 'Hi' }, { role: 'ai', text: 'Hello.' }];
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    let fail;
+    await context.route(/localhost:8000\/chat$/, async route => { await new Promise(resolve => { fail = resolve; }); return route.fulfill({ status: 500, json: { detail: 'down' } }); });
+    const box = page.locator(where === 'docked' ? '.agent-panel textarea, .cordia-tutor textarea' : COMPOSER).filter({ visible: true }).last();
+    const dock = async () => {
+      if (where !== 'docked') return;
+      await page.waitForTimeout(1500);
+      if (!await box.count()) await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
+    };
+    await page.goto(BASE + (where === 'docked' ? '/dashboard' : `/chat/${LIVE}`));
+    await dock();
+    await box.waitFor({ timeout: 15000 });
+    await page.waitForTimeout(800);
+    await box.fill('what is osmosis');
+    await box.press('Enter');
+    await until(() => fail, 'the first message to go out');
+    await box.fill(MESSAGE);
+    await box.press('Enter');
+    const shown = () => page.locator('.tutor-crisis-text').filter({ visible: true }).count();
+    await page.waitForFunction(() => document.querySelector('.tutor-crisis-text'), null, { timeout: 8000 });
+    fail();
+    await page.waitForTimeout(3000);
+    await shot(page, `e-failed-under-${where}-${empty ? 'empty' : 'full'}`);
+    expect(await shown() === 1, `the reply, once, after the failure: ${await shown()}`);
+    await page.reload();
+    await dock();
+    await page.waitForTimeout(3000);
+    expect(await shown() === 1, `the reply, once, after a reload: ${await shown()}`);
+    await context.close();
+  });
+
   await check('e: a 988 reply under a message that fails after the student went to the library waits for them on the home', async () => {
     const state = seed();
     state.tutor.messages = [{ role: 'user', text: 'Hi' }, { role: 'ai', text: 'Hello.' }];

@@ -1051,7 +1051,14 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // once the student has left the page, the one that waits for wherever they are now.
       const { crisisTurns: showing, counted: shown } = latest.current;
       const lost = showing.filter(turn => turn.at !== END && turnFits(shown, turn) && !turnFits(current.messages || [], turn)).at(-1);
-      if (lost && !goneRef.current) turnedAway(lost.question, true);
+      if (lost && !goneRef.current) {
+        turnedAway(lost.question, true);
+        // And in the thread, after what the chat holds now, so a reload keeps it too (where the thread shows it, the standing one gives way).
+        const at = (current.messages || []).length;
+        const moved = { at, question: lost.question, answer: lost.answer, ...anchorFor(current.messages, at) };
+        saveSettled(window.sessionStorage, sender, [current.id, openedKey], [bare(lost)], [moved], latest.current.turnsKey);
+        setCrisisTurns(turns => turns.map(turn => (turn === lost ? { ...moved, for: turn.for, convo: turn.convo } : turn)));
+      }
       else if (lost && getUserId() === sender) keepForNextPage(lost.question, lost.answer);
       // The Tutor didn't answer. The session goes back to before the question and the question to the
       // box in the same step as the page's own reply (onSendFailed: the home first message goes back
