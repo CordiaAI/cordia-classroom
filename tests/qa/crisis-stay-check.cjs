@@ -238,7 +238,7 @@ for (const surface of SURFACES) {
   });
   // The crisis is sent with the sheet closed while the guide builds, or just before the guide is asked for: its reply then lands
   // behind the profile questions.
-  if (!surface.docked) for (const early of [false, true]) each(`a new student's first guide finishes building ${early ? 'after a reply that came during the profile questions' : 'with its sheet closed, after the crisis'}`, async ({ context, page, control }) => {
+  if (!surface.docked) for (const [early, reading] of [[false], [true], [true, true]]) each(`a new student's first guide finishes building ${reading ? 'after a reply that came while its text was being read' : early ? 'after a reply that came during the profile questions' : 'with its sheet closed, after the crisis'}`, async ({ context, page, control }) => {
     let finish = null;
     await context.route(/localhost:8000\/guides$/, async route => {
       if (route.request().method() !== 'POST') return route.fallback();
@@ -251,8 +251,12 @@ for (const surface of SURFACES) {
     await page.reload();
     await wait(2500);
     if (early) { control.hold = 1; await say(page, CRISIS_LINE); await until(() => control.held.length === 1, 'the crisis to be on its way'); }
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:new', { detail: {} })));
-    await page.locator('.new-sample').click({ timeout: 8000 });
+    let read = null;
+    if (reading) await context.route(/api\/lectures\/title/, async route => { await new Promise(resolve => { read = resolve; }); return route.fulfill({ json: { title: 'Cells' } }).catch(() => {}); });
+    await page.evaluate(detail => window.dispatchEvent(new CustomEvent('cordia:new', { detail })), reading ? { mode: 'paste', text: 'Cells make energy in mitochondria. '.repeat(20), create: true } : {});
+    if (reading) await until(() => Boolean(read), 'the text to be read');
+    else await page.locator('.new-sample').click({ timeout: 8000 });
+    if (reading) { release(control); await until(async () => await replies(page) >= 1, 'the 988 reply'); read(); }
     if (early) { release(control); await wait(1500); await page.getByRole('button', { name: /skip/i }).last().click({ timeout: 5000 }); }
     await wait(300);
     await page.keyboard.press('Escape');

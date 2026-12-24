@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiFetch } from './api';
 import { onStudentReset } from './browserStore.mjs';
 import { clearApiCache } from './apiCache.mjs';
+import { crisisMark } from './crisisStay.mjs';
 
 // Study guides being built in the background. The store lives outside any page,
 // so generation keeps going while the student moves around the app.
@@ -29,11 +30,12 @@ function warnBeforeLeaving(event) {
 }
 
 // run() resolves to the saved guide ({ id, ... }) or throws an Error, optionally
-// carrying an `upgrade` flag when the plan limit was reached.
-export function startGuideJob({ title, run }) {
+// carrying an `upgrade` flag when the plan limit was reached. `since`: when the student asked for it (crisisMark), which may be
+// before its file was read; whatever opens the finished guide by itself asks mayLeave(job.since) first (lib/crisisStay.mjs).
+export function startGuideJob({ title, run, since = crisisMark() }) {
   const id = nextId++;
   if (typeof window !== 'undefined' && !jobs.length) window.addEventListener('beforeunload', warnBeforeLeaving);
-  publish([...jobs, { id, title, status: 'running', startedAt: Date.now() }]);
+  publish([...jobs, { id, title, since, status: 'running', startedAt: Date.now() }]);
   Promise.resolve()
     .then(run)
     .then(guide => update(id, { status: 'done', guideId: guide.id }))
