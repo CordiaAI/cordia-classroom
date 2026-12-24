@@ -5,8 +5,10 @@
 // stylesheet's own fallbacks, which are the busy strengths. Plain JS; only measurePhoto needs a browser.
 
 // The strengths for a photo that runs from black to white: the ceiling here and the CSS fallbacks.
-export const BUSY = { light: 0.70, dark: 0.84, cardLight: 0.68, cardDark: 0.78, titleLight: 0.70, titleDark: 0.84 };
-const FLOOR = { light: 0.30, dark: 0.45, cardLight: 0.28, cardDark: 0.40, titleLight: 0.20, titleDark: 0.30 };
+export const BUSY = { light: 0.70, dark: 0.84, cardLight: 0.68, cardDark: 0.78, titleLight: 0.70, sideLight: 0.62, sideDark: 0.77 };
+const FLOOR = { light: 0.30, dark: 0.45, cardLight: 0.28, cardDark: 0.40, titleLight: 0.20, sideLight: 0.30, sideDark: 0.45 };
+// The sidebar's frost at Clear, px: the sidebar's own 10 over a busy photo, down to this where the tint is thinnest.
+const SIDE_BLUR = { least: 2, busy: 10 };
 // The fills (styles/glass.css) and the weakest words on them (styles/tokens.css, the card-muted colours).
 const INK = [23, 27, 24];
 const PALE = [255, 255, 255];
@@ -16,7 +18,10 @@ const SURFACES = {
   cardLight: { dark: false, fill: [250, 251, 249], words: [[INK, 0.84], [[52, 61, 47], 1]] }, // muted, accent words
   cardDark: { dark: true, fill: [20, 20, 21], words: [[[240, 240, 238], 0.84]] },
   titleLight: { dark: false, fill: [248, 250, 247], words: [[INK, 1]] },
-  titleDark: { dark: true, fill: [34, 34, 36], words: [[[240, 240, 238], 1]] },
+  titleDark: { dark: true, fill: [26, 26, 28], words: [[[240, 240, 238], 1]] }, // no number of its own: the dark heading pane stays charcoal
+  // The sidebar (styles/glass-menus.css): --glass-solid under its quiet words and icons, its weakest.
+  sideLight: { dark: false, fill: [247, 249, 246], words: [[INK, 0.90]] },
+  sideDark: { dark: true, fill: [35, 35, 37], words: [[PALE, 0.86]] },
 };
 const TARGET = 4.8; // 4.5 with room for the sheen and the blur's unevenness
 const LARGE_TARGET = 3.2; // large headings need 3:1
@@ -62,22 +67,31 @@ export function photoFrosts(stats) {
   if (!isPhotoStats(stats)) return null;
   const under = { light: gray(stats.lo), dark: gray(stats.hi) };
   const out = {};
-  for (const name of ['light', 'dark', 'cardLight', 'cardDark']) out[name] = strength(name, under[SURFACES[name].dark ? 'dark' : 'light'], TARGET);
+  for (const name of ['light', 'dark', 'cardLight', 'cardDark', 'sideLight', 'sideDark']) out[name] = strength(name, under[SURFACES[name].dark ? 'dark' : 'light'], TARGET);
   for (const [name, side] of [['titleLight', 'light'], ['titleDark', 'dark']]) {
     const needed = need(SURFACES[name], under[side], LARGE_TARGET);
     out[`${name}Mode`] = needed === 0 ? 'bare' : needed <= HALO_REACH ? 'halo' : 'pane';
-    out[name] = strength(name, under[side], LARGE_TARGET);
+    if (name in BUSY) out[name] = strength(name, under[side], LARGE_TARGET);
+  }
+  for (const name of ['sideLight', 'sideDark']) {
+    const thickness = Math.max(0, (out[name] - FLOOR[name]) / (BUSY[name] - FLOOR[name]));
+    out[`${name}Blur`] = Math.round(SIDE_BLUR.least + (SIDE_BLUR.busy - SIDE_BLUR.least) * thickness);
   }
   return out;
 }
 
-export const PHOTO_VARIABLES = ['--photo-frost-light', '--photo-frost-dark', '--photo-frost-card-light', '--photo-frost-card-dark', '--photo-frost-title-light', '--photo-frost-title-dark'];
+const OUTPUTS = {
+  '--photo-frost-light': 'light', '--photo-frost-dark': 'dark', '--photo-frost-card-light': 'cardLight', '--photo-frost-card-dark': 'cardDark',
+  '--photo-frost-title-light': 'titleLight', '--photo-frost-side-light': 'sideLight', '--photo-frost-side-dark': 'sideDark',
+  '--photo-blur-side-light': 'sideLightBlur', '--photo-blur-side-dark': 'sideDarkBlur',
+};
+export const PHOTO_VARIABLES = Object.keys(OUTPUTS);
 export const PHOTO_ATTRIBUTES = ['data-titlelight', 'data-titledark'];
 
 export function photoVariables(stats) {
   const f = photoFrosts(stats);
   if (!f) return {};
-  return Object.fromEntries([f.light, f.dark, f.cardLight, f.cardDark, f.titleLight, f.titleDark].map((v, i) => [PHOTO_VARIABLES[i], String(v)]));
+  return Object.fromEntries(Object.entries(OUTPUTS).map(([variable, name]) => [variable, String(f[name])]));
 }
 
 // The heading treatment on <html>: only 'bare' and 'halo' are written; a pane is the default.

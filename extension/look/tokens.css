@@ -1100,7 +1100,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
 }
 :root[data-bg='own'][data-theme='dark'] {
   --photo-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(34, 34, 36, var(--photo-frost-dark, 0.84)));
-  --photo-title-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(34, 34, 36, var(--photo-frost-title-dark, 0.84)));
+  --photo-title-fill: var(--glass-fill-strong); /* a dark heading pane stays the charcoal every dark pane has over a photo */
   --photo-text-halo-near: rgba(0, 0, 0, 0.60); --photo-text-halo-mid: rgba(0, 0, 0, 0.50); --photo-text-halo-far: rgba(0, 0, 0, 0.40);
 }
 :root:root[data-bg='own']:is([data-glass='solid'], [data-look]) { --photo-fill: var(--overlay-fill); }

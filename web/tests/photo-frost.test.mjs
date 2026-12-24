@@ -20,6 +20,7 @@ test('a black-and-white busy photo keeps the full strength', () => {
   for (const [name, value] of Object.entries(BUSY)) assert.equal(f[name], value, name);
   assert.equal(f.titleLightMode, 'pane');
   assert.equal(f.titleDarkMode, 'pane');
+  assert.deepEqual([f.sideLightBlur, f.sideDarkBlur], [10, 10]);
   assert.deepEqual(photoAttributes(busy), {});
 });
 
@@ -46,7 +47,8 @@ const WORDS = {
   dark: [[34, 34, 36], [[PALE, 1], [[255, 255, 255], 0.78]]],
   cardDark: [[20, 20, 21], [[PALE, 1], [PALE, 0.84]]],
   titleLight: [[248, 250, 247], [[INK, 1]]],
-  titleDark: [[34, 34, 36], [[PALE, 1]]],
+  sideLight: [[247, 249, 246], [[INK, 1], [INK, 0.90]]], // ink, quiet words and icons
+  sideDark: [[35, 35, 37], [[PALE, 1], [PALE, 0.86]]],
 };
 
 const SAMPLES = {
@@ -71,6 +73,12 @@ test('every word reaches its contrast over calm, grey and saturated photos', () 
       }
     }
   }
+});
+
+test('the sidebar thins its tint and frost over a calm photo', () => {
+  const f = photoFrosts(calm);
+  assert.ok(f.sideLight <= 0.35 && f.sideLightBlur <= 4, `${f.sideLight} ${f.sideLightBlur}`);
+  assert.ok(f.sideDark < BUSY.sideDark && f.sideDarkBlur < 10, `${f.sideDark} ${f.sideDarkBlur}`);
 });
 
 test('no numbers, no variables', () => {
@@ -131,13 +139,24 @@ test('first paint applies the saved numbers, and only plain numbers', () => {
   const el = boot(cache);
   for (const name of PHOTO_VARIABLES) assert.equal(el.style[name], cache.v[name], name);
   assert.equal(el.attributes['data-titlelight'], 'bare');
-  const bad = boot({ ...cache, v: { '--photo-frost-light': '0.5); x', '--photo-frost-dark': '7', '--photo-frost-other': '0.5' } });
+  const bad = boot({ ...cache, v: { '--photo-frost-light': '0.5); x', '--photo-frost-dark': '7', '--photo-frost-other': '0.5', '--photo-blur-side-light': '11', '--photo-blur-side-dark': '3px' } });
   assert.deepEqual(bad.style, {});
 });
 
 test('the stylesheet reads each number with the busy strength behind it', () => {
   const css = readFileSync(new URL('../styles/tokens.css', import.meta.url), 'utf8');
-  for (const [name, fallback] of [['light', BUSY.light], ['dark', BUSY.dark], ['title-light', BUSY.titleLight], ['title-dark', BUSY.titleDark]]) {
+  for (const [name, fallback] of [['light', BUSY.light], ['dark', BUSY.dark], ['title-light', BUSY.titleLight]]) {
     assert.ok(css.includes(`var(--photo-frost-${name}, ${fallback.toFixed(2)})`), name);
   }
+});
+
+test('the sidebar falls back to its own strengths, and a dark heading pane is the live charcoal', () => {
+  const read = file => readFileSync(new URL(`../styles/${file}`, import.meta.url), 'utf8');
+  const menus = read('glass-menus.css');
+  for (const [name, fallback] of [['light', BUSY.sideLight], ['dark', BUSY.sideDark]]) {
+    assert.ok(menus.includes(`--side-floor: calc(var(--photo-frost-side-${name}, ${fallback}) * 100%)`), name);
+    assert.ok(menus.includes(`var(--photo-blur-side-${name}, 10) * 1px`), name);
+  }
+  assert.ok(read('tokens.css').includes('--photo-title-fill: var(--glass-fill-strong);'));
+  assert.match(read('glass.css'), /\[data-theme='dark'\] \.chat-home \.chat-home-copy-stack \{ --photo-fill: var\(--glass-fill-strong\); \}/);
 });

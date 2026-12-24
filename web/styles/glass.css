@@ -986,3 +986,8 @@ textarea:not(.c-input) {
   :root[data-bg='own']:not([data-look]) .main-content .learn-how:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) { padding-block: 12px; padding-inline: 32px 18px; }
 }
 :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .fc-face { background: var(--glass-sheen), var(--card-fill) !important; }
+
+/* The Home heading's pane keeps that charcoal in dark when it has a small line under the headline too. */
+@media (min-width: 768px) {
+  :root[data-bg='own'][data-theme='dark'] .chat-home .chat-home-copy-stack { --photo-fill: var(--glass-fill-strong); }
+}

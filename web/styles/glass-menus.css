@@ -54,6 +54,15 @@
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side { background: var(--glass-solid) !important; }
 }
+/* The sidebar's floor and Clear frost follow the measured photo (lib/photoFrost.mjs): a calm one shows through, a face
+   and all. The values above are the busy photo's, the ceiling and what an unmeasured photo keeps. */
+:root:root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side { --side-floor: calc(var(--photo-frost-side-light, 0.62) * 100%); }
+:root:root[data-theme='dark'][data-bg='own']:not([data-look], [data-glass='solid']) .c-side { --side-floor: calc(var(--photo-frost-side-dark, 0.77) * 100%); }
+:root:root[data-bg='own'][data-glass='clear']:not([data-look]) .c-side { --side-blur: calc(var(--photo-blur-side-light, 10) * 1px); -webkit-backdrop-filter: blur(var(--side-blur)) saturate(150%); backdrop-filter: blur(var(--side-blur)) saturate(150%); }
+:root:root[data-theme='dark'][data-bg='own'][data-glass='clear']:not([data-look]) .c-side { --side-blur: calc(var(--photo-blur-side-dark, 10) * 1px); }
+@media (prefers-reduced-transparency: reduce) {
+  :root:root[data-bg='own'][data-glass='clear']:not([data-look]) .c-side { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
 /* Rows: one height, radius, padding and state. */
 :root:root :is(.c-menu [role='menuitem'], .c-menu [role='option'], .tutor-select-options [role='option'], .cls-suggest button, .ins-suggest button,
   .context-menu-item, .profile-menu > button) {

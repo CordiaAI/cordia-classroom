@@ -94,7 +94,7 @@ Applies to every icon, label and drawing inside a control.
 ## 7. Layout changes in the same pass
 
 - **Sidebar:** every class is visible with its class icon (a small tinted glass disc). Remove "See all" and the "+" add-class button from the sidebar (adding a class stays in the Library, plus a row in "+ New"). Recent chats move below the classes and scroll if needed. This is FB2-2 + V7.
-- **Sidebar over the student's own photo:** at every Glass level but Solid it keeps a floor of its own tint (62% light, 77% dark), and at Clear a 10px frost, so every word and icon is 4.5:1 or better on any photo while the photo still comes through (`web/styles/glass-menus.css`, measured by `tests/qa/sidebar-contrast-check.cjs`).
+- **Sidebar over the student's own photo:** at every Glass level but Solid it keeps a floor of its own tint (62% light, 77% dark), and at Clear a 10px frost; both thin to what the measured photo needs (those are the ceiling), so every word and icon is 4.5:1 or better while the photo still comes through (`web/styles/glass-menus.css`, measured by `tests/qa/sidebar-contrast-check.cjs`).
 - **The Tutor drawer goes away** (ASK-CORDIA AC1–AC3). Chats live on the chat home. On any other page, the floating Tutor glass pill, or ⌘/, summons the cursor with a small glass prompt. The drawer's chips (Explain / Make guide / Practice / Flashcards / Edit outline) become suggestions in that prompt.
 - **No focus/click ring** that looks like a border on click (FB2-4). Keyboard focus shows as a soft accent glow, not a white stroke.
 - **No underlines, ever.** Nothing shows a hyperlink-style underline, on hover, focus or anywhere else (Jude, 2026-12-16). The G1 guardrail checks for it.
