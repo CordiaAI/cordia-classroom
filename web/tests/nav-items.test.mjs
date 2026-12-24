@@ -143,3 +143,49 @@ test('signing out sends a change that is still waiting', async () => {
   await page.flushProgress(2000);
   assert.deepEqual(cloud.server.nav, hidden);
 });
+
+test('signing out waits for a save already on its way', async () => {
+  const cloud = account({});
+  const page = tab(cloud);
+  await page.loadProgress();
+  page.updateProgress(() => ({ nav: hidden }));
+  let release;
+  cloud.hold = new Promise(resolve => { release = resolve; });
+  await page.run(); // the save has started and waits for the account
+  let done = false;
+  const flushed = page.flushProgress(2000).then(() => { done = true; });
+  await page.settle();
+  assert.equal(done, false);
+  release();
+  await flushed;
+  assert.deepEqual(cloud.server.nav, hidden);
+});
+
+test('a change sticks when an earlier one came from a device whose clock runs ahead', async () => {
+  const ahead = Date.now() + 3600e3;
+  const cloud = account({ nav: hidden, avatar: { path: 'old' }, set: { nav: ahead, avatar: ahead } });
+  const page = tab(cloud);
+  await page.loadProgress();
+  page.updateProgress(() => ({ nav: null, avatar: { path: 'new' } }));
+  await page.run();
+  assert.equal(cloud.server.nav, null);
+  assert.deepEqual(cloud.server.avatar, { path: 'new' });
+});
+
+test('three devices: the same choice made again keeps its later time', async () => {
+  const cloud = account({ nav: hidden, set: { nav: 100 } });
+  const page = tab(cloud);
+  await page.loadProgress();
+  cloud.server = { ...cloud.server, set: { nav: 300 } };
+  page.updateProgress(() => ({ used: ['insights'] }));
+  await page.run();
+  assert.equal(cloud.server.set.nav, 300);
+});
+
+test('a choice that never reached the account is sent on the next visit', async () => {
+  const cloud = account({ set: { nav: 100 }, nav: null });
+  const page = tab(cloud, { store: new Map([['cordiaProgress:u1', JSON.stringify({ at: 200, first: 1, nav: hidden, set: { nav: 200 } })]]) });
+  await page.loadProgress();
+  await page.run();
+  assert.deepEqual(cloud.server.nav, hidden);
+});

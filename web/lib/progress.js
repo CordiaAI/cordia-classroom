@@ -21,6 +21,7 @@ let loadedFor = '';
 // The account whose server copy has answered (or failed to) at least once on this page.
 let readFor = '';
 let saveTimer = null;
+let saving = null; // the save on its way, for a sign-out to wait on
 // The account whose server copy has been read and merged on this page (readFor is also set when the read failed).
 let mergedFor = '';
 const RETRY_MS = [5000, 20000, 60000]; // a save that couldn't reach the account
@@ -78,9 +79,9 @@ function own(a, b) {
 
 function takeOwn(copy) {
   const next = own(state, copy);
-  if (OWN_TIME.every(key => JSON.stringify(next[key]) === JSON.stringify(state[key]))) return;
-  state = { ...state, ...next };
-  publish();
+  const same = OWN_TIME.every(key => JSON.stringify(next[key]) === JSON.stringify(state[key]));
+  state = { ...state, ...next }; // the same choice set again later still brings its later time
+  if (!same) publish();
 }
 
 function merge(a, b) {
@@ -201,7 +202,10 @@ export async function loadProgress() {
     created = studentSet('local', createdKey, user.created_at);
   }
   if (server) {
+    // A choice made here that never reached the account (no connection, the page closed) is sent now.
+    const unsent = OWN_TIME.some(name => (state.set?.[name] || 0) > (server.set?.[name] || 0));
     state = merge(state, server);
+    if (unsent && !saveTimer) saveSoon(key, 1500);
     studentSet('local', key, JSON.stringify(state));
   } else if (created || !state.look) {
     state = { ...state }; // a new object, so the look re-reads the account it now knows (or knows has no saved look)
@@ -216,7 +220,8 @@ export function updateProgress(change) {
   const at = Date.now();
   const changed = OWN_TIME.filter(key => key in patch && patch[key] !== state[key]);
   state = { ...state, ...patch, at };
-  if (changed.length) state.set = { ...state.set, ...Object.fromEntries(changed.map(key => [key, at])) };
+  // Always later than the choice it replaces, also when that one came from a device whose clock runs ahead.
+  if (changed.length) state.set = { ...state.set, ...Object.fromEntries(changed.map(key => [key, Math.max(at, (state.set?.[key] || 0) + 1)])) };
   const key = localKey();
   if (key) studentSet('local', key, JSON.stringify(state));
   publish();
@@ -227,7 +232,13 @@ export function updateProgress(change) {
 // account's token.
 function saveSoon(key, wait, tries = 0) {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { saveTimer = null; save(key, tries); }, wait);
+  saveTimer = setTimeout(() => { saveTimer = null; startSave(key, tries); }, wait);
+}
+
+function startSave(key, tries) {
+  const run = save(key, tries).finally(() => { if (saving === run) saving = null; });
+  saving = run;
+  return run;
 }
 
 // The account's copy is read first: until it has been, this page doesn't know what it would write over, and after that
@@ -247,12 +258,15 @@ async function save(key, tries = 0) {
   if (!saved && !saveTimer && localKey() === key && tries < RETRY_MS.length) saveSoon(key, RETRY_MS[tries], tries + 1);
 }
 
-// A sign-out the student clicked (lib/signOut.js): a change still waiting is sent now, for at most `ms`.
+// A sign-out the student clicked (lib/signOut.js): a change still waiting is sent now, and one on its way is waited for,
+// for at most `ms`.
 export async function flushProgress(ms) {
-  if (!saveTimer) return;
-  clearTimeout(saveTimer);
-  saveTimer = null;
-  await Promise.race([save(localKey(), RETRY_MS.length), new Promise(resolve => setTimeout(resolve, ms))]);
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    startSave(localKey(), RETRY_MS.length);
+  }
+  if (saving) await Promise.race([saving, new Promise(resolve => setTimeout(resolve, ms))]);
 }
 
 export function useProgress() {
