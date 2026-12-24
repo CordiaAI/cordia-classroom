@@ -29,6 +29,7 @@ async function open(browser, url, { width = 1280, height = 800, shell = true, se
   const context = await browser.newContext({ viewport: { width, height }, ...(width < 768 ? { hasTouch: true, isMobile: true } : {}) });
   const state = createState(true);
   state.chatReply = reply;
+  state.newShell = shell;
   setup?.(state);
   await install(context, state);
   const page = await context.newPage();
@@ -276,6 +277,39 @@ for (const [when, old, down] of [['before it connects', false, true], ['before i
     await context.close();
   });
 }
+// Words the student sent before the chat was there, which then never go out: they are screened all the same, and a crisis reply
+// shows in the chat the student is in next.
+for (const how of ['an Explain button takes their place', 'the page is left for one with its own box', 'the full page is opened']) {
+  check(`held words are still screened when ${how}`, async browser => {
+    const { context, page } = await open(browser, `/guide/${G}`, { setup: made => { made.tutor.messages = [{ role: 'user', text: 'an older question' }, { role: 'ai', text: 'an older answer' }]; } });
+    let release; const ready = new Promise(resolve => { release = resolve; });
+    const screened = [];
+    await page.route(/\/tutor\/session\/new$/, async route => { if (route.request().method() === 'POST') await ready; await route.fallback(); });
+    await page.route(/\/tutor\/crisis-screen$/, route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const { question } = JSON.parse(route.request().postData());
+      screened.push(question);
+      return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: /not safe/.test(question) ? { crisis: true, reply: CRISIS_TEXT } : { crisis: false } });
+    });
+    await summon(page);
+    await until(page, async () => (await focused(page)) === 'prompt', 'the box does not take words yet');
+    await say(page, 'i am not safe');
+    await page.waitForTimeout(150);
+    if (/Explain/.test(how)) await page.evaluate(guideId => window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { guideId, prompt: 'Explain this question: What is osmosis?', send: true } })), G);
+    else if (/own box/.test(how)) await page.evaluate(id => window.next.router.push('/folder/' + id), C);
+    else await page.locator('#cordia-prompt [aria-label*="full" i]').first().click();
+    await until(page, async () => screened.includes('i am not safe'), 'never screened');
+    release();
+    if (/own box/.test(how)) { // no chat is open there: the reply shows with the first one (lib/tutorCrisis.mjs NEXT_CHAT)
+      const own = page.locator('[data-agent-target="composer.input"]').filter({ visible: true }).first();
+      await own.fill('what is osmosis?'); await own.press('Enter');
+    }
+    await until(page, async () => page.evaluate(start => [...document.querySelectorAll('.cordia-tutor-message, .crisis-reply')].some(item => item.textContent.includes(start) && item.getClientRects().length), CRISIS_TEXT.slice(0, 30)), 'the 988 reply never showed', 12000);
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(start => [...document.querySelectorAll('.cordia-tutor-message, .crisis-reply')].filter(item => item.textContent.includes(start) && item.getClientRects().length).length, CRISIS_TEXT.slice(0, 30)) === 1, 'the 988 reply did not stay, once');
+    await context.close();
+  });
+}
 check('a long text pasted before the new chat is there goes out with the message', async browser => {
   const { context, page, state } = await open(browser, '/library', { setup: made => { made.tutor.messages = [{ role: 'user', text: 'an older question' }, { role: 'ai', text: 'an older answer' }]; } });
   let release; const ready = new Promise(resolve => { release = resolve; });
@@ -355,10 +389,10 @@ check('today\'s navigation (the new shell off): ⌘/ and the button work the sam
   await until(page, async () => (await focused(page)) === 'prompt', 'no focus');
   await context.close();
 });
-check('phone: the button opens the full Tutor page, as before', async browser => {
-  const { context, page } = await open(browser, '/library', { width: 390, height: 844 });
+for (const shell of [true, false]) check(`phone: the button opens ${shell ? 'the full-screen chat' : 'the full Tutor page'}, as before`, async browser => {
+  const { context, page } = await open(browser, '/library', { width: 390, height: 844, shell });
   await page.locator('.c-cordia-btn').tap();
-  await page.waitForFunction(() => location.pathname === '/tutor', null, { timeout: 8000 });
+  await page.waitForFunction(on => (on ? /^\/(home|chat)/ : /^\/tutor$/).test(location.pathname), shell, { timeout: 8000 });
   await context.close();
 });
 
