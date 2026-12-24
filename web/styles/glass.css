@@ -911,7 +911,7 @@ textarea:not(.c-input) {
 /* The Board's day columns are too thin to hold their day names; the today ring and drop edges stay. */
 :root[data-bg='own'] .main-content .bd-col { background: var(--glass-sheen), var(--photo-fill); }
 /* Frosted too, where no menu opens from inside (a frost on a parent would take the menu's own away). */
-:root[data-bg='own'] .chat-home :is(.chat-home-copy-stack, .chat-home-note, .chat-home-date),
+:root[data-bg='own'] .chat-home :is(.chat-home-copy-stack, .chat-home-note, .chat-home-date, .chat-home-assignment),
 :root[data-bg='own'] .main-content :is(.c-section-title, h1.c-title:not(.guide-title), .cal-range, .cal-tools-note, .c-toggle, .week-hint, .week-actions > .c-meta, .settings-links > a, .lib-empty-group, .bd-summary):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost); }
 /* The controls keep their hover and open states: the inner glass lightens the pane, the pills keep their lift. */
 @media (hover: hover) {
