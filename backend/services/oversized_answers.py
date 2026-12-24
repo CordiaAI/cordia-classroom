@@ -47,7 +47,10 @@ def crisis_reply(request: Request, exc: RequestValidationError) -> Optional[dict
             return None
         if not tutor_crisis.screens_typed(*texts):  # reads its first and last windows, as POST /chat's oversized path does
             return None
-        return tutor_crisis.crisis_response(user_id)
+        reply = tutor_crisis.crisis_response(user_id)
+        if request.url.path.startswith("/tutor/voice-quiz/"):  # the voice quiz's own crisis shape (routers/voice_quiz.py _crisis_reply)
+            reply.update(say=tutor_crisis.CRISIS_TEXT, saved=False, credit=None)
+        return reply
     except Exception as error:
         tutor_crisis.record_screen_error(error)
         return None

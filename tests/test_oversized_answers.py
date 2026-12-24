@@ -78,7 +78,8 @@ class OversizedAnswers(unittest.TestCase):
     def test_a_spoken_quiz_turn_that_fails_the_schema_is_screened(self):
         path, body = VOICE
         response = self.client.post(path, headers=AUTH, json=body)
-        self.assertEqual((response.status_code, response.json()["crisis"]), (200, True))
+        data = response.json()
+        self.assertEqual((response.status_code, data["crisis"], data["say"], data["saved"]), (200, True, tutor_crisis.CRISIS_TEXT, False))
 
     def test_other_routes_keep_their_422(self):
         response = self.client.post(f"/quiz/{GUIDE}/submit", headers=AUTH, json={"answers": CRISIS})
