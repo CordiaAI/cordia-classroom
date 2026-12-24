@@ -1131,7 +1131,7 @@ function ClassProjectStyles() {
       @media (hover: hover) { .cls-v2 :is(.cls-row, .cp-row, .cls-due-item, .cls-exam):hover .cls-more { opacity: 1; } }
       @media (hover: none) {
         .cls-v2 .cls-more { position: relative; opacity: 1; }
-        .cls-v2 .cls-more::after { content: ''; position: absolute; inset: -2px; }
+        .cls-v2 .cls-more::after { content: ''; position: absolute; inset: -3px; }
       }
 
       .cls-empty { display: grid; justify-items: center; gap: 6px; padding: 32px 24px; text-align: center; color: var(--muted); }
