@@ -20,8 +20,8 @@ export default function MissionPage() {
       description: 'Cordia Classroom turns the material you are learning into NCLEX-style questions, so nursing students can practice in the same format as their exams in a couple of clicks.',
     },
     {
-      title: 'Only your class material, never the web',
-      description: 'When you ask a general AI chatbot for a study guide, its questions and answers often come from somewhere other than your class. Cordia Classroom never searches the web: it uses only the material you captured, so everything you study comes from your own classes.',
+      title: 'Your class material first, never the web',
+      description: 'When you ask a general AI chatbot for a study guide, its questions and answers often come from somewhere other than your class. Cordia Classroom never searches the web. Study guides are written from the material you add. The Tutor starts there too, and is told to say when it goes beyond your notes.',
     },
     {
       title: 'One Cordia Tutor',
