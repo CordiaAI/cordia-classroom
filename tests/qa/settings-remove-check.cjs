@@ -51,6 +51,8 @@ const results = [];
     ? route.fulfill({ status: 200, headers: { ...CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } })
     : route.fulfill({ json: route.request().method() === 'DELETE' ? {} : [{ client: { id: 'c1', name: 'Claude' }, scopes: [], granted_at: '2026-12-01T10:00:00Z' }], headers: CORS })));
 
+  await context.route(url => url.pathname === '/rest/v1/mcp_connection_activity', route => route.fulfill({ json: [], headers: { ...CORS, 'access-control-allow-headers': '*' } }));
+
   const button = (name, inside = page) => inside.getByRole('button', { name, exact: true });
   const confirm = () => page.locator('.confirm-danger').click();
   const open = async (section, target) => {

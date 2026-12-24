@@ -286,6 +286,8 @@ def _sync_modules(db, user_id: str, client: CanvasClient, courses: dict, *, forc
                     continue
                 again = ref in known
                 text, files_read = _item_text(client, course_id, item)
+                if not _connection(db, user_id):
+                    return imported  # The student disconnected meanwhile: nothing more is read or saved.
                 known.add(ref)
                 thin.discard(ref)
                 # A file a page already brought in isn't imported again as its own guide.
@@ -670,8 +672,9 @@ def disconnect(authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
     db = get_supabase()
     connection = _connection(db, user_id)
-    _delete_token(db, user_id)
+    # The token and connection go last: if a delete before them fails, Disconnect is still there to press again.
     _delete_canvas_data(db, user_id)
+    _delete_token(db, user_id)
     db.table("canvas_connections").delete().eq("user_id", user_id).execute()
     # Again, for what a sync saved in between: one that ends after this point sees no connection and cleans up itself.
     _delete_canvas_data(db, user_id)

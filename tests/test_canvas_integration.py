@@ -310,6 +310,25 @@ class CanvasIntegrationTests(unittest.TestCase):
                 self.assertTrue(pressed)
                 self.assertEqual({table: rows for table, rows in self.rows_of("user-1").items() if rows}, {})
 
+    def test_a_sync_that_ends_just_before_the_connection_goes_leaves_nothing_behind(self):
+        self.store_canvas_data("user-1")
+        self.db.tables["connector_settings"] = self.db.tables["deadline_changes"] = []
+        delete_token = canvas._delete_token
+
+        def sync_saves_then_delete(db, user_id):
+            db.table("canvas_courses").insert({"user_id": user_id, "canvas_course_id": 102}).execute()
+            delete_token(db, user_id)
+
+        with patch.object(canvas, "_delete_token", side_effect=sync_saves_then_delete):
+            canvas.disconnect("Bearer x")
+        self.assertEqual({table: rows for table, rows in self.rows_of("user-1").items() if rows}, {})
+
+    def test_a_disconnect_that_fails_can_be_pressed_again(self):
+        self.store_canvas_data("user-1")
+        with patch.object(canvas, "_delete_canvas_data", side_effect=RuntimeError("database down")), self.assertRaises(RuntimeError):
+            canvas.disconnect("Bearer x")
+        self.assertTrue(canvas._status(self.db, "user-1")["connected"])
+
     def test_a_class_being_brought_in_at_disconnect_leaves_nothing_behind(self):
         self.connect()
         answer, pressed = self.canvas.request, []
