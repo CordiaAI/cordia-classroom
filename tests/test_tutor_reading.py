@@ -187,7 +187,9 @@ class UsingChipTests(Base):
         for said in ({"used": f'["{TRADE}", "{LECTURE}"]'}, {"used": f"{TRADE}, {LECTURE}"}, {"used": [], "used_material": True}, {"used_material": True}):
             self.assertEqual(tools.used_source(said), {"type": "class", "id": HIST, "title": "HIST 201"}, said)
         self.assertIsNone(tools.used_source({"used": [], "used_material": False}))
-        self.assertIsNone(tools.used_source({}), "it didn't say it used either")
+        self.assertEqual(tools.used_source({}), {"type": "class", "id": HIST, "title": "HIST 201"}, "no report: the answer came from what it read")
+        self.assertIsNone(self.tools().used_source({}), "no report and nothing read")
+        self.assertIsNone(tools.used_source({}, []), "read, then said that none fits")
 
     def test_words_are_looked_for_inside_the_library_not_only_in_titles(self):
         listed = self.tools().tool_list_guides({"contains": "Hansa"})
@@ -205,6 +207,23 @@ class UsingChipTests(Base):
         self.assertIn("read_material", str(reply))
         again = tools.tool_offer_guides({"guides": [], "tool": "quiz", "topic": "Hansa"}, "It only mentions it in passing.")
         self.assertEqual(again.study_plan["actions"][0]["kind"], "attach", "the model judged what it read: its answer stands")
+
+    def test_a_guide_offered_unread_is_handed_over_before_the_answer_is_shown(self):
+        tools = self.tools()
+        offer = {"guides": [TRADE], "tool": "quiz"}
+        handed = tools.tool_offer_guides(offer, "1. What was a guild?")
+        self.assertIsInstance(handed, tutor_agent.Unread)
+        self.assertIn("Hansa", str(handed), "the guide's own text")
+        self.assertIsInstance(tools.tool_offer_guides(offer, ""), tutor_agent.Again, "no answer: it is asked for, not left out")
+        reply = tools.tool_offer_guides(offer, "1. What did the Hansa trade?")
+        self.assertEqual((reply.answer, len(reply.study_plan["actions"])), ("1. What did the Hansa trade?", 1))
+
+    def test_a_selected_or_unreadable_guide_does_not_hold_the_answer_up(self):
+        selected = chat._load_material(chat.ChatRequest(question="q", content="", guide_id=TRADE), ME)
+        offer = {"guides": [TRADE], "tool": "quiz"}
+        self.assertEqual(self.tools(selected).tool_offer_guides(offer, "1. A question?").answer, "1. A question?")
+        with patch("services.tutor_reading.find", side_effect=RuntimeError("down")):
+            self.assertEqual(self.tools().tool_offer_guides(offer, "1. A question?").answer, "1. A question?")
 
     def after_the_check(self, *steps):
         """What the student gets when a quiz came with an empty offer that the library's text questions, then these steps."""
@@ -292,7 +311,14 @@ class UsingChipTests(Base):
         chip = {"type": "study_guide", "id": TRADE, "title": "Medieval Trade"}
         self.assertEqual(self.tools(selected).used_source({"used_material": True}), chip)
         self.assertEqual(self.read(TRADE, material=selected).used_source({"used_material": True, "used": [TRADE]}), chip)
-        self.assertEqual(self.read(GUILDS, material=selected).used_source({"used_material": True, "used": [GUILDS]})["title"], "HIST 201")
+        self.assertEqual(self.read(GUILDS, material=selected).used_source({"used_material": True, "used": [GUILDS, "selected"]})["title"], "HIST 201")
+
+    def test_a_guide_it_read_is_not_named_as_the_selected_one(self):
+        selected = chat._load_material(chat.ChatRequest(question="q", content="", guide_id=TORTS), ME)
+        for info in ({"used_material": True, "used": [TRADE]}, {"used_material": False, "used": [TRADE]}, {}):
+            self.assertEqual(self.read(TRADE, material=selected).used_source(info)["id"], TRADE, info)
+        both = self.read(TRADE, material=selected).used_source({"used_material": True, "used": ["selected", TRADE]})
+        self.assertEqual((both["id"], both["more"]), (TORTS, 1))
 
 
 class ThroughTheRouteTests(unittest.TestCase):
@@ -308,8 +334,24 @@ class ThroughTheRouteTests(unittest.TestCase):
         result = harness.run_case("quiz me on the other unit", "nursing", step=harness.scripted(plan), check="yes")
         self.assertEqual(result.source.get("id"), harness.NOTES)
         self.assertEqual(result.buttons, 1)
-        unread = harness.run_case("quiz me on the other unit", "nursing", step=harness.scripted(plan[1:]), check="yes")
-        self.assertEqual(unread.source.get("type"), "general", "offered but not read: the questions were not from it")
+
+    def test_a_quiz_offered_from_a_guide_it_never_read_is_not_shown(self):
+        """The live run of 12-23: five general questions beside the guide's button, reported as using nothing."""
+        nothing = {"kind": "answer", "used_material": False, "used": []}
+        offer = ("offer_guides", {"guides": [harness.NOTES], "tool": "quiz"})
+        general = ("calls", [offer, ("reply_info", nothing)], "1. What was a guild?")
+        case = lambda *plan: harness.run_case("quiz me on the other unit", "nursing", step=harness.scripted(list(plan)), check="yes")
+        result = case(general, ("calls", [offer], "1. What is the first idea?"))
+        self.assertEqual((result.answer, result.source.get("id"), result.buttons), ("1. What is the first idea?", harness.NOTES, 1),
+                         "and the first step's report does not speak for the second")
+        silent = case(general, ("text", "", {}))
+        self.assertNotIn("guild", silent.answer)
+        self.assertEqual((silent.source.get("type"), silent.buttons), ("general", 1), "the button is still there")
+
+    def test_an_answer_with_no_report_names_what_it_read(self):
+        read = ("calls", [("read_material", {"id": harness.READY})], "")
+        self.assertEqual(harness.run_case("what is the main idea?", "nursing", step=harness.scripted([read, ("text", "This.", {})])).source.get("id"),
+                         harness.READY)
 
     def test_an_answer_from_a_guide_it_picked_names_it_and_a_forged_id_does_not(self):
         info = {"kind": "answer", "used_material": False, "used": [harness.READY]}

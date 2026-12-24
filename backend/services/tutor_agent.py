@@ -158,7 +158,8 @@ TOOLS = [
         "that only says what you did, can do or can't do in the app, or where something is (no fact about the subject); answer for everything "
         "else (any request for a fact, a definition, an explanation or help, however short: \"define osmosis\", \"capital "
         "of Peru\", \"Marie Curie facts\" are answers). used_material: true only when your answer actually draws on the "
-        "selected material. used: the ids of what you read with read_material that your answer actually draws on, else []."), {
+        "student's material. used: what it actually draws on: the ids of what you read, and \"selected\" for the selected "
+        "material; else []."), {
             "kind": {"type": "string", "enum": ["small_talk", "about_tutor", "app_help", "answer"]},
             "used_material": {"type": "boolean"},
             "used": {"type": "array", "items": {"type": "string"}, "maxItems": 8}}, ["kind", "used_material", "used"]),
@@ -365,6 +366,11 @@ class Again(Continue):
     """A Continue for a call that was only made wrong (arguments missing, no answer beside it): it may be made once more."""
 
 
+class Unread(Again):
+    """An Again that hands the model material it had not read: it doesn't use up the once more. Whoever returns it hands
+    over each thing once, so it ends."""
+
+
 @dataclass
 class Outcome:
     """A turn's end: the tool reply that ended it (any object the caller made), or the model's text answer."""
@@ -510,16 +516,19 @@ def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -
                 outcome.final, outcome.reply, outcome.step_text = final.name, reply, answer.text or ""
                 return outcome
             outcome.not_done = final.name
+            outcome.info = {}  # it reported on an answer the student never gets
             # It couldn't be done: every call of this step gets a result (the API needs one each), and the model goes on.
             # That tool is refused for the rest of the turn (_read's answer), so a failing action is never tried over and
             # over (final round). It stays in `tools`: Claude's thinking blocks are bound to the exact tool list, and sending
             # them back with another list is a 400, which ended the turn with TRY_AGAIN.
             results = [(str(reply), True) if call is final else (("Noted.", False) if call.name == INFO else ("Not run: one action at a time.", True))
                        for call in calls]
-            if not isinstance(reply, Again) or final.name in retried:
-                offered = offered - {final.name}
-            retried.add(final.name)
+            if not isinstance(reply, Unread):
+                if not isinstance(reply, Again) or final.name in retried:
+                    offered = offered - {final.name}
+                retried.add(final.name)
         else:
+            outcome.info = {}  # reported before it read this
             reads = [(call, copy_context()) for call in calls if call.name != INFO]
             with ThreadPoolExecutor(max_workers=min(READ_WORKERS, len(reads))) as pool:
                 done = iter(list(pool.map(lambda pair: pair[1].run(_read, execute, pair[0], offered), reads)))

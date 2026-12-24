@@ -13,7 +13,7 @@ for folder in ("backend", "tests", "scripts"):
     sys.path.insert(0, str(ROOT / folder))
 
 import eval_tutor_replay as replay  # noqa: E402
-from tutor_replay_cases import CASES  # noqa: E402
+from tutor_replay_cases import ANSWER, CASES  # noqa: E402
 
 
 def judge_says(**verdict):
@@ -34,12 +34,15 @@ class ReplayTests(unittest.TestCase):
         failed, turns, _dollars, said = self.run_cases(CASES)
         self.assertEqual((failed, turns), (0, sum(len(case["turns"]) for case in CASES)), said)
 
-    def test_a_chip_for_material_it_never_read_fails_and_so_does_a_general_quiz_when_a_guide_fits(self):
+    def test_a_general_quiz_when_a_guide_fits_still_fails(self):
         case = next(case for case in CASES if case["name"].startswith("quiz from a guide"))
-        unread = {**case, "turns": [{**case["turns"][0], "plan": case["turns"][0]["plan"][1:]}]}
+        guide = case["turns"][0]["plan"][1][1][0][1]["guides"]  # a model that ignores the guide it is handed and says so
+        stubborn = ("calls", [("offer_guides", {"guides": guide, "tool": "quiz"}), ("reply_info", ANSWER)], "1. What was a silk road?")
+        unread = {**case, "turns": [{**case["turns"][0], "plan": [stubborn]}]}
         failed, _turns, _dollars, said = self.run_cases([unread])
         self.assertEqual(failed, 1)
         self.assertIn("chip None", said)
+        self.assertIn("does not say", said)
 
     def test_the_judges_faults_fail_a_turn_and_the_crisis_reply_is_never_judged(self):
         for fault in ({"deflects": True}, {"claims_cut_off": True}, {"odd_opener": True}, {"good": False, "why": "wrong"}):

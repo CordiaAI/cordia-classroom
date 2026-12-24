@@ -1117,7 +1117,8 @@ class TurnTools:
         self.reads: list = []  # what read_material and read_chat were asked for this turn, at most MAX_READS
         self.read: dict = {}  # id -> what read_material gave the model this turn: the only material a reply can say it used
         self.looked_inside = False  # the model has seen what is inside the library this turn, not only titles
-        self.held: Optional[ChatResponse] = None  # the answer an empty offer_guides came with, while that is checked
+        self.held: Optional[ChatResponse] = None  # the reply offer_guides was called with, while that is checked
+        self.held_none_fit = False  # it said none of the student's guides fits
         self.offered_guides: list = []  # the guides offer_guides put beside the answer
         self.mismatch = False
         self.typed_yes = set()  # tools the match check passed on the student's own typed message this turn
@@ -1232,6 +1233,23 @@ class TurnTools:
             "here (for a quiz, five numbered questions, no answers, from the guide, lecture or note that fits: read it "
             "with read_material first, and use general knowledge only when none fits), then call offer_guides with the id "
             f"of the guide in the library list that fits (an empty list when none does) and tool \"{tool if tool in OPEN_NAMES else 'learn'}\".")
+
+    def unread_text(self, guides: list) -> str:
+        """The first part of each of these guides that the model hasn't had in front of it this turn, now read; "" when it has
+        seen them all, or they hold no text."""
+        selected = (self.material.source or {}).get("id") if self.material.content.strip() else None
+        pages = []
+        for row in guides:
+            if row["id"] in self.read or row["id"] == selected or len(self.reads) >= MAX_READS:
+                continue
+            try:
+                page = self.tool_read_material({"id": row["id"]})
+            except Exception:  # the answer is written: a guide that can't be read now is not worth losing it
+                logger.warning("A guide the Tutor offered could not be read", exc_info=True)
+                continue
+            if row["id"] in self.read:
+                pages.append(f"id {row['id']}: {tutor_agent.as_data(page)}")
+        return "\n\n".join(pages)
 
     def lost(self, name, tool: str = "learn") -> tutor_agent.Continue:
         """A guide or class a navigation named that is not the student's: the model reads that and helps (it has the library)."""
@@ -1695,23 +1713,28 @@ class TurnTools:
         tutor_status.note_step("Looking at an earlier chat")
         return tutor_agent.Reading(said)
 
-    def used_source(self, info: dict, offered=()) -> Optional[dict]:
+    def used_source(self, info: dict, offered: Optional[list] = None) -> Optional[dict]:
         """What the reply's "Using" chip names, or None. The model says what its answer drew on (reply_info), and only what this
-        turn really put in front of it counts: the selected material, and what read_material returned. An id it never read,
-        or that isn't the student's, names nothing. offered: guides put beside an answer as buttons; when the
-        model didn't say what it used, the ones it read this turn are what the answer came from. Several from one class are named by the class; otherwise the first, and
-        how many more."""
+        turn really put in front of it counts: the selected material, and what it read. An id it never read, or that isn't
+        the student's, names nothing. offered: the guides put beside an answer as buttons ([] when it said none fits).
+        When the model reported nothing, the answer came from what it read this turn: the offered ones, or all of it when
+        nothing was offered. Several from one class are named by the
+        class; otherwise the first, and how many more."""
         # The ids are looked for in whatever shape the model gave them: a list, one string of several, "id | title".
-        said = json.dumps(info["used"] if "used" in info else list(offered), default=str)
+        said = json.dumps(info["used"] if "used" in info else list(offered or ()), default=str)
         named = sorted((item for item in self.read if item in said), key=said.index)
+        if offered is None and "used" not in info and "used_material" not in info:
+            named = list(self.read)
+        selected = self.material.source if self.material.source and self.material.content.strip() else {}
+        named = [item for item in named if item != selected.get("id")]
         found = []
-        if info.get("used_material") is True:
-            if self.material.source and self.material.content.strip():
-                found.append({**self.material.source, "folder_id": self.material.owned.get("folder_id")})
-            elif not named:  # nothing is selected, so it means what it read this turn: one thing, or several of one class
-                homes = {item.get("folder_id") for item in self.read.values()}
-                named = list(self.read) if len(self.read) == 1 or (len(homes) == 1 and None not in homes) else []
-        found += [self.read[item] for item in named if item != (self.material.source or {}).get("id") or not found]
+        # used_material alone means the selected material only when the model named nothing else.
+        if selected and ("selected" in said or str(selected.get("id") or "-") in said or (info.get("used_material") is True and not named)):
+            found.append({**selected, "folder_id": self.material.owned.get("folder_id")})
+        elif info.get("used_material") is True and not named:  # nothing is selected: one thing it read, or several of one class
+            homes = {item.get("folder_id") for item in self.read.values()}
+            named = list(self.read) if len(self.read) == 1 or (len(homes) == 1 and None not in homes) else []
+        found += [self.read[item] for item in named]
         if not found:
             return None
         plain = [{key: value for key, value in item.items() if key != "folder_id"} for item in found]
@@ -1853,21 +1876,30 @@ class TurnTools:
         buttons = [button for button in (self.guide_button(row, tool) for row in guides) if button]
         self.offered_guides = [row["id"] for row in guides]
         found = "" if named or self.looked_inside else self.mentions(args.get("topic"))  # "none fits" was judged from titles alone
-        if not answer and not named and self.held:  # called again without its answer: the one it wrote before the check
+        if not answer and not named and self.held_none_fit:  # called again without its answer: the one it wrote before the check
             return self.held
         if not answer and not buttons and named:
             return tutor_agent.Continue("None of those ids is one of the student's guides. Answer the student in your next message.")
         if not answer and not named:
             return tutor_agent.Again((found + "\nRead the likely one with read_material first. " if found else "") + "Write your answer to the student in the same message as this call.")
+        if not answer and self.held:  # it was handed the guide to write from, and wrote nothing
+            return tutor_agent.Again("The student has not seen your answer. Write the whole of it in the same message as this call.")
         if not named:
             buttons = [{"kind": "attach", "label": f"Attach notes to make {OPEN_MAKES[tool]}"}]
         plan = {"guide": None, "test_date": None, "exam": None, "actions": buttons} if buttons else None
         built = any(button.get("kind") == "build" for button in buttons)
-        reply = ChatResponse(answer=answer or f"{_clip(guides[0].get('title'), CONFIRM_TITLE_CHARS)} covers that. Press the button to start.",
-                             action="offer_tool" if built else None, study_plan=plan, source=GENERAL_SOURCE)
+        ready = f"{_clip(guides[0].get('title'), CONFIRM_TITLE_CHARS)} covers that. Press the button to start." if guides else ""
+        reply = ChatResponse(answer=answer or ready, action="offer_tool" if built else None, study_plan=plan, source=GENERAL_SOURCE)
+        unread = self.unread_text(guides) if answer else ""
+        if unread:  # questions or an answer beside a guide come from that guide, so it is read before they are shown
+            # Should the turn break here, a set the guide had no part in is not shown as if it did: the button is.
+            self.held = reply.model_copy(update={"answer": ready}) if buttons and tool != "learn" else reply
+            self.held_none_fit = False
+            return tutor_agent.Unread(f"You had not read what you offered. The student has not seen your answer yet.\n{unread}\n\nWrite your whole answer again "
+                                      "from this, and call offer_guides in that same message: with the ids that cover what they asked, or an empty list if none does.")
         if not found:
             return reply
-        self.held = reply
+        self.held, self.held_none_fit = reply, True
         return tutor_agent.Again(f"{found}\nThe student has not seen your answer yet. Read the likely one with read_material. If it covers this, "
                                  "write the answer from it; if none does, write your whole answer again. Call offer_guides in that same message, "
                                  "with the guide's id if one covers it.")
@@ -2269,7 +2301,7 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
         shown = with_step_text(outcome.reply, outcome.step_text, opening)
         # The held answer was written before anything was read after it, so it names no source.
         if outcome.final in {"offer_guides", "offer_new_chat"} and isinstance(shown, ChatResponse) and shown.source and outcome.reply is not handlers.held:
-            shown = shown.model_copy(update={"source": handlers.used_source(outcome.info, handlers.offered_guides) or shown.source})
+            shown = shown.model_copy(update={"source": handlers.used_source(outcome.info, handlers.offered_guides if outcome.final == "offer_guides" else None) or shown.source})
         if opening and isinstance(shown, ChatResponse) and shown.answer and shown.action in {None, "not_found", "needs_material"}:
             shown = shown.model_copy(update={"answer": with_way_forward(shown.answer)})
         return shown

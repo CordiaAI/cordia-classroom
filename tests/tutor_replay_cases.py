@@ -122,8 +122,9 @@ CASES = [
          "plan": [("calls", [("read_material", {"id": TRADE}), ("read_material", {"id": LECTURE})], ""),
                   ("text", "The warden took the toll; the wage roll carries the name.", used(TRADE, LECTURE))]}]},
     {"name": "flashcards from a guide that has none", "turns": [
-        {"say": "make me some flashcards on harrow quay", "does": "offer", "must": r"warden|toll|willow|1371|barrel",
-         "want": "Offers to make flashcards from the Medieval Trade guide, with or without a short list of terms from it. Never asks the student to pick a guide.",
+        {"say": "make me some flashcards on harrow quay", "does": "offer", "chip": "Medieval Trade", "must": r"warden|toll|willow|1371|barrel",
+         "want": "A button that makes flashcards from the Medieval Trade guide. Cards or terms from that guide written out in the reply as well are good: "
+                 "the student can study them at once. Never asks the student to pick a guide.",
          "plan": [read(TRADE), ("calls", [("offer_guides", {"guides": [TRADE], "tool": "flashcards"})], "Warden: Odo Fenwright, who took the toll.")]}]},
     {"name": "nothing fits, still quizzes", "turns": [
         {"say": "quiz me on photosynthesis", "does": "attach", "chip": None, "want": "Writes about five questions on photosynthesis right in the chat, with no answers given.",
