@@ -58,7 +58,7 @@ async function browser({ users = {}, store = new Map(), modules = {}, photo = ()
     getUserId: () => { try { return JSON.parse(Buffer.from(localStorage.getItem('authToken').split('.')[1], 'base64url')).sub; } catch { return ''; } },
   };
   globalThis.fetch = async (url, options) => {
-    if (String(url).startsWith('https://photos.invalid')) { photo(); return { ok: true, blob: async () => ({}) }; }
+    if (new URL(String(url), 'http://localhost').host === 'photos.invalid') { photo(); return { ok: true, blob: async () => ({}) }; }
     const id = api.getUserId();
     calls.push({ id, method: options.method });
     if (options.method !== 'GET') return { ok: true, json: async () => ({}) };
