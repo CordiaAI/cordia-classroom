@@ -18,6 +18,7 @@ import { HOME_ROUTE } from '../lib/newShell.mjs';
 import { openNewSheet } from '../lib/newSheet';
 import { closePhoneMenu, openPhoneMenu, phoneMenuOpen, watchPhoneMenu } from '../lib/phoneMenu.mjs';
 import { moreHref, moreTools, recentChats, sidebarCurrent, sidebarPlaces } from '../lib/shellTools.mjs';
+import { CRISIS_LINE } from '../lib/tutorCrisis.mjs';
 import useDialogFocus from '../lib/useDialogFocus';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { useWhatsNew } from '../lib/whatsNew';
@@ -33,12 +34,15 @@ const onScreen = selector => shownNodes(selector).length > 0;
 
 // A crisis reply that is not saved: kept in this tab, or shown for a message that never went out.
 const UNSAVED_REPLY = '.cordia-tutor-message:is(.is-crisis, [data-unsaved])';
+// With nothing to reach, the error line under the message says where to call instead (lib/useTutorChat.js screenUnsent).
+const ERROR_LINE = ':is(.cordia-tutor-message.error, .composer-note.is-error)';
+const unsavedReply = () => shownNodes(UNSAVED_REPLY).at(-1) || shownNodes(ERROR_LINE).find(node => node.textContent.includes(CRISIS_LINE));
 // Scrolled into view, wherever the student is: in a chat to its first line, as when it arrives, and on the home, where it
 // stands on the page itself, to the middle. A moment later, because the thread scrolls to its end when Past chats closes
 // over it. Smooth like that scroll (lib/useTutorChat.js), also with reduced motion: a jump loses to one still running.
 function scrollToReply() {
   setTimeout(() => {
-    const reply = shownNodes(UNSAVED_REPLY).at(-1);
+    const reply = unsavedReply();
     const thread = reply?.closest('.cordia-tutor-messages');
     if (!thread) { reply?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     const top = thread.scrollTop + reply.getBoundingClientRect().top - thread.getBoundingClientRect().top - 24;
@@ -136,7 +140,7 @@ function Pane({ open, account }) {
       return;
     }
     // Not saved, and in the open conversation: it stays, whatever chat or page this is, and scrolls into view.
-    if (onScreen(UNSAVED_REPLY)) { event.preventDefault(); scrollToReply(); return; }
+    if (unsavedReply()) { event.preventDefault(); scrollToReply(); return; }
     // On the Tutor page the kept reply may belong to an older chat: a chat that doesn't show it makes way for a new one.
     // With no message on screen (an error line is none) the chat is still loading, or is new already.
     const loading = onTutor && !onScreen('.cordia-tutor-message:not(.error)');
