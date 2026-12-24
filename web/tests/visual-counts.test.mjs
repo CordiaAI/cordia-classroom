@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cleanScene, REAL_ROLES } from '../lib/visualSpec.mjs';
 import { REAL_COLORS } from '../lib/visualPalette.mjs';
-import { countProblems, visualPrompt } from '../lib/server/claudeVisual.mjs';
+import { countProblems, missingEntries, visualPrompt } from '../lib/server/claudeVisual.mjs';
 import { KINDS_ALL, cleanSpec } from '../lib/visualSpec.mjs';
 
 const source = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -253,4 +253,37 @@ test('a see-through layer over a body (an ocean over the crust) is not taken for
   const layer = (r, color, opacity = 1, label) => ({ shape: 'sphere', size: [r], position: [0, 0, 0], color, opacity, cutaway: 90, label });
   const spec = { kind: 'scene3d', title: 'Earth', alt: 'Earth', scene: { objects: [layer(6.4, 'grey', 1, 'Crust'), layer(6.43, 'blue', 0.55, 'Ocean')] } };
   assert.equal(checkVisual(cleanSpec(spec, KINDS_ALL)).spec.scene.objects.length, 2);
+});
+
+test('a plan entry counts as built when a part, a link or a tag carries its name; unnamed pieces of their own may stand for it', () => {
+  const plan = { parts: [{ name: 'Crust', count: 1 }, { name: 'Rotation axis', count: 1 }, { name: 'Batteries', count: 2 }, { name: 'Ties', count: 2 }, { name: 'Maria', count: 5 }, { name: 'Moon craters', count: 3 }] };
+  const scene = objects => ({ kind: 'scene3d', scene: { objects, links: [{ from: [0, -5, 0], to: [0, 5, 0], label: 'Axis of rotation' }], tags: [{ position: [0, 0, 0], text: 'Tie' }, { position: [0, 1, 0], text: 'Moon' }] } });
+  const some = [{ shape: 'sphere', size: [4], label: 'Crust' }, { shape: 'box', size: [1, 1, 1], label: 'Battery' }];
+  assert.deepEqual(missingEntries(plan, scene(some)).map(part => part.name), ['Maria', 'Moon craters']);
+  // Copies of a named part (a 64-square board) never stand for another entry.
+  assert.equal(missingEntries(plan, scene([...some, ...Array.from({ length: 64 }, () => ({ shape: 'sphere', size: [4] }))])).length, 2);
+  // One unnamed set (64 squares of one shape) stands for one entry at most, never for two.
+  assert.equal(missingEntries(plan, scene([...some, ...Array.from({ length: 64 }, () => ({ shape: 'box', size: [2, 0.2, 2] }))])).length, 2);
+  // Two unnamed sets of their own, enough pieces: they may be the 8 left-out parts, so nothing is called missing.
+  const sets = [...Array.from({ length: 5 }, () => ({ shape: 'sphere', size: [0.3] })), ...Array.from({ length: 3 }, () => ({ shape: 'sphere', size: [0.2] }))];
+  assert.deepEqual(missingEntries(plan, scene([...some, ...sets])), []);
+  assert.deepEqual(missingEntries({ ...plan, molecule: true }, scene(some)), [], 'a molecule is never added to by hand');
+});
+
+test('a part named by the word its entry ends in counts for the entry; patches of one body are one set', () => {
+  const plan = { parts: [{ name: 'Lower mantle', count: 1 }, { name: 'Near-side maria', count: 5 }, { name: 'Tycho crater', count: 1 }, { name: 'Tycho rays', count: 8 }, { name: 'Highlands', count: 1 }] };
+  const body = [{ shape: 'sphere', size: [4.6], cutaway: 90, label: 'Mantle' }, { shape: 'sphere', size: [7.9], cap: 40, label: 'Maria' },
+    ...[25, 22, 18, 15].map(cap => ({ shape: 'sphere', size: [7.9], cap })), { shape: 'torus', size: [0.6, 0.15], label: 'Tycho' }];
+  const spec = { kind: 'scene3d', scene: { objects: body } };
+  // "Tycho" is not "Tycho rays"; the four unnamed maria are copies of Maria, so the set is whole.
+  assert.deepEqual(missingEntries(plan, spec).map(part => part.name), ['Tycho crater', 'Tycho rays', 'Highlands']);
+  assert.deepEqual(countProblems(plan, spec), []);
+  assert.deepEqual(countProblems(plan, { kind: 'scene3d', scene: { objects: body.slice(0, 3) } }), ['Near-side maria: 2 of 5 built']);
+});
+
+test('a last word shared by two entries stands for neither; unnamed patches after a named one on its body are its copies', () => {
+  const plan = { parts: [{ name: 'Inner core', count: 1 }, { name: 'Outer core', count: 1 }, { name: 'Large craters', count: 3 }, { name: 'Small craters', count: 10 }] };
+  const spec = { kind: 'scene3d', scene: { objects: [{ shape: 'sphere', size: [2], label: 'Core' }, { shape: 'torus', size: [0.6, 0.1], label: 'Craters' }] } };
+  assert.deepEqual(missingEntries(plan, spec).map(part => part.name), ['Inner core', 'Outer core', 'Large craters', 'Small craters']);
+  assert.deepEqual(countProblems(plan, spec), [], 'neither crater set is matched to the one built under "Craters"');
 });

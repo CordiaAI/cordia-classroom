@@ -131,7 +131,8 @@ test('the plan lays the model out, the build copies it at low effort, and the fr
   assert.match(source, /"where": ""/, 'the plan asks where each part goes');
   assert.doesNotMatch(source, /detailed \? \{ effort: 'medium' \}/, 'the build no longer thinks at medium');
   const scene = readFileSync(new URL('../components/visuals/Scene3D.js', import.meta.url), 'utf8');
-  assert.match(scene, /const budget = Math\.max\(6, Math\.min\(14, Math\.round\(\(width \* height\) \/ 24000\)\)\);/);
+  // 6 to 14 by frame size; a cut body's column of layer names comes out of the same budget (never under 2 others).
+  assert.match(scene, /const budget = Math\.max\(column\.count \? 2 : 6, Math\.min\(14, Math\.round\(\(width \* height\) \/ 24000\)\) - column\.count\);/);
   assert.match(scene, /!shown\.has\(item\.i\)/, 'labels past the budget are hidden (and take no click)');
 });
 

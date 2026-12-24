@@ -92,6 +92,12 @@ async function claude(provider, { system, user, maxTokens, json, schema = null, 
     }
     if (error instanceof Anthropic.APIError) console.error('Claude call failed', error.status, String(error.message).slice(0, 300));
     else console.error('Claude call failed', error?.name || error);
+    // A schema the API refuses (too complex to compile, or a keyword it doesn't take) never means no answer: the same
+    // call once more without it, in the time left. The caller reads the JSON out of the reply itself.
+    const left = timeoutMs - (Date.now() - started);
+    if (schema && error instanceof Anthropic.APIError && error.status === 400 && /schema/i.test(String(error.message)) && left > 3000 && !signal?.aborted) {
+      return claude(provider, { system, user, maxTokens, json, schema: null, timeoutMs: left, retries, fetchImpl, onText, signal, effort });
+    }
     return null;
   } finally {
     clearTimeout(timer);

@@ -3,6 +3,7 @@
 // and returns it as data; lib/visualSpec.mjs checks it before it is cached or sent to the browser.
 import { aiChat } from './aiChat.mjs';
 import { chatProvider, smallChatProvider } from './aiProvider.mjs';
+import { GLOBES } from '../globe.mjs';
 import { KINDS_2D, KINDS_ALL, MAX_PARTS, bodyUnder, cleanSpec, copyAt, facing, specProblem, svgPaint } from '../visualSpec.mjs';
 import { checkVisual, factCheck } from './visualCheck.mjs';
 import { LIGHT_PALETTE } from '../visualPalette.mjs';
@@ -15,9 +16,10 @@ const KIND_RULES = {
   chart: `- "chart": numbers to compare, parts of a whole, or change over time, only when the MATERIAL or the request gives the numbers. Every value is drawn and labeled on the chart, so give them all; put grades, scores and percentages on one axis with their unit. Field "chart": {"type": "bar" | "line" | "pie", "labels": [...], "series": [{"name": "...", "values": [...]}], "x": "axis title", "y": "axis title", "unit": "%"}. Up to 5 series, each with one value per label. Use the numbers exactly as given; never invent data.`,
   stats: `- "stats": a share card of a few headline figures (a student's own progress to show friends, a summary of key numbers), only with figures the TEXT or MATERIAL gives. Field "stats": {"headline": "up to 8 words", "items": [{"value": "14", "unit": "days", "label": "Study streak", "detail": "best 21 days"}], "note": "what period the figures cover"}. 2 to 6 items; each value is a real number from the material, exactly as given; leave out anything without a number.`,
   svg: `- "svg": a labeled picture of parts and how they fit together: a structure, a layout, an annotated figure, a side-by-side comparison, an infographic. Field "svg": one <svg viewBox="0 0 800 500"> using only g, rect, circle, ellipse, line, polyline, polygon, path, text and tspan. Color only through class: "box" (neutral shape), "box-c1" to "box-c6" (tinted shape), "solid-c1" to "solid-c6", "line", "line-c1" to "line-c6", "arrow" (adds an arrowhead, e.g. class="arrow line-c2"), "dash" (dashed, e.g. class="line dash"), "atom-H", "atom-C", "atom-O", "atom-N" and any element symbol (an atom in its standard element color), and for text "ink", "muted", "label-c1" to "label-c6". No fill, stroke, style or color attributes, no images, links, scripts or fonts. Text 20 to 28 units tall (it is read on phones too), at most 8 labels, with text-anchor where it helps; labels never overlap each other or cross a shape's edge, and everything stays inside the viewBox with 24 units of margin.`,
-  scene3d: `- "scene3d": only when the idea is about shape, arrangement or motion in space (a molecule, a solid, a structure, an arrangement of parts in space, vectors, an orbit) and a flat picture would lose that. Field "scene", one of two forms:
+  scene3d: `- "scene3d": only when the idea is about shape, arrangement or motion in space (a molecule, a solid, a structure, an arrangement of parts in space, vectors, an orbit) and a flat picture would lose that. Field "scene", one of three forms:
   A molecule or polyatomic ion: {"spin": true, "molecule": {"atoms": [{"el": "O", "label": "Oxygen", "charge": 0}, {"el": "H"}, {"el": "H"}], "bonds": [[0, 1, 1], [0, 2, 1]]}}. List every atom, every hydrogen included, by element symbol; each bond once as [atom index, atom index, order] with order 1, 2, 3, or 1.5 for aromatic and resonance bonds; "charge" only on charged atoms. Give no positions, sizes or colors: the shape, bond lengths, angles and element colors are worked out from measured chemistry. Label at most one atom of each element plus what the question is about, 1 to 3 words each. Use this for every molecule, never spheres placed by hand. Keep it under 80 atoms (for a big molecule show the part that matters).
-  Anything else: {"camera": [x, y, z], "spin": true, "objects": [{"shape": "sphere" | "box" | "cylinder" | "cone" | "torus" | "capsule" | "plane" | "tube" | "lathe" | "extrude" | "coil" | "gear", "position": [x, y, z], "size": [...], "rotation": [degrees x, y, z], "color": "c1" to "c6" | "ink" | "muted" | "black" | "white" | "grey" | "metal" | "brown" | "gold" | "ivory" | "tan" | "red" | "green" | "blue" | "yellow", "finish": "matte" | "satin" | "gloss" | "metal" | "glass", "opacity": 0.15 to 1, "label": "short name", "orbit": {"center": [x, y, z], "radius": r, "seconds": s, "tilt": degrees}, "motion": {"type": "spin" | "slide" | "swing", "axis": "x" | "y" | "z", "seconds": s, "phase": 0 to 1, "about": [x, y, z], "distance": d, "angle": degrees}}], "links": [{"from": [x, y, z], "to": [x, y, z], "color": "muted", "arrow": false, "dashed": false, "label": ""}]}. size: sphere [radius], with "cutaway": degrees (a wedge taken out, opening toward +z, to show the layers inside; give each layer its own sphere with the same cutaway) or "cap": degrees (only the patch of the sphere's surface around +y: a dark patch, a crater floor, an ice cap, a continent; centred where the body it lies on is centred, its radius just over that body's, turned by rotation so the patch faces its spot); box [width, height, depth]; cylinder [radius, height] or [top radius, height, bottom radius], with "sides": 3 to 12 for a part with flat faces (a hex nut, a prism); cone and capsule [radius, height]; torus [radius, tube]; plane [width, depth]; tube [radius] with "points": [[x, y, z], ...] (a smooth tube through them, relative to position: a DNA backbone, a pipe, a wire, a vessel); lathe with "profile": [[radius, height], ...] from bottom to top, turned around the y axis (a part that is round all the way around: a piston, a bottle, a bowl, a cell's outline); extrude [depth] with "outline": [[x, y], ...] (a flat outline given depth, facing z: a lid, a bracket, a blade, and any part known by its outline from the side, such as a horse's head, a leaf or a tooth; turn it to stand upright); coil [radius, wire radius, height] with "turns" (a spring, a coiled wire, a spiral), its axis along y; gear [radius, depth] with "teeth" and "hole" (0.05 to 0.7 of the radius, optional), facing z (a gear, a sprocket, a toothed wheel). "id": a short name, never shown, for a part another part is joined to. Build each major part from the sub-shapes that give it its real outline and features (a shaft with its offsets and collars, a housing with its flanges and fixings, an organ with its chambers and vessels), never one primitive standing in for it. Build each real part from the shape that matches it, so the model looks like the object (a curved or shaped part is never a plain box), and give a detailed object as many parts as it needs (up to 120). "repeat" copies one part: {"count": 2 to 64, "axis": "x" | "y" | "z", "about": [x, y, z]} around an axis (fan or turbine blades, gear teeth, spokes, bolts in a ring; add "angle" for less than a full turn and "rise" to climb the axis like a helix), or {"count": 2 to 64, "step": [dx, dy, dz]} along a line (cylinders in a row, ribs, rungs), with "rows": m and "row_step": [dx, dy, dz] for a grid (tiles, keys, cells) and "alternate": a second color for every other copy (a checkered board, striped bands); or {"at": [[x, y, z], ...]}, each copy's own place, for members that stand at known places (pieces on their starting squares, a pair on either side): copy the places, never work out a step for them; or {"count": n, "scatter": true, "about": the body's centre, "spread": degrees from the first one (180 for the whole surface)} for features spread over a round surface (craters, spots, clouds), each copy turned about the centre so it lies on the surface facing out; "phase_step" offsets each copy's motion. Use it for every set of identical parts and every grid, so the whole object is there: a fan has all its blades, a board all its squares, a set all its pieces in their real places. A simple model uses simpler shapes, never fewer of them. A repeated part with an "id" names its copies id#2, id#3 and so on, and a joined part with a repeat ({"count": n}) joins copy n of each end: four pistons, four crank pins and four rods are three parts, not twelve. For example, a jet engine's fan: {"shape": "lathe", "profile": [[0, 0], [0.45, 0.25], [0.8, 0.8]], "position": [0, 0, 2.6], "rotation": [-90, 0, 0], "color": "metal", "finish": "metal", "label": "Spinner", "motion": {"type": "spin", "axis": "z", "about": [0, 0, 0], "seconds": 1.2}} and {"shape": "box", "size": [0.32, 1.4, 0.04], "position": [0, 1.15, 2.4], "rotation": [0, 28, 0], "color": "metal", "finish": "metal", "label": "Fan blades", "repeat": {"count": 22, "axis": "z", "about": [0, 0, 0]}, "motion": {"type": "spin", "axis": "z", "about": [0, 0, 0], "seconds": 1.2}}. finish is how the surface looks (metal for steel and aluminium, glass for a clear part, gloss for paint or plastic shells, matte for rubber and tissue). Keep everything within -8 to 8. Parts that touch or attach in reality touch in the model; parts inside another (organelles in a cell) sit fully inside it and show through a lower opacity on the outer part; a body made of layers (a planet, an eye, a cable) is cut open with cutaway instead, every layer opaque and its own color, so each shows as a band on the cut. A feature on a surface (a patch, a crater, a continent) lies on that surface, never a whole sphere or ring standing off it. Label only what shows from the starting view (the camera looks toward the origin from "camera"). Keep real proportions where they matter and say in the alt text what is not to scale. Show a fixed connection (a bond, a line between nodes) with a link from centre to centre, never a cylinder placed by hand (a real part that moves with two others, such as a rod or a lever, is joined instead); dashed true for an attraction rather than a bond (a hydrogen bond from an H to the O, N or F of the next molecule). Atoms in a picture of many molecules use the element colors el-H, el-O, el-C, el-N (and so on), the same as a molecule model. c1 to c6, ink and muted follow the page theme (ink turns light in dark mode); a part whose real color is a fact (black tyres, white bone, steel, a wooden frame, gold, a light wood or ivory surface, a red apple, green leaves) uses black, white, grey, metal, brown, gold, ivory, tan, red, green, blue or yellow, which stay the same in every theme; a real object is drawn in its real colors, never in c1 to c6. Label only the parts that matter, each part once, 1 to 3 words. orbit is for things that move around a center (leave it out otherwise). motion is for parts that move in reality: a machine or living mechanism (an engine, a turbine, gears, a pump, a heart) is shown running, every moving part moving, unless the student asks for it still; it is also for anything whose idea is how it moves: spin turns a part about an axis through "about" (a crankshaft, a gear, a wheel); slide moves it back and forth by "distance" along the axis (a piston, a valve); swing rocks it by "angle" (a pendulum, a rocker arm); join {"type": "join", "from": id, "to": id} makes the part (its length along y) span the centres of those two parts and follow them as they move (a rod between a turning crank and a sliding piston, a lever, a cable, a tendon between two bones). Parts that move together share seconds, and phase keeps their timing (the pistons of an engine fire in order). Leave motion out otherwise. Links also draw forces and directions (arrow true).`,
+  The Earth or the Moon itself (its surface, its layers, places on it): {"spin": true, "globe": {"body": "earth" | "moon", "cut": true, "layers": [...], "features": [{"label": "Copernicus crater", "lat": 9.6, "lon": -20.1}], "lines": [...], "axis": false}}. The app draws the body's real surface photo, its layers at their measured sizes in fixed colors, one clean cut and the lines, so give no shapes, sizes or colors. cut: true to open it and show the layers named in layers (earth: inner core, outer core, lower mantle, upper mantle, crust, or mantle and core whole; moon: inner core, outer core, partial melt, mantle, crust, or core whole), false for the surface only. features: up to 16 real places by latitude and longitude in degrees (north and east positive), each named in 1 to 4 words. lines (earth only): equator, tropics, polar circles, prime meridian. axis: true to show the rotation axis. Use this whenever the Earth or the Moon itself is the subject, never spheres placed by hand; build any other planet from shapes.
+  Anything else: {"camera": [x, y, z], "spin": true, "objects": [{"shape": "sphere" | "box" | "cylinder" | "cone" | "torus" | "capsule" | "plane" | "tube" | "lathe" | "extrude" | "coil" | "gear", "position": [x, y, z], "size": [...], "rotation": [degrees x, y, z], "color": "c1" to "c6" | "ink" | "muted" | "black" | "white" | "grey" | "metal" | "brown" | "gold" | "ivory" | "tan" | "red" | "green" | "blue" | "yellow", "finish": "matte" | "satin" | "gloss" | "metal" | "glass", "opacity": 0.15 to 1, "label": "short name", "orbit": {"center": [x, y, z], "radius": r, "seconds": s, "tilt": degrees}, "motion": {"type": "spin" | "slide" | "swing", "axis": "x" | "y" | "z", "seconds": s, "phase": 0 to 1, "about": [x, y, z], "distance": d, "angle": degrees}}], "links": [{"from": [x, y, z], "to": [x, y, z], "color": "muted", "arrow": false, "dashed": false, "label": ""}]}. size: sphere [radius], with "cutaway": degrees (a wedge taken out, opening toward +z, to show the layers inside; give each layer its own sphere with the same cutaway) or "cap": degrees (only the patch of the sphere's surface around +y: a dark patch, a crater floor, an ice cap, a continent; centred where the body it lies on is centred, its radius just over that body's, turned by rotation so the patch faces its spot); box [width, height, depth]; cylinder [radius, height] or [top radius, height, bottom radius], with "sides": 3 to 12 for a part with flat faces (a hex nut, a prism); cone and capsule [radius, height]; torus [radius, tube]; plane [width, depth]; tube [radius] with "points": [[x, y, z], ...] (a smooth tube through them, relative to position: a DNA backbone, a pipe, a wire, a vessel); lathe with "profile": [[radius, height], ...] from bottom to top, turned around the y axis (a part that is round all the way around: a piston, a bottle, a bowl, a cell's outline); extrude [depth] with "outline": [[x, y], ...] (a flat outline given depth, facing z: a lid, a bracket, a blade, and any part known by its outline from the side, such as a horse's head, a leaf or a tooth; turn it to stand upright); coil [radius, wire radius, height] with "turns" (a spring, a coiled wire, a spiral), its axis along y; gear [radius, depth] with "teeth" and "hole" (0.05 to 0.7 of the radius, optional), facing z (a gear, a sprocket, a toothed wheel). "id": a short name, never shown, for a part another part is joined to. Build each major part from the sub-shapes that give it its real outline and features (a shaft with its offsets and collars, a housing with its flanges and fixings, an organ with its chambers and vessels), never one primitive standing in for it. Build each real part from the shape that matches it, so the model looks like the object (a curved or shaped part is never a plain box), and give a detailed object as many parts as it needs (up to 120). "repeat" copies one part: {"count": 2 to 64, "axis": "x" | "y" | "z", "about": [x, y, z]} around an axis (fan or turbine blades, gear teeth, spokes, bolts in a ring; add "angle" for less than a full turn and "rise" to climb the axis like a helix), or {"count": 2 to 64, "step": [dx, dy, dz]} along a line (cylinders in a row, ribs, rungs), with "rows": m and "row_step": [dx, dy, dz] for a grid (tiles, keys, cells) and "alternate": a second color for every other copy (a checkered board, striped bands); or {"at": [[x, y, z], ...]}, each copy's own place, for members that stand at known places (pieces on their starting squares, a pair on either side): copy the places, never work out a step for them; or {"count": n, "scatter": true, "about": the body's centre, "spread": degrees from the first one (180 for the whole surface)} for features spread over a round surface (craters, spots, clouds), each copy turned about the centre so it lies on the surface facing out; "phase_step" offsets each copy's motion. Use it for every set of identical parts and every grid, so the whole object is there: a fan has all its blades, a board all its squares, a set all its pieces in their real places. A simple model uses simpler shapes, never fewer of them. A repeated part with an "id" names its copies id#2, id#3 and so on, and a joined part with a repeat ({"count": n}) joins copy n of each end: four pistons, four crank pins and four rods are three parts, not twelve. For example, a jet engine's fan: {"shape": "lathe", "profile": [[0, 0], [0.45, 0.25], [0.8, 0.8]], "position": [0, 0, 2.6], "rotation": [-90, 0, 0], "color": "metal", "finish": "metal", "label": "Spinner", "motion": {"type": "spin", "axis": "z", "about": [0, 0, 0], "seconds": 1.2}} and {"shape": "box", "size": [0.32, 1.4, 0.04], "position": [0, 1.15, 2.4], "rotation": [0, 28, 0], "color": "metal", "finish": "metal", "label": "Fan blades", "repeat": {"count": 22, "axis": "z", "about": [0, 0, 0]}, "motion": {"type": "spin", "axis": "z", "about": [0, 0, 0], "seconds": 1.2}}. finish is how the surface looks (metal for steel and aluminium, glass for a clear part, gloss for paint or plastic shells, matte for rubber and tissue). Keep everything within -8 to 8. Parts that touch or attach in reality touch in the model; parts inside another (organelles in a cell) sit fully inside it and show through a lower opacity on the outer part; a body made of layers (a planet, an eye, a cable) is cut open with cutaway instead, every layer opaque and its own color, so each shows as a band on the cut. A feature on a surface (a patch, a crater, a continent) lies on that surface, never a whole sphere or ring standing off it, and on the side the camera sees when the subject allows. Label only what shows from the starting view (the camera looks toward the origin from "camera"). Keep real proportions where they matter and say in the alt text what is not to scale. Show a fixed connection (a bond, a line between nodes) with a link from centre to centre, never a cylinder placed by hand (a real part that moves with two others, such as a rod or a lever, is joined instead); dashed true for an attraction rather than a bond (a hydrogen bond from an H to the O, N or F of the next molecule). Atoms in a picture of many molecules use the element colors el-H, el-O, el-C, el-N (and so on), the same as a molecule model. c1 to c6, ink and muted follow the page theme (ink turns light in dark mode); a part whose real color is a fact (black tyres, white bone, steel, a wooden frame, gold, a light wood or ivory surface, a red apple, green leaves) uses black, white, grey, metal, brown, gold, ivory, tan, red, green, blue or yellow, which stay the same in every theme; a real object is drawn in its real colors, never in c1 to c6. Label only the parts that matter, each part once, 1 to 3 words. orbit is for things that move around a center (leave it out otherwise). motion is for parts that move in reality: a machine or living mechanism (an engine, a turbine, gears, a pump, a heart) is shown running, every moving part moving, unless the student asks for it still; it is also for anything whose idea is how it moves: spin turns a part about an axis through "about" (a crankshaft, a gear, a wheel); slide moves it back and forth by "distance" along the axis (a piston, a valve); swing rocks it by "angle" (a pendulum, a rocker arm); join {"type": "join", "from": id, "to": id} makes the part (its length along y) span the centres of those two parts and follow them as they move (a rod between a turning crank and a sliding piston, a lever, a cable, a tendon between two bones). Parts that move together share seconds, and phase keeps their timing (the pistons of an engine fire in order). Leave motion out otherwise. Links also draw forces and directions (arrow true).`,
 };
 
 export function visualPrompt(kinds) {
@@ -111,8 +113,8 @@ async function attempt(provider, { text, context, request, kinds, fix = [], plan
 
 // The finished parts of a 3D answer that stopped early, as a spec (null with fewer than KEEP_PARTS).
 export function keptParts(written, kinds) {
-  // A molecule appears whole or not at all: a cut-off one is never kept.
-  if (!kinds.includes('scene3d') || /"molecule"\s*:/.test(written)) return null;
+  // A molecule or a globe appears whole or not at all: a cut-off one is never kept.
+  if (!kinds.includes('scene3d') || /"(?:molecule|globe)"\s*:/.test(written)) return null;
   const now = readPartial(written);
   if (now.kind !== 'scene3d' || now.objects.length < KEEP_PARTS) return null;
   const title = now.title || 'Model';
@@ -122,10 +124,10 @@ export function keptParts(written, kinds) {
 
 // The plan a visual is built from: { kind, title, parts: [{ name, build, count, moves }], facts }.
 const PLAN_PROMPT = kinds => `You plan one visual for a student before it is drawn. Nothing is drawn from this plan until it has been checked, so get it right here. Reply with only a JSON object:
-{"kind": ${kinds.map(kind => `"${kind}"`).join(' | ')}, "title": "3 to 8 words", "molecule": false, "parts": [{"name": "1 to 3 words", "build": "how it is drawn", "where": "", "count": 1, "moves": ""}], "facts": ["..."]}
+{"kind": ${kinds.map(kind => `"${kind}"`).join(' | ')}, "title": "3 to 8 words", "molecule": false, "globe": "", "parts": [{"name": "1 to 3 words", "build": "how it is drawn", "where": "", "count": 1, "moves": ""}], "facts": ["..."]}
 - kind: the kind that makes the idea clearest.${kinds.includes('scene3d') ? ' When the student asks for something in 3D or a model they can turn, it is "scene3d", if the subject has a shape in space; a subject with no physical shape (code, a process, an argument) gets the clearest 2D kind.' : ''}
 - parts, for a 3D object (not a molecule): the real parts a good textbook cutaway shows, in the order they are built (the main body first, then what sits on it or inside it), as many as the detail asked for needs: about 12 to 20 for a plain request; when they ask for detail, 40 to 120 in all, each major part split into the sub-parts that give it its real outline and features (never one shape standing in for a whole part), written as 20 to 35 entries. A set of identical parts (blades, teeth, cylinders, spokes, valves, tiles, and the rods or levers joined to them) is one entry with its count, never listed one by one, and every real one is counted (a fan has all its blades, a grid all its cells); the count is how many copies of the one shape its build draws, so a part drawn as a ring holding three flaps is two entries, the ring and the flaps ×3. When the members of an object stand in a known arrangement or order (pieces on their starting squares, keys on a keyboard, bones in a hand, planets from the sun), where gives each one's place in that order: the model is built in the time it takes to write each entry once. build says which shape draws it, how, and its color (a real part in its real color: metal, grey, black, white, brown...), choosing the shape that looks like the real part: lathe (a profile turned round an axis: a spinner, a nozzle, a casing, a piston), extrude (a flat outline given depth: a blade, a gear, a bracket, a part known by its side outline), tube (a smooth path: a pipe, a manifold, a shaft line), coil (a spring, a coiled wire), gear (a toothed wheel), a cylinder with sides (a part with flat faces), tapered cylinder, cone, torus, sphere (with cutaway for a body shown in its layers, cap for a patch on a surface), capsule, box only for a part that really is a block. A part that links two moving parts (a rod, a lever, a cable) is joined to them, so it follows them. A soft or living part (an organ, a chamber, a vessel, tissue) keeps its rounded form: sphere, capsule, lathe or tube, never flat plates or blocks. For a 3D object, where gives the part's place and size in the model's units (-8 to 8, y up), such as "centre [0, 1.2, 0], 3.6 wide, 1 tall" (for a set, the first one's place and how the rest follow: a step, an axis to turn about, every one's own place when they stand at known places, or spread over a surface), worked out so the parts fit together as in the real object (what sits on what, what turns about which axis); the build copies these, so get the layout right here. A machine or living mechanism is shown running: moves says how each moving part moves (spins, slides, swings) and their timing; empty when it doesn't move.
-- molecule: true only for a single molecule or ion (it is then built from measured chemistry). parts, for a molecule: its atoms and bonds. For a 2D kind: the nodes, labels, bars or shapes it shows.
+- molecule: true only for a single molecule or ion (it is then built from measured chemistry). globe: "earth" or "moon" when the visual is the Earth or the Moon itself, whole or cut open (the app then draws its real surface photo and measured layers, so parts are only the layers, the places on it with their latitude and longitude, and the lines to show); "" otherwise. parts, for a molecule: its atoms and bonds. For a 2D kind: the nodes, labels, bars or shapes it shows.
 - facts: the names, numbers, proportions and relationships the visual must get right, each short.
 - Everything must be correct: right parts, names, numbers and structure. Leave out what you are unsure of.`;
 
@@ -135,7 +137,8 @@ Flag only: a factual error (a wrong part, name, number, structure or order); a p
 export function planText(plan) {
   const lines = (plan?.parts || []).map(part => `- ${part.name}${part.count > 1 ? ` ×${part.count}` : ''}: ${part.build}${part.where ? `; at ${part.where}` : ''}${part.moves ? `; moves: ${part.moves}` : ''}`);
   const facts = (plan?.facts || []).map(fact => `- ${fact}`);
-  const form = plan?.molecule ? ['Build it as scene.molecule (atoms and bonds only; the app places them). Never place atoms by hand.'] : [];
+  const form = plan?.molecule ? ['Build it as scene.molecule (atoms and bonds only; the app places them). Never place atoms by hand.']
+    : plan?.globe ? [`Build it as scene.globe with body "${plan.globe}" (layers, features by latitude and longitude, lines; the app draws the surface and layers). Never place spheres by hand.`] : [];
   // The facts come first, so a long plan never loses them to the cut.
   return [`Kind: ${plan?.kind}. Title: ${plan?.title}`, ...form, ...(facts.length ? ['Facts:', ...facts] : []), 'Parts:', ...lines].join('\n'); // bounded by MAX_ENTRIES and the clipped fields, so the build sees every part listed
 }
@@ -161,7 +164,8 @@ export function readPlan(raw, kinds) {
     moves: clip(part?.moves, 160),
   })).filter(part => part.name);
   if (!parts.length) return null;
-  return { kind: raw.kind, title: clip(raw.title, 80), molecule: raw.molecule === true, parts, facts: (Array.isArray(raw.facts) ? raw.facts : []).map(fact => clip(fact, 200)).filter(Boolean).slice(0, 20) };
+  const globe = raw.kind === 'scene3d' && raw.molecule !== true && GLOBES.includes(raw.globe) ? raw.globe : '';
+  return { kind: raw.kind, title: clip(raw.title, 80), molecule: raw.molecule === true, ...(globe ? { globe } : {}), parts, facts: (Array.isArray(raw.facts) ? raw.facts : []).map(fact => clip(fact, 200)).filter(Boolean).slice(0, 20) };
 }
 
 // What the plan itself says is too thin, before any model check (a 3D object, not a molecule, needs real detail).
@@ -172,7 +176,8 @@ export function readPlan(raw, kinds) {
 const MAX_ENTRIES = 40;
 const PLAIN = /^\s*(?:an?\s+)?(?:plain\s+|simple\s+)?(box|cylinder)\b(?![^.;]*\b(?:sides|tapered|joined)\b)/i;
 export function planProblems(plan) {
-  if (plan.kind !== 'scene3d' || plan.molecule) return [];
+  // A molecule or a globe is drawn by the app from a few named things, never from many parts.
+  if (plan.kind !== 'scene3d' || plan.molecule || plan.globe) return [];
   const total = plan.parts.reduce((sum, part) => sum + part.count, 0);
   const problems = [];
   if (plan.parts.length < 20) problems.push(`Only ${plan.parts.length} distinct parts for a detailed model: split each major part into the sub-parts that give it its real outline and features (20 or more distinct parts).`);
@@ -188,11 +193,23 @@ export function planProblems(plan) {
 // reported; a set it named some other way can't be matched and is left out. Reads only the plan and the model.
 const setKey = value => String(value).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/(\w)s\b/g, '$1').replace(/\s+/g, ' ').trim();
 const shapeOf = part => JSON.stringify([part.shape, part.size, part.profile, part.outline, part.points, part.teeth, part.sides, part.cutaway, part.cap]);
+// A patch on a body (its sphere and size): unnamed patches of any extent after a named one on that body are its copies
+// (five maria of different sizes are one set).
+const patchOf = part => (part.cap ? JSON.stringify([part.shape, part.size]) : null);
+// Which named part each unnamed part is a copy of: the nearest named part before it of its shape, or of its body for a patch.
+const copiesOf = objects => {
+  const byShape = new Map();
+  const byPatch = new Map();
+  return objects.map(part => {
+    if (part.label) { byShape.set(shapeOf(part), part); if (patchOf(part)) byPatch.set(patchOf(part), part); return null; }
+    return byShape.get(shapeOf(part)) || (patchOf(part) && byPatch.get(patchOf(part))) || null;
+  });
+};
 // An unnamed part is a copy of the nearest named part before it with the same shape, wherever it stands (as the page
 // groups them, see Scene3D): inlet and exhaust valves of one shape stay two sets, and the copies a repair adds at the end
 // of the model count for the set whose shape no other named part has.
 const builtSets = objects => {
-  const owner = new Map();
+  const owners = copiesOf(objects);
   const built = new Map();
   objects.forEach((part, i) => {
     if (part.label) {
@@ -205,27 +222,61 @@ const builtSets = objects => {
         built.set(key, (built.get(key) || 0) + 1 + more);
         return;
       }
-      owner.set(shapeOf(part), key);
       built.set(key, (built.get(key) || 0) + 1);
       return;
     }
-    const key = owner.get(shapeOf(part));
+    const key = owners[i] && owners[i].shape !== 'tube' ? setKey(owners[i].label) : null;
     if (key) built.set(key, built.get(key) + 1);
   });
   return built;
 };
 const shortSets = (plan, spec) => {
-  if (!plan || spec?.kind !== 'scene3d') return [];
+  if (!plan || spec?.kind !== 'scene3d' || spec.scene.measured) return [];
   const objects = spec.scene.objects;
   const built = builtSets(objects);
   return plan.parts.filter(part => part.count > 1).flatMap(part => {
-    const have = built.get(setKey(part.name));
-    const template = objects.find(item => item.label && setKey(item.label) === setKey(part.name));
+    // Built under its own name, or under the one word it ends in ("Craters" for "Large craters ×8").
+    const last = setKey(part.name).split(' ').at(-1);
+    const alone = plan.parts.filter(other => setKey(other.name).split(' ').at(-1) === last).length === 1;
+    const key = built.has(setKey(part.name)) || !alone || !built.has(last) ? setKey(part.name) : last;
+    const have = built.get(key);
+    const template = objects.find(item => item.label && setKey(item.label) === key);
     // Only a set whose shape is its own can be repaired: copies of a shared shape would count for another set.
-    const own = template && template.shape !== 'tube' && !objects.some(item => item.label && setKey(item.label) !== setKey(part.name) && shapeOf(item) === shapeOf(template));
+    const own = template && template.shape !== 'tube' && !objects.some(item => item.label && setKey(item.label) !== key && shapeOf(item) === shapeOf(template));
     return have !== undefined && have < part.count ? [{ part, have, template: own ? template : null }] : [];
   });
 };
+// Plan entries the build left out altogether: a whole set of continents, the maria. A built name (a part's, a link's
+// or a tag's) that holds the entry's words, or whose words the entry holds, counts as the entry ("Partial melt" for
+// "Partial melt layer"). A part's one-word name stands for an entry that ends in it ("Maria" for "Near-side maria",
+// "Mantle" for "Lower mantle", but "Tycho" is not "Tycho rays"); a one-word tag only for a one-word entry (a tag "Moon" is not "Moon craters"). The build
+// labels only the parts that matter, so a left-out entry may still be drawn unnamed: entries are missing only when the
+// model has fewer unnamed pieces of their own (not copies of a named part) than they have parts.
+const wordsOf = value => setKey(value).split(' ').map(word => word.replace(/ie$/, 'y'));
+export function missingEntries(plan, spec) {
+  // A measured molecule is placed by its own rules, never by hand.
+  if (!plan || spec?.kind !== 'scene3d' || plan.molecule || spec.scene.measured) return [];
+  const { objects, links = [], tags = [] } = spec.scene;
+  const names = [...objects, ...links].filter(item => item.label).map(item => ({ words: wordsOf(item.label), tag: false }))
+    .concat(tags.map(item => ({ words: wordsOf(item.text), tag: true })));
+  // The last word stands for an entry only when no other entry ends in it ("Core" is neither "Inner core" nor "Outer core").
+  const ends = new Map();
+  plan.parts.forEach(part => { const end = wordsOf(part.name).at(-1); ends.set(end, (ends.get(end) || 0) + 1); });
+  const within = (name, words) => name.words.length > 1 ? name.words.every(word => words.includes(word))
+    : words.length === 1 ? words[0] === name.words[0] : !name.tag && words.at(-1) === name.words[0] && ends.get(name.words[0]) === 1;
+  const missing = plan.parts.filter(part => {
+    const words = wordsOf(part.name);
+    return !names.some(name => within(name, words) || words.every(word => name.words.includes(word)));
+  });
+  const named = new Set(objects.filter(item => item.label).map(shapeOf));
+  const owners = copiesOf(objects);
+  // Each unnamed set (one shape) may stand for one entry: enough pieces and enough sets.
+  const loose = objects.filter((item, i) => !item.label && !named.has(shapeOf(item)) && !owners[i]);
+  const bare = links.filter(item => !item.label).length;
+  const sets = new Set(loose.map(shapeOf)).size + bare;
+  const enough = loose.length + bare >= missing.reduce((sum, part) => sum + (part.count || 1), 0) && sets >= missing.length;
+  return enough ? [] : missing;
+}
 export function countProblems(plan, spec) {
   return shortSets(plan, spec).map(({ part, have }) => `${part.name}: ${have} of ${part.count} built`);
 }
@@ -240,7 +291,7 @@ Each place is where one more copy of that part goes, as the plan says (its known
 // The answer's shape, held by the API (structured output): the places can't come back as prose. A place's position may
 // be left out (a patch on a body is only turned).
 const POINT = { type: 'array', items: { type: 'number' } };
-const REPAIR_SCHEMA = {
+export const REPAIR_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['add'],
   properties: { add: { type: 'array', items: {
     type: 'object', additionalProperties: false, required: ['set', 'places'],
@@ -260,8 +311,10 @@ async function repairShort({ provider, plan, spec, room, timeoutMs, fetchImpl, s
   const sets = short.filter(({ template }) => template && template.motion?.type !== 'join').slice(0, 6);
   if (!sets.length) return { copies: [], why: `no set can be copied (${short.map(({ part }) => part.name).join(', ')}: a path, a joined part, or a shape another named part shares)` };
   const where = item => JSON.stringify({ position: item.position, rotation: item.rotation });
+  const owners = copiesOf(spec.scene.objects);
   const brief = sets.map(({ part, have, template }) => {
-    const copies = spec.scene.objects.filter(item => shapeOf(item) === shapeOf(template)).slice(0, 24);
+    // Its copies by shape and, for a patch, the patches of other extents that follow it on its body.
+    const copies = spec.scene.objects.filter((item, i) => item === template || owners[i] === template || shapeOf(item) === shapeOf(template)).slice(0, 24);
     return `- "${part.name}": ${part.count - have} missing (${have} of ${part.count} built). The first one: ${JSON.stringify({ shape: template.shape, size: template.size, ...(template.cap ? { cap: template.cap } : {}), position: template.position, rotation: template.rotation })}. Already at: ${copies.map(where).join(', ')}`;
   });
   const reply = await aiChat(provider, {
@@ -395,7 +448,8 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
     // The plan's own problems cost no model call; the model check only runs with time to spare. With no time to plan
     // again, a plan too long to build is cut to the entries the build can write (the main body comes first).
     const own = planProblems(plan);
-    const problems = spare() > 15000 ? await timed('plan check', () => checkPlan({ plan, request, text, env, fetchImpl, signal, timeoutMs: Math.min(10000, spare()) })) : own;
+    // A globe's sizes and surface are the app's: its plan is only what to show, with nothing for a model check to catch.
+    const problems = spare() > 15000 && !plan.globe ? await timed('plan check', () => checkPlan({ plan, request, text, env, fetchImpl, signal, timeoutMs: Math.min(10000, spare()) })) : own;
     if (problems.length) {
       console.warn('[visual] plan check found:', problems.join(' | '));
       const again = spare() > 30000 ? await timed('plan again', () => planVisual(provider, { ...ask, kinds: allowed, fix: problems, timeoutMs: Math.min(35000, spare()) })) : null;
@@ -414,19 +468,25 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
   if (built.spec) {
     let { spec } = checkVisual(built.spec);
     const short = countProblems(plan, spec);
-    trace?.({ stage: 'count check', ms: 0, counts: short });
+    const missing = missingEntries(plan, spec);
+    trace?.({ stage: 'count check', ms: 0, counts: short, ...(missing.length ? { missing: missing.map(part => part.name) } : {}) });
+    // Entries left out are only reported: a part drawn for one would land on top of an unnamed piece that already is it
+    // (the saved chess, jet and engine runs drew their pieces unnamed under one name each).
+    if (missing.length) console.warn('[visual] left out of the plan:', missing.map(part => part.name).join(' | '));
+    // Sets built short get their missing copies, in a short time limit of their own, never past the route's.
     if (short.length && !built.partial && left() > 15000 && !signal?.aborted) {
       console.warn('[visual] built short of the plan:', short.join(' | '));
       const began = now();
-      const { copies, why } = await repairShort({ provider, plan, spec, room: MAX_PARTS - built.spec.scene.objects.length, timeoutMs: Math.min(25000, left() - 5000), fetchImpl, signal });
+      const repaired = await repairShort({ provider, plan, spec, room: MAX_PARTS - built.spec.scene.objects.length, timeoutMs: Math.min(25000, left() - 5000), fetchImpl, signal });
+      const copies = repaired.copies;
       if (copies.length) {
         spec = checkVisual({ ...spec, scene: { ...spec.scene, objects: [...spec.scene.objects, ...copies] } }).spec;
         // The page holds the model as it was streamed (not yet checked): the copies follow that, so they are added in order.
         const { objects, links, tags, camera, spin } = built.spec.scene;
         onEvent?.({ type: 'part', title: built.spec.title, objects: [...objects, ...copies], links, tags: tags || [], camera, spin });
       }
-      if (why) console.warn('[visual] repair added nothing:', why);
-      trace?.({ stage: 'repair', ms: now() - began, added: copies.length, left: countProblems(plan, spec), ...(why ? { why } : {}) });
+      if (repaired.why) console.warn('[visual] repair added nothing:', repaired.why);
+      trace?.({ stage: 'repair', ms: now() - began, added: copies.length, left: countProblems(plan, spec), ...(repaired.why ? { why: repaired.why } : {}) });
     }
     return { spec, ...(built.partial ? { partial: true } : {}) };
   }
