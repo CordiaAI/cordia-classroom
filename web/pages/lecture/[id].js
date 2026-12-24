@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { ArrowLeft, BookOpen, CalendarCheck, CalendarPlus, Check, Folder, Merge, MessageCircle, NotebookPen, Pencil, Sparkles, Trash2, X } from 'lucide-react';
 import { LoadingArea, Reveal, SectionLoader, useLoadGate } from '../../components/CordiaLoader';
+import StepLine from '../../components/StepLine';
 import Menu from '../../components/Menu';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import MergeLectures from '../../components/MergeLectures';
@@ -16,7 +17,8 @@ import { generateAndSave, newRequestId } from '../../lib/guideCreate';
 import { analyzeLecture, clock, deleteLecture, dueLabel, getLecture, updateLecture, updateTodo } from '../../lib/lectures';
 import { outlineHtml } from '../../lib/lectureOutline.mjs';
 import { collapseLoops } from '../../lib/lectureText.mjs';
-import { toasts } from '../../lib/toasts';
+import { sayKept, toasts } from '../../lib/toasts';
+import { mayLeave } from '../../lib/crisisStay.mjs';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const WHY = { exam: 'On the exam', mistake: 'Common mistake', emphasis: 'Stressed', requirement: 'Required' };
@@ -234,6 +236,7 @@ export default function LecturePage() {
           <div className="lecture-notes-writing">
             <SectionLoader height={96} label="Writing your notes" />
             <p className="c-meta">Writing your notes from the lecture…</p>
+            <StepLine text="Still writing your notes." />
           </div>
         ) : (
           <div className="lecture-notes-empty">
@@ -336,7 +339,11 @@ export default function LecturePage() {
         )}
       </section>
 
-      {merging && <MergeLectures lecture={lecture} folders={folders} onCancel={() => setMerging(false)} onMerged={merged => { setMerging(false); router.push('/lecture/' + merged.id); }} />}
+      {merging && <MergeLectures lecture={lecture} folders={folders} onCancel={() => setMerging(false)} onMerged={async (merged, since) => {
+        setMerging(false);
+        if (await mayLeave(since)) router.push('/lecture/' + merged.id);
+        else sayKept('Joined into one lecture, in your Library. This part was removed.');
+      }} />}
       {confirmDelete && <ConfirmDialog title={`Delete ${lecture.title}?`} onConfirm={remove} onCancel={() => setConfirmDelete(false)} />}
 
       <style jsx>{`

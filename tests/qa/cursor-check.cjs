@@ -8,6 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
 const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
+const { blockLive } = require('./no-live.cjs');
 
 const BASE = process.env.BASE || 'http://localhost:3141';
 const SHOTS = process.env.SHOTS || '';
@@ -1511,6 +1512,7 @@ async function main() {
 // A contact sheet: the real screenshots in a grid, each with its label.
 async function sheet(browser, name, title, tiles, columns, theme, pixelated = false) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  await blockLive(page);
   const dark = theme === 'dark';
   await page.setContent(`<html><body style="margin:0;padding:24px;font:14px system-ui;background:${dark ? '#1a1d20' : '#f4f6f3'};color:${dark ? '#eee' : '#222'}">
     <h1 style="font-size:18px;margin:0 0 16px">${title}</h1>

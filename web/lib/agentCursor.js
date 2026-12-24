@@ -2,6 +2,7 @@ import Router from 'next/router';
 import { liveChatHref } from './chats';
 import { useEffect, useSyncExternalStore } from 'react';
 import { createExecutor, openOnFailure } from './cursorEngine.mjs';
+import { crisisMark, mayLeave, onCrisisShown, screeningNow } from './crisisStay.mjs';
 import { arrivalTargets, destinationFromReply, destinationLabel, resolvePath, alreadyThere, stopNote } from './agentPaths.mjs';
 import { TIMING, aimPoint } from './cursorMotion.mjs';
 import { reportCursorMiss } from './errorReport';
@@ -306,9 +307,11 @@ function environment() {
 let listening = false;
 // The moment before a walk starts (the account's first-run flag is read): a stop then opens nothing, like any other.
 let preWalk = null;
+let inputs = 0; // the student's own keys and taps so far, once it listens
 function onStudent(event) {
   if (!event.isTrusted) return;
   if (event.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key)) return;
+  inputs += 1;
   if (preWalk && !executor?.running) { preWalk.stop(event.type === 'keydown' ? (event.key === 'Escape' ? 'esc' : 'key') : 'click'); return; }
   if (!executor?.running) return;
   // Their turn: pressing the control they were asked to press (or another point-only control of the same step, the
@@ -332,16 +335,29 @@ export function stopCursor(reason = 'stop') {
   if (executor?.stop(reason)) view?.halt();
 }
 
+// Talking in voice mode ends a walk, and an open still waiting to start, as a key or a tap does.
+export function heardStudent() {
+  inputs += 1;
+  stopCursor('superseded');
+}
+
 // ---- The one entry point (lib/useTutorChat.js) ----
 // walkTo({ reply, pane, open }): `open` goes to the real page the Tutor decided on (router.push of the reply's link,
 // or of the page for the tool it would have opened in the pane: never the pane itself). The cursor only changes HOW
 // that open happens: it walks there with real clicks, or, when it is off, set to Instant, already there or has no
 // path, calls open() and rings the place it opened.
-export async function walkTo({ reply, pane = null, open }) {
+// `since`: crisisMark() when the student asked. Once a 988 reply has shown after that, nothing opens: not the walk, not the
+// jump it replaces, and a walk already moving stops with no note (lib/crisisStay.mjs).
+export async function walkTo({ reply, pane = null, open, since = crisisMark() }) {
+  if (screeningNow()) listen();
+  const before = inputs;
+  if (!(await mayLeave(since))) return { status: 'stayed' };
+  if (inputs !== before) return { status: 'stayed' }; // a key or a tap while it waited stops it, as it stops a walk
   let destination = null;
   try { destination = destinationFromReply(reply, pane); } catch { destination = null; }
-  return walkDestination(destination, open);
+  return walkDestination(destination, () => { if (crisisMark() === since) open(); }, () => crisisMark() !== since);
 }
+onCrisisShown(() => { stopCursor('superseded'); ringToken++; clearCursorNote(); });
 
 // The ring when a place opens without the cursor (L2): on the destination's own registered element once the page
 // has arrived and drawn, waiting up to 3s; the student's own click or key, or the next reply, ends the wait.
@@ -453,9 +469,9 @@ function arrivalFallback(destination) {
 export const lastRing = { id: null };
 
 let active = null; // the walk running now (a promise), so the next reply can end it first (M2)
-export function walkDestination(destination, open) {
+export function walkDestination(destination, open, stays = () => false) {
   const previous = active;
-  const mine = runDestination(destination, open, previous).finally(() => { if (active === mine) active = null; });
+  const mine = runDestination(destination, open, previous, stays).finally(() => { if (active === mine) active = null; });
   active = mine;
   return mine;
 }
@@ -483,7 +499,7 @@ if (typeof window !== 'undefined') {
   });
 }
 
-async function runDestination(destination, open, previous) {
+async function runDestination(destination, open, previous, stays) {
   if (typeof window === 'undefined' || !view || !executor || !destination) { open(); return { status: 'direct' }; }
   if (backToChat) { backToChat = null; Router.beforePopState(() => true); }
   ringToken++; // a ring still waiting for an earlier place gives way
@@ -494,6 +510,7 @@ async function runDestination(destination, open, previous) {
     view?.halt();
     await previous?.catch(() => {});
   }
+  if (stays()) return { status: 'stayed' };
   let started = false;
   const run = {}; // this walk's run: was it stopped? (then nothing opens, whatever throws: L2)
   try {

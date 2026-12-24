@@ -108,9 +108,11 @@ export default function ChatHome() {
   const [screen, setScreen] = useState({ key: 1, id: routeId });
   if (router.isReady && screen.id !== routeId) {
     const own = handoff.current === routeId;
-    handoff.current = null;
     setScreen({ key: own ? screen.key : screen.key + 1, id: routeId });
   }
+  // Cleared once the move is on screen, never while rendering: React may throw a render away and run it again, and the second
+  // one would take the page's own move for another chat, and lose the words being typed and the answer on its way.
+  useEffect(() => { handoff.current = null; }, [screen.id]);
   const goTo = useCallback(id => {
     handoff.current = id || '';
     router.replace(id ? chatHref(id) : HOME_ROUTE, undefined, { scroll: false });

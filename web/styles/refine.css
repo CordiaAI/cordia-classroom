@@ -89,6 +89,18 @@ body { font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); color: var(--ink)
 }
 .c-btn--lg { height: 44px !important; min-height: 44px !important; padding: 0 20px !important; }
 .c-btn--sm { height: 36px !important; min-height: 36px !important; }
+/* Touch: small controls keep their size and get an invisible 44px (--hit) hit area. Touch only: a mouse doesn't need
+   it, and under 768px phone.css already draws most of these 44px tall. inset is negative only on a side shorter than
+   --hit, so buttons that are wide enough never reach sideways into a neighbour. Zero specificity (:where), so a
+   control's own ::after still wins. Chips use ::before (their ::after is the chosen-pane layer); segments grow up
+   and down only, since they sit edge to edge. The sidebar and Tutor drawer keep their own icon-button sizes. */
+@media (pointer: coarse) {
+  :where(.c-btn--sm, .c-pill, .c-icon-btn, .c-chip:not(.calendar-kind), .c-seg > button, .c-seg > a) { position: relative; }
+  :where(.c-btn--sm, .c-pill, .c-icon-btn:not(.c-side *, .tutor-drawer *))::after,
+  :where(.c-chip:not(.calendar-kind))::before { content: ''; position: absolute; inset: min(0px, calc((100% - var(--hit)) / 2)); }
+  :where(.c-seg > button, .c-seg > a)::after { content: ''; position: absolute; inset: min(0px, calc((100% - var(--hit)) / 2)) 0; }
+  .c-class-picker.is-sm::after, .composer-file-remove::after { width: max(100%, var(--hit)); height: max(100%, var(--hit)); }
+}
 .c-btn--secondary, .btn-outline, .btn-gray { background: var(--surface-raised); border: 1px solid var(--hairline); color: var(--ink); }
 .c-btn--quiet { background: transparent; border-color: transparent; color: var(--ink); }
 .c-btn--primary, .btn, .btn-green, .btn-upgrade { background: var(--olive); border-color: var(--olive); color: var(--on-olive); }

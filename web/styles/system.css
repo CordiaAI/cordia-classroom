@@ -497,8 +497,16 @@ body:has(.about) .c-fab { display: none; }
 .cordia-tutor-message.user { background: var(--olive); color: var(--on-olive); border-radius:var(--r-card); }
 .cordia-tutor-message.error { color: var(--error); background: var(--error-bg); border-radius:var(--r-input); padding: 10px 14px; }
 .cordia-tutor-source, .cordia-tutor-evidence, .cordia-tutor-guide-link, .cordia-tutor-speak { display: inline-flex; align-items: center; min-height: 32px; margin: 0 6px 6px 0; padding: 0 12px; border: 1px solid var(--line); border-radius:var(--r-pill); background: transparent; color: var(--olive-ink); font:600 0.8125rem/1 var(--font-sans); cursor: pointer; }
-/* A general answer (no material selected): a plain label, not a link to material. */
-.cordia-tutor-source.is-general { color: var(--muted-ink); cursor: default; }
+/* "Using <material>": a long title ends in an ellipsis on one line, and " and 2 more" stays whole. A file or a connected app has no page to open. */
+.cordia-tutor-source { position: relative; max-width: min(100%, 26rem); transition: border-color var(--dur) var(--ease), transform var(--dur) var(--ease); }
+/* Dark over the student's own photo: the chip sits on the bare photo, so it brings its own glass. */
+[data-theme='dark'][data-bg='own'] .cordia-tutor-source { background-color: var(--glass-fill-strong); }
+.cordia-tutor-source > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+.cordia-tutor-source > .cordia-tutor-more { flex: none; white-space: pre; }
+button.cordia-tutor-source::after { content: ''; position: absolute; inset: -6px 0; }
+@media (hover: hover) { button.cordia-tutor-source:hover { border-color: var(--olive); } }
+button.cordia-tutor-source:active { transform: var(--press); }
+.cordia-tutor-source.is-plain { color: var(--muted-ink); cursor: default; }
 .tutor-welcome { display: grid; gap: 14px; padding: 8px 0; }
 .tutor-welcome h2 { margin: 0; font:600 1.25rem/1.15 var(--font-sans); }
 .tutor-welcome > .c-meta { text-wrap: pretty; }
@@ -1471,7 +1479,7 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
 .c-class-dot { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--dot, transparent); box-shadow: inset 0 0 0 1px var(--hairline); }
 .c-menu [role='menuitem'] > .c-class-dot { margin: 0 5px; }
 .c-class-dot.is-none { box-shadow: none; }
-/* Small controls keep their look and get a 40px target (DESIGN-SPEC 6.1; the same idea as .c-side-add). */
+/* Small controls keep their look and get a 40px target (DESIGN-SPEC 6.1; the same idea as .c-side-add); 44px on touch (refine.css). */
 .c-class-picker.is-sm, .composer-file-remove { position: relative; }
 .c-class-picker.is-sm::after, .composer-file-remove::after { content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 40px); height: max(100%, 40px); translate: -50% -50%; }
 /* Touch: both dropdown triggers take 44px (the small one by its target). */

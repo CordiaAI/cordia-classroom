@@ -6,6 +6,7 @@ import ModelExplorer from './visuals/ModelExplorer';
 import { authOnlyHeaders, openUpgrade } from '../lib/api';
 import CrisisReply from './CrisisReply';
 import CordiaLoader from './CordiaLoader';
+import { crisisShown, whileScreening } from '../lib/crisisStay.mjs';
 import { onStudentReset } from '../lib/browserStore.mjs';
 import { currentTheme } from './MermaidDiagram';
 
@@ -113,7 +114,15 @@ export async function requestVisual({ text, context = '', theme = 'light', redra
     const { type, httpStatus, ...data } = done;
     return { status: httpStatus || 200, data };
   };
-  let { status, data } = await read(await ask());
+  // The student's own words are screened by the server before it answers at all: no page opens until then, or once it says crisis.
+  const first = async () => {
+    const response = await ask();
+    if (request && !/ndjson/.test(response.headers.get('content-type') || '')) {
+      if ((await response.clone().json().catch(() => null))?.status === 'crisis') crisisShown();
+    }
+    return response;
+  };
+  let { status, data } = await read(await (request ? whileScreening(first()) : first()));
   for (let round = 0; data?.status === 'pending' && data.resume && round < 12; round += 1) {
     onSlow?.();
     ({ status, data } = await read(await ask(data.resume)));

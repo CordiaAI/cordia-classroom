@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { Bookmark, CalendarCheck, Check, Flag, Layers, Undo2 } from 'lucide-react';
 import { apiFetch, apiErrorMessage } from '../lib/api';
+import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
 import { setDeadlineDone } from '../lib/canvas';
 import DoneCheck from './DoneCheck';
 import { SectionLoader } from './CordiaLoader';
@@ -25,9 +26,10 @@ function SetRow({ entry, onSaved, onReported }) {
   async function save() {
     if (item.saved) return;
     setBusy(true);
+    const since = crisisMark();
     const data = await apiFetch(`/sharing/sets/${item.id}/save`, { method: 'POST' });
     setBusy(false);
-    if (data?.guide_id) { onSaved(item.id); router.push('/guide/' + data.guide_id); }
+    if (data?.guide_id) { onSaved(item.id); if (await mayLeave(since)) router.push('/guide/' + data.guide_id); }
   }
 
   async function report(reason) {

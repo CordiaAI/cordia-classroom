@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -190,6 +191,25 @@ class ReviewSubtasks(Base):
 class CanvasModules(Base):
     modules = Base.modules + ("routers.canvas",)
 
+    def test_disconnecting_stops_an_import_that_is_running(self):
+        from routers import canvas
+        downloads = []
+
+        def download_file(_course_id, file_id):
+            downloads.append(file_id)
+            if len(downloads) == 2:
+                self.db.tables["canvas_connections"] = []  # Disconnect, during the second file
+            return "slides.txt", TEXT.encode()
+
+        files = [{"type": "File", "content_id": n, "title": f"Slides {n}"} for n in range(1, 6)]
+        client = SimpleNamespace(modules=lambda _course_id: [{"id": 1, "name": "Week 1", "items": files}], download_file=download_file)
+        self.db.rows("canvas_connections").append({"user_id": USER, "status": "connected"})
+        self.db.rows("canvas_courses").append({"user_id": USER, "canvas_course_id": 3, "name": "BIO 101", "class_id": "class-1"})
+        self.db.rows("connector_settings").append({"user_id": USER, "connector": "canvas", "stats": {"auto_import": [3]}})
+        canvas._sync_modules(self.db, USER, client, {3: {"name": "BIO 101"}}, force=True)
+        self.assertEqual(downloads, [1, 2])
+        self.assertEqual([g["external_source_id"] for g in self.db.rows("study_guides")], ["canvas:file:1"])
+
     def test_auto_import_classes_bring_module_files_in_once_and_finished_modules_alert(self):
         from routers import canvas
 
@@ -207,6 +227,7 @@ class CanvasModules(Base):
                 return {"body": "<h2>Diffusion</h2><p>Particles spread from high to low concentration.</p>"}
         self.db.rows("canvas_courses").append({"user_id": USER, "canvas_course_id": 3, "name": "BIO 101", "class_id": "class-1"})
         self.db.rows("connector_settings").append({"user_id": USER, "connector": "canvas", "stats": {"auto_import": [3]}})
+        self.db.rows("canvas_connections").append({"user_id": USER, "status": "connected"})
         imported = canvas._sync_modules(self.db, USER, Client(), {3: {"name": "BIO 101"}}, force=True)
         self.assertEqual(imported, 2)
         refs = sorted(g["external_source_id"] for g in self.db.rows("study_guides"))
@@ -243,6 +264,7 @@ class CanvasModules(Base):
                                              "external_source_id": "canvas:page:3:chapters-18-20-2", "folder_id": FOLDER})
         self.db.rows("connector_links").append({"user_id": USER, "connector": "canvas", "kind": "file", "cordia_id": "g-old",
                                                 "external_id": "canvas:page:3:chapters-18-20-2", "synced_hash": library_import._hash("- Chapters 18 - 20-1.pptx")})
+        self.db.rows("canvas_connections").append({"user_id": USER, "status": "connected"})
         canvas._sync_modules(self.db, USER, Client(), {3: {"name": "BUS 150"}}, force=True)
         guides = self.db.rows("study_guides")
         self.assertEqual(len(guides), 1, "the slides aren't imported a second time as their own guide")
