@@ -751,6 +751,26 @@ textarea:not(.c-input) {
   -webkit-mask: var(--glass-refract-mask);
   mask: var(--glass-refract-mask);
 }
+/* The sidebar over the student's own photo: its words sit on whatever the photo has there, so a dark or busy photo
+   swallowed them (1.0:1 at Clear in light, 2.5:1 at Frosted). At every level but Solid it keeps a floor of the glass's
+   own tint, just enough for 4.5:1 on a pure black photo (light) or a pure white one (dark), and the photo's colours
+   still come through. Clear also gets a soft frost, so the photo's shapes don't cut through the letters. Quiet words
+   and icons go a step stronger, so the floor can stay thin. A look, Solid and reduced transparency keep their own
+   fills. Measured: tests/qa/sidebar-contrast-check.cjs. */
+:root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side {
+  --muted: rgba(23, 27, 24, 0.90);
+  background: var(--glass-sheen), color-mix(in srgb, var(--glass-solid) max(var(--side-floor, 62%), var(--gl-solid, 0%)), transparent) !important;
+}
+[data-theme='dark'][data-bg='own']:not([data-look], [data-glass='solid']) .c-side { --muted: rgba(255, 255, 255, 0.86); --side-floor: 77%; }
+:root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side .c-side-avatar { color: var(--ink); }
+:root[data-bg='own'][data-glass='clear']:not([data-look]) .c-side { -webkit-backdrop-filter: blur(10px) saturate(150%); backdrop-filter: blur(10px) saturate(150%); }
+:root[data-bg='own'][data-glass='clear']:not([data-look]) .c-side::before { -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side { background: var(--glass-solid) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side { background: var(--glass-solid) !important; }
+}
 /* Long lists and grids: no frost and no rim band per item (they repaint on every scroll frame). */
 :root[data-glass='clear'] :is(.lib-list, .item-grid, .lib-cards, .cc-grid, .c-list) :is(.c-card, .c-glass, .c-list-row, .lib-row) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 :root[data-glass='clear'] :is(.lib-list, .item-grid, .lib-cards, .cc-grid, .c-list) :is(.c-card, .c-glass, .c-list-row, .lib-row)::before { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
