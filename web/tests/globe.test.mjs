@@ -118,4 +118,5 @@ test('a globe is framed with room round it for its names (it never fills the fra
   assert.match(scene, /if \(item\.surface\) globeBody = \{ mesh, radius: item\.size\[0\] \};/);
   assert.match(scene, /const framed = globeRoom\(view\.distance\);/);
   assert.match(scene, /const room = columnRoom\(globeRoom\(view\.distance\), view\.position, view\.target\);/); // and again on a resize
+  assert.match(scene, /view\.distance = home\.position\.distanceTo\(home\.target\);\n\s*limits\(\);\n\s*resize\(\);/); // and after Reset
 });

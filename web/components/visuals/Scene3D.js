@@ -1191,6 +1191,12 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           controls.update();
           moved = false;
           setMoved(false);
+          // The frame may have changed size while the view was the student's: framed again for it (globe, column, shift).
+          view.position.copy(home.position);
+          view.target.copy(home.target);
+          view.distance = home.position.distanceTo(home.target);
+          limits();
+          resize();
         },
       };
       // Parts that arrived while three.js was loading.
