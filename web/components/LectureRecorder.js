@@ -5,12 +5,15 @@ import { walkthroughEvent } from '../lib/walkthrough';
 import { minutesLeftLabel } from '../lib/minutesLeft.mjs';
 import { apiFetch, authHeaders, authOnlyHeaders, getUserId, openUpgrade } from '../lib/api';
 import { ChunkedRecorder, keepAwake, levelMeter, micPermission, openMicrophone, pickMimeType, recordingSupported, roomVoice } from '../lib/lectureRecorder';
-import { ChunkUploader } from '../lib/lectureUploads';
+import { ChunkUploader, forgetRecording, holdRecording, isSaving, keepText, unsentRecordings } from '../lib/lectureUploads';
+import { dropDraft, readDraft, writeDraft } from '../lib/notesDraft';
 import { audioDuration, fileKind, splitAudioFile } from '../lib/lectureFile';
 import { fallbackTitle, mergedSegments, transcriptText } from '../lib/lectureText.mjs';
 import CordiaLoader from './CordiaLoader';
+import { STOP_RECORDING_EVENT } from '../lib/newSheet';
 import MicHelp from './MicHelp';
-import { onStudentReset, studentSet } from '../lib/browserStore.mjs';
+import SavedRecordings from './SavedRecordings';
+import { onStudentReset, storeRemove, studentSet } from '../lib/browserStore.mjs';
 import { dropSharedConsent, hasConsent as hasStoredConsent, saveConsent as saveStoredConsent } from '../lib/recordConsent.mjs';
 
 const NOTES_EVERY_MS = 3 * 60 * 1000;
@@ -24,10 +27,6 @@ const UPLOAD_PROBLEMS = {
   paused: "You've hit this month's AI limit. Still recording and saving here; it can be transcribed once the limit resets.",
 };
 const MIC_RETRY_MS = 2000;
-// Notes typed while recording stay on this device until the lecture is saved (a reload keeps them).
-const DRAFT_KEY = 'cordiaLectureNotesDraft';
-function readDraft() { try { return localStorage.getItem(DRAFT_KEY) || ''; } catch { return ''; } }
-function writeDraft(text) { try { if (text) studentSet('local', DRAFT_KEY, text); else localStorage.removeItem(DRAFT_KEY); } catch { /* storage blocked */ } }
 
 // When server transcription isn't set up, the browser's own speech recognition is used instead
 // (Apple's in Safari, Google's in Chrome). Free and live, a little less accurate; no audio leaves
@@ -69,7 +68,8 @@ async function postJson(path, body, timeoutMs) {
 // Lecture recording, start to finish. When the transcript is ready, onDone({ title, transcript, folderId })
 // hands it to the New sheet, which builds the guide like any other upload.
 // onStatus({ phase, elapsed }) lets the New sheet show a small recording pill while it's minimized.
-export default function LectureRecorder({ folders = [], folderId, onFolder, onDone, onActiveChange, onStatus }) {
+// owner: the account the sheet belongs to; it stays the recording's even while its sign-in has expired.
+export default function LectureRecorder({ owner = '', folders = [], folderId, onFolder, onDone, onActiveChange, onStatus }) {
   const [phase, setPhase] = useState('start'); // start | consent | asking | denied | recording | paused | finishing | stuck | unsupported
   const [consentChecked, setConsentChecked] = useState(false);
   const [usage, setUsage] = useState(null);
@@ -107,8 +107,51 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
     return onStudentReset(() => setConsentChecked(false));
   }, []);
   useEffect(() => { if (phase === 'consent') setConsentChecked(false); }, [phase]);
-  useEffect(() => { const draft = readDraft(); myNotesRef.current = draft; setMyNotes(draft); }, []);
-  function typeNotes(text) { myNotesRef.current = text; setMyNotes(text); writeDraft(text); }
+  useEffect(() => {
+    const draft = readDraft();
+    myNotesRef.current = draft;
+    setMyNotes(draft);
+    // Notes that belong to a recording still on this device stay with it (with the last words typed), not with the next one.
+    if (draft) unsentRecordings(getUserId(), { quietMs: 0 }).then(found => {
+      const theirs = found.map(item => item.text).filter(text => text?.notes && draft.startsWith(text.notes)).sort((a, b) => b.notes.length - a.notes.length)[0];
+      if (kept.current.id || myNotesRef.current !== draft || !theirs) return;
+      if (theirs.notes !== draft) keepText({ ...theirs, notes: draft });
+      dropDraft(draft);
+      myNotesRef.current = '';
+      setMyNotes('');
+    }, () => {});
+  }, []);
+  // This recording, as it is kept on the device while it goes (lib/lectureUploads.js keepText).
+  const kept = useRef({ id: '', owner: '', startedAt: 0 });
+  const letGo = useRef(null);        // lets go of a recording that has no uploader
+  const notesTimer = useRef(0);
+  const [closeProblem, setCloseProblem] = useState('');
+  const [expired, setExpired] = useState(false); // all transcribed, but the sign-in it is saved under is gone
+  const [closing, setClosing] = useState(false);
+  const [closed, setClosed] = useState('');       // said on the start screen after "Close, keep …"
+  const folderRef = useRef('');
+  folderRef.current = folderId || '';
+  function newRecording() {
+    letGo.current?.();
+    letGo.current = null;
+    kept.current = { id: newRecordingId(), owner: owner || getUserId() || '', startedAt: Date.now() };
+    setClosed('');
+    setCloseProblem('');
+    storeRemove('session', 'cordiaRecordingsAsked'); // "Later" was about older ones: if this one is cut short, ask again
+    return kept.current.id;
+  }
+  function keep(more = false) {
+    const { id, owner: whose, startedAt } = kept.current;
+    return keepText({
+      recordingId: id, owner: whose, startedAt, segments: segmentsRef.current, notes: myNotesRef.current, folderId: folderRef.current,
+      source: source.current, durationMs: Math.round(recorder.current?.elapsed() || segmentsRef.current.at(-1)?.start_ms || 0), more,
+    });
+  }
+  function typeNotes(text) {
+    myNotesRef.current = text; setMyNotes(text); writeDraft(text);
+    clearTimeout(notesTimer.current);
+    notesTimer.current = setTimeout(() => keep(), 300);
+  }
   const mic = useRef(null);          // the raw microphone stream
   const voiceRef = useRef(null);     // { stream, context, release } from roomVoice
   const meterOff = useRef(null);
@@ -119,6 +162,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   const shown = useMemo(() => mergedSegments(segments), [segments]);
 
   useEffect(() => { onActiveChange?.(active); }, [active, onActiveChange]);
+  useEffect(() => { if (active) keep(); }, [folderId]);
   useEffect(() => { onStatus?.({ phase, elapsed }); }, [phase, elapsed]);
 
   useEffect(() => {
@@ -129,6 +173,27 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
       .catch(() => {});
     gone.current = false;
     return () => { gone.current = true; attempt.current += 1; stopEverything(); };
+  }, []);
+
+  // A sign-out is about to upload what is here: stop, and hand all of it over (lib/newSheet.js stopRecording).
+  const handOver = useRef(null);
+  handOver.current = async () => {
+    if (!active || (phase === 'finishing' && !recorder.current)) return; // already on its way to a lecture
+    setPhase('finishing');
+    setStep('Uploading');
+    keep();
+    const current = recorder.current;
+    recorder.current = null;
+    await Promise.all([current?.stop(), stopSpeech()]);
+    cleanup.current.forEach(fn => fn());
+    cleanup.current = [];
+    uploader.current?.dispose(); // the upload sends the rest
+    await Promise.all([uploader.current?.saved, keep()]);
+  };
+  useEffect(() => {
+    const onStop = event => event.detail.waits.push(handOver.current());
+    window.addEventListener(STOP_RECORDING_EVENT, onStop);
+    return () => window.removeEventListener(STOP_RECORDING_EVENT, onStop);
   }, []);
 
   // Class name and its guide titles help the speech model with names and jargon.
@@ -162,6 +227,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
     const seq = speechSeq.current++;
     segmentsRef.current = [...segmentsRef.current, { seq, start_ms: Math.round(recorder.current?.elapsed() || segmentsRef.current.at(-1)?.start_ms || 0), text }];
     setSegments(segmentsRef.current);
+    keep();
   }
 
   function startSpeech() {
@@ -179,6 +245,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
           const seq = speechSeq.current++;
           segmentsRef.current = [...segmentsRef.current, { seq, start_ms: Math.round(recorder.current?.elapsed() || 0), text }];
           setSegments(segmentsRef.current);
+          keep();
         } else pending += `${text} `;
       }
       speechPending.current = pending.trim();
@@ -210,6 +277,10 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
     cleanup.current = [];
     recorder.current?.stop().catch(() => {});
     uploader.current?.dispose();
+    clearTimeout(notesTimer.current);
+    keep(); // the last words typed; nothing once it is saved
+    letGo.current?.();
+    letGo.current = null;
   }
 
   // Speech-model prompt for a chunk: class terms plus the last ~200 characters said before it.
@@ -221,12 +292,14 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   function makeUploader(recordingId) {
     return new ChunkUploader({
       recordingId,
+      owner: kept.current.owner,
       keepAudio: false, // transcript only: audio is never kept
       getPrompt: promptFor,
       onText: ({ seq, startMs, text }) => {
-        if (!text) return;
+        if (!text) return undefined;
         segmentsRef.current = [...segmentsRef.current.filter(item => item.seq !== seq), { seq, start_ms: Math.round(startMs), text }];
         setSegments(segmentsRef.current);
+        return keep();
       },
       onState: setUpload,
       // Out of minutes: keep recording (audio stays saved here); the banner says what to do.
@@ -265,7 +338,9 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
     notedUpTo.current = 0;
     source.current = 'recording';
     const useBrowser = usage?.ready === false && Boolean(speechRecognition());
-    uploader.current = useBrowser ? null : makeUploader(newRecordingId());
+    const recordingId = newRecording();
+    uploader.current = useBrowser ? null : makeUploader(recordingId);
+    if (useBrowser) letGo.current = holdRecording(recordingId);
     // The teacher's voice, lifted for a room, is what's recorded and what the meter shows.
     const voice = await roomVoice(stream);
     if (over()) { voice.release(); return; }
@@ -363,6 +438,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   async function finish() {
     setPhase('finishing');
     setStep('Transcribing the last part');
+    keep(); // with how long it ran
     const current = recorder.current;
     const browser = Boolean(speech.current);
     const spoken = stopSpeech();
@@ -388,6 +464,8 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   // Wait for the last uploads (never forever), then build. If parts are still missing,
   // let the student retry or go ahead with what is transcribed.
   async function settle(timeoutMs = 25000) {
+    setExpired(false);
+    setCloseProblem('');
     setPhase('finishing');
     setStep('Transcribing the last part');
     const result = await uploader.current?.drained({ timeoutMs });
@@ -398,10 +476,26 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
 
   async function build() {
     if (gone.current) return;
-    const recordingId = uploader.current?.recordingId || '';
-    uploader.current?.dispose();
+    const { id: recordingId, owner: whose } = kept.current;
     const transcript = transcriptText(segmentsRef.current);
+    if (transcript.length >= 40 && whose && getUserId() !== whose) {
+      // The sign-in expired: nothing can be saved to the account now. It is all on this device; Try again saves it.
+      setExpired(true);
+      setPhase('stuck');
+      return;
+    }
+    if (isSaving(recordingId)) { setPhase('stuck'); return; } // a sign-out's upload is saving it
+    setPhase('finishing');
+    const partial = Boolean(uploader.current?.pending().length); // "Make guide from what's done"
+    const hold = holdRecording(recordingId, { saving: true }); // until the New sheet has it
+    if (partial) keep(true);
+    uploader.current?.dispose();
+    letGo.current?.();
+    letGo.current = hold;
     if (transcript.length < 40) {
+      if (!partial) forgetRecording(recordingId);
+      hold();
+      setClosed('');
       setPhase('start');
       setError(segmentsRef.current.length ? 'The recording is too short to make a guide.' : 'Nothing was transcribed. Check the microphone and try again.');
       return;
@@ -418,9 +512,41 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
       durationMs: Math.max(elapsed, timed.length ? timed[timed.length - 1].start_ms + 20000 : 0),
       source: source.current,
       myNotes: myNotesRef.current,
+      partial,
       recordingId,
     });
     writeDraft('');
+  }
+
+  // Stuck: put it away. The audio, words and notes stay on this device for this account, listed under Record.
+  async function closeAndKeep() {
+    const { id, owner: whose } = kept.current;
+    setCloseProblem('');
+    setClosing(true);
+    const words = await keep();
+    const find = options => unsentRecordings(whose, { quietMs: 0, ...options }).then(found => found.find(item => item.recordingId === id), () => null);
+    const here = await find({ includeLive: true });
+    const left = uploader.current?.pending() || [];
+    if (gone.current) return;
+    // Every part of it has to be here before this screen lets go of it.
+    if (!here || ((segmentsRef.current.length || myNotesRef.current.trim()) && !words) || !left.every(seq => here.chunks.some(chunk => chunk.seq === seq))) { setClosing(false); setCloseProblem("It couldn't be kept on this device. Leave this open and try again."); return; }
+    uploader.current?.dispose();
+    uploader.current = null;
+    letGo.current?.();
+    letGo.current = null;
+    kept.current = { id: '', owner: '', startedAt: 0 };
+    // The browser lets go of the recording a moment later; only then is it listed.
+    for (let i = 0; i < 20 && !(await find()); i += 1) await new Promise(resolve => setTimeout(resolve, 50));
+    if (gone.current) return;
+    segmentsRef.current = [];
+    setSegments([]);
+    typeNotes('');
+    setExpired(false);
+    setClosing(false);
+    setClosed(getUserId() === whose ? 'Your recording is kept. Upload it whenever you are ready.' : 'Kept on this device. Sign in again to find it here.');
+    setElapsed(0);
+    setUpload({ waiting: 0, uploading: 0, offline: false, error: null });
+    setPhase('start');
   }
 
   // Upload recording: split the file, transcribe the pieces in parallel, then the same final steps.
@@ -444,7 +570,7 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
     setSegments([]);
     source.current = 'upload';
     uploader.current?.dispose();
-    uploader.current = makeUploader(newRecordingId());
+    uploader.current = makeUploader(newRecording());
     setStep(pieces.length > 1 ? `Transcribing ${pieces.length} parts` : 'Transcribing');
     pieces.forEach((piece, seq) => uploader.current.add({ seq, ...piece }));
     await settle(Math.max(60000, pieces.length * 15000));
@@ -504,14 +630,19 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
   }
 
   if (phase === 'stuck') {
+    // The line above it already says that the audio is saved when it names a problem.
+    const ready = shown.length ? `${shown.length} part${shown.length === 1 ? ' is' : 's are'} ready.` : '';
+    const stuckNote = expired ? 'It is transcribed and saved on this device.' : problem ? ready : `${ready || 'Nothing is transcribed yet.'} The ${ready ? 'rest' : 'audio'} is saved on this device.`;
     return (
       <div className="rec rec-finishing">
-        <p className="rec-error" role="alert">{problem || "Some of the recording hasn't been transcribed yet."}</p>
-        <p className="rec-note">{shown.length ? `${shown.length} part${shown.length === 1 ? ' is' : 's are'} ready.` : 'Nothing is transcribed yet.'} The rest is saved on this device.</p>
+        <p className="rec-error" role="alert">{expired ? 'Sign in again to save your lecture.' : problem || "Some of the recording hasn't been transcribed yet."}</p>
+        {stuckNote && <p className="rec-note">{stuckNote}</p>}
         <div className="rec-row">
-          <button type="button" className="c-btn c-btn--secondary" onClick={() => settle()}><RefreshCw aria-hidden="true" />Try again</button>
-          {shown.length > 0 && <button type="button" className="c-btn c-btn--primary" onClick={build}>Make guide from what's done</button>}
+          <button type="button" className="c-btn c-btn--secondary" onClick={() => settle()} disabled={closing}><RefreshCw aria-hidden="true" />Try again</button>
+          {shown.length > 0 && !expired && <button type="button" className="c-btn c-btn--primary" onClick={build} disabled={closing}>Make guide from what's done</button>}
         </div>
+        <button type="button" className="c-btn c-btn--quiet rec-center" onClick={closeAndKeep} disabled={closing}>{expired ? 'Close, keep it on this device' : 'Close, keep the audio on this device'}</button>
+        {closeProblem && <p className="rec-error" role="alert">{closeProblem}</p>}
         <RecorderStyle />
       </div>
     );
@@ -589,6 +720,8 @@ export default function LectureRecorder({ folders = [], folderId, onFolder, onDo
         <input ref={fileInput} type="file" accept={AUDIO_ACCEPT} hidden onChange={event => { uploadRecording(event.target.files?.[0]); event.target.value = ''; }} />
       </div>
       {error && <p className="rec-error" role="alert">{error}</p>}
+      {closed && <p className="rec-note rec-center" role="status">{closed}</p>}
+      <SavedRecordings takeFocus={Boolean(closed)} />
       <RecorderStyle />
     </div>
   );
@@ -626,6 +759,7 @@ function RecorderStyle() {
       .rec-note-item.is-heading span { font-weight: 600; }
       .rec-note-item a { flex: 0 0 auto; text-decoration: none; }
       .rec-finishing { justify-items: center; padding: 32px 0; }
+      .rec-finishing p, .rec-center { text-align: center; text-wrap: balance; }
       @media (prefers-reduced-motion: reduce) { .rec-level span { transition: none; } .rec-start { transition: none; } }
     `}</style>
   );
