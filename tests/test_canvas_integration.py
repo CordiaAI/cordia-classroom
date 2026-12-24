@@ -233,6 +233,97 @@ class CanvasIntegrationTests(unittest.TestCase):
 
         self.assertNotIn(TOKEN, self.log_stream.getvalue())
 
+    # Everything stored from Canvas, by table.
+    CANVAS_DATA = ("canvas_tokens", "canvas_courses", "canvas_assignments", "canvas_announcements", "canvas_activity",
+                   "connector_settings", "deadline_changes")
+
+    def store_canvas_data(self, user_id):
+        """What syncs leave behind for one student, next to rows that aren't Canvas's."""
+        for table, row in (
+            ("canvas_tokens", {"last4": "abcd"}),
+            ("canvas_connections", {"canvas_domain": HOST, "status": "connected"}),
+            ("canvas_courses", {"canvas_course_id": 101, "name": "Management", "current_score": 81.0}),
+            ("canvas_assignments", {"canvas_assignment_id": 1010, "canvas_course_id": 101, "title": "Case study"}),
+            ("canvas_announcements", {"canvas_announcement_id": 7, "canvas_course_id": 101, "title": "Midterm moved", "message": "Now Friday."}),
+            ("canvas_activity", {"endpoint": "courses.list", "status": 200}),
+            ("connector_settings", {"connector": "canvas", "stats": {"alerts": [{"kind": "grade_drop", "from": 91.0, "to": 81.0}]}}),
+            ("connector_settings", {"connector": "gmail", "stats": {"watch_dates": True}}),
+            *(("deadline_changes", {"id": f"{user_id}-{source}-{status}", "source": source, "status": status, "item_key": "canvas-1010", "kind": "moved",
+                                    "title": "Case study", "summary": "Moved to Friday.", "sender": "Management", "new_due": "2026-11-06T05:00:00Z"})
+              for source in ("canvas_announcement", "gmail") for status in ("pending", "dismissed", "accepted")),
+        ):
+            self.db.table(table).insert({"user_id": user_id, **row}).execute()
+
+    def rows_of(self, user_id):
+        return {table: [row for row in self.db.rows(table) if row["user_id"] == user_id] for table in (*self.CANVAS_DATA, "canvas_connections")}
+
+    def test_disconnect_deletes_everything_from_canvas_and_only_this_students(self):
+        for user_id in ("user-1", "user-2"):
+            self.store_canvas_data(user_id)
+        before = json.dumps(self.rows_of("user-2"))
+        canvas.disconnect("Bearer x")
+        left = self.rows_of("user-1")
+        for table in ("canvas_tokens", "canvas_connections", "canvas_courses", "canvas_assignments", "canvas_announcements", "canvas_activity"):
+            self.assertEqual(left[table], [], table)
+        self.assertEqual([row["connector"] for row in left["connector_settings"]], ["gmail"])
+        changes = {row["id"]: row for row in left["deadline_changes"]}
+        # Changes found in mail aren't Canvas's. A date the student accepted holds, without the announcement's words.
+        self.assertEqual(set(changes), {f"user-1-gmail-{status}" for status in ("pending", "dismissed", "accepted")} | {"user-1-canvas_announcement-accepted"})
+        accepted = changes["user-1-canvas_announcement-accepted"]
+        self.assertEqual([accepted[key] for key in ("title", "summary", "sender", "new_due")], ["", "", "", "2026-11-06T05:00:00Z"])
+        self.assertEqual(changes["user-1-gmail-accepted"]["summary"], "Moved to Friday.")
+        self.assertEqual(json.dumps(self.rows_of("user-2")), before)
+
+    def test_an_expired_token_keeps_what_reconnecting_would_not_bring_back(self):
+        """Canvas is only asked for two weeks of announcements, so older ones would be gone for good."""
+        self.store_canvas_data("user-1")
+        canvas._auto_disconnect(self.db, "user-1")
+        left = self.rows_of("user-1")
+        for table in ("canvas_tokens", "canvas_courses", "canvas_assignments"):
+            self.assertEqual(left[table], [], table)
+        self.assertEqual(len(left["canvas_announcements"]), 1)
+        self.assertEqual(len(left["connector_settings"]), 2)
+        self.assertEqual(len(left["deadline_changes"]), 6)
+
+    def test_a_sync_still_running_at_disconnect_leaves_nothing_behind(self):
+        """Opening Settings starts a sync, so Disconnect often lands in the middle of one."""
+        self.connect()
+        canvas.set_import(101, canvas.ImportRequest(imported=True), "Bearer x")
+        for unauthorized in (False, True):
+            with self.subTest(unauthorized=unauthorized):
+                self.connect()
+                answer, pressed = self.canvas.request, []
+
+                def disconnect_midway(method, url, **kwargs):
+                    if not pressed:
+                        pressed.append(True)
+                        canvas.disconnect("Bearer x")
+                        self.canvas.unauthorized = unauthorized
+                    return answer(method, url, **kwargs)
+
+                with patch.object(self.canvas, "request", side_effect=disconnect_midway):
+                    try:
+                        canvas.sync(self.db, "user-1")
+                    except canvas.CanvasUnauthorized:
+                        pass
+                self.canvas.unauthorized = False
+                self.assertTrue(pressed)
+                self.assertEqual({table: rows for table, rows in self.rows_of("user-1").items() if rows}, {})
+
+    def test_a_class_being_brought_in_at_disconnect_leaves_nothing_behind(self):
+        self.connect()
+        answer, pressed = self.canvas.request, []
+
+        def disconnect_midway(method, url, **kwargs):
+            if not pressed:
+                pressed.append(True)
+                canvas.disconnect("Bearer x")
+            return answer(method, url, **kwargs)
+
+        with patch.object(self.canvas, "request", side_effect=disconnect_midway):
+            self.assertEqual(canvas.set_import(101, canvas.ImportRequest(imported=True), "Bearer x")["status"], "none")
+        self.assertEqual({table: rows for table, rows in self.rows_of("user-1").items() if rows}, {})
+
     def test_hidden_files_page_lists_module_files_and_keeps_the_connection(self):
         self.connect()
         course = COURSES[0]["id"]
