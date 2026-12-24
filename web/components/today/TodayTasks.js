@@ -5,6 +5,9 @@ import { studyNowHref, tasksLine } from '../../lib/todayTasks.mjs';
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const KIND_ICONS = { exam: GraduationCap, study: CalendarClock, cards: Layers, guide: NotebookText };
 
+// A narrow row breaks between the facts, never inside one ("7% / read").
+const whole = meta => meta.split(' · ').map(part => part.replace(/ /g, '\u00a0')).join(' · ');
+
 // What to study today, in one card: each row opens its own screen, and Study now opens the first that is ready.
 // A study block opens its assignment's plan (onPlan) when the deadline it is for is known, else the Calendar.
 export default function TodayTasks({ tasks, onPlan }) {
@@ -23,7 +26,7 @@ export default function TodayTasks({ tasks, onPlan }) {
           const body = (
             <>
               <span className="tt-icon"><Icon {...ICON} /></span>
-              <span className="tt-text"><span className="tt-name">{task.title}</span><span className="c-meta tt-meta">{task.meta}</span></span>
+              <span className="tt-text"><span className="tt-name">{task.title}</span><span className="c-meta tt-meta">{whole(task.meta)}</span></span>
             </>
           );
           return (
