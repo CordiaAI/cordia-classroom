@@ -880,7 +880,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // A message that did not go out goes back in the box. A queued one is the queue's to keep (it tries again, then shows it
     // as "Didn't send"): it is never put in a box that may hold something newer.
     const giveBack = () => { if (!fromQueue && !voice && !button) setInput(question); };
-    if (remaining <= 0 && !carryOn) {
+    // The press that answers "Rename it?" goes through in a full chat: the question was the chat's last reply. The server screens
+    // its words like any message.
+    const confirming = button && pendingConfirm.current?.prompt === question;
+    if (remaining <= 0 && !carryOn && !confirming) {
       // A full chat still screens the message (POST /tutor/crisis-screen: nothing is saved, no model is called): a
       // crisis gets the supportive reply as a normal Tutor message; anything else is "This chat is full".
       const user = getUserId();

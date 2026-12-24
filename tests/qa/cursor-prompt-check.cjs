@@ -154,6 +154,24 @@ check('a rename asks with one button; the press sends its token once and the cha
   expect(await box(page).inputValue() === 'and then quiz me on', 'the press lost the message in the box: ' + await box(page).inputValue());
   await context.close();
 });
+check('a rename asked for with a chat\'s last message can still be confirmed', async browser => {
+  const { context, page, state } = await open(browser, `/guide/${G}`);
+  await summon(page);
+  await say(page, 'what is this about?');
+  await until(page, async () => (await messages(page)).length >= 2, 'no answer');
+  const pair = n => [{ role: 'user', text: `question ${n}` }, { role: 'ai', text: `answer ${n}` }];
+  state.tutor.messages = [...Array.from({ length: 28 }, (_, n) => pair(n)).flat(), ...state.tutor.messages];
+  await say(page, 'rename this to Unit 3');
+  await page.locator('#cordia-prompt button', { hasText: 'Yes, rename it' }).waitFor();
+  await until(page, () => page.evaluate(() => /0 left|This chat is full/.test(document.querySelector('#cordia-prompt').innerText)), 'the chat is not full');
+  await page.locator('#cordia-prompt button', { hasText: 'Yes, rename it' }).click();
+  await until(page, async () => (await messages(page)).some(text => /Renamed/.test(text)), 'not done: ' + JSON.stringify((await messages(page)).slice(-3)));
+  const sent = state.chatBodies.length;
+  await say(page, 'one more');
+  await page.waitForTimeout(1500);
+  expect(state.chatBodies.length === sent, 'a full chat took another message');
+  await context.close();
+});
 check('the suggestions fill the box; Edit outline sends its skill, once', async browser => {
   const { context, page, state } = await open(browser, `/guide/${G}`);
   await summon(page);
@@ -203,11 +221,13 @@ check('a page with its own box takes over and gives back: the same chat, and wha
   await say(page, 'why does water move?');
   await until(page, async () => (await messages(page)).length >= 2, 'no answer');
   await box(page).fill('and what about');
-  await page.evaluate(id => window.next.router.push(`/folder/${id}`), C);
-  await until(page, async () => await page.locator('.cordia-prompt-shell').count() === 0, 'still there on the class page');
-  await page.evaluate(() => window.next.router.push('/calendar'));
-  await page.locator('.c-cordia-btn').waitFor();
-  expect(!(await shown(page)), 'opened by itself');
+  for (let trip = 0; trip < 2; trip += 1) { // the second time it is already closed
+    await page.evaluate(id => window.next.router.push(`/folder/${id}`), C);
+    await until(page, async () => await page.locator('.cordia-prompt-shell').count() === 0, 'still there on the class page');
+    await page.evaluate(() => window.next.router.push('/calendar'));
+    await page.locator('.c-cordia-btn').waitFor();
+    expect(!(await shown(page)), 'opened by itself');
+  }
   await summon(page);
   await until(page, async () => (await messages(page)).some(text => /why does water move/.test(text)), 'the chat is gone: ' + JSON.stringify(await messages(page)));
   expect(await box(page).inputValue() === 'and what about', 'the draft is gone: ' + await box(page).inputValue());

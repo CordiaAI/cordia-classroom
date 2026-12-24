@@ -315,7 +315,7 @@ test('the Tutor hook sends the next message to a new chat after a crisis reply i
   const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
   const hook = read('../lib/useTutorChat.js');
   assert.match(hook, /const carryOn = continuesInNewChat\(remaining, crisisTurns\.filter\(turn => turnFits\(counted, turn\)\), counted\.length\);/);
-  assert.match(hook, /if \(remaining <= 0 && !carryOn\) \{/);
+  assert.match(hook, /const confirming = button && pendingConfirm\.current\?\.prompt === question;\n    if \(remaining <= 0 && !carryOn && !confirming\) \{/); // the press that answers "Rename it?" still goes, and the server screens it
   assert.match(hook, /const starter = carryOn \? startNewChat \|\| startOwnChat : startWith;/);
   assert.match(hook, /continuesInNewChat: carryOn/);
   for (const file of ['../pages/home.js', '../components/ClassProject.js']) assert.match(read(file), /startNewChat: startNew,/, `${file} starts its own kind of new chat`);
