@@ -38,6 +38,15 @@ test('the card frost: 68% in light, 78% charcoal in dark, solid below Frosted an
   assert.match(css, /@media \(prefers-reduced-transparency: reduce\) \{ :root, :root\[data-theme='dark'\] \{ --card-frost: 100%; --card-frost-blur: none; \} \}/);
 });
 
+test('with no backdrop blur the cards, composer and flashcard faces are solid at Clearer too', () => {
+  assert.match(css, /@supports not \(\(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\)\) \{ :root, :root\[data-theme='dark'\] \{ --card-frost: 100%; --card-frost-blur: none; \} \}/);
+  // The fill at 100% is the menu's opaque one, and every one of those surfaces is drawn from it.
+  const tokens = readFileSync(new URL('../styles/tokens.css', import.meta.url), 'utf8');
+  for (const [, value] of tokens.matchAll(/--lg-fill-menu: ([^;]+);/g)) assert.match(value, /^(rgb\([\d, ]+\)|#[0-9A-Fa-f]{6})$/, value);
+  assert.ok(floor.selector.includes('.composer'));
+  assert.match(css, /\.fc-face \{ background: var\(--glass-sheen\), var\(--card-fill\) !important; \}/);
+});
+
 test('quieter words on those surfaces step towards ink', () => {
   const ink = rules.find(rule => rule.body.includes('--olive-ink: var(--card-olive-ink)') && rule.selector.includes('.c-card'));
   assert.ok(ink.selector.startsWith(SCOPE));

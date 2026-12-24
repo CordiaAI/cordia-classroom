@@ -959,6 +959,8 @@ textarea:not(.c-input) {
   --card-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), color-mix(in srgb, var(--canvas) var(--card-frost), transparent));
 }
 @media (prefers-reduced-transparency: reduce) { :root, :root[data-theme='dark'] { --card-frost: 100%; --card-frost-blur: none; } }
+/* No blur to be had: solid too. Clear and a level are already (--gl-solid, tokens.css); Clearer is not. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root, :root[data-theme='dark'] { --card-frost: 100%; --card-frost-blur: none; } }
 :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) :is(.c-card, .c-glass, .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard,
   .compact-calendar, .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
   .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
