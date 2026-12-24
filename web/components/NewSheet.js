@@ -182,11 +182,19 @@ export default function NewSheet({ inApp = true }) {
   // Reading, saving and note-making take a while, and the sheet can be closed and used again meanwhile (to record, say).
   // Each takes a turn; once the sheet has moved on, its result must not change what the sheet shows now.
   const turn = useRef(0);
+  // What was asked for before its turn starts: Create pressed elsewhere (the class list loads first), or a recording's Finish.
+  const askedAt = useRef(null);
   function takeTurn() {
     const mine = turn.current += 1;
     const left = () => turn.current !== mine;
-    left.since = crisisMark(); // a 988 reply from here on keeps the student where they are (lib/crisisStay.mjs)
+    left.since = askedAt.current ?? crisisMark(); // a 988 reply from here on keeps the student where they are (lib/crisisStay.mjs)
+    askedAt.current = null;
     return left;
+  }
+  function recorderStatus(next) {
+    if (next.phase === 'finishing') askedAt.current ??= crisisMark(); // Finish was pressed: writing the last part down takes a while
+    else askedAt.current = null;
+    setRecStatus(next);
   }
   // Whose sheet this is. What was begun under one account is never saved under another; the same one signing in again is fine.
   const owner = useRef('');
@@ -222,6 +230,7 @@ export default function NewSheet({ inApp = true }) {
       if (event.detail?.url) setUrl(event.detail.url);
       setFolderId(event.detail?.folderId ? String(event.detail.folderId) : '');
       setAutoCreate(Boolean(event.detail?.create));
+      askedAt.current = event.detail?.create ? crisisMark() : null;
       walkthroughEvent('new-opened');
     }
     window.addEventListener(NEW_SHEET_EVENT, onOpen);
@@ -606,7 +615,7 @@ export default function NewSheet({ inApp = true }) {
               </label>
             )}
             {mode === 'record' && (
-              <LectureRecorder owner={owner.current} folders={folders} folderId={folderId} onFolder={setFolderId} onActiveChange={setRecording} onStatus={setRecStatus} onDone={buildFromRecording} />
+              <LectureRecorder owner={owner.current} folders={folders} folderId={folderId} onFolder={setFolderId} onActiveChange={setRecording} onStatus={recorderStatus} onDone={buildFromRecording} />
             )}
             {mode !== 'record' && (classState === 'loading' || folders.length > 0 || (classState === 'failed' && folderId)) && (
               <label className="c-field new-class">
