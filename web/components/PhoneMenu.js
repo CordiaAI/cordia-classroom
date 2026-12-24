@@ -115,8 +115,8 @@ function Pane({ open, account }) {
     // On screen and not saved: it stays, whatever chat or page this is.
     if (onScreen('.cordia-tutor-message:is(.is-crisis, [data-unsaved])')) { event.preventDefault(); return; }
     // On the Tutor page the kept reply may belong to an older chat: a chat that doesn't show it makes way for a new one.
-    // With no message on screen the chat is still loading, or is new already.
-    const loading = onTutor && !onScreen('.cordia-tutor-message');
+    // With no message on screen (an error line is none) it is loading, or new, or Past chats covers it.
+    const loading = onTutor && !onScreen('.cordia-tutor-message:not(.error)');
     if (keepsCrisisReply() && (!onTutor || loading)) {
       event.preventDefault();
       if (loading) return;
