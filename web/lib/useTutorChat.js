@@ -23,6 +23,7 @@ import { CRISIS_TEXT, END, FULL_CHAT_MESSAGE, addTurn, anchorFor, continuesInNew
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
 import { isCrisisReply } from './tutorFormat.mjs';
+import { isCrisisSpoken } from './voiceMode.mjs';
 import { NEVER_LEAVE, crisisMark, crisisShown, onCrisisShown, unscreenedShown, whileScreening } from './crisisStay.mjs';
 import { QUEUE_FULL, createSendQueue, nextRefused, screenWhileBusy, showsStandingReply, withRestored, withoutSent } from './tutorQueue.mjs';
 import { onStudentReset, storeGet, storeRemove, studentSet } from './browserStore.mjs';
@@ -857,7 +858,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // L1b (Jude): an answered send (a crisis reply included) clears its pasted chips, so the next message is not sent with
     // them and a crisis paste never makes every later message get the 988 reply. A failed send keeps them to send again.
     if (sentPastes.length && sendAnswered(data)) setAttachments(current => withoutSentPastes(current, sentPastes));
-    if (data?.crisis === true || isCrisisReply(data?.session?.messages?.at(-1))) crisisShown();
+    // Its own 988 reply too, when the screen missed and the Tutor wrote one itself: it carries no flag.
+    if (isCrisisSpoken(data?.answer, data?.crisis) || isCrisisReply(data?.session?.messages?.at(-1))) crisisShown();
     if (isUnsavedCrisisReply(data)) {
       // The supportive reply came back unsaved: it is a normal Tutor message in this chat, not an error. The
       // student's own message stays, nothing goes back to the box, and voice mode speaks it.

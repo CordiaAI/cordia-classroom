@@ -196,7 +196,7 @@ export default function NewSheet({ inApp = true }) {
   async function openMade(href, left) {
     if (recordingRef.current) { if (!left()) setStatus('idle'); return; }
     if (!left()) { reset(); setOpen(false); }
-    if (await mayLeave(left.since)) router.push(href);
+    if (await mayLeave(left.since) && !recordingRef.current) router.push(href);
   }
   // The name an opened-with text comes with (an imported Doc), used instead of a made-up one.
   const pasteTitleRef = useRef('');

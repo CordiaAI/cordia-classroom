@@ -56,7 +56,8 @@ async function open(browser, surface, { voice = false } = {}) {
   const context = await browser.newContext({ viewport: surface.viewport, ...(surface.viewport === PHONE ? { hasTouch: true, isMobile: true } : {}) });
   const state = createState(true);
   const control = { hold: 0, held: [], asked: [], screenDelay: 0, screenFails: false, spoken: [] };
-  state.chatReply = body => (/plan my exam/i.test(body.question) ? { answer: 'Here is a plan.', study_plan: { test_date: '2027-01-10', actions: [{ kind: 'canvas_review', label: 'Build it from Canvas', item_key: 'k1' }] } }
+  state.chatReply = body => (/hopeless/i.test(body.question) && control.own ? { answer: control.own }
+    : /plan my exam/i.test(body.question) ? { answer: 'Here is a plan.', study_plan: { test_date: '2027-01-10', actions: [{ kind: 'canvas_review', label: 'Build it from Canvas', item_key: 'k1' }] } }
     : /practice/i.test(body.question) ? { answer: 'Opening Practice.', action: 'navigate', link: { href: `/practice/${GUIDE}`, label: 'Practice' } }
     : /calendar/i.test(body.question) ? { answer: 'Opening Calendar.', action: 'navigate', link: { href: '/calendar', label: 'Calendar' } }
     : /end my life/i.test(body.question) ? { answer: CRISIS_TEXT, crisis: true } : { answer: 'Water moves toward the saltier side.' });
@@ -298,6 +299,27 @@ for (const surface of SURFACES) {
     for (const end = Date.now() + 5000; Date.now() < end; await wait(100)) expect(same(page, was), `taken from ${was} to ${at(page)}`);
     expect(await page.locator('.crisis-reply').count() > 0, 'the 988 card left the screen');
   }, { voice: true });
+  each('typed: the Tutor writes a 988 reply itself while a new note is still saving', async ({ context, page, control, was }) => {
+    const own = "I'm so sorry you're carrying this. Please call or text 988, the Suicide & Crisis Lifeline. I'm here with you.";
+    let saved = null;
+    await context.route(/localhost:8000\/guides$/, async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await new Promise(resolve => { saved = resolve; });
+      return route.fulfill({ headers: ALLOW, json: { guide: { id: GUIDE, title: 'Untitled notes' } } });
+    });
+    control.own = own;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:new', { detail: { mode: '', folderId: '' } })));
+    if (!await page.locator('[role=dialog]').filter({ visible: true }).count()) await page.locator('button').filter({ visible: true, hasText: /^(New|Create|Add)/ }).first().click({ timeout: 5000 });
+    await page.locator('[role=dialog] button').filter({ visible: true, hasText: /^note/i }).first().click({ timeout: 5000 });
+    await until(() => Boolean(saved), 'the note to be saving');
+    await page.keyboard.press('Escape');
+    await wait(600);
+    if (surface.docked) { await page.evaluate(() => { if (document.querySelector('#cordia-tutor-drawer')?.inert !== false) window.dispatchEvent(new Event('cordia:tutor-toggle')); }); await wait(800); }
+    await say(page, 'everything is hopeless');
+    await until(() => page.evaluate(() => document.body.innerText.includes('carrying this')), 'the reply');
+    saved();
+    for (const end = Date.now() + 4000; Date.now() < end; await wait(100)) expect(same(page, was), `taken from ${was} to ${at(page)}`);
+  });
   if (surface.name === 'home chat, desktop') {
     each('a crisis is the first message of a new chat, still being made, when a review set finishes', async ({ context, page }) => {
       const build = await building(page, context);

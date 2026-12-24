@@ -116,7 +116,7 @@ test('the known places that show a crisis reply say so, and the known openers as
   assert.match(hook, /if \(refused\) crisisShown\(\);/);
   assert.match(hook, /unscreenedShown\(unscreenedIds/);
   assert.match(hook, /if \(!anchor\) crisisShown\(\);/);
-  assert.match(hook, /data\?\.crisis === true \|\| isCrisisReply\(data\?\.session\?\.messages\?\.at\(-1\)\)\) crisisShown\(\);/);
+  assert.match(hook, /if \(isCrisisSpoken\(data\?\.answer, data\?\.crisis\) \|\| isCrisisReply\(data\?\.session\?\.messages\?\.at\(-1\)\)\) crisisShown\(\);/);
   assert.match(read('components/CrisisReply.js'), /if \(text\) crisisShown\(\);/);
   const walks = hook.match(/walkTo\(\{[^}]*/g);
   assert.ok(walks.length >= 2 && walks.every(call => /\bsince\b/.test(call)), 'each walk says when it was asked for');

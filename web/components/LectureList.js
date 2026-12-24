@@ -39,7 +39,8 @@ export default function LectureList({ folders = [], adding, onAddingChange, show
       classes: folders.map(folder => ({ id: folder.id, name: folder.name })),
     });
     setSaving(false);
-    if (saved?.lecture?.id && !(await mayLeave(since))) { // a 988 reply showed meanwhile: it is in the list here
+    if (saved?.lecture?.id && !(await mayLeave(since))) { // a 988 reply showed meanwhile: the student stays here
+      setError('Saved. It is in your Library, under Lectures.');
       setForm(current => ({ ...current, text: '' }));
       listLectures().then(setData);
     } else if (saved?.lecture?.id) router.push('/lecture/' + saved.lecture.id);
