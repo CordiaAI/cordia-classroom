@@ -21,6 +21,7 @@ import { lastGuide } from '../lib/userStore';
 import LectureRecorder from './LectureRecorder';
 import CordiaLoader from './CordiaLoader';
 import { sensibleTitle } from '../lib/noteMeta.mjs';
+import { forgetRecording, holdRecording } from '../lib/lectureUploads';
 import { localDate, saveLecture, saveTranscriptNote } from '../lib/lectures';
 import { askExtension, extensionCan, extensionReady, isYoutubeUrl, transcriptParagraphs } from '../lib/extensionBridge';
 import { isQuizletUrl } from '../lib/quizletImport';
@@ -410,17 +411,23 @@ export default function NewSheet({ inApp = true }) {
 
   // Same build card for every source: the guide's name and the steps as it is written.
   // `quiet`: the sheet has moved on, so the guide builds at the top right only.
-  function startBuild({ source, title, sourceTitle, sourceType, sourceUrl = '', folderId: classId = '', sourcePages = [] }, quiet = false) {
+  function startBuild({ source, title, sourceTitle, sourceType, sourceUrl = '', folderId: classId = '', sourcePages = [], onSettled }, quiet = false) {
     if (source.trim().length < 10) throw new Error('Not enough text to build a guide.');
     if (source.length > MAX_SOURCE_CHARS) throw new Error(`Too long: ${source.length.toLocaleString()} of ${MAX_SOURCE_CHARS.toLocaleString()} characters.`);
     const requestId = newRequestId();
     if (!quiet) { setBuildTitle(title); setStep(0); setStatus('building'); }
     const id = startGuideJob({
       title,
-      run: () => generateAndSave({
-        source, requestId, title, sourceTitle, sourceType, sourceUrl, sourcePages,
-        externalSourceId: '', folderId: classId, notes: true, flashcards: true,
-      }),
+      run: async () => {
+        let guide = null;
+        try {
+          guide = await generateAndSave({
+            source, requestId, title, sourceTitle, sourceType, sourceUrl, sourcePages,
+            externalSourceId: '', folderId: classId, notes: true, flashcards: true,
+          });
+          return guide;
+        } finally { onSettled?.(Boolean(guide)); }
+      },
     });
     if (!quiet) { askedAt.current = crisisMark(); setJobId(id); }
     walkthroughEvent('guide-building');
@@ -428,7 +435,7 @@ export default function NewSheet({ inApp = true }) {
 
   // A finished recording is saved as a lecture (summary, what to watch for, to-dos, transcript)
   // and opens its page. Until Lectures storage is set up, it becomes a study guide instead.
-  async function buildFromRecording({ title, transcript, folderId: classId, segments = [], durationMs = 0, source = 'recording', myNotes = '', recordingId = '' }) {
+  async function buildFromRecording({ title, transcript, folderId: classId, segments = [], durationMs = 0, source = 'recording', myNotes = '', recordingId = '', partial = false }) {
     const name = sensibleTitle(title, transcript) || `Lecture ${new Date().toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
     const left = takeTurn();
     const who = owner.current;
@@ -439,22 +446,29 @@ export default function NewSheet({ inApp = true }) {
     setStep(0);
     setStatus('building');
     if (someoneElse(who)) return;
+    // Its words stay on this device, held by this tab, until a lecture, a note or a guide has them (lib/lectureUploads.js).
+    // Made from the parts that were ready: they stay with the audio still here, for the whole recording later.
+    const letGo = holdRecording(recordingId, { saving: true });
+    const settled = done => { if (done && !partial) forgetRecording(recordingId); letGo(); };
     const saved = await saveLecture({ title: name, transcript, segments, duration_ms: durationMs, source, my_notes: myNotes, ...(recordingId ? { recording_id: recordingId } : {}), folder_id: classId || folderId || '', lecture_date: localDate(), classes: folders.map(folder => ({ id: folder.id, name: folder.name })) });
-    if (someoneElse(who)) return;
+    if (someoneElse(who)) { letGo(); return; }
     if (saved?.lecture?.id) {
+      settled(true);
       openMade('/lecture/' + saved.lecture.id, left);
       return;
     }
     // Lectures aren't available: keep the recording as a note (it can become a guide from there).
     const noteId = await saveTranscriptNote({ title: name, transcript: myNotes.trim() ? `My notes:\n${myNotes.trim()}\n\nTranscript:\n${transcript}` : transcript, folderId: classId || folderId });
-    if (someoneElse(who)) return;
+    if (someoneElse(who)) { letGo(); return; }
     if (noteId) {
+      settled(true);
       openMade('/smartnotes?id=' + noteId, left);
       return;
     }
     try {
-      startBuild({ source: transcript, title: name.slice(0, 120), sourceTitle: name.slice(0, 300), sourceType: 'lecture', folderId: classId || folderId }, left());
+      startBuild({ source: transcript, title: name.slice(0, 120), sourceTitle: name.slice(0, 300), sourceType: 'lecture', folderId: classId || folderId, onSettled: settled }, left());
     } catch (caught) {
+      settled(false);
       if (left()) return;
       setStatus('idle');
       setError(caught.message || 'Something went wrong.');
@@ -589,7 +603,7 @@ export default function NewSheet({ inApp = true }) {
               </label>
             )}
             {mode === 'record' && (
-              <LectureRecorder folders={folders} folderId={folderId} onFolder={setFolderId} onActiveChange={setRecording} onStatus={setRecStatus} onDone={buildFromRecording} />
+              <LectureRecorder owner={owner.current} folders={folders} folderId={folderId} onFolder={setFolderId} onActiveChange={setRecording} onStatus={setRecStatus} onDone={buildFromRecording} />
             )}
             {mode !== 'record' && (classState === 'loading' || folders.length > 0 || (classState === 'failed' && folderId)) && (
               <label className="c-field new-class">
