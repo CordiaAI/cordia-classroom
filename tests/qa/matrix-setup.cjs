@@ -25,7 +25,7 @@ async function openCell(browser, { base, device, scheme, bg, photo, state }) {
     if (body.step === 'start') return route.fulfill({ json: { path: name, uploadUrl: `${UPLOAD}${name}?token=up` } });
     return route.fulfill({ json: { path: name, url: `${SIGN}${name}?token=t1`, expiresAt: Date.now() + 7 * 864e5 } });
   });
-  await context.route(url => url.href.startsWith(SIGN), route => route.fulfill({ body: bytes, contentType: 'image/webp' }));
+  await context.route(url => url.href.startsWith(SIGN), route => route.fulfill({ body: bytes, contentType: 'image/webp', headers: CORS }));
   const page = await context.newPage();
   await page.goto(base + '/login');
   await page.evaluate(([token, user]) => { localStorage.clear(); localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r'); localStorage.setItem('cordiaShell', JSON.stringify({ user: 'u1', on: true })); }, [TOKEN, USER]);

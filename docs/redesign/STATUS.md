@@ -24,8 +24,7 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **Honest source labels** (TU-SRC · CHIP-RULE · GREY-LABEL · #439): A source pill only when a guide, lecture or note was really used. No "General knowledge" pill, no grey label on greetings. Built with Tutor brain.
 - **Voice mode upgrades** (VOICE-UI · VOICE): The new look and the mute button are merged. Next, the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.
 - **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely.
-- **Outline Source view** (G1 · #442): Shows the pages a guide came from, for PDFs and slides. Decided Dec 23: keep only the text of uploaded pages, not the files. Its database change runs before merge.
-- **Practice, print and feedback fixes** (FB2-6, 8–11): Feedback screenshot comes out black (FB2-6); AI short answers on printed quizzes (FB2-8); Exact and numeric grading in Practice (FB2-9); Outline Tab indent and dictation (FB2-10); Full markdown formatter (FB2-11).
+- **Practice, print and feedback fixes** (FB2-6, 8–11): built, in one PR. Feedback screenshots show the page (FB2-6); printed short answers also use the questions Quiz asks in Written, still only the guide's own (FB2-8); a Practice answer written the same way as the key is marked right without AI (FB2-9); Outline Tab and dictation (FB2-10); headings, tables, checklists and deeper lists in Tutor answers, web and side panel (FB2-11).
 - **3D: parts a detailed model left out** (VISUALS · #451): Detailed Moon and Earth models still come out thin. This adds the planned parts the build skipped.
 - **Buttons, fields, menus and glass finish** (GLASS-FINISH · P1-B · P1-C): One button, icon button and field; 44 px targets; one main action per screen; One dropdown, dialog, toast, empty state and page header; class picker matches guide picker; Glass circles on arrow buttons, no ring on click (FB2-3, FB2-4); "Study now" and "+ New" in accent-tinted glass; Subtle raised 3D icons and text on buttons; Dark "Clouds" tile shows plain charcoal: fix or rename; Search box draws a second box inside itself.
 - **Waits and leftover audit fixes** (P1-I · P1-L): Step text after 3 seconds on every long wait. One Practice answer box. Then any open smaller audit items.
@@ -36,6 +35,7 @@ Most of these need a signed-in test account to check.
 
 **Merged Dec 23**
 
+- **Outline Source view** (G1 · #442): Shows the text of the pages or slides a guide came from, beside its outline. New uploads only; only the text is kept.
 - **Tutor: "I couldn't answer that just now"** (#445): A step the Tutor can't do no longer ends the whole answer with an error. The server half goes out with the next deploy.
 - **Labelled class sidebar** (SB1 · P1-A · #433): Every class with its chosen icon, the study tools as tabs inside a guide, and the account menu as one glass panel.
 - **Voice mode's new look** (VOICE-UI · #441): Full screen, with large captions, one glass bar of controls and a microphone button. Jude signed off on its crisis behavior Dec 23.

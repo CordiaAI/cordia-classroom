@@ -243,7 +243,7 @@ export function capNotes(capped) {
 const DIRECTIONS = {
   mc: 'Fill in the circle next to the best answer.',
   fill: 'Write the missing word or words on each line.',
-  short: 'Answer in two to four complete sentences.',
+  short: 'Answer in complete sentences.',
 };
 const POINTS_NOTE = { mc: '1 pt each', matching: '1 pt each', fill: '1 pt per blank', short: `${SHORT_POINTS} pts each` };
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
