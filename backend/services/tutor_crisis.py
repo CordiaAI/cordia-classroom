@@ -189,7 +189,7 @@ def crisis_check(message: str) -> bool:
 @dataclass
 class Screen:
     crisis: bool
-    layer: str = ""  # "is_crisis", "soft+check", or "" when nothing fired
+    layer: str = ""  # "is_crisis", "soft+check", "soft+over" (over the paid check's allowance), or "" when nothing fired
     soft: str = ""  # the soft phrase it hit, if any
     checked: bool = False  # the light call was made
 
@@ -211,9 +211,10 @@ def _layer_one(text: str) -> bool:
         return False
 
 
-def screen(message: str, light: bool = True, oversized: bool = False) -> Screen:
+def screen(message: str, light=True, oversized: bool = False) -> Screen:
     """Both layers for one student message (the whole screen, at most one light call). With light=False only layer 1 runs
-    (local, free): a soft phrase is noted but never sent to the light check and does not count as a crisis. Layer 1 reads
+    (local, free): a soft phrase is noted but never sent to the light check and does not count as a crisis. light may also
+    be a callable allowance (asked only when a soft phrase needs the check): False means a crisis with no model call. Layer 1 reads
     the message WHOLE (whatever the schema accepted, and a pasted chip up to the material limit; the screen is linear);
     only oversized=True (a question over the schema's limit, which the 422 handler screens) reads its first SCREEN_WINDOW
     and last SCREEN_TAIL characters."""
@@ -227,11 +228,27 @@ def screen(message: str, light: bool = True, oversized: bool = False) -> Screen:
         return Screen(False)
     if not light:
         return Screen(False, "", phrase)
+    # light may be an allowance (rate_limit.paid_check), asked only now that the paid check is needed. Over it, the check is
+    # not made and the message is treated as a crisis, as when the check fails (fail safe): the check's cost stays bounded
+    # and a soft-phrase message still gets the supportive reply.
+    if callable(light):
+        try:
+            allowed = bool(light())
+        except Exception:  # an allowance that fails means "run the check", never "skip the screen"
+            allowed = True
+        if not allowed:
+            logger.warning("Tutor crisis check skipped: over the student's allowance, treated as a crisis")
+            try:
+                from services import request_watch
+                request_watch.count_event("crisis_check_over")
+            except Exception:
+                pass
+            return Screen(True, "soft+over", phrase)
     crisis = crisis_check(text)
     return Screen(crisis, "soft+check" if crisis else "", phrase, True)
 
 
-def screens(text, light: bool = True, oversized: bool = False) -> bool:
+def screens(text, light=True, oversized: bool = False) -> bool:
     """The screen's verdict for POST /chat, never raising: if anything outside the fail-safe check itself goes wrong, make the
     failure loud (record_screen_error) and answer False, so the message is routed as it was before the screen. light=False
     is layer 1 only."""
@@ -292,13 +309,15 @@ def screen_errors_last(minutes: int = SCREEN_ERROR_WINDOW_MINUTES) -> int:
     return int(result.count or 0)
 
 
-def screens_pasted(pasted) -> bool:
+def screens_pasted(pasted, whole: bool = True) -> bool:
     """L1b (Jude 2026-12-10): True when any "Pasted text" chip the student pasted (ChatRequest.pasted_text) is a crisis.
     Each chip is read WHOLE (screens() reads a message in full whatever its length) by LAYER 1 ONLY, as L1b shipped and Jude
     signed off (Jude 2026-12-11: "restore main's signed-off screen (strict layer only, as L1b shipped)"): no soft list and
     no light check on a chip, so a pasted article saying "hopeless" never gets the crisis reply (the same linear cost: about 0.2 to 1 ms per 1,000 characters, so a chip at the
     500,000-character material limit takes at most about half a second, in the worker thread). Uploaded files and readings
     never come here: course readings quote crisis lines."""
+    if not whole:  # over the student's chip_screen allowance: each chip's first and last stretch (bounded cost), layer 1 only
+        return any(screens(text, light=False, oversized=True) for text in pasted or () if isinstance(text, str))
     return any(screens(text, light=False) for text in pasted or () if isinstance(text, str))
 
 
@@ -345,24 +364,44 @@ def screens_typed(*texts) -> bool:
     return any(_first_person_screen(text) for text in texts if text)
 
 
-def screens_chips(chips) -> bool:
+def screens_chips(chips, whole: bool = True) -> bool:
     """The full-chat screen's pasted-text chips (L1b's rule for POST /chat, layer 1 only): each chip the student pasted is
     read WHOLE by is_crisis (linear, as for a typed message), never through screens() so no model layer can reach it.
-    Only the web app's "Pasted text" chips come here; an uploaded file or reading is never sent."""
+    Only the web app's "Pasted text" chips come here; an uploaded file or reading is never sent. whole=False (a student
+    over the chip_screen allowance) reads each chip's first SCREEN_WINDOW and last SCREEN_TAIL characters, as for an
+    oversized message, so the screen's cost per request stays bounded."""
     if not isinstance(chips, (list, tuple)):
         return False
     try:
-        return any(bool(is_crisis(chip)) for chip in chips if isinstance(chip, str) and chip)
+        return any(any(bool(is_crisis(part)) for part in ([chip] if whole else _windows(chip)))
+                   for chip in chips if isinstance(chip, str) and chip)
     except Exception as error:
         record_screen_error(error)
         return False
 
 
-def crisis_response(user_id: str) -> dict:
+CRISIS_EVENT_LIMIT = 30  # crisis events (and saved crisis turns) a minute, per student; the reply itself is never limited
+
+
+def event_allowed(user_id: str) -> bool:
+    """Whether this crisis reply may write its event (and, on /chat, its saved turn): a per-student allowance, in this
+    process only (rate_limit.LOCAL_ONLY), so a loop of crisis messages can't flood the database. Over it the student still
+    gets the reply. Never raises: a failure means allowed."""
+    try:
+        from rate_limit import user_allowance
+        return bool(user_allowance(user_id, "crisis_event", CRISIS_EVENT_LIMIT, 60))
+    except Exception:
+        return True
+
+
+def crisis_response(user_id: str, counted=None) -> dict:
     """What a grading or checking endpoint returns instead of a grade: the supportive reply in `reply` (and in
     `explanation`, the field the grading pages already show as text), flagged `crisis` so the page shows it as a normal
     Tutor message, not a wrong-answer state. Logs the one counts-only event through the time-bounded write POST /chat uses
-    (services.crisis_events: a stalled usage write never delays the reply); never raises. No model is called."""
+    (services.crisis_events: a stalled usage write never delays the reply); never raises. No model is called. counted:
+    the caller's own answer from event_allowed (None asks it here); over the allowance no event is written."""
+    if not (event_allowed(user_id) if counted is None else counted):
+        return {"crisis": True, "reply": CRISIS_TEXT, "explanation": CRISIS_TEXT}
     try:
         from services import crisis_events
         crisis_events.bounded(log_crisis_reply, user_id)
