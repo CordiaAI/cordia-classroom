@@ -21,7 +21,7 @@ __pycache__/
 .pytest_cache/
 
 # Node
-node_modules/
+node_modules
 .next/
 
 # OS and editors
