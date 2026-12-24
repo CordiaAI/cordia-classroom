@@ -27,6 +27,7 @@
 // node tests drive the real logic.
 
 import { screenFullChatSend } from './tutorCrisis.mjs';
+import { crisisMark } from './crisisStay.mjs';
 
 export const MAX_QUEUED = 3;
 export const MAX_ATTEMPTS = 3;
@@ -106,7 +107,8 @@ export async function screenWhileBusy(apiFetch, text, attachments = [], attached
 }
 
 const own = item => ({ id: item.id, question: item.question, attempts: item.attempts || 0,
-  notBefore: item.notBefore || 0, screenFailed: Boolean(item.screenFailed), chatId: String(item.chatId || '') });
+  notBefore: item.notBefore || 0, screenFailed: Boolean(item.screenFailed), chatId: String(item.chatId || ''),
+  ...(item.stay ? { stay: true } : {}) }); // stay: sent before a 988 reply showed, so its answer opens no page (crisisStay.mjs)
 
 // Whether the standing 988 reply shows: some message on screen was never screened because the screen could not be reached. It
 // may be waiting, unsent (its chat filled up, or its tries ran out: the server never saw it), or turned away with the text
@@ -346,6 +348,7 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
 
   async function take(question, chatFull) {
     const startedConvo = convo;
+    const asked = crisisMark();
     const startedUser = user;
     const startedAccount = userId() || '';
     const here = () => convo === startedConvo && user === startedUser && !gone;
@@ -354,7 +357,7 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
       question, chatFull, max,
       // Read and written after the screen: if the student moved on meanwhile, nothing joins the conversation they are in now.
       getQueue: () => (here() ? queued : []),
-      setQueue: next => { if (here()) queued = next.map(item => (item.chatId || !where.chatId ? item : { ...item, chatId: where.chatId })); },
+      setQueue: next => { if (here()) queued = next.map(item => (item.chatId || !where.chatId ? item : { ...item, chatId: where.chatId })); if (here() && crisisMark() !== asked) stay(queued.at(-1)?.id); },
       screen: async text => { const screened = await limited(text); details = screened || {}; return screened; },
     });
     if ((userId() || '') !== startedAccount) return { accountChanged: true };
@@ -414,6 +417,14 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
     pump();
   }
 
+  // A 988 reply is on screen now: the messages already waiting still go out, but their answers take the student nowhere.
+  function stay(id) { queued = queued.map(item => (id && item.id !== id ? item : { ...item, stay: true })); }
+  function stayHere() {
+    if (!queued.some(item => !item.stay)) return;
+    stay();
+    changed();
+  }
+
   // A "Didn't send" message leaves the list; the caller puts its text back in the box (withRestored).
   function restore(id) {
     const item = failed.find(each => each.id === id);
@@ -437,7 +448,7 @@ export function createSendQueue({ screen, deliver, isIdle, store = null, userId 
   }
 
   const api = {
-    open, switchConversation, reset, submit, pump, restore, dismiss, connect, refresh,
+    open, switchConversation, reset, submit, pump, stayHere, restore, dismiss, connect, refresh,
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     getSnapshot: () => snapshot,
     get where() { return { ...where }; },

@@ -18,6 +18,7 @@ import { outlineLine } from '../../lib/guideVisibility.mjs';
 import { CLASSROOMS_ON, PER_VIEWER_PROGRESS } from '../../lib/featureFlags';
 import AddToClassroom from '../../components/AddToClassroom';
 import { toasts } from '../../lib/toasts';
+import { crisisMark, mayLeave } from '../../lib/crisisStay.mjs';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const VISIBILITY_ICONS = { public: Globe, link: Link2, classroom: Users, private: Lock };
@@ -64,9 +65,11 @@ export default function SetPage() {
     if (guide.is_owner) { router.push('/guide/' + guide.id); return; }
     if (guide.my_copy_id && !forceCopy) { router.push('/guide/' + guide.my_copy_id); return; }
     setBusy(forceCopy ? 'copy' : 'study');
+    const since = crisisMark();
     const { guideId, error } = await copyGuide(guide.id, Boolean(guide.my_copy_id));
     setBusy('');
     if (error) { setToast(error); return; }
+    if (!await mayLeave(since)) { setToast('Your copy is in your Library'); return; }
     router.push('/guide/' + guideId);
   }
 
