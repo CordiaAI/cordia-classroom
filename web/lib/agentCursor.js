@@ -328,6 +328,12 @@ export function stopCursor(reason = 'stop') {
   if (executor?.stop(reason)) view?.halt();
 }
 
+// Talking in voice mode ends a walk, and an open still waiting to start, as a key or a tap does.
+export function heardStudent() {
+  inputs += 1;
+  stopCursor('superseded');
+}
+
 // ---- The one entry point (lib/useTutorChat.js) ----
 // walkTo({ reply, pane, open }): `open` goes to the real page the Tutor decided on (router.push of the reply's link,
 // or of the page for the tool it would have opened in the pane: never the pane itself). The cursor only changes HOW

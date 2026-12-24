@@ -90,7 +90,7 @@ test('the known places that show a crisis reply say so, and the known openers as
   assert.match(read('lib/agentCursor.js'), /if \(!\(await mayLeave\(since\)\)\) return/);
   assert.match(read('lib/agentCursor.js'), /onCrisisShown\(\(\) => \{ stopCursor\('superseded'\)/);
   for (const file of ['components/StudyPlanActions.js', 'components/ClassExamCard.js', 'components/AssignmentSheet.js', 'pages/dashboard.js']) assert.match(read(file), /!\(await mayLeave\(since\)\)/, file);
-  assert.equal((read('lib/useVoiceMode.js').match(/stopCursor\('superseded'\)/g) || []).length, 3, 'talking ends a walk as soon as it is heard');
+  assert.equal((read('lib/useVoiceMode.js').match(/heardStudent\(\)/g) || []).length, 3, 'talking ends a walk as soon as it is heard');
 });
 
 test('the chat home keeps its screen, and the words being typed, when its address becomes the chat', () => {
