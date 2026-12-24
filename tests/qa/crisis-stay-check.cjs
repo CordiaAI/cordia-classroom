@@ -466,6 +466,18 @@ for (const surface of SURFACES) {
       await until(async () => await replies(page) >= 1 || at(page) !== '/home', 'the standing 988 reply');
       await stays(page, '/home');
     });
+    for (const closed of [false, true]) each(`a Quizlet link pressed while the Tutor is answering ${closed ? 'does not open once the sheet is closed' : 'opens the card importer when the answer is an ordinary one'}`, async ({ page, control }) => {
+      control.hold = 1;
+      await say(page, 'what is osmosis?');
+      await until(() => control.held.length === 1, 'the answer to be on its way');
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:new', { detail: { mode: 'link', url: 'https://quizlet.com/123456/cells-flash-cards/', create: true } })));
+      await wait(1500);
+      expect(at(page) !== '/create', 'opened while the words were still being checked');
+      if (closed) { await page.keyboard.press('Escape'); await wait(300); }
+      release(control);
+      if (closed) { await wait(3000); expect(at(page) !== '/create', 'opened after the sheet was closed'); }
+      else await until(() => at(page) === '/create', 'the card importer');
+    });
     each('a new note finishes saving after the 988 reply', async ({ context, page }) => {
       let save = null;
       await context.route(/localhost:8000\/guides$/, async route => {

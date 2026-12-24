@@ -70,7 +70,7 @@ export default function SetPage() {
     setBusy('');
     if (error) { setToast(error); return; }
     if (!await mayLeave(since)) {
-      setResult(current => ({ guide: { ...current.guide, my_copy_id: guideId } })); // Study again opens this copy, not a second one
+      setResult(current => (current?.guide?.id === guide.id ? { guide: { ...current.guide, my_copy_id: guideId } } : current)); // Study again opens this copy, not a second one
       sayKept('Your copy is in your Library');
       return;
     }

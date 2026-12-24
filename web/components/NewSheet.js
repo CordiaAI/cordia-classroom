@@ -386,7 +386,9 @@ export default function NewSheet({ inApp = true }) {
         const href = url.trim();
         // A Quizlet set becomes cards, not a guide: open it in the card editor's importer.
         if (isQuizletUrl(href)) {
-          if (!await mayLeave(left.since)) { if (!left()) setStatus('idle'); return; } // the link stays in the sheet
+          const may = await mayLeave(left.since);
+          if (left()) return; // closed or reopened meanwhile, perhaps to record
+          if (!may) { setStatus('idle'); return; } // the link stays in the sheet
           setOpen(false);
           reset();
           router.push(`/create?import=quizlet&url=${encodeURIComponent(href)}`);
