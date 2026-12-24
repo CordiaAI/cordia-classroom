@@ -119,6 +119,14 @@ def _verify_locally(token: str):
     return claims["sub"]
 
 
+class TokenExpired(HTTPException):
+    """A 401 for a token whose signature checked out locally but whose time is up: a real student whose session needs a
+    refresh. rate_limit.failed_sign_in leaves these uncounted; every other failed sign-in counts against its address."""
+
+    def __init__(self):
+        super().__init__(status_code=401, detail="Invalid or expired token")
+
+
 def verified_user_id(token: str):
     """The user ID of a validly signed app sign-in token, else None. Checked against Supabase's cached
     signing keys (no per-request call to Supabase) and never raises, so a rate limiter can key on it
@@ -147,6 +155,8 @@ def get_user_id(authorization: str) -> str:
 
     try:
         user_id = _verify_locally(token)
+    except jwt.ExpiredSignatureError:  # PyJWT checks the signature before the expiry, so this token was really ours
+        raise TokenExpired()
     except jwt.InvalidTokenError as e:
         logger.info(f"Rejected token: {e}")
         raise HTTPException(status_code=401, detail="Invalid or expired token")
