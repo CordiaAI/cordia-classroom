@@ -9,7 +9,7 @@ import SegmentedControl from './SegmentedControl';
 import DictationLine from './DictationLine';
 import useDictation from '../lib/useDictation';
 import CrisisReply from './CrisisReply';
-import { crisisReply } from '../lib/tutorCrisis.mjs';
+import { crisisLineIf, screenMarked } from '../lib/tutorCrisis.mjs';
 
 const ATTEMPT_MAX = 2000; // what the answer box holds, typed or spoken
 
@@ -92,9 +92,10 @@ function CheckedAttempt({ guideId, number, mode, task, placeholder, allowSpeech 
       body: JSON.stringify({ guide_id: guideId, number, mode, attempt }),
       timeoutMs: 30000,
     });
+    const { reply, failed } = await screenMarked(apiFetch, data, attempt);
     setBusy(false);
-    if (crisisReply(data)) { setResult({ support: crisisReply(data) }); return; }
-    setResult(data?.verdict ? data : { error: apiErrorMessage(data?.detail, 'Cordia could not check this right now.') });
+    if (reply) { setResult({ support: reply }); return; }
+    setResult(data?.verdict ? data : { error: crisisLineIf(failed, apiErrorMessage(data?.detail, 'Cordia could not check this right now.')) });
   }
 
   return (

@@ -246,4 +246,10 @@ export function isCrisisSpoken(answer, flagged = false) {
 }
 // The microphone would not open again while a reply was on its way: the reply goes on without it.
 export const MIC_AGAIN_NOTE = "The microphone didn't turn back on. Try it again after this reply.";
+// The notes about the student's own microphone and words. Beside a crisis card they are untrue (nothing is listening) and in
+// the way, so they go when it shows (useVoiceMode.js giveCrisis).
+const LISTENING_NOTES = [MIC_AGAIN_NOTE, listenFallback('limit', true).note, listenFallback('rate', true).note];
+export function isListeningNote(note) {
+  return LISTENING_NOTES.includes(note);
+}
 export const CRISIS_REST_HINT = 'Tap anywhere to talk again.';
