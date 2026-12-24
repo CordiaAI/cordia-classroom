@@ -129,6 +129,37 @@ const CASES = {
     await page.waitForSelector('[data-spot="new-options"]');
     return { page, context };
   },
+  'a short window: the row being moved by keyboard stays in view, and Reset keeps the focus in the panel': async browser => {
+    const session = await open(browser, { height: 560 });
+    const { page } = session;
+    await openPanel(page);
+    await page.focus('.es-row[data-key="make"] .es-grip');
+    for (const key of ['End', 'Home']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(100);
+      ok(await page.evaluate(() => { const row = document.activeElement.closest('.es-row').getBoundingClientRect(); const list = document.querySelector('.es-list').getBoundingClientRect(); return row.top >= list.top - 1 && row.bottom <= list.bottom + 1; }), `${key}: the row is out of view`);
+    }
+    await flip(page, 'make');
+    await page.click('.es-foot button');
+    ok(await page.evaluate(() => Boolean(document.activeElement.closest('.es-panel'))), 'the focus left the panel');
+    return session;
+  },
+  "a page that was already open doesn't undo a choice made in another": async browser => {
+    const session = await open(browser);
+    const { context, page, state } = session;
+    const other = await context.newPage();
+    await other.goto(BASE + '/library');
+    await other.waitForSelector('[data-agent-target="sidebar.more"]');
+    await other.waitForTimeout(1200);
+    await openPanel(page);
+    await flip(page, 'calendar');
+    await page.waitForTimeout(2200);
+    ok(!(await items(other)).includes('calendar'), 'the other tab still shows Calendar');
+    await other.click('[data-nav-item="progress"]');
+    await other.waitForTimeout(2500);
+    same(state.meta.cordia.nav, { show: { calendar: false } }, 'the account');
+    return session;
+  },
   "Cordia's cursor opens More and presses a hidden item there, open and folded": async browser => {
     let last;
     for (const folded of [false, true]) {

@@ -51,12 +51,20 @@ function Panel({ leaving, onClose }) {
     setSaid(`${all.find(item => item.key === key).label}, ${place + 1} of ${keys.length}`);
   }
 
+  function reset() {
+    dialogRef.current.querySelector('#es-title').focus(); // the button turns off, which would drop the focus
+    save(() => null);
+    setSaid('Sidebar reset');
+  }
+
   const rowOf = key => listRef.current?.querySelector(`[data-key="${key}"]`);
   // Arrow keys move the item; its handle keeps the focus wherever the row lands.
   const refocus = useRef('');
   useEffect(() => {
     if (!refocus.current) return;
-    rowOf(refocus.current)?.querySelector('.es-grip').focus();
+    const row = rowOf(refocus.current);
+    row?.querySelector('.es-grip').focus();
+    row?.scrollIntoView({ block: 'nearest' }); // the handle had the focus already, so focus() alone doesn't scroll
     refocus.current = '';
   });
   function onGripKey(event, key) {
@@ -77,18 +85,35 @@ function Panel({ leaving, onClose }) {
     const row = event.currentTarget.closest('li').getBoundingClientRect().height;
     event.currentTarget.setPointerCapture(event.pointerId);
     const from = keys.indexOf(key);
+    pointer.current = event.clientY;
     setDrag({ key, from, to: from, y: 0, row, start: event.clientY, scroll: listRef.current.scrollTop });
   }
+  const pointer = useRef(0);
   function onGripMove(event) {
-    if (!drag) return;
-    const list = listRef.current;
-    const box = list.getBoundingClientRect();
-    if (event.clientY > box.bottom - 24) list.scrollTop += 8;
-    if (event.clientY < box.top + 24) list.scrollTop -= 8;
-    const travel = event.clientY - drag.start + list.scrollTop - drag.scroll;
-    const y = Math.max(-drag.from * drag.row, Math.min((keys.length - 1 - drag.from) * drag.row, travel));
-    setDrag({ ...drag, y, to: drag.from + Math.round(y / drag.row) });
+    pointer.current = event.clientY;
+    if (drag) follow();
   }
+  const follow = () => setDrag(held => {
+    if (!held) return held;
+    const travel = pointer.current - held.start + listRef.current.scrollTop - held.scroll;
+    const y = Math.max(-held.from * held.row, Math.min((keys.length - 1 - held.from) * held.row, travel));
+    return { ...held, y, to: held.from + Math.round(y / held.row) };
+  });
+  // Held near the top or bottom of a list that scrolls, it keeps scrolling, whether or not the pointer moves.
+  const dragging = Boolean(drag);
+  useEffect(() => {
+    if (!dragging) return undefined;
+    let frame = requestAnimationFrame(function tick() {
+      const list = listRef.current;
+      const box = list.getBoundingClientRect();
+      const before = list.scrollTop;
+      if (pointer.current > box.bottom - 24) list.scrollTop += 6;
+      else if (pointer.current < box.top + 24) list.scrollTop -= 6;
+      if (list.scrollTop !== before) follow();
+      frame = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [dragging]); // eslint-disable-line react-hooks/exhaustive-deps
   function onGripUp() {
     if (!drag) return;
     if (drag.to !== drag.from) move(drag.key, drag.to);
@@ -138,7 +163,7 @@ function Panel({ leaving, onClose }) {
           <p id="es-how" hidden>Drag, or press the up and down arrow keys.</p>
           <p className="sr-only" role="status">{said}</p>
           <footer className="es-foot">
-            <button type="button" className="c-btn c-btn--secondary" disabled={!progress.nav} onClick={() => { save(() => null); setSaid('Sidebar reset'); }}>Reset</button>
+            <button type="button" className="c-btn c-btn--secondary" disabled={!progress.nav} onClick={reset}>Reset</button>
           </footer>
         </section>
       </div>

@@ -61,40 +61,85 @@ test('the sidebar has an icon for every item', () => {
   for (const item of NAV_ITEMS) assert.ok(new RegExp(`\\b${item.icon}\\b`).test(icons.split('NAV_ICONS')[1]), item.icon);
 });
 
-// lib/progress.js on its own: `server` is the account's copy, `local` this device's. Its server answer waits for
-// `answer()`, so a change can be made before it.
-async function device({ server, local }) {
-  const store = new Map(local ? [['cordiaProgress:u1', JSON.stringify(local)]] : []);
-  globalThis.localStorage = { getItem: key => store.get(key) ?? null, removeItem: key => store.delete(key) };
-  let answer;
-  const answered = new Promise(resolve => { answer = resolve; });
-  globalThis.fetch = async (_url, { method }) => {
-    if (method === 'GET') await answered;
-    return { ok: true, json: async () => ({ id: 'u1', user_metadata: { cordia: server } }) };
+// One browser tab running lib/progress.js on its own. `account.server` is the account's copy, shared by every tab given
+// the same account; `store` is the browser's storage. `run()` plays the waiting timers. `account.online = false` fails.
+function tab(account, { store = new Map(), windowEvents = {} } = {}) {
+  const timers = [];
+  const storage = { getItem: key => store.get(key) ?? null, removeItem: key => store.delete(key) };
+  const fetch = async (_url, { method, body }) => {
+    if (account.hold) await account.hold;
+    if (account.online === false) throw new Error('offline');
+    if (method === 'PUT') { account.server = JSON.parse(body).data.cordia; account.puts = (account.puts || 0) + 1; }
+    return { ok: true, json: async () => ({ id: 'u1', user_metadata: { cordia: account.server && JSON.parse(JSON.stringify(account.server)) } }) };
   };
-  const names = ['loadProgress', 'updateProgress', 'getProgress'];
+  const names = ['loadProgress', 'updateProgress', 'getProgress', 'flushProgress'];
   const source = read('lib/progress.js').replace(/^import .*$/gm, '').replace(/^export /gm, '');
-  const make = new Function('useEffect', 'useState', 'getToken', 'getUserId', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'studentSet', 'onStudentReset', 'setTimeout', `${source}\nreturn { ${names.join(', ')} };`);
-  return { ...make(null, null, () => 't', () => 'u1', '', '', (_area, key, value) => { store.set(key, value); return true; }, () => {}, () => 0), answer };
+  const make = new Function('useEffect', 'useState', 'getToken', 'getUserId', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'studentSet', 'onStudentReset', 'setTimeout', 'clearTimeout', 'fetch', 'localStorage', 'window', `${source}\nreturn { ${names.join(', ')} };`);
+  const page = make(null, null, () => 't', () => 'u1', '', '', (_area, key, value) => { store.set(key, value); return true; }, () => {},
+    run => { timers.push(run); return run; }, run => { const at = timers.indexOf(run); if (at >= 0) timers.splice(at, 1); }, fetch, storage,
+    { addEventListener: (name, listener) => { windowEvents[name] = listener; } });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  return { ...page, store, windowEvents, timers, settle, run: async () => { for (const timer of timers.splice(0)) timer(); for (let i = 0; i < 5; i += 1) await settle(); } };
 }
+const hidden = { show: { week: false } };
+const account = server => ({ server: { v: 1, at: 5, first: 1, ...server } });
 
-test('a new device that saves something before the account answers keeps the account\'s sidebar and photo', async () => {
-  const nav = { show: { calendar: false } };
-  const { loadProgress, updateProgress, getProgress, answer } = await device({ server: { v: 1, at: 5, first: 1, nav, avatar: { path: 'u1/a.webp' } } });
-  const loading = loadProgress();
-  updateProgress(() => ({ used: ['insights'] }));
-  answer();
-  await loading;
-  assert.deepEqual(getProgress().nav, nav);
-  assert.deepEqual(getProgress().avatar, { path: 'u1/a.webp' });
-  assert.deepEqual(getProgress().used, ['insights']);
+test('a new device never saves over an account it has not read, however late or broken the answer', async () => {
+  const cloud = account({ nav: hidden, avatar: { path: 'u1/a.webp' }, done: ['welcome'] });
+  cloud.online = false;
+  const page = tab(cloud);
+  await page.loadProgress();
+  page.updateProgress(() => ({ used: ['insights'] }));
+  await page.run();
+  assert.equal(cloud.puts, undefined, 'nothing is sent while the account cannot be read');
+  cloud.online = true;
+  await page.run(); // the retry
+  assert.equal(cloud.puts, 1);
+  assert.deepEqual(cloud.server.nav, hidden);
+  assert.deepEqual(cloud.server.avatar, { path: 'u1/a.webp' });
+  assert.deepEqual(cloud.server.done, ['welcome']);
+  assert.deepEqual(cloud.server.used, ['insights']);
+  assert.deepEqual(page.getProgress().nav, hidden);
 });
 
-test('Reset on one device resets the others, whichever copy is asked first', async () => {
-  for (const [server, local] of [[{ at: 9, first: 1, nav: null }, { at: 5, first: 1, nav: { show: { week: false } } }], [{ at: 5, first: 1, nav: { show: { week: false } } }, { at: 9, first: 1, nav: null }]]) {
-    const { loadProgress, getProgress, answer } = await device({ server, local });
-    answer();
-    assert.equal((await loadProgress()).nav, null);
-    assert.equal(getProgress().nav, null);
+test("an open page's unrelated save keeps a sidebar edit, a Reset and a removed photo made elsewhere", async () => {
+  const cloud = account({ nav: hidden, avatar: { path: 'u1/a.webp' } });
+  const [first, second] = [tab(cloud), tab(cloud)];
+  await first.loadProgress(); await second.loadProgress();
+  first.updateProgress(() => ({ nav: null, avatar: null }));
+  await first.run();
+  second.updateProgress(() => ({ used: ['insights'] }));
+  await second.run();
+  assert.equal(cloud.server.nav, null);
+  assert.equal(cloud.server.avatar, null);
+  assert.deepEqual(cloud.server.used, ['insights']);
+  assert.equal(second.getProgress().nav, null, 'and the open page follows');
+});
+
+test('another tab of the browser shows the change at once', async () => {
+  const cloud = account({});
+  const store = new Map();
+  const [first, second] = [tab(cloud, { store }), tab(cloud, { store })];
+  await first.loadProgress(); await second.loadProgress();
+  first.updateProgress(() => ({ nav: hidden }));
+  second.windowEvents.storage({ key: 'cordiaProgress:u1', newValue: store.get('cordiaProgress:u1') });
+  assert.deepEqual(second.getProgress().nav, hidden);
+  second.windowEvents.storage({ key: 'cordiaProgress:other', newValue: '{"nav":null,"at":9e15}' });
+  assert.deepEqual(second.getProgress().nav, hidden, "another account's copy is left alone");
+});
+
+test('copies saved before the change times existed go by which changed last', async () => {
+  for (const [at, server, expected] of [[1, { avatar: { path: 'new' } }, { path: 'new' }], [9, { avatar: { path: 'old' } }, null]]) {
+    const page = tab(account(server), { store: new Map([['cordiaProgress:u1', JSON.stringify({ at, first: 1, avatar: null })]]) });
+    assert.deepEqual((await page.loadProgress()).avatar, expected);
   }
+});
+
+test('signing out sends a change that is still waiting', async () => {
+  const cloud = account({});
+  const page = tab(cloud);
+  await page.loadProgress();
+  page.updateProgress(() => ({ nav: hidden }));
+  await page.flushProgress(2000);
+  assert.deepEqual(cloud.server.nav, hidden);
 });

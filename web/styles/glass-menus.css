@@ -49,7 +49,7 @@
 :root[data-bg='own'][data-glass='clear']:not([data-look]) .c-side { -webkit-backdrop-filter: blur(10px) saturate(150%); backdrop-filter: blur(10px) saturate(150%); }
 :root[data-bg='own'][data-glass='clear']:not([data-look]) .c-side::before { -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side { background: var(--glass-solid) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side { background: var(--glass-solid) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side { background: var(--glass-solid) !important; }

@@ -134,7 +134,9 @@ function readState() {
     pathname: Router.pathname, query: Router.query || {},
     layout: touchLayout() ? 'phone' : shell ? 'shell' : 'legacy',
     sidebarClassIds,
-    sidebarItems: [...document.querySelectorAll('.c-side [data-nav-item]')].map(element => element.getAttribute('data-nav-item')),
+    // What a walk can press at once: the sidebar's own items, and More's while it is open.
+    sidebarItems: [...document.querySelectorAll('.c-side [data-nav-item], .c-shell-menu.is-open [data-agent-target^="sidebar."]')]
+      .map(element => element.getAttribute('data-nav-item') || element.getAttribute('data-agent-target').slice('sidebar.'.length)),
     folded: document.documentElement.dataset.side === 'collapsed',
     // The Tutor drawer is open when its own registered Close shows (findRegistered skips an inert, hidden drawer).
     tutorOpen: Boolean(findRegistered('tutor.close')),
