@@ -88,7 +88,7 @@ const results = [];
     await open('connectors', 'canvas');
     await button('Reconnect').waitFor({ timeout: 5000 });
     await button('Disconnect').click();
-    await says('Your deadlines, grades and announcements from Canvas are deleted. Your classes and guides stay.');
+    await says('Your deadlines, grades and announcements from Canvas are deleted. Your classes, guides and any calendar link stay.');
     await confirm();
     await says('Canvas disconnected. Delete the token in Canvas too');
     await button('Disconnect').waitFor({ state: 'detached', timeout: 5000 });

@@ -245,6 +245,7 @@ class CanvasIntegrationTests(unittest.TestCase):
             ("canvas_courses", {"canvas_course_id": 101, "name": "Management", "current_score": 81.0}),
             ("canvas_assignments", {"canvas_assignment_id": 1010, "canvas_course_id": 101, "title": "Case study"}),
             ("canvas_announcements", {"canvas_announcement_id": 7, "canvas_course_id": 101, "title": "Midterm moved", "message": "Now Friday."}),
+            ("canvas_calendar_connections", {"feed_url": "https://testu.instructure.com/feeds/calendars/user_x.ics"}),
             ("canvas_activity", {"endpoint": "courses.list", "status": 200}),
             ("connector_settings", {"connector": "canvas", "stats": {"alerts": [{"kind": "grade_drop", "from": 91.0, "to": 81.0}]}}),
             ("connector_settings", {"connector": "gmail", "stats": {"watch_dates": True}}),
@@ -273,6 +274,8 @@ class CanvasIntegrationTests(unittest.TestCase):
         self.assertEqual([accepted[key] for key in ("title", "summary", "sender", "new_due")], ["", "", "", "2026-11-06T05:00:00Z"])
         self.assertEqual(changes["user-1-gmail-accepted"]["summary"], "Moved to Friday.")
         self.assertEqual(json.dumps(self.rows_of("user-2")), before)
+        # A calendar link is its own connection, with its own Disconnect.
+        self.assertEqual({row["user_id"] for row in self.db.rows("canvas_calendar_connections")}, {"user-1", "user-2"})
 
     def test_an_expired_token_keeps_what_reconnecting_would_not_bring_back(self):
         """Canvas is only asked for two weeks of announcements, so older ones would be gone for good."""

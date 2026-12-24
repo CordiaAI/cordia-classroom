@@ -638,7 +638,7 @@ export default function ConnectorsSettings() {
       {canvasRemoving && (
         <ConfirmDialog
           title="Disconnect Canvas?"
-          message="Your deadlines, grades and announcements from Canvas are deleted. Your classes and guides stay."
+          message="Your deadlines, grades and announcements from Canvas are deleted. Your classes, guides and any calendar link stay."
           confirmLabel="Disconnect"
           onConfirm={removeCanvas}
           onCancel={() => setCanvasRemoving(false)}
