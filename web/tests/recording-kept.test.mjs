@@ -24,7 +24,7 @@ async function recordingSheet({ props = {}, slow = null } = {}) {
       '../lib/sheetClass.mjs': { classLoadResult: () => ({ folders: [], folderId: '', state: 'ready' }) },
       '../lib/api': { apiFetch: () => slow || Promise.resolve(null), authHeaders: () => ({}), getUserId: () => user },
       '../lib/browserStore.mjs': { onStudentReset: fn => { resets.add(fn); return () => resets.delete(fn); } },
-      '../lib/guideCreate': { MAX_SOURCE_CHARS: 1e6, newRequestId: () => 'r', fileKey: file => file.name, baseName: name => name, combinedSource: items => items.map(item => item.text).join(' '), extractFileText: () => slow },
+      '../lib/guideCreate': { MAX_SOURCE_CHARS: 1e6, newRequestId: () => 'r', fileKey: file => file.name, baseName: name => name, combinedSource: items => items.map(item => item.text).join(' '), combinedPages: () => [], extractFileText: () => slow },
       '../lib/noteMeta.mjs': { heuristicTitle: () => 'T', sensibleTitle: title => title },
       '../lib/lectures': { localDate: () => '', saveLecture: () => slow, saveTranscriptNote: async note => { notes.push(note.title); return null; } },
     },
@@ -82,7 +82,7 @@ test('a guide still being read when the sheet is closed never takes over a recor
   page.press(page.button('Close'));
   page.fire('cordia:new', { detail: { mode: 'record' } });
   page.recorder().props.onActiveChange(true);
-  file.done('Enough text to build a study guide from.');
+  file.done({ text: 'Enough text to build a study guide from.', pages: [] });
   await settle();
   assert.equal(page.jobs.length, 1, 'the guide still builds, at the top right');
   assert.ok(page.recorder(), 'and the recording goes on');

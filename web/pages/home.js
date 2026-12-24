@@ -3,7 +3,7 @@ import { setSheetScopeClass } from '../lib/sheetClass.mjs';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { CalendarCheck, FileText, FolderInput, GraduationCap, Layers, PenLine, Trash2 } from 'lucide-react';
+import { ArrowLeft, CalendarCheck, FileText, FolderInput, GraduationCap, Layers, MessagesSquare, PenLine, SquarePen, Trash2 } from 'lucide-react';
 import { useRequireAuth } from '../lib/auth';
 import { useCachedPage } from '../lib/pageCache';
 import { loadHome } from '../lib/homeData';
@@ -13,17 +13,17 @@ import { firstName, homeHeadlineFor, nextHeadlineChange } from '../lib/homeHeadl
 import { getUserId, getUserName } from '../lib/api';
 import { useTutorChat } from '../lib/useTutorChat';
 import { effectiveClassId, scopeFromChat, scopeLabel } from '../lib/chatScope.mjs';
-import { refreshShell, shellActive, shellFlag, useNewShell } from '../lib/useNewShell';
+import { refreshShell, shellFlag, useNewShell } from '../lib/useNewShell';
 import { invalidateFolders, latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
 import { useProgress } from '../lib/progress';
 import { loadOnboarding, saveOnboardingStep } from '../lib/onboarding';
 import { dayOneFinished, startWalkthrough } from '../lib/walkthrough';
-import { chatTitle } from '../lib/shellTools.mjs';
+import { chatTitle, recentChats } from '../lib/shellTools.mjs';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
 import { pageTitle } from '../lib/pageTitle';
 import { MESSAGES, outcome, sameConversation, shouldRecheckConversation } from '../lib/chatStore.mjs';
 import {
-  chatHref, deleteChat, getChat, keepOpenChat, loadChats, moveChat, openChat, renameChat, showChatMessage, startChat, tutorPageFor, useChats,
+  chatHref, deleteChat, getChat, keepOpenChat, loadChats, moveChat, openChat, renameChat, showChatMessage, showMoreChats, startChat, tutorPageFor, useChats,
 } from '../lib/chats';
 import { sidebarClasses } from '../components/Sidebar';
 import { LoadGate } from '../components/CordiaLoader';
@@ -31,10 +31,12 @@ import Composer, { buildGuideFrom } from '../components/Composer';
 import ClassPicker from '../components/ClassPicker';
 import HomeHero from '../components/HomeHero';
 import Menu from '../components/Menu';
-import TutorMessages from '../components/TutorMessages';
+import TutorMessages, { UnsentMessages, hasUnsent } from '../components/TutorMessages';
 import AssignmentSheet from '../components/AssignmentSheet';
 import { useStickToBottom } from '../lib/stickToBottom';
-import { keepTutorChat } from '../lib/tutorKept.mjs';
+import { keepTutorChat, takeKeptTutorChat } from '../lib/tutorKept.mjs';
+import { useVisibleHeight } from '../lib/visibleHeight';
+import { askFromQuery, assignmentFromQuery, chatAssignment, dropChatAssignment, keepChatAssignment } from '../lib/chatAssignment.mjs';
 
 const PILL_ICONS = { learn: GraduationCap, cards: Layers, plan: CalendarCheck };
 // Home to chat: the composer moves in place to the bottom (an on-screen move: ease-in-out). The
@@ -69,7 +71,7 @@ export default function ChatHome() {
   const routeId = onChat ? String(one(router.query.id) || '') : '';
   const [allowed, setAllowed] = useState(null);
 
-  // Without the new shell showing, a chat opens on the Tutor page (the live one as it is, a saved
+  // With the new shell's switch off, a chat opens on the Tutor page (the live one as it is, a saved
   // one through its resume), or the Dashboard when it can't be found.
   const leave = useCallback(() => {
     if (!onChat) { router.replace('/dashboard'); return; }
@@ -86,19 +88,18 @@ export default function ChatHome() {
     let live = true;
     const decide = on => {
       if (!live) return;
-      // A chat also needs the window at least 768px wide (phones keep the Tutor page).
-      const shown = Boolean(on) && (!onChat || shellActive());
-      setAllowed(shown);
-      if (!shown) leave();
+      setAllowed(Boolean(on));
+      if (!on) leave();
     };
     if (shellFlag()) decide(true);
     else refreshShell().then(decide);
     return () => { live = false; };
   }, [ready, router.isReady, onChat]);
 
-  // Narrowed below 768px while a chat is open: it moves to the Tutor page.
+  // false on a phone (under 768px), where the chat has its own header (ChatScreen). The switch turned off while a chat
+  // is open: it moves to the Tutor page.
   const shell = useNewShell();
-  useEffect(() => { if (onChat && allowed && shell === false) { setAllowed(false); leave(); } }, [shell, onChat, allowed]);
+  useEffect(() => { if (onChat && allowed && shell === false && !shellFlag()) { setAllowed(false); leave(); } }, [shell, onChat, allowed]);
 
   // The page stays mounted from /home to /chat/<id> (components/Layout.js), so the move is one move.
   // It remounts its screen when a different chat opens; not when it changes its own address.
@@ -110,17 +111,15 @@ export default function ChatHome() {
     setScreen({ key: own ? screen.key : screen.key + 1, id: routeId });
   }
   const goTo = useCallback(id => {
-    // Phones keep the chat on the home, as before: they have no chat address (the Tutor page is theirs).
-    if (id && !shellActive()) return;
     handoff.current = id || '';
     router.replace(id ? chatHref(id) : HOME_ROUTE, undefined, { scroll: false });
   }, [router]);
 
   if (!ready || !allowed || !router.isReady) return null;
-  return <ChatScreen key={screen.key} routeId={screen.id} goTo={goTo} progress={progress} />;
+  return <ChatScreen key={screen.key} routeId={screen.id} goTo={goTo} progress={progress} phone={shell === false} />;
 }
 
-function ChatScreen({ routeId, goTo, progress }) {
+function ChatScreen({ routeId, goTo, progress, phone }) {
   const router = useRouter();
   const store = useChats();
   const [classId, setClassId] = useState('');
@@ -215,7 +214,12 @@ function ChatScreen({ routeId, goTo, progress }) {
   }, [goTo, report]);
 
   const starting = !chat || notice?.reason === 'gone' ? startNew : !chat.live ? openSaved : null;
+  // /home?assignment=<key>&title=&ask= (pages/tutor.js sends phones here), or the one this chat was opened with before a reload.
+  const [assignment, setAssignment] = useState(() => (routeId ? chatAssignment(getUserId(), routeId) : assignmentFromQuery(router.query)));
+  const [ask] = useState(() => (routeId ? '' : askFromQuery(router.query)));
   const tutor = useTutorChat({
+    assignment,
+    initialPrompt: ask,
     freshOnSend: true,
     scopeClassId: classId,
     chatContext,
@@ -333,6 +337,22 @@ function ChatScreen({ routeId, goTo, progress }) {
     const wanted = typeof router.query.class === 'string' ? router.query.class : '';
     if (wanted && classes.some(item => String(item.id) === wanted)) setClassId(wanted);
   }, [router.query.class, classes.length]);
+
+  // /home?guide=<id> opens with that guide picked (a phone's Tutor button on a guide's page: lib/chats.js phoneTutorHref).
+  useEffect(() => {
+    const wanted = typeof router.query.guide === 'string' ? router.query.guide : '';
+    if (wanted && !routeId) tutor.setScopeGuide(wanted);
+  }, [router.query.guide]);
+
+  useEffect(() => { if (assignment && chat?.id) keepChatAssignment(getUserId(), chat.id, assignment); }, [assignment, chat?.id]);
+  const clearAssignment = () => { dropChatAssignment(); setAssignment(null); focusComposer(); };
+
+  // A phone coming back to its chat after Cordia's cursor closed the Tutor mid-message: the unsent words come along.
+  useEffect(() => {
+    if (!phone || !routeId || phase !== 'ready') return;
+    const kept = takeKeptTutorChat(getUserId());
+    if (kept?.draft) tutor.setInput(kept.draft);
+  }, [phone, phase]);
 
   // The sidebar's Make guide builds from the files already in the composer, through the New sheet.
   useEffect(() => {
@@ -516,6 +536,11 @@ function ChatScreen({ routeId, goTo, progress }) {
   // Top right: the day, and the nearest exam when one is within a week (VISUAL-POLISH V1.4).
   const today = contextLine(data?.nextExam);
   const shown = { ...tutor, messages, localError: notice ? '' : tutor.localError, toolCards: true };
+  const pastChats = [
+    ...recentChats(store.chats, store.chats?.length || 0).map(item => ({ key: item.key, label: item.title, onSelect: () => router.push(item.href) })),
+    ...(store.more ? [{ key: 'more', label: 'Show older chats', onSelect: () => showMoreChats() }] : []),
+  ];
+  useVisibleHeight(phone && chatting);
   const pageReady = routeId ? phase !== 'loading' : loaded;
 
   return (
@@ -526,6 +551,7 @@ function ChatScreen({ routeId, goTo, progress }) {
         <header className="chat-home-top">
           {chatting ? (
             <>
+              {phone && <Link href={HOME_ROUTE} className="c-icon-btn chat-home-back" aria-label="Back to the home" data-agent-target="chat.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></Link>}
               {renaming ? (
                 <input className="chat-home-rename" defaultValue={title} aria-label="Chat title" maxLength={120} autoFocus
                   onFocus={event => event.currentTarget.select()}
@@ -549,11 +575,18 @@ function ChatScreen({ routeId, goTo, progress }) {
                   <Menu label="Chat options" items={menuItems} triggerRef={menuButton} />
                 </span>
               )}
+              {phone && <Link href={HOME_ROUTE} className="c-icon-btn chat-home-new" aria-label="New chat"><SquarePen size={20} strokeWidth={1.75} aria-hidden="true" /></Link>}
             </>
           ) : (
             <>
               <ClassPicker classes={classes} value={classId} onChange={pickClass} guide={tutor.scopeGuide} />
               <span className="chat-home-date">{today}</span>
+              {/* Phones have no sidebar, so saved chats open from here. */}
+              {phone && pastChats.length > 0 && (
+                <span className="chat-home-menu">
+                  <Menu label="Recent chats" items={pastChats} trigger={<MessagesSquare size={20} strokeWidth={1.75} aria-hidden="true" />} />
+                </span>
+              )}
             </>
           )}
         </header>
@@ -579,6 +612,9 @@ function ChatScreen({ routeId, goTo, progress }) {
                   <div ref={tutor.endRef} />
                 </div>
               </div>
+            ) : hasUnsent(tutor) ? (
+              // Never sent, so no chat holds it: it takes the headline's place (with the 988 reply when it needs one).
+              <UnsentMessages key="unsent" tutor={tutor} />
             ) : (
               <HomeHero key="hero" title={headline.title} line={headline.line} clock={clock} />
             )}
@@ -600,11 +636,18 @@ function ChatScreen({ routeId, goTo, progress }) {
               </div>
             )}
 
+            {assignment && (
+              <div className="tutor-assignment chat-home-assignment" role="status">
+                <span className="c-grow">Working on <strong>{assignment.title || 'an assignment'}</strong>. The Tutor has its instructions and rubric.</span>
+                <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={clearAssignment}>Clear</button>
+              </div>
+            )}
+
             <div ref={composerRef} className="chat-home-composer">
               <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant={chatting ? 'chat' : 'home'} docked={chatting} showError={!chatting} quietBusy={notice?.reason === 'busy'} autoFocus />
             </div>
 
-            {!chatting && pills.length > 0 && (
+            {!chatting && !hasUnsent(tutor) && pills.length > 0 && (
               <div className="chat-home-pills" role="group" aria-label="Suggestions">
                 {pills.map(pill => {
                   const Icon = PILL_ICONS[pill.icon];
