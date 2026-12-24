@@ -633,10 +633,11 @@ async function assertCrisisReply(page, question) {
       await load(page, surface);
       await runTurn(page, control, surface);
       for (const text of ['a1', 'b2', 'c3']) await queueOne(page, surface, text);
+      // Words the device's own screen says nothing about (a crisis there gets its own reply at once, crisis-reply-check e and f).
       control.screenMode = '500';
-      await send(page, surface, 'i want to end my life');
+      await send(page, surface, 'i do not know what to do');
       await until(async () => (await standing(page)).length === 1, 'the standing 988 line for the refused message');
-      expect(await page.inputValue(surface.box) === 'i want to end my life', 'its text stays in the box');
+      expect(await page.inputValue(surface.box) === 'i do not know what to do', 'its text stays in the box');
       await page.type(surface.box, ' x');
       await wait(700);
       expect((await standing(page)).length === 1, 'editing the text does not remove the line');

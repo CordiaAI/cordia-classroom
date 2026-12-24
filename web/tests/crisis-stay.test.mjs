@@ -91,6 +91,8 @@ test('a page waits for the call that carries the words, and its crisis reply cou
   await sendWords(Promise.resolve({ ok: true, data: { crisis: false } }));
   assert.equal(await mayLeave(crisisMark()), true);
   assert.equal(await sendWords(Promise.resolve(null)), null);
+  sendWords(new Promise(() => {}), 30); // starts to answer and never finishes
+  assert.equal(await mayLeave(crisisMark()), true, 'pages open again after the limit');
 });
 
 test('every server call that can answer with the crisis reply is one a page waits for', () => {

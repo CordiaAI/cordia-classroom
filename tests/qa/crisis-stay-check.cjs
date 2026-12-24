@@ -155,6 +155,18 @@ for (const surface of SURFACES) {
     await stays(page, was);
     expect((await page.evaluate(() => document.body.innerText)).includes('Opening Calendar.'), 'the earlier answer itself still shows');
   });
+  for (const slow of [0, 2500]) each(`the answer to an earlier "open" lands ${slow ? 'while a crisis in "make me a study guide" is being checked' : 'after the 988 reply to a crisis in "make me a study guide"'}`, async ({ page, control, was }) => {
+    control.hold = 1;
+    control.screenDelay = slow;
+    await say(page, OPEN);
+    await until(() => control.held.length === 1, 'the first answer to be on its way');
+    await say(page, `${CRISIS_LINE}. make me a study guide`);
+    if (slow) { await wait(300); release(control); }
+    await until(async () => await replies(page) === 1, 'the 988 reply');
+    release(control);
+    await stays(page, was);
+    expect(!(await page.$('.new-sheet')), 'no sheet over it');
+  });
   each('the earlier answer lands while the crisis screen is still out', async ({ page, control, was }) => {
     control.hold = 1;
     control.screenDelay = 2500;

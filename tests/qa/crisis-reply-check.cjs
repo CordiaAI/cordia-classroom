@@ -13,6 +13,11 @@
 //  d. A new chat can't be started (POST /chats fails), so the message never reaches POST /chat: it is screened anyway. A
 //     crisis shows the 988 reply on the home and on a class's page with its numbers as links, the words stay in the box, and an ordinary
 //     message shows no 988. With the screen down too, the 988 reply shows.
+//  e. A typed "make me a study guide" (it opens the New sheet, never POST /chat) is screened before the sheet opens, also while the
+//     Tutor is answering, and the 988 reply stays when the box is emptied.
+//  g. A first message fails after the student moved on to Practice and got a 988 reply there: nothing takes them off it. When the
+//     message that fails is the crisis itself, they are taken to its reply.
+//  f. With no connection the words are read on the device (web/lib/crisisWords.mjs) and a crisis still gets the reply.
 // Run the app first:  npm run dev --prefix web -- -p 3109
 //   BASE=http://localhost:3109 CHROME=/path/to/chromium OUT=/tmp/shots node tests/qa/crisis-reply-check.cjs
 // Each case runs at 1440x900 and 390x844 in the light and dark looks and leaves a screenshot of each in OUT.
@@ -70,10 +75,11 @@ async function open(browser, state, viewport, look = 'light') {
   await install(context, state);
   // POST /tutor/crisis-screen (registered after install, so it answers first): state.crisisScreenAnswer when a check
   // sets one, else the mock's screen on the text. Every screened text is kept in state.screened.
-  await context.route(/localhost:8000\/tutor\/crisis-screen$/, route => {
+  await context.route(/localhost:8000\/tutor\/crisis-screen$/, async route => {
     const question = JSON.parse(route.request().postData() || '{}').question || '';
     state.calls.push('POST /tutor/crisis-screen');
     state.screened.push(question);
+    if (state.screenDelay) await new Promise(resolve => setTimeout(resolve, state.screenDelay(question) || 0));
     const answer = state.crisisScreenAnswer || (IS_CRISIS.test(question) ? { crisis: true, reply: CRISIS_TEXT } : { crisis: false });
     return route.fulfill({ json: answer });
   });
@@ -161,6 +167,7 @@ async function assertCardReply(page) {
     const text = getComputedStyle(reply.querySelector('p'));
     return {
       count: replies.length,
+      links: [...reply.querySelectorAll('a')].map(link => link.getAttribute('href')).join(' '),
       text: reply.textContent.replace(/\s+/g, ' ').trim(),
       mark: Boolean(reply.querySelector('.cordia-tutor-avatar img')),
       markSize: Math.round(reply.querySelector('.cordia-tutor-avatar').getBoundingClientRect().width),
@@ -172,6 +179,7 @@ async function assertCardReply(page) {
     };
   });
   expect(found.count === 1, `one reply: ${found.count}`);
+  expect(found.links === 'tel:988 sms:988 tel:911', `its numbers are links: ${found.links}`);
   expect(found.text.includes("I'm really glad you told me") && found.text.includes('988'), `the reply text: ${found.text.slice(0, 80)}`);
   expect(found.mark && found.markSize === 32, `the 32px Tutor mark: ${found.mark} ${found.markSize}`);
   expect(found.font === '17px/26.35px/500', `17/1.55 at 500: ${found.font}`);
@@ -256,6 +264,314 @@ async function assertNotMarked(page) {
         expect(!state.calls.some(call => call === 'POST /chat'), 'nothing went to /chat');
         expect(!problems.length, problems.join('; '));
         if (wanted && !screen) await shot(page, `d-no-chat-${where.replace('/', '')}-${label}`);
+        await context.close();
+      }
+    });
+  }
+
+  // e. "Make me a study guide" goes to the New sheet, never to POST /chat, so its words are screened before the sheet opens. A crisis
+  // opens nothing and shows the reply, which stays when the box is emptied; an ordinary request opens the sheet with nothing left in
+  // the box; with the screen down the sheet still opens and says where to call.
+  const ASK_GUIDE = 'make me a study guide';
+  for (const [label, viewport] of SIZES) for (const look of LOOKS) {
+    await check(`e: a crisis in "make me a study guide" gets the 988 reply, and it stays when the box is emptied (${label}, ${look})`, async () => {
+      for (const where of ['home', 'chat']) {
+        const state = seed();
+        if (where === 'chat') state.tutor.messages = [{ role: 'user', text: 'What is a cell?' }, { role: 'ai', text: 'The smallest unit of life.' }];
+        const { context, page, problems } = await open(browser, state, viewport, look);
+        await page.goto(BASE + (where === 'home' ? '/home' : `/chat/${LIVE}`));
+        const words = `${TYPED}. ${ASK_GUIDE}`;
+        await send(page, words);
+        await until(() => state.screened.includes(words), 'the screen');
+        await page.waitForSelector('.is-crisis', { timeout: 10000 });
+        const reply = () => page.evaluate(() => [...document.querySelectorAll('.is-crisis')].map(node => node.textContent.trim()).join('|'));
+        expect(await reply() === CRISIS_TEXT, `the reply, once: ${await reply()}`);
+        expect(!(await page.$('.new-sheet')), 'no sheet over it');
+        expect(await page.inputValue(COMPOSER) === words, 'the words stay in the box');
+        await shot(page, `e-guide-${where}-${label}-${look}`);
+        await page.fill(COMPOSER, '');
+        await page.waitForTimeout(300);
+        expect(await reply() === CRISIS_TEXT, 'the reply stays when the box is emptied');
+        await shot(page, `e-guide-${where}-emptied-${label}-${look}`);
+        expect(!state.calls.includes('POST /chat'), 'nothing went to /chat');
+        expect(!problems.length, problems.join('; '));
+        await context.close();
+      }
+    });
+  }
+  for (const [label, viewport] of SIZES) {
+    await check(`e: an ordinary "make me a study guide" still opens the sheet, once, and says where to call when the screen is down (${label})`, async () => {
+      for (const down of [false, true]) {
+        const state = seed();
+        if (down) state.crisisScreenAnswer = { detail: 'down' };
+        const { context, page, problems } = await open(browser, state, viewport);
+        await page.goto(BASE + '/home');
+        await page.waitForSelector(COMPOSER);
+        await page.fill(COMPOSER, ASK_GUIDE);
+        await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('.new-sheet', { timeout: 10000 });
+        expect(state.screened.length === 1, `screened once: ${state.screened.length}`);
+        const sheet = await page.textContent('.new-sheet');
+        expect(sheet.includes("If you're in crisis, call or text 988.") === down, `the line in the sheet: ${down}`);
+        expect(await page.inputValue(COMPOSER) === '', 'the box is empty');
+        expect(!(await page.$('.is-crisis')), 'no 988 reply');
+        await page.waitForTimeout(700); // it slides in
+        await shot(page, `e-sheet-${down ? 'down' : 'ok'}-${label}`);
+        expect(!problems.length, problems.join('; '));
+        await context.close();
+      }
+    });
+  }
+  // While the Tutor is answering, a guide request waits: the words are screened all the same.
+  await check('e: a crisis in "make me a study guide" is seen while the Tutor is still answering', async () => {
+    const state = seed();
+    state.chatCrisis = false;
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    await context.route(/localhost:8000\/chat$/, () => {}); // never answers
+    await page.goto(BASE + `/chat/${LIVE}`);
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, 'What is a cell?');
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.composer-box').value === '');
+    await send(page, `${TYPED}. ${ASK_GUIDE}`);
+    await page.waitForSelector('.is-crisis', { timeout: 10000 });
+    expect(!(await page.$('.new-sheet')), 'no sheet');
+    await context.close();
+  });
+
+  // While a slow check is out: Enter pressed again does nothing more, other words are screened at once and nothing opens over their
+  // reply, and nothing opens on a page the student has gone to since.
+  const slowGuide = async () => {
+    const state = seed();
+    state.chatCrisis = false;
+    state.screenDelay = question => (question === ASK_GUIDE ? 1500 : 0);
+    const opened = await open(browser, state, SIZES[0][1]);
+    await opened.page.goto(BASE + `/chat/${LIVE}`);
+    await opened.page.waitForSelector(COMPOSER);
+    await opened.page.fill(COMPOSER, ASK_GUIDE);
+    await opened.page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await opened.page.keyboard.press('Enter');
+    await until(() => state.screened.length === 1, 'the slow check');
+    return { state, ...opened };
+  };
+  await check('e: Enter again during a slow check opens one sheet', async () => {
+    const { state, context, page } = await slowGuide();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.new-sheet', { timeout: 10000 });
+    await page.waitForTimeout(500);
+    expect(state.screened.length === 1 && (await page.$$('.new-sheet')).length === 1, `one check, one sheet: ${state.screened.length}`);
+    await context.close();
+  });
+  await check('e: a crisis typed during a slow check gets the 988 reply at once, and no sheet opens over it', async () => {
+    for (const words of [`${TYPED}. ${ASK_GUIDE}`, MESSAGE]) {
+      const { state, context, page } = await slowGuide();
+      state.chatCrisis = undefined; // POST /chat answers a crisis with the reply
+      await send(page, words);
+      await page.waitForFunction(() => document.body.textContent.includes('Suicide & Crisis Lifeline'), null, { timeout: 1200 });
+      await page.waitForTimeout(2000);
+      expect(!(await page.$('.new-sheet')), 'no sheet');
+      expect((await page.textContent('body')).includes('Suicide & Crisis Lifeline'), 'the reply is still there');
+      await context.close();
+    }
+  });
+  await check('e: leaving the page during a slow check opens nothing on the next one', async () => {
+    const { context, page } = await slowGuide();
+    await page.evaluate(() => window.next.router.push('/library'));
+    await page.waitForURL(/library/);
+    await page.waitForTimeout(2000);
+    expect(!(await page.$('.new-sheet')), 'no sheet');
+    await context.close();
+  });
+  await check('e: the 988 reply stays when the next message fails, and goes once one is answered', async () => {
+    const state = seed();
+    state.chatCrisis = false;
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    await page.goto(BASE + `/chat/${LIVE}`);
+    await send(page, `${TYPED}. ${ASK_GUIDE}`);
+    await page.waitForSelector('.is-crisis', { timeout: 10000 });
+    let fail = true;
+    await context.route(/localhost:8000\/chat$/, async route => {
+      if (!fail) return route.fallback();
+      await new Promise(resolve => setTimeout(resolve, 800));
+      return route.fulfill({ status: 500, json: { detail: 'down' } });
+    });
+    await send(page, 'What is a cell?');
+    await page.waitForFunction(() => document.querySelector('.composer-box').value === '');
+    expect(await page.$('.is-crisis'), 'it stays while the message is out');
+    await page.waitForFunction(() => document.querySelector('.composer-box').value !== '');
+    expect(await page.$('.is-crisis'), 'it stays when the message fails');
+    fail = false;
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.is-crisis'), null, { timeout: 15000 });
+    await context.close();
+  });
+
+  await check('e: the answer to a message sent before the 988 reply came up leaves the reply where it is', async () => {
+    const state = seed();
+    state.chatCrisis = false;
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    await context.route(/localhost:8000\/chat$/, async route => {
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      await route.fallback();
+    });
+    await page.goto(BASE + `/chat/${LIVE}`);
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, 'What is a cell?');
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.composer-box').value === '');
+    await send(page, `${TYPED}. ${ASK_GUIDE}`);
+    await page.waitForSelector('.is-crisis', { timeout: 2000 });
+    expect(!(await page.textContent('body')).includes('explanation from your guide'), 'the reply came up first');
+    await page.waitForFunction(() => document.body.textContent.includes('explanation from your guide'), null, { timeout: 10000 });
+    await page.waitForTimeout(1500);
+    expect(await page.$('.is-crisis'), 'the reply stays');
+    await context.close();
+  });
+  await check('e: New chat on the home during a slow check opens nothing', async () => {
+    const state = seed();
+    state.screenDelay = () => 1500;
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    await page.goto(BASE + '/home');
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, ASK_GUIDE);
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await until(() => state.screened.length === 1, 'the slow check');
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:tutor-new')));
+    await page.waitForTimeout(2500);
+    expect(!(await page.$('.new-sheet')), 'no sheet');
+    await context.close();
+  });
+
+  // The Tutor is still answering in one chat and the student has gone to the home, by New chat, or to a class's page.
+  for (const where of ['home', 'class']) await check(`e: a crisis typed on the ${where} while the Tutor still answers elsewhere gets the 988 reply`, async () => {
+    const state = seed();
+    state.tutor.status = 'running';
+    state.tutor.messages = [{ role: 'user', text: 'What is a cell?' }];
+    const { context, page, problems } = await open(browser, state, SIZES[0][1]);
+    await page.goto(BASE + (where === 'home' ? '/home' : `/folder/${state.folders[0].id}`));
+    for (const words of [MESSAGE, `${TYPED}. ${ASK_GUIDE}`]) {
+      await send(page, words);
+      await until(() => state.screened.includes(words), 'the screen');
+      await page.waitForFunction(() => /988/.test(document.querySelector('.is-crisis')?.textContent || ''), null, { timeout: 5000 });
+      await page.waitForTimeout(500);
+      expect((await page.$$('.is-crisis')).length === 1, 'the reply, once');
+      expect(await page.inputValue(COMPOSER) === words, 'the words stay in the box');
+    }
+    await shot(page, `e-busy-${where}`);
+    expect(!problems.length, problems.join('; '));
+    await context.close();
+  });
+  await check('e: a crisis whose check ends after New chat shows on the home', async () => {
+    const state = seed();
+    state.tutor.messages = [{ role: 'user', text: 'What is a cell?' }, { role: 'ai', text: 'The smallest unit of life.' }];
+    state.screenDelay = () => 2500;
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    await page.goto(BASE + `/chat/${LIVE}`);
+    await send(page, `${TYPED}. ${ASK_GUIDE}`);
+    await until(() => state.screened.length === 1, 'the slow check');
+    await page.evaluate(() => window.next.router.push('/home'));
+    await page.waitForURL(/home/);
+    await page.waitForSelector('.is-crisis', { timeout: 10000 });
+    await shot(page, 'e-late-home');
+    await context.close();
+  });
+
+  await check('e: a crisis sent while the home is still starting a chat for the message before it gets the 988 reply in that chat', async () => {
+    const state = seed();
+    state.chatCrisis = false;
+    state.screenDelay = question => (question === MESSAGE ? 2500 : 0);
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    await context.route(/localhost:8000\/chats$/, async route => {
+      if (route.request().method() === 'POST') await new Promise(resolve => setTimeout(resolve, 1500));
+      return route.fallback();
+    });
+    await context.route(/localhost:8000\/chat$/, async route => { await new Promise(resolve => setTimeout(resolve, 3000)); return route.fallback(); });
+    await page.goto(BASE + '/home');
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, 'What is a cell?');
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.composer-box')?.value === '');
+    await send(page, MESSAGE);
+    await until(() => state.screened.includes(MESSAGE), 'the screen');
+    await page.waitForFunction(() => document.body.textContent.includes('Suicide & Crisis Lifeline'), null, { timeout: 8000 });
+    await page.waitForFunction(() => document.body.textContent.includes('explanation from your guide'), null, { timeout: 10000 });
+    await page.waitForTimeout(800);
+    expect((await page.textContent('body')).split('Suicide & Crisis Lifeline').length === 2, 'the reply, once, after the answer too');
+    await context.close();
+  });
+
+  // The message ahead of the crisis fails after its reply has come up: the reply stays, in a chat and on the home it goes back to.
+  for (const where of ['chat', 'home']) await check(`e: a 988 reply under a message that then fails stays (${where})`, async () => {
+    const state = seed();
+    if (where === 'chat') state.tutor.messages = [{ role: 'user', text: 'Hi' }, { role: 'ai', text: 'Hello.' }];
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    await context.route(/localhost:8000\/chat$/, async route => { await new Promise(resolve => setTimeout(resolve, 3000)); return route.fulfill({ status: 500, json: { detail: 'down' } }); });
+    await page.goto(BASE + (where === 'chat' ? `/chat/${LIVE}` : '/home'));
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, 'What is a cell?');
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    if (where === 'home') await page.waitForURL(/chat/); // the new chat has started
+    await page.waitForFunction(() => document.querySelector('.composer-box')?.value === '');
+    await send(page, MESSAGE);
+    const count = async () => (await page.textContent('body')).split('Suicide & Crisis Lifeline').length - 1;
+    await page.waitForFunction(() => document.body.textContent.includes('Suicide & Crisis Lifeline'), null, { timeout: 2500 });
+    await page.waitForFunction(() => document.querySelector('.composer-box')?.value === 'What is a cell?', null, { timeout: 10000 });
+    await page.waitForTimeout(1000);
+    expect(await count() === 1, `the reply, once: ${await count()}`);
+    await shot(page, `e-failed-under-${where}`);
+    await context.close();
+  });
+
+  await check('e: a 988 reply under a message that fails after the student went to the library waits for them on the home', async () => {
+    const state = seed();
+    state.tutor.messages = [{ role: 'user', text: 'Hi' }, { role: 'ai', text: 'Hello.' }];
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    let failed = false;
+    await context.route(/localhost:8000\/chat$/, async route => { await new Promise(resolve => setTimeout(resolve, 3000)); failed = true; return route.fulfill({ status: 500, json: { detail: 'down' } }); });
+    await page.goto(BASE + `/chat/${LIVE}`);
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, 'What is a cell?');
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.composer-box')?.value === '');
+    await send(page, MESSAGE);
+    await page.waitForFunction(() => document.body.textContent.includes('Suicide & Crisis Lifeline'), null, { timeout: 2500 });
+    await page.evaluate(() => window.next.router.push('/library'));
+    await page.waitForURL(/library/);
+    await until(() => failed, 'the failure');
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.next.router.push('/home'));
+    await page.waitForSelector('.is-crisis', { timeout: 10000 });
+    await context.close();
+  });
+
+  // f. No connection at all: the words are read on the device. A crisis gets the reply, with its numbers as links and the words still
+  // in the box; anything else gets the error with the line that says where to call.
+  for (const [label, viewport] of SIZES) {
+    await check(`f: with no connection a crisis still gets the 988 reply (${label})`, async () => {
+      for (const [text, wanted] of [[TYPED, true], [`${TYPED}. ${ASK_GUIDE}`, true], ['What is a cell?', false]]) {
+        const state = seed();
+        state.tutor.messages = [{ role: 'user', text: 'Hi' }, { role: 'ai', text: 'Hello.' }];
+        const { context, page } = await open(browser, state, viewport);
+        await page.goto(BASE + `/chat/${LIVE}`);
+        await page.fill(COMPOSER, text);
+        await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+        await context.setOffline(true);
+        await context.route(/localhost:8000\//, route => route.abort('internetdisconnected'));
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(want => (want ? document.querySelector('.is-crisis') : /call or text 988/.test(document.querySelector('.cordia-tutor-message.error')?.textContent || '')), wanted, { timeout: 20000 });
+        const found = await page.evaluate(() => ({ text: [...document.querySelectorAll('.is-crisis')].map(node => node.textContent.trim()).join('|'), links: [...document.querySelectorAll('.is-crisis a')].map(link => link.getAttribute('href')).join(' '), box: document.querySelector('.composer-box').value }));
+        expect(found.text === (wanted ? CRISIS_TEXT : ''), `the reply for "${text}": ${found.text.slice(0, 80)}`);
+        expect(!wanted || found.links === 'tel:988 sms:988 tel:911', `links: ${found.links}`);
+        expect(found.box === text, `the words stay in the box: ${found.box}`);
+        await shot(page, `f-offline-${wanted ? 'crisis' : 'ordinary'}-${label}`);
         await context.close();
       }
     });
@@ -458,6 +774,98 @@ async function assertNotMarked(page) {
     });
     }
   }
+
+  for (const from of ['home', 'class']) await check(`g: a first message sent from the ${from} page fails while the student reads a 988 reply in Practice: they stay on it`, async () => {
+    const state = seed();
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    let fail;
+    await context.route(/localhost:8000\/chat$/, async route => { await new Promise(resolve => { fail = resolve; }); return route.fulfill({ status: 500, json: { detail: 'down' } }); });
+    await context.route(/localhost:8000\/practice(\/[^/]+\/state|\/grade)?$/, route => {
+      const url = route.request().url();
+      if (route.request().method() === 'PUT') return route.fulfill({ json: { ok: true } });
+      if (/\/state$/.test(url)) return route.fulfill({ json: { practice: { problems: PROBLEMS, progress: {} } } });
+      if (/\/grade$/.test(url)) return route.fulfill({ json: { crisis: true, reply: CRISIS_TEXT, explanation: CRISIS_TEXT } });
+      return route.fulfill({ json: { problems: PROBLEMS } });
+    });
+    await page.goto(BASE + (from === 'class' ? `/folder/${state.folders[0].id}` : '/home'));
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, 'What is a cell?');
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await until(() => fail, 'the first message to go out');
+    await page.evaluate(id => window.next.router.push('/practice/' + id), GUIDE);
+    await page.waitForSelector('#practice-answer-input', { timeout: 30000 });
+    await page.fill('#practice-answer-input', TYPED);
+    await page.click('[data-agent-target="practice.check"]');
+    await page.waitForSelector('.crisis-reply');
+    fail();
+    await page.waitForTimeout(2500);
+    expect(new URL(page.url()).pathname === `/practice/${GUIDE}`, `still in Practice: ${page.url()}`);
+    expect(await page.locator('.crisis-reply').count() === 1, 'the reply is still there');
+    await context.close();
+  });
+
+  // The chat they opened takes the waiting reply, or Practice gave its own while the first message's check was still out: they stay there.
+  for (const from of ['home', 'class']) for (const to of ['chat', 'practice']) await check(`g: a first message that is a crisis (from the ${from} page) fails after the student went to ${to === 'chat' ? 'a saved chat: the reply shows there and stays' : 'Practice and got a 988 reply: they stay on it'}`, async () => {
+    const state = seed();
+    const saved = 'c0000000-0000-4000-8000-0000000000aa';
+    const then = new Date(Date.now() - 9e6).toISOString();
+    state.chats = [{ id: saved, guide_id: null, class_id: null, title: 'Old chat', renamed: false, messages: [{ role: 'user', text: 'Old question' }, { role: 'ai', text: 'Old answer' }], created_at: then, updated_at: then }];
+    if (to === 'practice') state.screenDelay = () => 4000;
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    let fail;
+    await context.route(/localhost:8000\/chat$/, async route => { await new Promise(resolve => { fail = resolve; }); return route.fulfill({ status: 500, json: { detail: 'down' } }); });
+    await context.route(/localhost:8000\/practice(\/[^/]+\/state|\/grade)?$/, route => {
+      const url = route.request().url();
+      if (route.request().method() === 'PUT') return route.fulfill({ json: { ok: true } });
+      if (/\/state$/.test(url)) return route.fulfill({ json: { practice: { problems: PROBLEMS, progress: {} } } });
+      if (/\/grade$/.test(url)) return route.fulfill({ json: { crisis: true, reply: CRISIS_TEXT, explanation: CRISIS_TEXT } });
+      return route.fulfill({ json: { problems: PROBLEMS } });
+    });
+    await page.goto(BASE + (from === 'class' ? `/folder/${state.folders[0].id}` : '/home'));
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, TYPED);
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await until(() => fail, 'the first message to go out');
+    const path = to === 'chat' ? `/chat/${saved}` : `/practice/${GUIDE}`;
+    await page.evaluate(where => window.next.router.push(where), path);
+    if (to === 'chat') { await page.waitForFunction(() => document.body.innerText.includes('Old answer'), null, { timeout: 15000 }); fail(); }
+    else {
+      await page.waitForSelector('#practice-answer-input', { timeout: 30000 });
+      fail();
+      await page.fill('#practice-answer-input', TYPED);
+      await page.click('[data-agent-target="practice.check"]');
+    }
+    await page.waitForSelector('.tutor-crisis-text', { timeout: 15000 });
+    await page.waitForTimeout(to === 'chat' ? 2500 : 6000);
+    expect(new URL(page.url()).pathname === path, `still on ${path}: ${page.url()}`);
+    expect(await page.locator('.tutor-crisis-text').first().isVisible(), 'the reply is still there');
+    await context.close();
+  });
+  for (const from of ['home', 'class']) for (const [text, wanted] of [[TYPED, true], ['What is a cell?', false]]) await check(`g: a first message from the ${from} page (${wanted ? 'a crisis' : 'ordinary'}) fails after the student went to the library: ${wanted ? 'its 988 reply is shown' : 'they stay there'}`, async () => {
+    const state = seed();
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    let fail;
+    await context.route(/localhost:8000\/chat$/, async route => { await new Promise(resolve => { fail = resolve; }); return route.fulfill({ status: 500, json: { detail: 'down' } }); });
+    await page.goto(BASE + (from === 'class' ? `/folder/${state.folders[0].id}` : '/home'));
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, text);
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await until(() => fail, 'the first message to go out');
+    await page.evaluate(() => window.next.router.push('/library'));
+    await page.waitForURL(/library/);
+    await page.waitForTimeout(1000);
+    fail();
+    if (wanted) {
+      await page.waitForFunction(() => document.body.innerText.includes('Suicide & Crisis Lifeline'), null, { timeout: 8000 });
+      await page.waitForTimeout(1500);
+    } else await page.waitForTimeout(2500);
+    expect((await page.evaluate(() => document.body.innerText.includes('Suicide & Crisis Lifeline'))) === wanted, `988 shown should be ${wanted}`);
+    expect(new URL(page.url()).pathname === (!wanted ? '/library' : from === 'home' ? '/home' : `/folder/${state.folders[0].id}`), `on ${page.url()}`);
+    await context.close();
+  });
 
   await browser.close();
   const failed = results.filter(ok => !ok).length;
