@@ -2302,6 +2302,8 @@ input:focus, textarea:focus, select:focus-visible { border-color: var(--olive); 
 .cv-3d-canvas:active { cursor: grabbing; }
 .cv-3d-canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-glow); border-radius: inherit; }
 .cv-3d-labels { position: absolute; inset: 0; pointer-events: none; }
+/* A drag across the model never selects text or shows a tap box (the grey boxes on a phone): labels, hint and all. */
+.cv-3d:not(.cv-3d--failed):not(.cv-3d--blank) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .cv-3d-label { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: var(--r-pill); white-space: nowrap; color: var(--ink); background: var(--glass-fill-strong); box-shadow: var(--glass-shadow-rest); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); font: 500 var(--fs-13)/1.4 var(--font-sans); transition: opacity 120ms var(--ease); will-change: transform; }
 .cv-3d-leaders { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .cv-3d-leaders line { stroke: var(--muted); stroke-width: 1; stroke-linecap: round; opacity: 0; transition: opacity 120ms var(--ease); }

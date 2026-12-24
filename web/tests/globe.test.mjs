@@ -95,3 +95,20 @@ test('a cut globe names its layers in a column, each with a dot on its own band,
   const css = readFileSync(new URL('../styles/globals.css', import.meta.url), 'utf8');
   assert.match(css, /\.cv-3d-leaders circle \{/);
 });
+
+test('a line is one ring on a whole globe, and on a cut one its unnamed pieces follow the named one, alike', () => {
+  const whole = globeScene({ body: 'earth', cut: false, layers: [], lines: ['equator', 'prime meridian'] });
+  const rings = whole.objects.filter(item => item.shape === 'tube');
+  assert.ok(rings.every(item => new Set(item.points.map(String)).size > 2)); // no zero-length piece
+  assert.equal(rings.filter(item => item.label === 'Equator').length, 1);
+  const cut = globeScene({ body: 'earth', cut: true, layers: ['outer core'], lines: ['equator'] });
+  const pieces = cut.objects.filter(item => item.shape === 'tube');
+  assert.equal(pieces[0].label, 'Equator');
+  pieces.slice(1).forEach(item => {
+    assert.equal(item.label, '');
+    assert.equal(item.color, pieces[0].color);
+    assert.deepEqual(item.size, pieces[0].size);
+  });
+  // The second piece starts where the first ends (Scene3D joins pieces that meet).
+  assert.deepEqual(pieces[1].points[0], pieces[0].points.at(-1));
+});

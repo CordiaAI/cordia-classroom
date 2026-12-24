@@ -231,6 +231,17 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           cut.anchor?.position.set(-Math.cos(phi) * r * Math.cos(lift), r * Math.sin(lift), Math.sin(phi) * r * Math.cos(lift));
         });
       };
+      let lastTube = null; // the last named line, for the unnamed pieces of it that follow
+      const continues = (line, item) => {
+        if (line.position !== String(item.position)) return false;
+        const ends = line.entry.paths.flatMap(({ points }) => [points[0], points.at(-1)]);
+        const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-3;
+        if ([item.points[0], item.points.at(-1)].some(end => ends.some(other => near(end, other)))) return true;
+        const reach = point => Math.hypot(...point);
+        const radius = reach(line.entry.paths[0].points[0]);
+        return radius > 0 && line.entry.paths[0].points.every(point => Math.abs(reach(point) - radius) < radius * 0.01)
+          && item.points.every(point => Math.abs(reach(point) - radius) < radius * 0.01);
+      };
       const sets = new Map(); // a named part's shape -> its label entry, for the unnamed copies of it that come after it
       // A feature on the surface of a body that is cut open (a patch, a crater, a peak) is cut by the same wedge, so it never
       // covers the cut and the layers it shows: two planes through the body's axis, in its own turn, cut away what lies
@@ -382,13 +393,22 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           mesh.add(anchor);
           owner.copies.push(anchor);
         }
+        // A line drawn in several pieces (a latitude broken by a cut): the unnamed pieces right after a named one, alike in
+        // size, color and place, are that line, so its name can stand on whichever piece is in view. A piece continues the
+        // line when it starts or ends where a piece of it does, or runs on the same sphere about the same point (a meridian
+        // broken by the cut).
+        if (item.shape === 'tube' && !item.label && lastTube && lastTube.color === item.color && lastTube.size === String(item.size) && continues(lastTube, item)) {
+          lastTube.entry.paths.push({ mesh, points: item.points });
+          mesh.userData.part = lastTube.entry.text;
+        } else lastTube = null;
         if (item.label && item.shape === 'tube') {
           // A tube's label sits on the tube itself (halfway along it), not at the middle of its bounds.
           const anchor = new THREE.Object3D();
           anchor.position.set(...item.points[Math.floor(item.points.length / 2)]);
           mesh.add(anchor);
           const reach = new THREE.Box3().setFromPoints(item.points.map(point => new THREE.Vector3(...point))).getSize(new THREE.Vector3()).length();
-          addTag({ object: anchor, text: item.label, offset: item.size[0] * 1.6, faint: item.opacity < 0.5, weight: reach });
+          addTag({ object: anchor, text: item.label, offset: item.size[0] * 1.6, faint: item.opacity < 0.5, weight: reach, paths: [{ mesh, points: item.points }] });
+          lastTube = { entry: labelled[labelled.length - 1], color: item.color, size: String(item.size), position: String(item.position) };
         } else if (item.label) {
           // The label sits over the middle of the part's own shape (an outline or profile need not be
           // centred on the part's position).
@@ -876,6 +896,37 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
             sight.far = far * 0.98;
             return !sight.intersectObjects(group.children, true).some(found => blocks(anchor, found));
           });
+          // A line's name stands on a part of that line in view, the one nearest its middle (a latitude turned half away
+          // keeps its name on the half still facing the camera); with none of it in view, it has no name.
+          if (entry.paths && !entry.faint) {
+            const own = entry.object.parent;
+            // The named piece first (nearest its middle first), then the other pieces of the same line.
+            const tries = entry.paths.flatMap(({ mesh, points }, piece) => {
+              const middle = (points.length - 1) / 2;
+              const step = Math.max(1, Math.floor(points.length / 12));
+              return points.map((_, k) => k).filter(k => k % step === 0 || k === points.length - 1 || k === Math.round(middle))
+                .sort((p, q) => (piece ? 0 : Math.abs(p - middle) - Math.abs(q - middle)))
+                .map(k => ({ mesh, at: points[k] }));
+            });
+            const seen = tries.find(({ mesh, at }) => {
+              const point = mesh.localToWorld(new THREE.Vector3(...at));
+              if (cutOff(mesh, point)) return false;
+              projected.copy(point).project(camera);
+              if (projected.z > 1 || Math.abs(projected.x) > 0.98 || Math.abs(projected.y) > 0.98) return false;
+              const far = camera.position.distanceTo(point);
+              sight.set(camera.position, point.sub(camera.position).normalize());
+              sight.far = far * 0.98;
+              return !sight.intersectObjects(group.children, true).some(found => blocks(entry.object, found));
+            });
+            entry.covered = seen === undefined;
+            const spot = seen && own.worldToLocal(seen.mesh.localToWorld(new THREE.Vector3(...seen.at)));
+            if (spot && entry.object.position.distanceToSquared(spot) > 1e-8) {
+              entry.object.position.copy(spot);
+              tags[i].spot = undefined;
+              tags[i].own = undefined;
+            }
+            return;
+          }
           if (entry.faint || shows(entry.object)) { entry.covered = false; entry.misses = 0; return; }
           // A set tries a few of its other copies each turn, starting where the last turn stopped.
           const others = entry.copies.filter(anchor => anchor !== entry.object);

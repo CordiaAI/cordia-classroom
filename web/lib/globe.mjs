@@ -140,7 +140,7 @@ export function globeParts(globe) {
     const front = Math.min(span, 2 * (edge - FACE_AT));
     const circle = steps => Array.from({ length: steps + 1 }, (_, i) => i);
     const runs = line.lat !== undefined
-      ? [circle(24).map(i => edge - (i * front) / 24), circle(36).map(i => edge - front - (i * (span - front)) / 36)].map(run => run.map(azimuth => placeAt(line.lat, azimuth, lift)))
+      ? [circle(24).map(i => edge - (i * front) / 24), ...(span > front ? [circle(36).map(i => edge - front - (i * (span - front)) / 36)] : [])].map(run => run.map(azimuth => placeAt(line.lat, azimuth, lift)))
       : [0, 180].map(side => circle(30).map(i => -90 + i * 6).map(lat => (open(zero + line.lon + side) && Math.abs(lat) < 88 ? null : placeAt(lat, zero + line.lon + side, lift))));
     runs.flatMap(run => run.reduce((pieces, point) => { if (!point) pieces.push([]); else pieces.at(-1).push(point.map(round)); return pieces; }, [[]]))
       .filter(run => run.length >= 2)
