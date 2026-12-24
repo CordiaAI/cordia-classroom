@@ -543,7 +543,7 @@ export default function NewSheet({ inApp = true }) {
   return (
     <BodyPortal>
     {minimized && recording && (
-      <button type="button" className="rec-pill" onClick={() => setMinimized(false)} aria-label={`Recording ${recClock(recStatus.elapsed)}. Open the recorder`}>
+      <button type="button" className="rec-pill" onClick={() => setMinimized(false)} aria-label={`${recStatus.phase === 'paused' ? 'Paused' : 'Recording'} ${recClock(recStatus.elapsed)}. Open the recorder`}>
         <span className={'rec-pill-dot' + (recStatus.phase === 'paused' ? ' is-paused' : '')} aria-hidden="true" />
         <span className="rec-pill-time">{recClock(recStatus.elapsed)}</span>
         <span className="rec-pill-label">{recStatus.phase === 'paused' ? 'Paused' : 'Recording'}</span>

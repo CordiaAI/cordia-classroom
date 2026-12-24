@@ -23,6 +23,9 @@ export const NAV_ITEMS = [
   { key: 'assistant', label: 'Assistant', icon: 'MessageCircle', meta: 'Cordia Assistant settings', href: '/assistant', more: true },
 ];
 
+// A phone has these two in its top bar (New and Search), so its menu, and Edit sidebar there, leave them out.
+const PHONE_BAR = ['make', 'search'];
+
 const KEYS = NAV_ITEMS.map(item => item.key);
 const known = key => KEYS.includes(key);
 
@@ -37,10 +40,10 @@ function orderOf(choice) {
 const isShown = (item, choice) => (typeof choice?.show?.[item.key] === 'boolean' ? choice.show[item.key] : !item.more);
 
 // { all, shown, more }: the items that apply to this student, in their order; the ones in the sidebar; and the rest,
-// for More. `keep`: keys shown whatever the choice (a walkthrough's own button, while it points at it).
-export function navLayout(choice, { discover = false, nursing = false, keep = [] } = {}) {
+// for More. `phone`: for the phone menu. `keep`: keys shown whatever the choice (a walkthrough's own button, while it points at it).
+export function navLayout(choice, { discover = false, nursing = false, phone = false, keep = [] } = {}) {
   const all = orderOf(choice).map(key => NAV_ITEMS[KEYS.indexOf(key)])
-    .filter(item => (item.flag !== 'discover' || discover) && (!item.nursing || nursing));
+    .filter(item => (item.flag !== 'discover' || discover) && (!item.nursing || nursing) && !(phone && PHONE_BAR.includes(item.key)));
   const stays = item => keep.includes(item.key) || isShown(item, choice);
   return { all, shown: all.filter(stays), more: all.filter(item => !stays(item)) };
 }
@@ -74,7 +77,7 @@ export function withMoved(choice, key, to, applies = KEYS) {
   return trim({ show: choice?.show, order: rest });
 }
 
-// Opens the Edit sidebar panel from anywhere (More, a phone's menu). The app shell listens (components/Sidebar.js).
+// Opens the Edit sidebar panel from anywhere (More, a phone's menu). components/Layout.js mounts it (components/EditSidebar.js).
 export const EDIT_SIDEBAR_EVENT = 'cordia:edit-sidebar';
 export function openEditSidebar() {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(EDIT_SIDEBAR_EVENT));

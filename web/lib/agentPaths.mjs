@@ -94,7 +94,7 @@ export function destinationLabel(destination) {
 
 // The chat's line when the student stopped a walk (any stop by them, their turn included), or null: none when they
 // did their turn (reason 'turn') or a new reply took over ('superseded').
-const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(/^Starting /, 'started ').replace(/^Closing /, 'closed ').replace(/^Leaving /, 'left ');
+const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(/^Starting /, 'started ').replace(/^Closing /, 'closed ');
 export function stopNote(result, destination) {
   if (!result || result.status !== 'stopped' || ['turn', 'superseded'].includes(result.reason)) return null;
   const done = result.done?.length ? ' Done: ' + result.done.map(past).join(', ') + '.' : ' Nothing was opened yet.';
@@ -139,10 +139,17 @@ const DEFAULT_SHOWN = navLayout(null).shown.map(item => item.key);
 function sidebarSteps(key, text, shown = DEFAULT_SHOWN) {
   return [...(shown.includes(key) ? [] : [step('sidebar.more', 'Opening More')]), step('sidebar.' + key, text)];
 }
+// The phone menu follows the same choice: a tile, or under its own More.
+function menuSteps(key, text, shown = DEFAULT_SHOWN) {
+  return [step('phone.menu', 'Opening the menu'), ...(shown.includes(key) ? [] : [step('menu.more', 'Opening More')]), step('menu.' + key, text)];
+}
 
 // Where the shell, legacy navigation and phone open their top-level places.
-function placeSteps(page, { layout, sidebarItems }) {
-  if (layout === 'shell') return SHELL_PAGES.includes(page) ? sidebarSteps(page, 'Opening ' + PAGE_NAMES[page], sidebarItems) : null;
+function placeSteps(page, state) {
+  const { layout, sidebarItems } = state;
+  const text = 'Opening ' + PAGE_NAMES[page];
+  if (layout === 'shell') return SHELL_PAGES.includes(page) ? sidebarSteps(page, text, sidebarItems) : null;
+  if (layout === 'phone' && state.phoneMenu) return SHELL_PAGES.includes(page) ? menuSteps(page, text, sidebarItems) : null;
   const bar = layout === 'phone' ? 'tabbar.' : 'nav.';
   // Phones have Dashboard, Library, Calendar and Assistant in the tab bar; the wide legacy nav has Progress too.
   const there = layout === 'phone' ? ['dashboard', 'library', 'calendar', 'assistant'] : ['dashboard', 'library', 'calendar', 'progress', 'assistant'];
@@ -156,6 +163,8 @@ function placeSteps(page, { layout, sidebarItems }) {
 function classSteps(classId, state) {
   const layout = state.layout;
   if (layout === 'shell' && (state.sidebarClassIds || []).includes(classId)) return [step('sidebar.class:' + classId, 'Opening your class')];
+  // The phone menu lists every class.
+  if (layout === 'phone' && state.phoneMenu) return [step('phone.menu', 'Opening the menu'), step('menu.class:' + classId, 'Opening your class')];
   const library = placeSteps('library', state) || [];
   return [...(state.pathname === '/library' ? [] : library), step('library.class:' + classId, 'Opening your class')];
 }
@@ -186,8 +195,9 @@ function guideSteps(destination, state) {
 export const LIBRARY_UNFILED_WAYS = ['library.misc', 'library.class-toggle:none'];
 
 // resolvePath(destination, state) -> { steps: [{ target, caption, turn? }], direct: bool, reason }
-// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, sidebarItems, folded, tutorOpen, chatOpen }
-// (sidebarItems: the keys of lib/navItems.mjs that are in the sidebar now; without it, today's layout)
+// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, sidebarItems, folded, tutorOpen, phoneMenu }
+// (sidebarItems: the keys of lib/navItems.mjs that are in the sidebar, or on the phone menu's tiles, now; without it,
+// today's layout)
 // `direct` (no steps): open it without the cursor (already there, or no path through the UI yet).
 // A folded sidebar keeps its places and class icons (styles/system.css), so a fold changes no row here. An open
 // pane changes nothing either: the walk leaves the chat for the real page whatever the pane shows.
@@ -197,10 +207,6 @@ export function resolvePath(destination, state = {}) {
   // (a real click on a registered target), then walks in the open (M1).
   if (!plan.direct && state.tutorOpen && (state.layout || 'shell') === 'phone') {
     return { ...plan, steps: [step('tutor.close', 'Closing the Tutor'), ...plan.steps] };
-  }
-  // A phone's chat page is full screen too, with no tab bar: its own Back first, to the home, which has the bar.
-  if (!plan.direct && state.chatOpen && (state.layout || 'shell') === 'phone') {
-    return { ...plan, steps: [step('chat.back', 'Leaving the chat'), ...plan.steps] };
   }
   return plan;
 }
@@ -267,6 +273,7 @@ function resolveSteps(destination, state = {}) {
     case 'record': {
       const start = step('record.start', 'Starting the recording', { turn: ['wait.record.consent.check', 'wait.record.consent', 'wait.record.mic', 'wait.upgrade.record'] });
       if (layout === 'shell') return { steps: [...sidebarSteps('record', 'Opening Record lecture', ctx.sidebarItems), start], direct: false };
+      if (layout === 'phone' && ctx.phoneMenu) return { steps: [...menuSteps('record', 'Opening Record lecture', ctx.sidebarItems), start], direct: false };
       const open = layout === 'phone' ? 'tabbar.new' : 'nav.new';
       return { steps: [step(open, 'Opening New'), step('newsheet.mode:record', 'Opening Record lecture'), start], direct: false };
     }

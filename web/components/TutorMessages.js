@@ -209,7 +209,7 @@ export default function TutorMessages({ tutor, avatar = false, cursorNote = true
       }
       return (
       <Fragment key={`${index}-${message.role}`}>
-      <div data-crisis={crisis ? 'true' : undefined} data-msg={index} className={`cordia-tutor-message ${message.role}${!crisis && message.visual?.text ? ' has-visual' : ''}${index === lastAnswer ? ' is-latest' : ''}`}>
+      <div data-crisis={crisis ? 'true' : undefined} data-unsaved={crisis && message.local ? 'true' : undefined} data-msg={index} className={`cordia-tutor-message ${message.role}${!crisis && message.visual?.text ? ' has-visual' : ''}${index === lastAnswer ? ' is-latest' : ''}`}>
         {avatar && message.role !== 'user' && <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>}
         <UsingChip message={message} openSource={openSource} />
         {mine ? <TutorMessageText text={message.text} plain /> : (

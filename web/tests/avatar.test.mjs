@@ -44,8 +44,9 @@ test('the signed link is student data: cleared at sign-out', () => {
 });
 
 test('every account avatar shows the photo, with initials as the fallback', () => {
-  for (const file of ['../components/Sidebar.js', '../components/LegacySidebar.js']) {
-    assert.equal((read(file).match(/<AvatarPhoto>\{initials \|\|/g) || []).length, 2, file);
+  // LegacySidebar's third is the phone menu's account row.
+  for (const [file, count] of [['../components/Sidebar.js', 2], ['../components/LegacySidebar.js', 3]]) {
+    assert.equal((read(file).match(/<AvatarPhoto>\{initials \|\|/g) || []).length, count, file);
   }
   assert.match(read('../pages/settings.js'), /<AccountPhotoButton initials=\{initials\}/);
   assert.match(read('../components/AvatarPhoto.js'), /referrerPolicy="no-referrer"/);

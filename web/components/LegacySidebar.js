@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { CalendarDays, ChartNoAxesColumn, CircleHelp, CreditCard, Ellipsis, FolderPlus, House, Library, Link2, LogOut, MessageCircle, Megaphone, Palette, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, User, Users } from 'lucide-react';
 import { apiFetch, cacheUserIdentity, getUserEmail, getUserName } from '../lib/api';
+import { useHomeRoute } from '../lib/useNewShell';
 import { signOut as signOutCarefully } from '../lib/signOut';
 import FeedbackModal from './FeedbackModal';
 import AcademicInfinityMark from './AcademicInfinityMark';
@@ -15,6 +16,8 @@ import StudyTimer from './StudyTimer';
 import TutorBubble from './TutorBubble';
 import ChatToast from './ChatToast';
 import NotificationBell from './NotificationBell';
+import PhoneSky from './PhoneSky';
+import PhoneMenu, { PhoneMenuButton } from './PhoneMenu';
 import { loadSocialSummary, onSocialSummary } from '../lib/social';
 import { openNewSheet } from '../lib/newSheet';
 import { walkthroughEvent } from '../lib/walkthrough';
@@ -90,6 +93,7 @@ function isMac() {
 }
 
 export default function Sidebar({ timerState, setTimerState }) {
+  const home = useHomeRoute();
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -319,9 +323,12 @@ export default function Sidebar({ timerState, setTimerState }) {
         </div>
       </aside>
 
-      {/* Phones: brand, search and account on top; the tab bar below. */}
+      {/* Phones: brand, search and account on top; the tab bar below. With the new shell's switch on, the menu button
+          takes the place of the tab bar and the account button (styles/phone.css, by data-shell on <html>). */}
+      <div className="phone-top-fade" aria-hidden="true"><PhoneSky /></div>
       <header className="c-topbar">
-        <Link className="c-brand" href="/dashboard" aria-label="Cordia Classroom, Dashboard">
+        <PhoneMenuButton />
+        <Link className="c-brand" href={home} aria-label={home === '/dashboard' ? 'Cordia Classroom, Dashboard' : 'Cordia Classroom, home'}>
           <AcademicInfinityMark className="top-navigation-mark" title="" />
           <span><BrandName /></span>
         </Link>
@@ -341,8 +348,8 @@ export default function Sidebar({ timerState, setTimerState }) {
             <Search size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <NotificationBell variant="top" />
-          <button type="button" className="c-btn c-btn--primary c-new-btn" data-spot="new" onClick={() => openNewSheet()}>
-            <Plus size={20} strokeWidth={1.75} aria-hidden="true" />New
+          <button type="button" className="c-btn c-btn--primary c-new-btn" data-spot="new" data-agent-target="phone.new" aria-label="New" onClick={() => openNewSheet()}>
+            <Plus size={20} strokeWidth={1.75} aria-hidden="true" /><span>New</span>
           </button>
           <div className="c-menu-wrap">
             <button ref={avatarRef} type="button" className={'c-avatar' + (onProfile ? ' is-active' : '')} onClick={() => toggleMenu('top')} aria-expanded={menuOpen && menuFrom === 'top'} aria-haspopup="menu" aria-label={initials ? `${initials} account menu` : 'Account menu'}>
@@ -372,6 +379,7 @@ export default function Sidebar({ timerState, setTimerState }) {
           </Link>
         ))}
       </nav>
+      <PhoneMenu account={{ items: accountItems, name: displayName, detail: name ? email : '', badge: requests, avatar: <AvatarPhoto>{initials || <User size={18} strokeWidth={1.75} />}</AvatarPhoto> }} />
       <TutorBubble />
       <ChatToast />
 
