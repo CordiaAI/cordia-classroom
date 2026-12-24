@@ -381,6 +381,12 @@ class ThroughTheRouteTests(unittest.TestCase):
     def test_a_guide_read_again_says_an_earlier_reply_came_from_it(self):
         self.assertTrue(self.graded({"type": "study_guide", "id": harness.READY}).startswith(tutor_agent.READ_BEFORE))
 
+    def test_the_source_a_quiz_offer_saves_is_the_one_the_next_turn_knows(self):
+        plan = [("calls", [("read_material", {"id": harness.READY})], ""),
+                ("calls", [("offer_guides", {"guides": [harness.READY], "tool": "quiz"})], "1. What is the first idea?")]
+        saved = harness.run_case("quiz me on the first unit", "nursing", step=harness.scripted(plan), check="yes").source
+        self.assertTrue(self.graded(saved).startswith(tutor_agent.READ_BEFORE), saved)
+
     def test_a_guide_no_earlier_reply_came_from_says_nothing_of_the_kind(self):
         for source in (None, chat.GENERAL_SOURCE, {"type": "study_guide", "id": harness.NOTES}, {"type": "class", "id": harness.CLASS_ID},
                        {"type": "file", "title": "A page"}):

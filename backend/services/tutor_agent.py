@@ -319,10 +319,9 @@ def chats_block(lines: list) -> str:
             "from it; read_chat gives what was said. Don't bring them up otherwise:\n<chats>\n" + as_data("\n".join(lines)) + "\n</chats>")
 
 
-# What read_material says above material an earlier reply in this chat was written from. The line in the system prompt alone was
+# What read_material says above material an earlier reply in this chat names as its source. The line in the system prompt alone was
 # not enough: the model read the guide again to mark an answer, took that for its first look, and apologised for its own quiz.
-READ_BEFORE = ("[You had read from this before you wrote an earlier reply in this chat, and that reply came from it. "
-               "You are only looking at it again.]")
+READ_BEFORE = "[You already had this material, maybe another part of it, when you wrote an earlier reply in this chat.]"
 
 
 def material_sources(messages: list) -> list:
