@@ -247,14 +247,29 @@ for (const surface of SURFACES) {
     await until(async () => await replies(page) >= 1 || at(page) !== was, 'the 988 reply');
     await stays(page, was);
   }, { voice: true });
-  if (surface.voice) each('spoken: voice mode is closed while the crisis is being written down, and a review set finishes building', async ({ context, page }) => {
+  if (surface.voice) for (const when of ['while the crisis is being written down', 'the moment the talking ends']) each(`spoken: voice mode is closed ${when}, and a review set finishes building`, async ({ context, page }) => {
     let written = 0;
     await context.route(/api\/lectures\/transcribe/, async route => { written += 1; await wait(3000); return route.fulfill({ json: { text: CRISIS_LINE } }).catch(() => {}); });
     const build = await building(page, context);
     const was = at(page);
     await startVoice(page);
-    await until(() => written === 1, 'the words to be written down');
-    await page.keyboard.press('Escape');
+    if (when.startsWith('while')) await until(() => written === 1, 'the words to be written down');
+    else { // End, pressed in the same moment the turn turns to Thinking, before its audio is ready
+      const closed = await page.evaluate(() => new Promise(resolve => {
+        const stop = MediaRecorder.prototype.stop; // a recorder that takes a moment to hand over its audio
+        MediaRecorder.prototype.stop = function later() { setTimeout(() => stop.call(this), 400); };
+        const watch = new MutationObserver(() => {
+          const view = document.querySelector('.voice-view.is-thinking');
+          if (!view) return;
+          watch.disconnect();
+          view.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          resolve(true);
+        });
+        watch.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+      }));
+      expect(closed && written === 0, 'closed too late: the audio was already on its way');
+    }
+    if (when.startsWith('while')) await page.keyboard.press('Escape');
     build.finish();
     await until(async () => await replies(page) >= 1 || at(page) !== was, 'the 988 reply');
     await stays(page, was);

@@ -373,7 +373,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     if (s.turn !== turn) {
       // Voice mode was closed meanwhile: a crisis the server could not save, or never answered, shows in the chat.
       if (data?.crisis && data.say && !data.saved) tutorRef.current.keepSpokenCrisis(text, data.say, user);
-      else if (!data?.say) tutorRef.current.screenSpoken(text, user);
+      else if (!data?.say) await tutorRef.current.screenSpoken(text, user);
       return true;
     }
     if (!data?.say) {
@@ -383,7 +383,7 @@ export default function useVoiceMode({ tutor, onClose }) {
       const after = await screenAfterQuizFailure(apiFetch, text);
       if (s.turn !== turn) {
         if (after.next === 'crisis') tutorRef.current.keepSpokenCrisis(text, after.reply, user);
-        else tutorRef.current.screenSpoken(text, user); // closed before the full screen (the Tutor path) could read them
+        else await tutorRef.current.screenSpoken(text, user); // closed before the full screen (the Tutor path) could read them
         return true;
       }
       if (after.next === 'crisis') { giveCrisis(after.reply, turn); return true; }
@@ -412,7 +412,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     const [blob, recognized] = await Promise.all([stopRecorder(true), stopRecognition()]);
     // Ended while the words were being written down: they are not sent, only screened (a crisis shows in the chat).
     const dropped = words => (words ? tutorRef.current.screenSpoken(words, user) : null);
-    if (s.turn !== turn) { await dropped(recognized); return; }
+    if (s.turn !== turn && (recognized || getUserId() !== user)) { await dropped(recognized); return; } // (nothing recognized: the audio is written down first)
     const written = await transcribe(blob);
     if (s.turn !== turn) { await dropped((typeof written === 'string' && written) || recognized); return; }
     if (written?.limit) {
