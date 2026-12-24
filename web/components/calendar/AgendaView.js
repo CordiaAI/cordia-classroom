@@ -50,7 +50,7 @@ export default function AgendaView({ deadlines, blocks, needs, readiness, readin
     <div className={`ag${wide ? ' ag--wide' : ''}`}>
       <section className="c-card ag-list" aria-label="Agenda">
         {empty && (
-          <EmptyState icon={CalendarCheck} title="Nothing due or planned this week." action={{ label: 'Plan my week', href: '/week' }} />
+          <EmptyState icon={CalendarCheck} title="Nothing due or planned this week" action={{ label: 'Plan my week', href: '/week' }} />
         )}
         {!empty && days.map(({ day, entries }) => (
           <section key={dayKey(day)} className="ag-day" aria-labelledby={`ag-${dayKey(day)}`}>

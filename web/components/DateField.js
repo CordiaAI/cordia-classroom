@@ -39,6 +39,9 @@ export default function DateField({ id, label, value = '', onChange, min = '', c
         button.date-field { display: inline-flex; align-items: center; justify-content: space-between; gap: var(--space-3); text-align: left; cursor: pointer; font-variant-numeric: tabular-nums; }
         button.date-field .date-field-empty { color: var(--muted); }
         button.date-field .lucide { flex: none; color: var(--muted); }
+        /* A wide control answers a hover and a press with a wash, not a scale. */
+        @media (hover: hover) { button.date-field:hover { background-image: linear-gradient(var(--wash), var(--wash)); } }
+        button.date-field:active { background-image: linear-gradient(var(--wash), var(--wash)); }
       `}</style>
     </>
   );
@@ -67,7 +70,8 @@ function DatePopover({ anchor, label, value, min, onPick, onClose }) {
       const fits = below + height <= window.innerHeight - EDGE;
       const top = fits || above < EDGE ? Math.max(EDGE, Math.min(below, window.innerHeight - height - EDGE)) : above;
       const left = Math.max(EDGE, Math.min(box.left, window.innerWidth - width - EDGE));
-      setPlace({ top, left, side: top < box.top ? 'above' : 'below' });
+      // It grows out of the field, wherever the window pushed it sideways.
+      setPlace({ top, left, origin: `${box.left + box.width / 2 - left}px ${top < box.top ? '100%' : '0'}` });
     };
     put();
     window.addEventListener('resize', put);
@@ -101,8 +105,8 @@ function DatePopover({ anchor, label, value, min, onPick, onClose }) {
       {/* A click stays here: it would otherwise reach the sheet the field sits in, through React, and close it. */}
       <div className="date-layer" onClick={event => { event.stopPropagation(); if (event.target === event.currentTarget && isTopDialog(panel.current)) onClose(); }}
         onPointerDown={event => event.stopPropagation()}>
-        <div ref={panel} className="date-pop" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} data-side={place?.side}
-          style={place ? { top: place.top, left: place.left } : { top: 0, left: 0, visibility: 'hidden' }} onKeyDown={onKeyDown}>
+        <div ref={panel} className="date-pop" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}
+          style={place ? { top: place.top, left: place.left, transformOrigin: place.origin } : { top: 0, left: 0, visibility: 'hidden' }} onKeyDown={onKeyDown}>
           <MonthGrid month={month} onMonth={setMonth} now={now}
             dayProps={day => {
               const key = dayValue(day);
@@ -123,8 +127,7 @@ function DatePopover({ anchor, label, value, min, onPick, onClose }) {
       </div>
       <style jsx global>{`
         .date-layer { position: fixed; inset: 0; z-index: calc(var(--z-toast, 2200) + 10); }
-        .date-pop { position: fixed; display: grid; gap: var(--space-2); box-sizing: border-box; width: min(320px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; padding: var(--space-3); border-radius: var(--r-card); transform-origin: left top; }
-        .date-pop[data-side='above'] { transform-origin: left bottom; }
+        .date-pop { position: fixed; display: grid; gap: var(--space-2); box-sizing: border-box; width: min(348px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; padding: var(--space-3); border-radius: var(--r-card); }
         .date-pop .mm-day.is-selected { background: var(--olive); color: var(--on-olive); }
         .date-pop .mm-day.is-today:not(.is-selected) { box-shadow: inset 0 0 0 1px var(--hairline); background: var(--glass-inner); }
         .date-pop .mm-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

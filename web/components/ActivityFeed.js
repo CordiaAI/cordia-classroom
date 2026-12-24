@@ -31,7 +31,7 @@ export default function ActivityFeed() {
         {!feed && <SectionLoader height={160} label="Loading activity" />}
         {feed?.failed && <p className="c-card af-empty" role="alert">Couldn’t load activity. Try again in a moment.</p>}
         {feed?.items?.length === 0 && (
-          <EmptyState card icon={Activity} title="Nothing new yet." help="New public guides from people you follow, guides added to your classrooms and friends’ streaks show up here."
+          <EmptyState card icon={Activity} title="Nothing new yet" help="New public guides from people you follow, guides added to your classrooms and friends’ streaks show up here."
             action={{ label: 'Find people', icon: Search, href: '/explore?tab=people' }} />
         )}
         {feed?.items?.length > 0 && (

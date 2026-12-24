@@ -31,7 +31,7 @@ export default function ClassroomList({ showHeading = false }) {
       </div>
       {list === null && <SectionLoader label="Loading classrooms" />}
       {list && !list.length && (
-        <EmptyState card icon={UsersRound} title="No classrooms yet." help="Make one for a study group, or join one with a link or code."
+        <EmptyState card icon={UsersRound} title="No classrooms yet" help="Make one for a study group, or join one with a link or code."
           action={{ label: 'New classroom', icon: Plus, onClick: () => setCreating(true) }} />
       )}
       {list && list.length > 0 && (

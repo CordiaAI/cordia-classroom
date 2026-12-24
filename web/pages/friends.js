@@ -23,13 +23,13 @@ const TABS = [
 // The lists each tab shows. Requests has four: what's waiting on you, then what you sent.
 const LISTS = {
   friends: [{ id: 'friends', list: 'friends', icon: Users, empty: 'No friends yet', help: 'Add friends from their profile.', find: true }],
-  following: [{ id: 'following', list: 'following', icon: UserPlus, empty: "You aren't following anyone yet.", find: true }],
-  followers: [{ id: 'followers', list: 'followers', icon: Users, empty: 'No followers yet.' }],
+  following: [{ id: 'following', list: 'following', icon: UserPlus, empty: "You aren't following anyone yet", find: true }],
+  followers: [{ id: 'followers', list: 'followers', icon: Users, empty: 'No followers yet' }],
   requests: [
-    { id: 'friend-in', list: 'requests', params: { kind: 'friend', direction: 'incoming' }, title: 'Friend requests', empty: 'No friend requests.' },
-    { id: 'follow-in', list: 'requests', params: { kind: 'follow', direction: 'incoming' }, title: 'Follow requests', empty: 'No follow requests.' },
-    { id: 'friend-out', list: 'requests', params: { kind: 'friend', direction: 'outgoing' }, title: 'Friend requests you sent', empty: 'Nothing waiting.' },
-    { id: 'follow-out', list: 'requests', params: { kind: 'follow', direction: 'outgoing' }, title: 'Follow requests you sent', empty: 'Nothing waiting.' },
+    { id: 'friend-in', list: 'requests', params: { kind: 'friend', direction: 'incoming' }, title: 'Friend requests', empty: 'No friend requests' },
+    { id: 'follow-in', list: 'requests', params: { kind: 'follow', direction: 'incoming' }, title: 'Follow requests', empty: 'No follow requests' },
+    { id: 'friend-out', list: 'requests', params: { kind: 'friend', direction: 'outgoing' }, title: 'Friend requests you sent', empty: 'Nothing waiting' },
+    { id: 'follow-out', list: 'requests', params: { kind: 'follow', direction: 'outgoing' }, title: 'Follow requests you sent', empty: 'Nothing waiting' },
   ],
 };
 
