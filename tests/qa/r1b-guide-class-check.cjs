@@ -32,10 +32,10 @@ async function session(browser, width, height) {
 }
 async function shot(page, name) { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, name + '.png') }); }
 
-// Open the sheet the way the width allows: the rail's Make guide when there is a rail, else the tab bar's New.
+// Open the sheet the way the width allows: the sidebar's Make guide when there is a sidebar, else the tab bar's New.
 async function openSheet(page) {
-  const rail = page.locator('.c-rail button[aria-label="Make guide"]');
-  if (await rail.count() && await rail.first().isVisible()) { await rail.first().dispatchEvent('click'); return 'rail'; }
+  const make = page.locator('.c-side button[aria-label="Make guide"]');
+  if (await make.count() && await make.first().isVisible()) { await make.first().dispatchEvent('click'); return 'sidebar'; }
   await page.locator('.c-tab-new, .c-new-btn').filter({ visible: true }).first().click();
   return 'new button';
 }

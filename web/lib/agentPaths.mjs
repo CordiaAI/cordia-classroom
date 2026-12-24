@@ -14,7 +14,7 @@
 // backend tool's name, so TU2's renamed tools (open_tool, open_guide, open_class, open_page, open_record_lecture,
 // open_plan_my_week) resolve through the same table.
 //
-// Layouts: 'shell' is the new shell (sidebar + rail, 768px and up with the switch on); 'legacy' is today's
+// Layouts: 'shell' is the new shell (the sidebar and a guide's tabs, 768px and up with the switch on); 'legacy' is today's
 // navigation on a wide window (components/LegacySidebar.js's side nav); 'phone' is under 768px (LegacySidebar's
 // bottom tab bar). T9 redoes the phone layout and updates the phone rows here.
 
@@ -93,7 +93,7 @@ export function destinationLabel(destination) {
 
 // The chat's line when the student stopped a walk (any stop by them, their turn included), or null: none when they
 // did their turn (reason 'turn') or a new reply took over ('superseded').
-const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(/^Starting /, 'started ').replace(/^Closing /, 'closed ');
+const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(/^Starting /, 'started ').replace(/^Closing /, 'closed ').replace(/^Leaving /, 'left ');
 export function stopNote(result, destination) {
   if (!result || result.status !== 'stopped' || ['turn', 'superseded'].includes(result.reason)) return null;
   const done = result.done?.length ? ' Done: ' + result.done.map(past).join(', ') + '.' : ' Nothing was opened yet.';
@@ -134,8 +134,8 @@ const step = (target, text, extra = {}) => ({ target, caption: caption(text), ..
 // Where the shell, legacy navigation and phone open their top-level places.
 function placeSteps(page, layout) {
   if (layout === 'shell') {
-    if (['library', 'calendar', 'progress', 'week'].includes(page)) return [step('rail.' + page, 'Opening ' + PAGE_NAMES[page])];
-    if (['dashboard', 'assistant'].includes(page)) return [step('rail.more', 'Opening More tools'), step('rail.' + page, 'Opening ' + PAGE_NAMES[page])];
+    if (['dashboard', 'library', 'calendar', 'progress', 'week'].includes(page)) return [step('sidebar.' + page, 'Opening ' + PAGE_NAMES[page])];
+    if (page === 'assistant') return [step('sidebar.more', 'Opening More'), step('sidebar.assistant', 'Opening Assistant')];
     return null;
   }
   const bar = layout === 'phone' ? 'tabbar.' : 'nav.';
@@ -146,7 +146,7 @@ function placeSteps(page, layout) {
   return null;
 }
 
-// To a class page: the sidebar's own link when the class is listed there (it lists five), else Library's link to it
+// To a class page: the sidebar's own link when the class is listed there (it lists every class, once they have loaded), else Library's link to it
 // (Library lists every class, in its rows and in its cards).
 function classSteps(classId, state) {
   const layout = state.layout;
@@ -181,9 +181,9 @@ function guideSteps(destination, state) {
 export const LIBRARY_UNFILED_WAYS = ['library.misc', 'library.class-toggle:none'];
 
 // resolvePath(destination, state) -> { steps: [{ target, caption, turn? }], direct: bool, reason }
-// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, folded, tutorOpen }
+// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, folded, tutorOpen, chatOpen }
 // `direct` (no steps): open it without the cursor (already there, or no path through the UI yet).
-// A folded sidebar keeps its class dots and the rail (styles/system.css), so a fold changes no row here. An open
+// A folded sidebar keeps its places and class icons (styles/system.css), so a fold changes no row here. An open
 // pane changes nothing either: the walk leaves the chat for the real page whatever the pane shows.
 export function resolvePath(destination, state = {}) {
   const plan = resolveSteps(destination, state);
@@ -191,6 +191,10 @@ export function resolvePath(destination, state = {}) {
   // (a real click on a registered target), then walks in the open (M1).
   if (!plan.direct && state.tutorOpen && (state.layout || 'shell') === 'phone') {
     return { ...plan, steps: [step('tutor.close', 'Closing the Tutor'), ...plan.steps] };
+  }
+  // A phone's chat page is full screen too, with no tab bar: its own Back first, to the home, which has the bar.
+  if (!plan.direct && state.chatOpen && (state.layout || 'shell') === 'phone') {
+    return { ...plan, steps: [step('chat.back', 'Leaving the chat'), ...plan.steps] };
   }
   return plan;
 }
@@ -200,13 +204,13 @@ export function resolvePath(destination, state = {}) {
 // Canvas has none yet, and Progress has none on phones.
 export function arrivalTargets(destination, layout = 'shell') {
   if (!destination) return [];
-  // The place's own button in the navigation, where it has one (the rail, the wide nav, the phone tab bar).
-  const navs = { shell: ['library', 'calendar', 'progress', 'week'], legacy: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], phone: ['dashboard', 'library', 'calendar', 'assistant'] };
-  const nav = page => ((navs[layout] || []).includes(page) ? [(layout === 'shell' ? 'rail.' : layout === 'phone' ? 'tabbar.' : 'nav.') + page] : []);
+  // The place's own button in the navigation, where it has one (the sidebar, the wide nav, the phone tab bar).
+  const navs = { shell: ['dashboard', 'library', 'calendar', 'progress', 'week'], legacy: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], phone: ['dashboard', 'library', 'calendar', 'assistant'] };
+  const nav = page => ((navs[layout] || []).includes(page) ? [(layout === 'shell' ? 'sidebar.' : layout === 'phone' ? 'tabbar.' : 'nav.') + page] : []);
   switch (destination.kind) {
     case 'tool': {
       const own = { learn: ['learn.start', 'learn.set', 'learn.overview'], quiz: ['quiz.start', 'quiz.mode.quiz'], practice: ['practice.answer', 'practice.generate', 'practice.upload'] }[destination.tool] || [];
-      return [...own, ...(layout === 'shell' ? ['rail.' + destination.tool] : [])];
+      return [...own, ...(layout === 'shell' ? ['guide.tab.' + destination.tool] : [])];
     }
     case 'guide': return ['guide.title'];
     case 'class': return ['class.tab.guides', ...(layout === 'shell' ? ['sidebar.class:' + destination.classId] : [])];
@@ -232,15 +236,12 @@ function resolveSteps(destination, state = {}) {
       if (!GUIDE_TOOLS.includes(destination.tool) || !destination.guideId) return none('unknown tool');
       const name = 'Opening ' + TOOL_NAMES[destination.tool];
       const guide = pageGuide(ctx);
-      const rail = step('rail.' + destination.tool, name);
-      // On another tool's page of the same guide (shell): the rail's link opens this tool's
-      // page on it, the way a person would.
-      if (layout === 'shell' && guide === destination.guideId && ctx.pathname !== '/guide/[id]') return { steps: [rail], direct: false };
-      // The guide's page has a tab for Learn, Flashcards and Practice. Quiz has none (round 5: the tab only shows in a
-      // walkthrough, so the walk missed it): in the shell the rail opens Quiz on the guide; elsewhere Learn's
-      // "Test yourself › Quiz".
-      const finish = destination.tool !== 'quiz' ? [step('guide.tab.' + destination.tool, name)]
-        : layout === 'shell' ? [rail]
+      const tab = step('guide.tab.' + destination.tool, name);
+      // In the shell every study screen of a guide carries the guide's tabs (components/GuideTabs.js), Quiz included.
+      if (layout === 'shell' && guide === destination.guideId) return { steps: [tab], direct: false };
+      // Elsewhere the guide's page has a tab for Learn, Flashcards and Practice, and none for Quiz (round 5: it only
+      // shows in a walkthrough, so the walk missed it): Quiz is Learn's "Test yourself › Quiz".
+      const finish = destination.tool !== 'quiz' || layout === 'shell' ? [tab]
           : ctx.pathname === '/learn/[guideId]' && guide === destination.guideId ? [step('learn.quiz', name)]
             : [step('guide.tab.learn', 'Opening Learn'), step('learn.quiz', name)];
       if (destination.tool === 'quiz' && layout !== 'shell' && ctx.pathname === '/learn/[guideId]' && guide === destination.guideId) return { steps: finish, direct: false };
@@ -258,7 +259,7 @@ function resolveSteps(destination, state = {}) {
     }
     case 'record': {
       const start = step('record.start', 'Starting the recording', { turn: ['wait.record.consent.check', 'wait.record.consent', 'wait.record.mic', 'wait.upgrade.record'] });
-      if (layout === 'shell') return { steps: [step('rail.more', 'Opening More tools'), step('rail.record', 'Opening Record lecture'), start], direct: false };
+      if (layout === 'shell') return { steps: [step('sidebar.more', 'Opening More'), step('sidebar.record', 'Opening Record lecture'), start], direct: false };
       const open = layout === 'phone' ? 'tabbar.new' : 'nav.new';
       return { steps: [step(open, 'Opening New'), step('newsheet.mode:record', 'Opening Record lecture'), start], direct: false };
     }

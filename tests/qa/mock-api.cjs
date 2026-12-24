@@ -221,6 +221,7 @@ async function install(context, state) {
     if ((m = path.match(/^\/calendar\/items\/([^/]+)\/done$/)) && method === 'PUT') { state.marks = { ...(state.marks || {}), [decodeURIComponent(m[1])]: body.done }; return json({ item_key: decodeURIComponent(m[1]), done: body.done }); }
     if ((m = path.match(/^\/folders\/([^/]+)\/cover$/))) { const f = state.folders.find(item => item.id === m[1]); if (f) f.cover = method === 'DELETE' ? null : body; return json(f ? { folder: f } : { detail: 'Class not found' }); }
     if (path === '/folders' && method === 'POST') { const f = { id: 'f' + Date.now(), name: body.name }; state.folders.unshift(f); return json({ folder: f }); }
+    if ((m = path.match(/^\/guides\/([^/]+)\/source$/))) return json({ source: (state.sources || {})[m[1]] || null });
     if (path === '/guides' && method === 'GET') return json({ guides: url.searchParams.get('fields') === 'summary' ? state.guides.map(summary) : state.guides });
     if (path === '/guides' && method === 'POST') {
       const g = { ...sampleGuide('b' + String(Date.now()).padStart(7, '0').slice(-7) + '-0000-4000-8000-000000000009', body.title), ...body, created_at: new Date().toISOString(), read_progress: 0, flashcard_progress: {} };
@@ -290,7 +291,7 @@ async function install(context, state) {
     if (path === '/onboarding' && method === 'GET') return json(state.onboarding);
     if (path === '/onboarding' && method === 'PUT') { state.onboarding = { step: body.step, completed: body.step === 'done' }; return json(state.onboarding); }
     // Feature announcements (backend /onboarding/features): the account is nursing when it has nursing material,
-    // so NCLEX shows in Rail › More tools (lib/shellTools.mjs moreTools); the rule itself is the app's.
+    // so NCLEX shows in the sidebar's More menu (lib/shellTools.mjs moreTools); the rule itself is the app's.
     if (path === '/onboarding/features') return json({ stored: false, features: {}, account: { plan: state.plan || 'free', nursing: state.guides.some(g => g.domain === 'nursing') } });
     // Who can see a guide (backend PATCH /guides/{id}/visibility): Public or Link asks for the honor code first (the
     // Agree and publish sheet) until it is agreed; then the change is kept.

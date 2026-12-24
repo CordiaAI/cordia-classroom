@@ -71,6 +71,7 @@ export async function openOnFailure(work, open, { stopped = () => false } = {}) 
 //   find(id) -> element | null       the registered element (data-agent-target or data-agent-wait equal to id), shown
 //   rect(element) -> { left, top, width, height, right, bottom }
 //   viewport() -> { width, height }
+//   clipped(element) -> boolean      scrolled out of a list or pane that is itself on screen (optional)
 //   scrollIntoView(element) -> Promise  smooth scroll; the view rides along (env.view.follow)
 //   sleep(ms) -> Promise, now() -> ms
 //   win: the window (for PointerEvent / MouseEvent / InputEvent constructors)
@@ -149,7 +150,7 @@ export function createExecutor(env) {
   // Returns { element, point } or null when it is gone.
   async function moveTo(id, element, profile) {
     let target = element;
-    if (offScreen(env.rect(target), env.viewport())) await env.scrollIntoView(target);
+    if (offScreen(env.rect(target), env.viewport()) || env.clipped?.(target)) await env.scrollIntoView(target);
     check();
     const measure = () => {
       if (target.isConnected === false) {

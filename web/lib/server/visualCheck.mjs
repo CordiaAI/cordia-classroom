@@ -28,6 +28,7 @@ function reach({ shape, size: [a = 1, b = a, c = a], points, profile, outline })
   if (shape === 'extrude') return Math.max(...outline.map(([x, y]) => Math.hypot(x, y, a / 2)));
   if (shape === 'box') return Math.hypot(a, b, c) / 2;
   if (shape === 'torus') return a + b;
+  if (shape === 'coil') return Math.hypot(a + b, c / 2);
   if (shape === 'plane') return Math.hypot(a, b) / 2;
   return Math.hypot(a, b / 2); // cylinder, cone, capsule: radius, height
 }
@@ -68,7 +69,7 @@ function checkScene(scene) {
   // Thin cylinders placed by hand as connectors: snapped to the two parts they join, or flagged.
   const drop = new Set();
   objects.forEach((item, i) => {
-    if (!['cylinder', 'capsule'].includes(item.shape)) return;
+    if (!['cylinder', 'capsule'].includes(item.shape) || item.motion?.type === 'join') return; // a joined part follows its own ends
     const [radius, height = radius] = item.size;
     if (radius > height * 0.3) return; // a real cylindrical part, not a stick
     const axis = axisOf(item.rotation);
@@ -99,6 +100,10 @@ function checkScene(scene) {
     // Never fold a link onto one point: a link whose two ends met the same ball stays as drawn.
     return length(sub(fixed.to, fixed.from)) > 0.05 ? fixed : link;
   });
+  // A joined part whose ends aren't both in the finished model would float where it was put: it is left out. (Only here,
+  // on the finished spec: while a model streams in, its ends may still be coming, and the renderer hides it until then.)
+  objects = objects.filter(item => item.motion?.type !== 'join'
+    || [item.motion.from, item.motion.to].every(id => objects.some(other => other.id === id && other.motion?.type !== 'join')));
   // Something must be drawn: at least one part with a size, or a link with a length.
   const drawn = objects.filter(item => item.size.some(v => v > 0.01)).length + links.filter(link => length(sub(link.to, link.from)) > 0.05).length;
   if (!drawn) problems.push('Nothing in this scene is visible: every part has no size and every link has no length.');
@@ -114,7 +119,10 @@ function checkScene(scene) {
   // The same part twice in one place.
   const unique = [];
   objects.forEach(item => {
-    if (!unique.some(other => other.shape === item.shape && length(sub(other.position, item.position)) < 0.05 && Math.abs(other.size[0] - item.size[0]) < 0.05
+    // A named part (another is joined to it) or a joined part (drawn between its ends, wherever it was put) is never a copy.
+    if (item.id || item.motion?.type === 'join') { unique.push(item); return; }
+    // A patch (cap), or a layer just over a body in its own color or see-through (an ocean over the crust), is its own part.
+    if (!unique.some(other => other.shape === item.shape && other.color === item.color && other.opacity === item.opacity && (other.cap || 0) === (item.cap || 0) && (other.cutaway || 0) === (item.cutaway || 0) && length(sub(other.position, item.position)) < 0.05 && Math.abs(other.size[0] - item.size[0]) < 0.05
       && other.rotation.every((v, k) => Math.abs(v - item.rotation[k]) < 0.5))) unique.push(item);
   });
   // A model must read as solid: when nearly every part is see-through (a jet engine drawn all in glass
@@ -254,6 +262,8 @@ export function describeVisual(spec) {
     if (shapes.length) lines.push(`Shapes (x, y in a ${svgView(spec.svg).slice(2).join(' by ')} picture; class says color and style):\n${shapes.join('\n')}`);
   } else if (spec.kind === 'mermaid') {
     lines.push(`Mermaid source:\n${spec.code}`);
+  } else if (spec.kind === 'stats') {
+    lines.push(`Share card "${spec.stats.headline}": ${spec.stats.items.map(item => `${item.label} ${item.value}${item.unit ? ` ${item.unit}` : ''}${item.detail ? ` (${item.detail})` : ''}`).join('; ')}${spec.stats.note ? `. Note: ${spec.stats.note}` : ''}`);
   } else if (spec.kind === 'chart') {
     lines.push(`Chart (${spec.chart.type}): labels ${spec.chart.labels.join(', ')}; ${spec.chart.series.map(series => `${series.name}: ${series.values.join(', ')}`).join(' | ')}; axes ${spec.chart.x} / ${spec.chart.y} ${spec.chart.unit}`);
   }

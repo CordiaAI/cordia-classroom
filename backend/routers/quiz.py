@@ -887,7 +887,7 @@ def printable_items(guide_id: str, body: PrintRequest, authorization: str = Head
     }
 
 
-@router.post("/{guide_id}/grade", dependencies=[Depends(ai_rate_limit(max_calls=30))])
+@router.post("/{guide_id}/grade", dependencies=[Depends(ai_rate_limit(max_calls=30, shared=False))])
 def grade_written(guide_id: str, body: WrittenAnswer, authorization: str = Header(default="")):
     """Mark one written answer with full, partial or no credit, signed so the score can be trusted."""
     require_uuid(guide_id, "guide ID")
@@ -913,7 +913,7 @@ def grade_written(guide_id: str, body: WrittenAnswer, authorization: str = Heade
     }
 
 
-@router.post("/{guide_id}/why", dependencies=[Depends(ai_rate_limit(max_calls=30))])
+@router.post("/{guide_id}/why", dependencies=[Depends(ai_rate_limit(max_calls=30, shared=False))])
 def explain_miss(guide_id: str, body: MissRequest, authorization: str = Header(default="")):
     """Feedback under a missed question: why the answer is right and why the choice was not."""
     require_uuid(guide_id, "guide ID")

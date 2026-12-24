@@ -4,6 +4,7 @@
 //   { kind: 'mermaid', code }                  flows, cycles, timelines, hierarchies, concept maps
 //   { kind: 'svg', svg }                       labeled diagrams and infographics (colors by class)
 //   { kind: 'chart', chart }                   numbers: bar, line or pie
+//   { kind: 'stats', stats }                   a share card: a few headline figures, big
 //   { kind: 'scene3d', scene }                 an interactive three.js scene built from shapes
 // A molecule is given as atoms and bonds ({ kind: 'scene3d', scene: { molecule } }) and its shape is
 // worked out here from real bond lengths and angles (lib/molecule.mjs); the stored spec holds the parts.
@@ -12,13 +13,13 @@
 
 import { ELEMENTS, layoutMolecule, moleculeParts, readMolecule } from './molecule.mjs';
 
-export const KINDS_2D = ['mermaid', 'svg', 'chart'];
+export const KINDS_2D = ['mermaid', 'svg', 'chart', 'stats'];
 export const KINDS_ALL = [...KINDS_2D, 'scene3d'];
 
 // Colors a spec may name. Each maps to a --draw-* token, so light and dark both stay readable.
 export const COLOR_ROLES = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'ink', 'muted'];
 // 3D only: real-object colors that stay the same in every theme (lib/visualPalette.mjs REAL_COLORS).
-export const REAL_ROLES = ['black', 'white', 'grey', 'metal', 'brown', 'gold'];
+export const REAL_ROLES = ['black', 'white', 'grey', 'metal', 'brown', 'gold', 'ivory', 'tan', 'red', 'green', 'blue', 'yellow'];
 
 const MERMAID_START = /^(flowchart|graph|sequenceDiagram|timeline|mindmap|stateDiagram(-v2)?|classDiagram|erDiagram|journey|quadrantChart|block-beta)\b/;
 const MAX_MERMAID = 6000;
@@ -134,7 +135,20 @@ export function cleanChart(chart) {
   return { type, labels, series, x: text(chart.x, 40), y: text(chart.y, 40), unit: text(chart.unit, 8) };
 }
 
-const SHAPES = ['sphere', 'box', 'cylinder', 'cone', 'torus', 'capsule', 'plane', 'tube', 'lathe', 'extrude'];
+// A share card: a headline and 2 to 6 figures, each a real number with what it counts. A figure
+// without a number is not a figure, so it is dropped (no "consistent effort" filler).
+export function cleanStats(stats) {
+  if (!stats || typeof stats !== 'object' || !Array.isArray(stats.items)) return null;
+  const items = stats.items.slice(0, 6).map(item => {
+    const value = text(item?.value, 12);
+    const label = text(item?.label, 40);
+    return /\d/.test(value) && label ? { value, unit: text(item.unit, 12), label, ...(text(item.detail, 60) ? { detail: text(item.detail, 60) } : {}) } : null;
+  }).filter(Boolean);
+  if (items.length < 2) return null;
+  return { headline: text(stats.headline, 60), items, ...(text(stats.note, 90) ? { note: text(stats.note, 90) } : {}) };
+}
+
+const SHAPES = ['sphere', 'box', 'cylinder', 'cone', 'torus', 'capsule', 'plane', 'tube', 'lathe', 'extrude', 'coil', 'gear'];
 // How a surface looks: matte paint, satin plastic, gloss, metal or glass.
 export const FINISHES = ['matte', 'satin', 'gloss', 'metal', 'glass'];
 
@@ -160,7 +174,15 @@ export const outlineArea = points => points.reduce((sum, [x, y], i) => { const [
 // and forth along `axis` by `distance`. `phase` (0 to 1) offsets parts that move together, so pistons
 // and valves keep their timing.
 const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+// join: the part spans two other parts' centres (named by their "id") and follows them as they move:
+// a rod between a crank and a piston, a lever, a cable, a tendon between two bones.
+const idOf = value => String(value ?? '').trim().slice(0, 40);
 const motionOf = value => {
+  if (value && typeof value === 'object' && value.type === 'join') {
+    const from = idOf(value.from);
+    const to = idOf(value.to);
+    return from && to && from !== to ? { type: 'join', from, to } : null;
+  }
   if (!value || typeof value !== 'object' || !['spin', 'slide', 'swing'].includes(value.type)) return null;
   const axis = AXES[value.axis] || vec(value.axis, 1);
   if (!axis || Math.hypot(...axis) < 1e-3) return null;
@@ -202,6 +224,7 @@ const quatMul = (a, b) => [
   a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
   a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0],
 ];
+const quatInv = ([w, x, y, z]) => [w, -x, -y, -z];
 const quatEuler = ([x, y, z]) => quatMul(quatMul(quatAxis([1, 0, 0], x), quatAxis([0, 1, 0], y)), quatAxis([0, 0, 1], z));
 const eulerQuat = ([w, x, y, z]) => {
   const deg = 180 / Math.PI;
@@ -225,10 +248,84 @@ const round3 = v => v.map(n => Math.round(n * 10000) / 10000);
 export const DETAILED_UNITS = 4;
 
 export const MAX_PARTS = 240;
-function repeated(item, raw) {
-  const count = Math.round(num(raw?.count, 2, 64) ?? 0);
+const copyId = (id, i) => (i ? `${id}#${i + 1}` : id);
+// A joined part with a repeat: copy n joins copy n of each end (one rod per piston and crank pin). Its own place
+// comes from its ends, so only the count is read.
+function repeatedJoin(item, raw) {
+  const count = Array.isArray(raw?.at) && raw.at.length ? Math.min(64, raw.at.length + 1) : Math.round(num(raw?.count, 2, 64) ?? 0);
   if (!count) return [item];
+  const { id: _id, ...copy } = item; // a joined part's own id names the first one only
+  return Array.from({ length: count }, (_, i) => (i === 0 ? item : { ...copy, label: '', motion: { ...item.motion, from: copyId(item.motion.from, i), to: copyId(item.motion.to, i) } }));
+}
+// A row repeated along "step" can also be repeated in rows ({"rows": m, "row_step": [dx, dy, dz]}: a grid of tiles,
+// keys, cells, seats), and "alternate" gives every other copy a second color (a checkered board, striped bands).
+const MAX_COPIES = 100;
+// The turn that takes +y to the unit vector v.
+const quatUp = v => {
+  const axis = [v[2], 0, -v[0]];
+  if (Math.hypot(...axis) < 1e-6) return v[1] > 0 ? [1, 0, 0, 0] : [0, 1, 0, 0];
+  return quatAxis(axis, (Math.acos(Math.max(-1, Math.min(1, v[1]))) * 180) / Math.PI);
+};
+const unit = v => { const n = Math.hypot(...v); return n > 1e-6 ? v.map(x => x / n) : null; };
+// A copy of a part moved to `position` and turned by q about `centre` (q's turn is on top of the part's own): a moving
+// copy turns about its own axle, the first one's moved and turned with it.
+const movedMotion = (motion, q, centre, shift) => {
+  if (!motion || motion.type === 'join') return motion;
+  return { ...motion, ...(motion.axis ? { axis: round3(turn(q, motion.axis)) } : {}), ...(motion.about ? { about: round3(turn(q, motion.about.map((v, k) => v - centre[k])).map((v, k) => v + centre[k] + shift[k])) } : {}) };
+};
+// The copy of `item` at `position`, turned to `rotation` (its motion moved and turned with it).
+export function copyAt(item, position, rotation = item.rotation) {
+  const q = quatMul(quatEuler(rotation), quatInv(quatEuler(item.rotation)));
+  const shift = position.map((v, k) => v - item.position[k]);
+  const motion = movedMotion(item.motion, q, item.position, shift);
+  return { ...item, position: round3(position), rotation, ...(motion ? { motion } : {}) };
+}
+// A set whose members stand at known places ({"at": [[x, y, z], ...]}: the pieces of a set on their squares, a pair on
+// either side): the first stays at "position", each copy at the next place, so no step has to be worked out.
+function placedAt(item, places) {
+  const named = i => (item.id ? { id: copyId(item.id, i) } : {});
+  // The first one's own place, given again, is not another copy.
+  const others = places.filter(place => place.some((v, k) => Math.abs(v - item.position[k]) > 1e-3));
+  return [item, ...others.slice(0, 63).map((place, n) => {
+    const shift = place.map((v, k) => v - item.position[k]);
+    const motion = item.motion ? { ...item.motion, ...(item.motion.about ? { about: round3(item.motion.about.map((v, k) => v + shift[k])) } : {}) } : null;
+    return { ...item, ...named(n + 1), label: '', position: round3(place), ...(motion ? { motion } : {}) };
+  })];
+}
+// Features spread over a round surface ({"count", "scatter": true, "about": the body's centre, "spread": degrees from
+// the first one, 180 for the whole surface}: craters, spots, clouds, patches): each copy is the first turned about the
+// centre to the next point of an even spiral, so it lies on the surface the first one lies on, facing out.
+function scattered(item, count, raw) {
+  const about = vec(raw.about) || [0, 0, 0];
+  const base = quatEuler(item.rotation);
+  const first = unit(item.position.map((v, k) => v - about[k])) || turn(base, [0, 1, 0]);
+  const spread = num(raw.spread, 5, 180) ?? 180;
+  const frame = quatUp(first);
+  const back = [frame[0], -frame[1], -frame[2], -frame[3]];
+  const low = Math.cos((spread * Math.PI) / 180);
+  const named = i => (item.id ? { id: copyId(item.id, i) } : {});
+  return Array.from({ length: count }, (_, i) => {
+    if (i === 0) return item;
+    const y = 1 - ((1 - low) * i) / (count - 1);
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const a = i * 2.399963;
+    const q = quatMul(quatMul(frame, quatUp([r * Math.cos(a), y, r * Math.sin(a)])), back);
+    const motion = movedMotion(item.motion, q, about, [0, 0, 0]);
+    return { ...item, ...named(i), label: '', position: round3(turn(q, item.position.map((v, k) => v - about[k])).map((v, k) => v + about[k])), rotation: eulerQuat(quatMul(q, base)), ...(motion ? { motion } : {}) };
+  });
+}
+function repeated(item, raw) {
+  const places = Array.isArray(raw?.at) ? raw.at.map(place => vec(place)).filter(Boolean) : [];
+  if (places.length) return placedAt(item, places);
+  const across = Math.round(num(raw?.count, 2, 64) ?? 0);
+  if (!across) return [item];
+  if (raw.scatter === true) return scattered(item, across, raw);
   const step = vec(raw.step, 6);
+  const rowStep = step ? vec(raw.row_step ?? raw.rowStep, 6) : null;
+  const rows = rowStep ? Math.round(num(raw.rows, 1, 64) ?? 1) : 1;
+  const count = Math.min(MAX_COPIES, across * rows);
+  const other = raw.alternate === undefined ? null : role(raw.alternate, null);
+  const tint = i => (other && ((i % across) + Math.floor(i / across)) % 2 ? { color: other } : {});
   const axis = AXES[raw.axis] || vec(raw.axis, 1);
   if (!step && !(axis && Math.hypot(...axis) > 1e-3)) return [item];
   const about = vec(raw.about) || [0, 0, 0];
@@ -236,12 +333,14 @@ function repeated(item, raw) {
   const rise = num(raw.rise, -4, 4) ?? 0;
   const phaseStep = num(raw.phase_step ?? raw.phaseStep, -1, 1) ?? 0;
   const base = quatEuler(item.rotation);
+  // An id names each copy: the first keeps it, the next are id#2, id#3 (so a repeated rod can join copy n of each end).
+  const named = i => (item.id ? { id: copyId(item.id, i) } : {});
   return Array.from({ length: count }, (_, i) => {
     if (i === 0) return item;
     const motion = item.motion ? { ...item.motion, phase: ((item.motion.phase + phaseStep * i) % 1 + 1) % 1 } : null;
     if (step) {
-      const shift = step.map(v => v * i);
-      return { ...item, label: '', position: round3(item.position.map((v, k) => v + shift[k])), ...(motion ? { motion: { ...motion, ...(motion.about ? { about: round3(motion.about.map((v, k) => v + shift[k])) } : {}) } } : {}) };
+      const shift = step.map((v, k) => v * (i % across) + (rowStep ? rowStep[k] * Math.floor(i / across) : 0));
+      return { ...item, ...named(i), label: '', ...tint(i), position: round3(item.position.map((v, k) => v + shift[k])), ...(motion ? { motion: { ...motion, ...(motion.about ? { about: round3(motion.about.map((v, k) => v + shift[k])) } : {}) } } : {}) };
     }
     const angle = total >= 360 ? (360 * i) / count : (total * i) / (count - 1);
     const q = quatAxis(axis, angle);
@@ -249,7 +348,9 @@ function repeated(item, raw) {
     const moved = (point, shiftToo = true) => round3(turn(q, point.map((v, k) => v - about[k])).map((v, k) => v + about[k] + (shiftToo ? lift[k] : 0)));
     return {
       ...item,
+      ...named(i),
       label: '',
+      ...tint(i),
       position: moved(item.position),
       rotation: eulerQuat(quatMul(q, base)),
       ...(motion ? { motion: { ...motion, axis: round3(turn(q, motion.axis)), ...(motion.about ? { about: moved(motion.about) } : {}) } } : {}),
@@ -257,6 +358,88 @@ function repeated(item, raw) {
   });
 }
 
+// A real object is drawn in its real colors: when most of a model's parts have one (an engine in metal and grey), a part
+// still in a theme color (a blue cylinder head, an orange crankcase) is a real part painted as a diagram, and takes the
+// plain real color of its finish (metal, else grey). A model of an idea (mostly theme colors) and a molecule are kept.
+// A patch written as the cap of a small sphere standing on a body's surface (a dark mare drawn as a dome sitting on
+// the Moon) is moved onto the body: the cap of a sphere just over the body's, turned to face where it stood, as wide
+// across as it was. Only bodies written before it count, so a model streamed in comes out the same as when whole.
+// Layers of one body cut open alike share its centre: a layer set a little off it (a crust "thicker on the far side")
+// would be cut on its own and its cut face would cover the layers inside.
+function oneCentre(objects) {
+  const anchors = []; // layers left where they were written: the first one near a layer is its body's centre
+  const moves = new Map(); // a moved layer's old centre -> its new one, for the patches written on that old centre
+  return objects.map(item => {
+    if (item.shape === 'sphere' && item.cap && moves.has(item.position.join()) && !anchors.some(other => other.position.join() === item.position.join())) return { ...item, position: moves.get(item.position.join()) };
+    if (item.shape !== 'sphere' || !item.cutaway) return item;
+    const near = position => anchors.find(other => other.cutaway === item.cutaway
+      && Math.hypot(...position.map((v, k) => v - other.position[k])) < Math.max(other.size[0], item.size[0]) * 0.05);
+    let body = near(item.position);
+    // Only a layer that stays drawn anchors others (an unnamed see-through skin may be left out by noHaze).
+    if (!body) { if (item.label || item.opacity >= 0.85) anchors.push(item); return item; }
+    // Followed to the first anchor its new centre is near, so a second clean finds it already there.
+    for (let next = near(body.position); next && next !== body; next = near(body.position)) body = next;
+    if (body.position.join() === item.position.join()) return item;
+    if (!anchors.some(other => other.position.join() === item.position.join())) moves.set(item.position.join(), body.position);
+    return { ...item, position: body.position };
+  });
+}
+// A see-through sphere laid over a solid one of the same size (the Moon's surface drawn again as a 0.3 shell) shows no
+// layer of its own and only greys the body and its cut: it is left out. An atmosphere stands clearly above its body.
+function noHaze(objects) {
+  // Only an unnamed one in the body's own color: a named or colored shell (an ocean, a membrane, clouds) is a layer.
+  return objects.filter((item, i) => !(item.shape === 'sphere' && !item.cap && !item.label && item.opacity < 0.85 && objects.slice(0, i).some(other => other.shape === 'sphere'
+    // The same color, or a theme color on either (a recolor makes it the body's own, so it counts as the same now).
+    && (other.color === item.color || THEME.test(other.color) || THEME.test(item.color))
+    && !other.cap && other.opacity >= 0.85 && Math.hypot(...item.position.map((v, k) => v - other.position[k])) < other.size[0] * 0.05
+    && Math.abs(item.size[0] - other.size[0]) <= other.size[0] * 0.01 + 0.005)));
+}
+// A patch already on a body: a cap sphere centred on an earlier whole sphere, just over its radius.
+export function bodyUnder(objects, item) {
+  if (item.shape !== 'sphere' || !item.cap) return null;
+  return objects.find(other => other !== item && other.shape === 'sphere' && !other.cap
+    && Math.hypot(...item.position.map((v, k) => v - other.position[k])) < 1e-3
+    && Math.abs(item.size[0] - other.size[0]) <= other.size[0] * 0.05 + 0.01) || null;
+}
+// The rotation that turns a cap's top (+y) to face along a direction.
+export const facing = direction => {
+  const length = Math.hypot(...direction);
+  return length > 1e-6 ? eulerQuat(quatUp(direction.map(v => v / length))) : [0, 0, 0];
+};
+function onSurface(objects) {
+  return objects.map((item, i) => {
+    if (item.shape !== 'sphere' || !item.cap || bodyUnder(objects.slice(0, i), item)) return item;
+    // Only a dome whose centre is near the surface of a clearly larger body (a bulge such as a cornea stands further out).
+    const body = objects.slice(0, i).filter(other => other.shape === 'sphere' && !other.cap && other.size[0] > item.size[0] * 1.5).map(other => {
+      const away = item.position.map((v, k) => v - other.position[k]);
+      return { other, away, gap: Math.hypot(...away) };
+    }).filter(({ other, gap }) => Math.abs(gap - other.size[0]) < other.size[0] * 0.15)
+      .sort((a, b) => b.other.size[0] - a.other.size[0])[0];
+    if (!body) return item;
+    const radius = body.other.size[0];
+    const across = item.size[0] * Math.sin((item.cap * Math.PI) / 180);
+    const cap = Math.round(Math.min(90, Math.max(2, (Math.asin(Math.min(1, across / radius)) * 180) / Math.PI)) * 10) / 10;
+    return { ...item, position: body.other.position, size: [Math.min(12, Math.round(radius * 1.01 * 1000) / 1000)], cap, rotation: facing(body.away) };
+  });
+}
+// Only the colors of materials (metal, wood, ivory...) say it is a real object: a diagram may be drawn in red, green,
+// blue and yellow too.
+const THEME = /^c[1-6]$/;
+const MATERIALS = ['black', 'white', 'grey', 'metal', 'brown', 'gold', 'ivory', 'tan'];
+function realColored(objects) {
+  if (!objects.some(item => THEME.test(item.color)) || objects.some(item => item.color.startsWith('el-'))) return objects;
+  const material = objects.filter(item => MATERIALS.includes(item.color)).length;
+  const real = objects.filter(item => REAL_ROLES.includes(item.color));
+  const colored = objects.filter(item => THEME.test(item.color)).length + real.length;
+  // A machine or a material object: its theme-colored parts are its plain material.
+  if (material >= colored * 0.6) return objects.map(item => (THEME.test(item.color) ? { ...item, color: item.finish === 'metal' ? 'metal' : 'grey' } : item));
+  // Most parts in real colors, some of them materials (a heart in red and blue with ivory valves): the rest take the
+  // model's own commonest color, never one that changes with the theme. A diagram in a few colors has no materials.
+  if (objects.filter(item => MATERIALS.includes(item.color) && !['grey', 'white', 'black'].includes(item.color)).length < 2 || real.length < colored * 0.6) return objects;
+  const counts = real.reduce((all, item) => all.set(item.color, (all.get(item.color) || 0) + 1), new Map());
+  const commonest = [...counts].reduce((best, entry) => (entry[1] > best[1] ? entry : best))[0];
+  return objects.map(item => (THEME.test(item.color) ? { ...item, color: commonest } : item));
+}
 export function cleanScene(scene) {
   if (!scene || typeof scene !== 'object') return null;
   if (scene.molecule) {
@@ -264,7 +447,8 @@ export function cleanScene(scene) {
     if (made.problem) return null;
     return cleanScene({ objects: made.objects, links: made.links, tags: made.tags, camera: made.camera, spin: scene.spin, measured: true });
   }
-  const objects = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, 120).map(item => {
+  // Up to MAX_PARTS entries: a spec cleaned once (repeats already expanded) is cleaned again in the page, and must come out the same.
+  const drawn = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, MAX_PARTS).map(item => {
     if (!SHAPES.includes(item?.shape)) return null;
     const position = vec(item.position) || [0, 0, 0];
     const rawSize = Array.isArray(item.size) ? item.size : [item.size ?? 1];
@@ -292,12 +476,34 @@ export function cleanScene(scene) {
       const outline = pathOf(item.outline, 2, 3, 64, 12);
       if (!outline || Math.abs(outlineArea(outline)) < 0.005) return null;
       extra.outline = outline;
+    } else if (item.shape === 'coil') {
+      extra.turns = num(item.turns, 1, 40) ?? 6; // size [radius, wire radius, height]
+    } else if (item.shape === 'gear') {
+      extra.teeth = Math.round(num(item.teeth, 6, 80) ?? 20); // size [radius, depth]
+      const hole = num(item.hole, 0.05, 0.7); // inside the tooth roots, however few the teeth
+      if (hole !== null) extra.hole = hole;
+    } else if (item.shape === 'sphere') {
+      // A body shown inside: a wedge of "cutaway" degrees taken out, facing +z, so its layers show as bands on the cut.
+      // A feature on a surface: only the "cap" of the sphere around +y (a patch, a crater floor, an ice cap).
+      const cutaway = item.cutaway === true ? 90 : num(item.cutaway, 10, 180); // true: the usual quarter cut
+      const cap = cutaway === null ? num(item.cap, 2, 90) : null;
+      if (cutaway !== null) extra.cutaway = cutaway;
+      if (cap !== null) extra.cap = cap;
+    } else if (item.shape === 'cylinder') {
+      const sides = Math.round(num(item.sides, 3, 12) ?? 0); // a prism: a hex nut, a triangular prism
+      if (sides) extra.sides = sides;
     }
+    const id = idOf(item.id); // never shown: names the part for a joined part's ends
     const finish = FINISHES.includes(item.finish) ? item.finish : null;
     const motion = motionOf(item.motion);
-    const part = { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...extra, ...(finish ? { finish } : {}), ...(orbit ? { orbit } : {}), ...(motion && !orbit ? { motion } : {}) };
-    return orbit ? [part] : repeated(part, item.repeat);
-  }).filter(Boolean).flat().slice(0, MAX_PARTS);
+    const part = { shape: item.shape, position, size, rotation, color: role(item.color), opacity: num(item.opacity, 0.15, 1) ?? 1, label: text(item.label, 60), ...extra, ...(id ? { id } : {}), ...(finish ? { finish } : {}), ...(orbit ? { orbit } : {}), ...(motion && !orbit ? { motion } : {}) };
+    if (orbit) return [part];
+    return motion?.type === 'join' ? repeatedJoin(part, item.repeat) : repeated(part, item.repeat);
+  }).filter(Boolean).flat().slice(0, MAX_PARTS) // a join whose ends never come is dropped once the model is done (visualCheck)
+    // An id names one part: a later part with the same id (a written "rod#2" after the copies of "rod") loses it. Keeps the
+    // first, so a streamed prefix and a second clean come out the same.
+    .map((item, at, all) => (item.id && all.findIndex(other => other.id === item.id) !== at ? (({ id: _id, ...rest }) => rest)(item) : item));
+  const objects = realColored(onSurface(noHaze(oneCentre(drawn))));
   const links = (Array.isArray(scene.links) ? scene.links : []).slice(0, 300).map(item => {
     const from = vec(item?.from);
     const to = vec(item?.to);
@@ -324,6 +530,7 @@ export function cleanSpec(raw, kinds = KINDS_2D) {
   if (raw.kind === 'mermaid') { const code = cleanMermaid(raw.mermaid ?? raw.code); return code ? { ...base, code } : null; }
   if (raw.kind === 'svg') { const svg = cleanSvgSource(raw.svg); return svg ? { ...base, svg } : null; }
   if (raw.kind === 'chart') { const chart = cleanChart(raw.chart); return chart ? { ...base, chart } : null; }
+  if (raw.kind === 'stats') { const stats = cleanStats(raw.stats); return stats ? { ...base, stats } : null; }
   const scene = cleanScene(raw.scene);
   if (!scene) return null;
   // What the molecule shows, measured from the model itself, leads the alt text.

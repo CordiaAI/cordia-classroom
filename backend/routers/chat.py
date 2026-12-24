@@ -327,6 +327,14 @@ def _visual(user_id: str, question: str, material: Material, timeout: float = TU
     )
 
 
+def _pressed_visual(user_id: str, question: str, material: Material) -> ChatResponse:
+    """A press of "Model this part": its message is the request, drawn at the basic level (More detail stays the
+    student's own choice), as the make_visual tool draws it. Not drawn: the reply says so and asks them to try again."""
+    require(user_id, "tutor")  # within the plan's Tutor limit, like a typed message
+    drawn = _visual(user_id, question, material)
+    return drawn or ChatResponse(answer=tutor_agent.NOT_DONE["make_visual"])
+
+
 # ---- The Tutor as a study helper (services/study_helper): a test to study for gets a plan with buttons ----
 
 BUILD_WINDOW = timedelta(minutes=15)
@@ -1564,7 +1572,7 @@ class TurnTools:
         except ValueError as problem:
             if reading:
                 raise HTTPException(status_code=422, detail=str(problem))
-            return tutor_agent.Continue(f"{problem} Call it again with valid arguments, or answer in text.")
+            return tutor_agent.Again(f"{problem} Call it again with valid arguments, or answer in text.")
         if reading:
             try:
                 return handler(args, text)
@@ -1627,6 +1635,9 @@ class TurnTools:
         guide = self._guide_or_404(args["guide"]) if _text(args.get("guide")) else None
         scores = tutor_snapshot.quiz_scores(self.user_id, guide["id"] if guide else None)
         return {"results": [{key: item[key] for key in ("guide", "score", "date")} for item in scores]}
+
+    def tool_get_progress(self, _args: dict, _text_=""):
+        return tutor_snapshot.progress_facts(self.user_id, self.today)
 
     def tool_get_weak_ideas(self, _args: dict, _text_=""):
         return {"ideas": [{key: item[key] for key in ("idea", "guide", "missed", "answered")} for item in tutor_snapshot.weak_ideas(self.user_id)]}
@@ -1746,7 +1757,7 @@ class TurnTools:
         if not answer and not buttons and named:
             return tutor_agent.Continue("None of those ids is one of the student's guides. Answer the student in your next message.")
         if not answer and not named:
-            return tutor_agent.Continue("Write your answer to the student in the same message as this call.")
+            return tutor_agent.Again("Write your answer to the student in the same message as this call.")
         if not named:
             buttons = [{"kind": "attach", "label": f"Attach notes to make {OPEN_MAKES[tool]}"}]
         plan = {"guide": None, "test_date": None, "exam": None, "actions": buttons} if buttons else None
@@ -1761,6 +1772,15 @@ class TurnTools:
         allowed = tutor_agent.budget(TUTOR_TOOL_TIMEOUT, minimum=TUTOR_TOOL_TIMEOUT)
         if allowed is None:  # it needs more of the turn than is left: not started (review N1)
             return ChatResponse(answer=OUT_OF_TURN)
+        # A visual of the student's own progress is a share card built here from the figures the server reads
+        # (tutor_snapshot.progress_card): no model writes or draws a number on it, and it costs no visual.
+        if args.get("own_progress") is True:
+            card = tutor_snapshot.progress_card(tutor_snapshot.progress_facts(self.user_id, self.today), self.today)
+            if not card:  # fewer than two figures could be read: none is drawn (or invented)
+                return tutor_agent.Continue("The student's progress figures can't be read right now. Say so in one plain line; draw nothing.")
+            record(self.user_id, "tutor")
+            return ChatResponse(answer=f"Here's a visual: {card['title']}.", action="visual",  # no source: no material was used
+                                visual={"title": card["title"], "text": card["alt"], "request": "", "detail": "basic", "spec": card})
         detail = args.get("detail") if args.get("detail") in tutor_agent.VISUAL_DETAIL else "basic"
         drawn = _visual(self.user_id, request, self.material, *allowed, detail=detail)
         return drawn or tutor_agent.Continue("The visual could not be drawn. Answer in text instead, and don't say it was drawn.")
@@ -2201,6 +2221,9 @@ def _run_confirmed(body: ChatRequest, user_id: str, question: str, material: Mat
 
 def _reply(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
            skill: Optional[str], turn: Optional[dict], authorization: str) -> ChatResponse:
+    # The model explorer's "Model this part": drawn as asked, or an honest line that it wasn't (never a claimed visual).
+    if body.make == "visual" and not (body.tool or body.confirm):  # a press is one kind only, never mixed with another
+        return _pressed_visual(user_id, question, material)
     # A button that names a tool (an offer's "Make a Learn set from …") runs it without asking the model.
     if body.tool:
         # It builds only from exactly what its button named: the hash the offer issued must match what is selected now

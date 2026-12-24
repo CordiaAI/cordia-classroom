@@ -7,6 +7,7 @@ import { apiErrorMessage, apiFetch, cacheUserIdentity, clearAuth, getUserEmail, 
 import { recordingsOf, deleteRecordingsOf } from '../lib/lectureUploads';
 import { deleteNote } from '../lib/recordingPrompt.mjs';
 import { signOut as signOutCarefully } from '../lib/signOut';
+import { endNewSheet } from '../lib/newSheet';
 import { EXTENSION_STORE_URL } from '../lib/extension';
 import { FEATURE_COPY, FREE_SUMMARY, METERED, TIERS, TIER_ORDER, isPaid, resetLabel, tierName } from '../lib/plans';
 import { PLAN_EVENT, cardState, isUnlimited, planLabel, settingsTabFrom } from '../lib/planState.mjs';
@@ -206,6 +207,7 @@ export default function SettingsPage() {
     setDeleting(current => ({ ...current, busy: true, error: '' }));
     const data = await apiFetch('/auth/account', { method: 'DELETE', body: JSON.stringify({ confirm: 'DELETE' }) });
     if (data?.deleted) {
+      endNewSheet();
       // The account is gone: its unsent recordings on this device go with it (never another account's).
       try { await deleteRecordingsOf(owner); } catch { /* storage blocked: nothing to delete */ }
       clearAuth();
@@ -426,7 +428,7 @@ export default function SettingsPage() {
             </div>
             <PhoneSettings />
             <div className="c-card settings-card settings-row">
-              <span className="setting-text"><Download size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-section-title">Download my data</span><span className="c-meta">Your profile, guides, notes, lectures, practice history, Tutor chats and what the Tutor remembers, as one JSON file.</span></span>
+              <span className="setting-text"><Download size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-section-title">Download my data</span><span className="c-meta">Your profile, guides and their source text, notes, lectures, practice history, Tutor chats and what the Tutor remembers, as one JSON file.</span></span>
               <button type="button" className="c-btn c-btn--secondary" disabled={exporting === 'busy'} data-agent-target="settings.download-data"
                 onClick={async () => { setExporting('busy'); setExporting((await downloadMyData()) ? '' : 'failed'); }}>
                 {exporting === 'busy' ? 'Preparing…' : 'Download'}

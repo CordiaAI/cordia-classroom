@@ -422,7 +422,7 @@ test('a crisis reply asks for the cloud voice again after an earlier reply lost 
   assert.match(mode, /if \(isCrisisSpoken\(result\.answer, result\.crisis\)\) \{ giveCrisis\(result\.answer, turn\); return; \}/);
   assert.match(mode, /speak\(text, turn, \{ crisisReply: true \}\)/);
   const chat = read('../lib/useTutorChat.js');
-  assert.equal(chat.match(/ok: true, answer: [^}]*crisis: /g).length, 4, 'every answered send says whether it is a crisis reply');
+  assert.equal(chat.match(/ok: true, answer: [^}]*crisis: /g).length, 5, 'every answered send says whether it is a crisis reply');
 });
 
 // ---- The page never reads through the view, and End is never pushed off a short window (VOICE-UI) ----

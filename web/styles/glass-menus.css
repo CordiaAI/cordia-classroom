@@ -15,7 +15,7 @@
   color: var(--ink);
 }
 :root:root :is(.c-menu, .tutor-select-options, .sn-notes-dropdown, .profile-menu, .context-menu, .class-guide-popover, .cls-suggest, .ins-suggest) {
-  border-radius: 20px !important;
+  border-radius: var(--r-row) !important;
 }
 :root:root .cls-suggest, :root:root .ins-suggest { padding: 6px; }
 /* The highlight menu floats over the text being read: the dense fill, so that text never reads through. */

@@ -2,19 +2,20 @@ import { useEffect, useRef, useState } from 'react';
 import BodyPortal from './BodyPortal';
 import { useRouter } from 'next/router';
 import {
-  ArrowLeft, Brain, Check, ClipboardPaste, FileImage, FileText, Layers, Link as LinkIcon, Mic, Minimize2, NotebookPen, PencilRuler, Presentation, Sparkles, Upload, X,
+  ArrowLeft, Brain, Check, ClipboardPaste, FileImage, FileText, FolderPlus, Layers, Link as LinkIcon, Mic, Minimize2, NotebookPen, PencilRuler, Presentation, Sparkles, Upload, X,
 } from 'lucide-react';
-import { apiErrorMessage, apiFetch } from '../lib/api';
+import { apiErrorMessage, apiFetch, getUserId } from '../lib/api';
 import { loadFolders } from '../lib/folders';
 import { classLoadResult } from '../lib/sheetClass.mjs';
 import { unsupportedFileMessage, useFileDropZone } from '../lib/fileDrop';
 import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
 import { dismissGuideJob, startGuideJob, useGuideJobs } from '../lib/guideJobs';
 import { newGuideHref } from '../lib/checkYourself';
-import { MAX_SOURCE_CHARS, baseName, combinedSource, extractFileText, fileKey, generateAndSave, newRequestId, titleFor } from '../lib/guideCreate';
-import { NEW_SHEET_EVENT } from '../lib/newSheet';
+import { MAX_SOURCE_CHARS, baseName, combinedPages, combinedSource, extractFileText, fileKey, generateAndSave, newRequestId, titleFor } from '../lib/guideCreate';
+import { END_SHEET_EVENT, NEW_SHEET_EVENT } from '../lib/newSheet';
 import { SAMPLE_GUIDE, SAMPLE_HEADINGS } from '../lib/sampleGuide';
 import { walkthroughEvent } from '../lib/walkthrough';
+import { onStudentReset } from '../lib/browserStore.mjs';
 import { lastGuide } from '../lib/userStore';
 import LectureRecorder from './LectureRecorder';
 import CordiaLoader from './CordiaLoader';
@@ -51,7 +52,7 @@ const FORMATS = [
   { label: 'Image', icon: FileImage },
 ];
 
-// Study tools made from what's already in Classroom: a quiz on the last guide, cards, practice, a note.
+// Study tools made from what's already in Classroom: a quiz on the last guide, cards, practice, a note; and a class.
 // A note is a guide with no material yet: the student's own notes, opened straight away.
 function MakeOptions({ onGo, onNote, busy }) {
   const guide = lastGuide();
@@ -60,6 +61,7 @@ function MakeOptions({ onGo, onNote, busy }) {
     { label: 'Flashcards', icon: Layers, href: '/create' },
     { label: 'Practice', icon: PencilRuler, href: '/library?tab=practice' },
     { label: 'Note', icon: NotebookPen, note: true, event: 'note-created', spot: 'new-note' },
+    { label: 'Class', icon: FolderPlus, href: '/library?add=class' },
   ];
   return (
     <section className="new-make" aria-labelledby="new-make-title">
@@ -74,12 +76,12 @@ function MakeOptions({ onGo, onNote, busy }) {
       <style jsx>{`
         .new-make { display: grid; gap: 8px; margin-top: 16px; }
         .new-make-title { margin: 0; font-weight: 600; }
-        .new-make-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-        .new-make-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); color: var(--ink); font: 600 0.9375rem/1 var(--font-sans); cursor: pointer; transition: border-color var(--dur); }
+        .new-make-row { display: grid; grid-template-columns: repeat(5, minmax(0, auto)); gap: 8px; }
+        .new-make-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); color: var(--ink); font: 600 0.875rem/1 var(--font-sans); cursor: pointer; transition: border-color var(--dur); }
         .new-make-btn:hover { border-color: var(--olive); }
         .new-make-btn:disabled { opacity: .6; cursor: default; }
         .new-make-btn :global(.lucide) { color: var(--olive-ink); }
-        @media (max-width: 520px) { .new-make-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 520px) { .new-make-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .new-make-btn:last-child { grid-column: 1 / -1; } }
       `}</style>
     </section>
   );
@@ -119,7 +121,7 @@ async function readLink(url) {
   if (/pdf|officedocument|msword|presentation/.test(type)) {
     const blob = await response.blob();
     const name = decodeURIComponent(url.split('/').pop()?.split('?')[0] || 'Linked file');
-    return { title: baseName(name), text: await extractFileText(new File([blob], name, { type })) };
+    return { title: baseName(name), name, ...(await extractFileText(new File([blob], name, { type }))) };
   }
   const body = await response.text();
   if (/html/.test(type)) {
@@ -139,7 +141,8 @@ function recClock(ms) {
   return hours ? `${hours}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}` : `${Math.floor(total / 60)}:${pad(total % 60)}`;
 }
 
-export default function NewSheet() {
+// inApp: false on a public page, where the sheet stays only for a recording in progress (pages/_app.js).
+export default function NewSheet({ inApp = true }) {
   const router = useRouter();
   const jobs = useGuideJobs();
   const [open, setOpen] = useState(false);
@@ -169,6 +172,24 @@ export default function NewSheet() {
   const openerRef = useRef(null);
   const recordingRef = useRef(false);
   recordingRef.current = recording;
+  const statusRef = useRef('idle');
+  statusRef.current = status;
+  // Escape's listener outlives many renders, so it calls the latest close(): an old one thinks nothing is recording.
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  // Reading, saving and note-making take a while, and the sheet can be closed and used again meanwhile (to record, say).
+  // Each takes a turn; once the sheet has moved on, its result must not change what the sheet shows now.
+  const turn = useRef(0);
+  function takeTurn() { const mine = turn.current += 1; return () => turn.current !== mine; }
+  // Whose sheet this is. What was begun under one account is never saved under another; the same one signing in again is fine.
+  const owner = useRef('');
+  const someoneElse = who => { const now = getUserId(); return Boolean(now) && now !== who; };
+  // Opens what was just made. A recording started meanwhile stays put, and keeps the student on this page.
+  function openMade(href, left) {
+    if (recordingRef.current) { if (!left()) setStatus('idle'); return; }
+    if (!left()) { reset(); setOpen(false); }
+    router.push(href);
+  }
   // The name an opened-with text comes with (an imported Doc), used instead of a made-up one.
   const pasteTitleRef = useRef('');
   const [notice, setNotice] = useState(''); // said above the pasted text, outside its label (an import that came in only in part)
@@ -183,6 +204,9 @@ export default function NewSheet() {
       // Mid-recording, New (or Record, or a dropped file) just brings the recorder back: switching
       // mode would unmount it and end the recording.
       if (recordingRef.current) { setMinimized(false); return; }
+      // A build card on show stays, and so does the work behind it.
+      if (statusRef.current !== 'building') { turn.current += 1; setStatus('idle'); }
+      owner.current = getUserId() || owner.current;
       setMode(event.detail?.mode || '');
       setError('');
       setNotice(event.detail?.notice || '');
@@ -205,6 +229,22 @@ export default function NewSheet() {
 
   useEffect(() => { setNeeds(false); }, [mode]);
 
+  // Signed out, or another account signed in: the sheet goes with everything else of the student's. A recording goes on when
+  // only the sign-in is gone (it expired: the recorder asks them to sign in again). It ends for another account, and for a
+  // sign-out on purpose (endNewSheet).
+  useEffect(() => {
+    owner.current = getUserId();
+    const end = () => { turn.current += 1; setRecording(false); reset(); setOpen(false); };
+    const offReset = onStudentReset(() => {
+      if (!recordingRef.current || someoneElse(owner.current)) end();
+      owner.current = getUserId() || owner.current;
+    });
+    window.addEventListener(END_SHEET_EVENT, end);
+    return () => { offReset(); window.removeEventListener(END_SHEET_EVENT, end); };
+  }, []);
+
+  useEffect(() => { if (!inApp && open && !recordingRef.current) closeRef.current(); }, [inApp]);
+
   // The sheet closes when a recording ends (it becomes a lecture), so the pill never outlives it.
   useEffect(() => { if (!open) setMinimized(false); }, [open]);
 
@@ -221,7 +261,7 @@ export default function NewSheet() {
       setClassState(result.state);
     };
     loadFolders().then(settle, () => settle(null));
-    const onKey = event => { if (event.key === 'Escape') close(); };
+    const onKey = event => { if (event.key === 'Escape') closeRef.current(); };
     window.addEventListener('keydown', onKey);
     sheetRef.current?.querySelector('button, input, textarea')?.focus();
     return () => { live = false; window.removeEventListener('keydown', onKey); };
@@ -268,6 +308,7 @@ export default function NewSheet() {
   function close() {
     // A recording in progress is never thrown away by a stray click or Escape: the sheet minimizes.
     if (recording) { setMinimized(true); return; }
+    turn.current += 1;
     setOpen(false);
     // A guide still building keeps going in the background (top-right indicator).
     if (status !== 'building') reset();
@@ -304,16 +345,20 @@ export default function NewSheet() {
     setError('');
     setNeeds(false);
     setStatus('reading');
+    const left = takeTurn();
+    const who = owner.current;
     try {
       let source = '';
       let title = '';
       let sourceTitle = '';
       let sourceType = 'pasted_text';
       let sourceUrl = '';
+      let sourcePages = [];
       if (mode === 'upload') {
         const items = [];
-        for (const file of files) items.push({ key: fileKey(file), name: file.name, text: file.readText ?? await extractFileText(file) });
+        for (const file of files) items.push({ key: fileKey(file), name: file.name, ...(file.readText === undefined ? await extractFileText(file) : { text: file.readText, pages: file.readPages }) });
         source = combinedSource(items);
+        sourcePages = combinedPages(items);
         title = items.map(item => baseName(item.name)).join(' + ').slice(0, 120);
         sourceTitle = items.map(item => item.name).join(', ').slice(0, 300);
         sourceType = 'file';
@@ -342,6 +387,7 @@ export default function NewSheet() {
           sourceType = 'webpage';
         }
         source = read.text;
+        if (read.pages) sourcePages = combinedPages([read]);
         title = read.title.slice(0, 120);
         sourceTitle = read.title.slice(0, 300);
         sourceUrl = href;
@@ -350,29 +396,30 @@ export default function NewSheet() {
         title = pasteTitleRef.current.slice(0, 120) || (source.length >= 10 ? await titleFor(source) : '') || 'Pasted notes';
         sourceTitle = title;
       }
-      startBuild({ source, title, sourceTitle, sourceType, sourceUrl, folderId });
+      if (someoneElse(who)) return;
+      startBuild({ source, title, sourceTitle, sourceType, sourceUrl, folderId, sourcePages }, left());
     } catch (caught) {
+      if (left()) return;
       setStatus('idle');
       setError(caught.message || 'Something went wrong.');
     }
   }
 
   // Same build card for every source: the guide's name and the steps as it is written.
-  function startBuild({ source, title, sourceTitle, sourceType, sourceUrl = '', folderId: classId = '' }) {
+  // `quiet`: the sheet has moved on, so the guide builds at the top right only.
+  function startBuild({ source, title, sourceTitle, sourceType, sourceUrl = '', folderId: classId = '', sourcePages = [] }, quiet = false) {
     if (source.trim().length < 10) throw new Error('Not enough text to build a guide.');
     if (source.length > MAX_SOURCE_CHARS) throw new Error(`Too long: ${source.length.toLocaleString()} of ${MAX_SOURCE_CHARS.toLocaleString()} characters.`);
     const requestId = newRequestId();
-    setBuildTitle(title);
-    setStep(0);
-    setStatus('building');
+    if (!quiet) { setBuildTitle(title); setStep(0); setStatus('building'); }
     const id = startGuideJob({
       title,
       run: () => generateAndSave({
-        source, requestId, title, sourceTitle, sourceType, sourceUrl,
+        source, requestId, title, sourceTitle, sourceType, sourceUrl, sourcePages,
         externalSourceId: '', folderId: classId, notes: true, flashcards: true,
       }),
     });
-    setJobId(id);
+    if (!quiet) setJobId(id);
     walkthroughEvent('guide-building');
   }
 
@@ -380,30 +427,32 @@ export default function NewSheet() {
   // and opens its page. Until Lectures storage is set up, it becomes a study guide instead.
   async function buildFromRecording({ title, transcript, folderId: classId, segments = [], durationMs = 0, source = 'recording', myNotes = '', recordingId = '' }) {
     const name = sensibleTitle(title, transcript) || `Lecture ${new Date().toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+    const left = takeTurn();
+    const who = owner.current;
     setRecording(false);
     setError('');
     if (classId) setFolderId(classId);
     setBuildTitle(name);
     setStep(0);
     setStatus('building');
+    if (someoneElse(who)) return;
     const saved = await saveLecture({ title: name, transcript, segments, duration_ms: durationMs, source, my_notes: myNotes, ...(recordingId ? { recording_id: recordingId } : {}), folder_id: classId || folderId || '', lecture_date: localDate(), classes: folders.map(folder => ({ id: folder.id, name: folder.name })) });
+    if (someoneElse(who)) return;
     if (saved?.lecture?.id) {
-      reset();
-      setOpen(false);
-      router.push('/lecture/' + saved.lecture.id);
+      openMade('/lecture/' + saved.lecture.id, left);
       return;
     }
     // Lectures aren't available: keep the recording as a note (it can become a guide from there).
     const noteId = await saveTranscriptNote({ title: name, transcript: myNotes.trim() ? `My notes:\n${myNotes.trim()}\n\nTranscript:\n${transcript}` : transcript, folderId: classId || folderId });
+    if (someoneElse(who)) return;
     if (noteId) {
-      reset();
-      setOpen(false);
-      router.push('/smartnotes?id=' + noteId);
+      openMade('/smartnotes?id=' + noteId, left);
       return;
     }
     try {
-      startBuild({ source: transcript, title: name.slice(0, 120), sourceTitle: name.slice(0, 300), sourceType: 'lecture', folderId: classId || folderId });
+      startBuild({ source: transcript, title: name.slice(0, 120), sourceTitle: name.slice(0, 300), sourceType: 'lecture', folderId: classId || folderId }, left());
     } catch (caught) {
+      if (left()) return;
       setStatus('idle');
       setError(caught.message || 'Something went wrong.');
     }
@@ -414,15 +463,17 @@ export default function NewSheet() {
     if (classState === 'loading') return; // every path waits for the class list, not just the button
     setError('');
     setStatus('note');
+    const left = takeTurn();
+    const who = owner.current;
     const saved = await apiFetch('/guides', { method: 'POST', body: JSON.stringify({ title: 'Untitled notes', keep_title: true, notes: '', source_type: 'notes', ...(folderId ? { folder_id: folderId } : {}) }) });
+    if (someoneElse(who)) return;
     if (!saved?.guide) {
+      if (left()) return;
       setStatus('idle');
       setError(apiErrorMessage(saved?.detail, 'A new page could not be made. Try again.'));
       return;
     }
-    reset();
-    setOpen(false);
-    router.push(`/guide/${saved.guide.id}`);
+    openMade(`/guide/${saved.guide.id}`, left);
   }
 
   // The sample needs no AI: the steps play through, then it is saved as a real guide.

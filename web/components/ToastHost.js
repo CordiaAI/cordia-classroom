@@ -8,7 +8,7 @@ import { focusHold, toasts, useToastHost } from '../lib/toasts';
 //
 // ONE FIXED SLOT (F3, Jude 2026-12-02): at the top of the page column, where no composer, disclaimer, tab bar or
 // Tutor bubble ever is. Where it goes is pure CSS from the layout (styles/system.css, .c-toast-host): centred in the
-// column between the sidebar and the tool rail; at the chat's left when a tool pane is open beside it; over the top
+// column right of the sidebar; at the chat's left when a tool pane is open beside it; over the top
 // bar on phones. Panes that would reach the top of the column (the tool pane over the chat, the Tutor panel) start
 // below it. Nothing is measured, so nothing that shows, opens or leaves can move it.
 // It holds the current message and, beside it, the "Undo <item>" chip. A newer message replaces the current one in
@@ -195,7 +195,7 @@ export default function ToastHost() {
               data-leaving={item.leaving || undefined} inert={item.leaving || undefined} aria-hidden={item.leaving || undefined}>
               <span className="c-toast-text">{item.text}</span>
               {item.kind === 'problem' && (
-                <button type="button" className="c-toast-dismiss" aria-label="Dismiss" onClick={() => toasts.dismiss(item.id)}>
+                <button type="button" className="c-icon-btn c-toast-dismiss" aria-label="Dismiss" onClick={() => toasts.dismiss(item.id)}>
                   <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
                 </button>
               )}

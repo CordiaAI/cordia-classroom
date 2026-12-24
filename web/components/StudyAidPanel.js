@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { AID_TABS, defaultAidTab } from '../lib/learningStyle';
 import { noteView } from '../lib/learningEvents';
@@ -268,7 +269,7 @@ export default function StudyAidPanel({ guideId, number, style, onClose, section
           </button>
         ))}
       </SegmentedControl>
-        <button type="button" className="study-aid-close" onClick={onClose} aria-label="Close">×</button>
+        <button type="button" className="c-icon-btn study-aid-close" onClick={onClose} aria-label="Close"><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
       </div>
       <Aid key={`${number}-${tab}`} guideId={guideId} number={number} cache={cache} section={section} />
     </section>

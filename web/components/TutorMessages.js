@@ -8,10 +8,22 @@ import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import ToolCard from './ToolCard';
 import { paneFromMessage, paneHref } from '../lib/toolPane.mjs';
-import { inlineParts, isCrisisReply, parseTutorAnswer, sourceChip } from '../lib/tutorFormat.mjs';
+import { crisisParts, inlineParts, isCrisisReply, parseTutorAnswer, sourceChip } from '../lib/tutorFormat.mjs';
 import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
 import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
 import { AnswerActions, AnswerSelectionMenu, CopyButton, UserActions, UserEdit } from './MessageActions';
+
+// The crisis reply (lib/tutorCrisis.mjs) with its numbers one tap away. The words are the server's, letter for letter: the
+// phrases it already uses open the phone or a text, and any other reply shows as it came.
+export function CrisisText({ text }) {
+  return (
+    <p className="tutor-crisis-text">
+      {crisisParts(text).map((part, index) => (part.href
+        ? <a key={index} href={part.href} className="tutor-crisis-link" aria-label={part.label}>{part.text}</a>
+        : part.text))}
+    </p>
+  );
+}
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams (strict Mermaid, the visuals'
 // colors) and keep the rest as text.
@@ -95,6 +107,14 @@ function askedBefore(messages, index) {
   return '';
 }
 
+// What is still unsent, for a page with no chat open (the home, a class's page): messages waiting or not sent, and the standing
+// 988 reply. Nothing when there is none.
+export const hasUnsent = tutor => showsStandingReply(tutor.queued, tutor.unsent, tutor.unscreened) || Boolean(tutor.queued?.length || tutor.unsent?.length);
+export function UnsentMessages({ tutor }) {
+  if (!hasUnsent(tutor)) return null;
+  return <div className="tutor-unsent"><TutorMessages tutor={{ ...tutor, messages: [], busy: false, localError: '' }} cursorNote={false} /></div>;
+}
+
 const noteAnchors = new WeakMap();
 function noteBelongsHere(note, messages) {
   const last = messages.at(-1);
@@ -105,7 +125,7 @@ function noteBelongsHere(note, messages) {
   return noteAnchors.get(note) === here;
 }
 
-export default function TutorMessages({ tutor, avatar = false }) {
+export default function TutorMessages({ tutor, avatar = false, cursorNote = true }) {
   // The queue (lib/tutorQueue.mjs) hands over only what belongs in this thread: the open conversation's waiting messages, and every
   // "Didn't send" message whose chat cannot be confirmed (or is this one).
   const waiting = tutor.queued || [];
@@ -144,7 +164,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
   return (
     <div ref={threadRef} className="tutor-thread-root">
     {/* Marks this chat as a place the cursor's note can be read (seen only while its list is on screen). */}
-    <span ref={hostRef} hidden />
+    {cursorNote && <span ref={hostRef} hidden />}
     {messages.map((message, index) => {
       // A crisis reply (isCrisisReply) is only its words: no "Based on" label, link, tool card, visual, plan or evidence.
       const crisis = isCrisisReply(message);
@@ -174,14 +194,14 @@ export default function TutorMessages({ tutor, avatar = false }) {
         )}
         {mine ? <TutorMessageText text={message.text} plain /> : (
           <div className="cordia-tutor-body" ref={element => { if (element) answerRefs.current.set(index, element); else answerRefs.current.delete(index); }}>
-            <TutorMessageText text={message.text} />
+            {crisis ? <CrisisText text={message.text} /> : <TutorMessageText text={message.text} />}
           </div>
         )}
         {/* A visual the student described: the Tutor wrote its text, Claude picks how to show it, 3D included
             (cached, so reopening is free). */}
         {!crisis && message.visual?.text && (
           <div className="cordia-tutor-visual">
-            <NapkinVisual text={message.visual.text} context={message.visual.title || ''} detail={message.visual.detail === 'detailed' ? 'detailed' : 'basic'} request={message.visual.request || (index === messages.length - 1 ? askedBefore(messages, index) : '')} allow3d auto onAsk={tutor.ask} name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
+            <NapkinVisual key={message.visual.spec ? JSON.stringify(message.visual.spec) : message.visual.text} spec={message.visual.spec || null} text={message.visual.text} context={message.visual.title || ''} detail={message.visual.detail === 'detailed' ? 'detailed' : 'basic'} request={message.visual.request || (index === messages.length - 1 ? askedBefore(messages, index) : '')} allow3d auto onAsk={tutor.ask} name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
           </div>
         )}
         {/* A study plan's buttons come straight after it: they are the next step. */}
@@ -222,7 +242,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
     {/* Text highlighted in an answer: Copy, Explain this, Make flashcards. */}
     <AnswerSelectionMenu rootRef={threadRef} tutor={tutor} />
     {/* Cordia's cursor: its one line under the reply (the first time, or where a stopped run stopped). */}
-    {noteBelongsHere(cursor.note, messages) && <p className="cordia-cursor-note" role="status">{cursor.note.text}</p>}
+    {cursorNote && noteBelongsHere(cursor.note, messages) && <p className="cordia-cursor-note" role="status">{cursor.note.text}</p>}
     {busy && messages.at(-1)?.role === 'user' && (
       <div className="cordia-tutor-message ai tutor-thinking">
         <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />
@@ -251,7 +271,7 @@ export default function TutorMessages({ tutor, avatar = false }) {
         the chat is full), so the standing 988 reply (the same words the server gives) is shown, once. */}
     {showsStandingReply(waiting, unsent, tutor.unscreened) && (
       <div className="cordia-tutor-message ai is-crisis" role="status">
-        <TutorMessageText text={CRISIS_TEXT} plain />
+        <CrisisText text={CRISIS_TEXT} />
       </div>
     )}
     </div>

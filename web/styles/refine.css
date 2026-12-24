@@ -4,6 +4,8 @@
 
 /* ---------- Base ---------- */
 body { font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); color: var(--ink); font-variant-numeric: tabular-nums; }
+/* A button takes the type around it, never the browser's 13.33px/400; any class that sets its own font still wins. */
+:where(button) { font: inherit; }
 :where(button, input, select, textarea, label, nav, .c-meta, .c-btn, .c-chip, .c-pill, kbd) { font-family: var(--font-sans); }
 ::selection { background: var(--selection); }
 * { scrollbar-width: thin; scrollbar-color: var(--hover-edge) transparent; }
@@ -101,7 +103,6 @@ textarea.c-input { height: auto; }
 /* Icons: one Lucide set, 20px, 1.75 stroke, muted unless active. */
 svg.lucide { width: 20px; height: 20px; stroke-width: 1.75; color: var(--muted); }
 :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .pricing-btn:not(.is-secondary):not(.is-current), [aria-pressed='true'], .is-used, [role='alert'], .c-toast) svg.lucide { color: currentColor; }
-.acct-bubble svg.lucide { color: var(--muted); }
 
 /* Icons and labels share one line. */
 :is(.c-btn, .c-chip, .c-pill, .c-nav a, .c-tabbar a, .c-row, .c-list-row, .c-menu [role='menuitem']) { align-items: center; }
