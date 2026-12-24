@@ -5,6 +5,8 @@ import {
   ArrowLeft, Brain, Check, ClipboardPaste, FileImage, FileText, FolderPlus, Layers, Link as LinkIcon, Mic, Minimize2, NotebookPen, PencilRuler, Presentation, Sparkles, Upload, X,
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch, getUserId } from '../lib/api';
+import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
+import { sayKept } from '../lib/toasts';
 import { loadFolders } from '../lib/folders';
 import { classLoadResult } from '../lib/sheetClass.mjs';
 import { unsupportedFileMessage, useFileDropZone } from '../lib/fileDrop';
@@ -19,6 +21,7 @@ import { onStudentReset } from '../lib/browserStore.mjs';
 import { lastGuide } from '../lib/userStore';
 import LectureRecorder from './LectureRecorder';
 import CordiaLoader from './CordiaLoader';
+import StepLine from './StepLine';
 import { sensibleTitle } from '../lib/noteMeta.mjs';
 import { forgetRecording, holdRecording } from '../lib/lectureUploads';
 import { localDate, saveLecture, saveTranscriptNote } from '../lib/lectures';
@@ -181,15 +184,29 @@ export default function NewSheet({ inApp = true }) {
   // Reading, saving and note-making take a while, and the sheet can be closed and used again meanwhile (to record, say).
   // Each takes a turn; once the sheet has moved on, its result must not change what the sheet shows now.
   const turn = useRef(0);
-  function takeTurn() { const mine = turn.current += 1; return () => turn.current !== mine; }
+  // What was asked for before its turn starts: Create pressed elsewhere (the class list loads first), or a recording's Finish.
+  const askedAt = useRef(null);
+  function takeTurn() {
+    const mine = turn.current += 1;
+    const left = () => turn.current !== mine;
+    left.since = askedAt.current ?? crisisMark(); // a 988 reply from here on keeps the student where they are (lib/crisisStay.mjs)
+    askedAt.current = null;
+    return left;
+  }
+  function recorderStatus(next) {
+    if (next.phase === 'finishing') askedAt.current ??= crisisMark(); // Finish was pressed: writing the last part down takes a while
+    else askedAt.current = null;
+    setRecStatus(next);
+  }
   // Whose sheet this is. What was begun under one account is never saved under another; the same one signing in again is fine.
   const owner = useRef('');
   const someoneElse = who => { const now = getUserId(); return Boolean(now) && now !== who; };
   // Opens what was just made. A recording started meanwhile stays put, and keeps the student on this page.
-  function openMade(href, left) {
+  async function openMade(href, left) {
     if (recordingRef.current) { if (!left()) setStatus('idle'); return; }
     if (!left()) { reset(); setOpen(false); }
-    router.push(href);
+    if (!await mayLeave(left.since)) sayKept();
+    else if (!recordingRef.current) router.push(href);
   }
   // The name an opened-with text comes with (an imported Doc), used instead of a made-up one.
   const pasteTitleRef = useRef('');
@@ -216,6 +233,7 @@ export default function NewSheet({ inApp = true }) {
       if (event.detail?.url) setUrl(event.detail.url);
       setFolderId(event.detail?.folderId ? String(event.detail.folderId) : '');
       setAutoCreate(Boolean(event.detail?.create));
+      askedAt.current = event.detail?.create ? crisisMark() : null;
       walkthroughEvent('new-opened');
     }
     window.addEventListener(NEW_SHEET_EVENT, onOpen);
@@ -226,6 +244,7 @@ export default function NewSheet({ inApp = true }) {
     if (!autoCreate || !open || status !== 'idle' || classState === 'loading') return; // held until the class is checked
     setAutoCreate(false);
     if (mode === 'upload' ? files.length > 0 : mode === 'link' ? /^https?:\/\/\S+\.\S+/.test(url.trim()) : text.trim().length >= 10) create();
+    else askedAt.current = null;
   }, [autoCreate, open, status, mode, files, url, text, classState]);
 
   useEffect(() => { setNeeds(false); }, [mode]);
@@ -285,7 +304,8 @@ export default function NewSheet({ inApp = true }) {
       reset();
       setOpen(false);
       walkthroughEvent('guide-ready');
-      router.push(newGuideHref(job.guideId));
+      // A 988 reply showed while it was building: the guide waits in the Library (lib/crisisStay.mjs).
+      mayLeave(job.since).then(may => { if (may) router.push(newGuideHref(job.guideId)); else sayKept(); });
     } else {
       setStatus('idle');
       setError(job.error || 'This guide could not be built.');
@@ -367,6 +387,9 @@ export default function NewSheet({ inApp = true }) {
         const href = url.trim();
         // A Quizlet set becomes cards, not a guide: open it in the card editor's importer.
         if (isQuizletUrl(href)) {
+          const may = await mayLeave(left.since);
+          if (left()) return; // closed or reopened meanwhile, perhaps to record
+          if (!may) { setStatus('idle'); return; } // the link stays in the sheet
           setOpen(false);
           reset();
           router.push(`/create?import=quizlet&url=${encodeURIComponent(href)}`);
@@ -398,7 +421,7 @@ export default function NewSheet({ inApp = true }) {
         sourceTitle = title;
       }
       if (someoneElse(who)) return;
-      startBuild({ source, title, sourceTitle, sourceType, sourceUrl, folderId, sourcePages }, left());
+      startBuild({ source, title, sourceTitle, sourceType, sourceUrl, folderId, sourcePages, since: left.since }, left());
     } catch (caught) {
       if (left()) return;
       setStatus('idle');
@@ -408,13 +431,13 @@ export default function NewSheet({ inApp = true }) {
 
   // Same build card for every source: the guide's name and the steps as it is written.
   // `quiet`: the sheet has moved on, so the guide builds at the top right only.
-  function startBuild({ source, title, sourceTitle, sourceType, sourceUrl = '', folderId: classId = '', sourcePages = [], onSettled }, quiet = false) {
+  function startBuild({ source, title, sourceTitle, sourceType, sourceUrl = '', folderId: classId = '', sourcePages = [], onSettled, since }, quiet = false) {
     if (source.trim().length < 10) throw new Error('Not enough text to build a guide.');
     if (source.length > MAX_SOURCE_CHARS) throw new Error(`Too long: ${source.length.toLocaleString()} of ${MAX_SOURCE_CHARS.toLocaleString()} characters.`);
     const requestId = newRequestId();
     if (!quiet) { setBuildTitle(title); setStep(0); setStatus('building'); }
     const id = startGuideJob({
-      title,
+      title, since,
       run: async () => {
         let guide = null;
         try {
@@ -463,7 +486,7 @@ export default function NewSheet({ inApp = true }) {
       return;
     }
     try {
-      startBuild({ source: transcript, title: name.slice(0, 120), sourceTitle: name.slice(0, 300), sourceType: 'lecture', folderId: classId || folderId, onSettled: settled }, left());
+      startBuild({ source: transcript, title: name.slice(0, 120), sourceTitle: name.slice(0, 300), sourceType: 'lecture', folderId: classId || folderId, onSettled: settled, since: left.since }, left());
     } catch (caught) {
       settled(false);
       if (left()) return;
@@ -551,6 +574,7 @@ export default function NewSheet({ inApp = true }) {
                 </li>
               ))}
             </ol>
+            <StepLine text="Still working. Long material takes longer." />
             <p className="c-meta">You can close this. It keeps building and shows at the top right.</p>
           </div>
         ) : !mode ? (
@@ -599,7 +623,7 @@ export default function NewSheet({ inApp = true }) {
               </label>
             )}
             {mode === 'record' && (
-              <LectureRecorder owner={owner.current} folders={folders} folderId={folderId} onFolder={setFolderId} onActiveChange={setRecording} onStatus={setRecStatus} onDone={buildFromRecording} />
+              <LectureRecorder owner={owner.current} folders={folders} folderId={folderId} onFolder={setFolderId} onActiveChange={setRecording} onStatus={recorderStatus} onDone={buildFromRecording} />
             )}
             {mode !== 'record' && (classState === 'loading' || folders.length > 0 || (classState === 'failed' && folderId)) && (
               <label className="c-field new-class">
@@ -620,6 +644,7 @@ export default function NewSheet({ inApp = true }) {
 
         {mode && mode !== 'sample' && mode !== 'record' && status !== 'building' && (
           <div className="new-foot">
+            <span className="new-reading"><StepLine active={status === 'reading'} text={mode === 'upload' ? 'Still reading your files.' : mode === 'link' ? 'Still reading the page at that link.' : 'Still reading your text.'} /></span>
             <button type="button" className="c-btn c-btn--quiet" onClick={() => { close(); router.push('/create'); }}>Write cards</button>
             <button type="button" className={'c-btn c-btn--primary' + (ready ? '' : ' is-needs')} onClick={ready ? create : needMore} aria-disabled={!ready || undefined} disabled={status !== 'idle' || classState === 'loading'}>
               {option && <option.icon size={20} strokeWidth={1.75} aria-hidden="true" />}
@@ -644,13 +669,16 @@ export default function NewSheet({ inApp = true }) {
         .new-files li span { flex: 1; min-width: 0; }
         .new-text { min-height: 200px; }
         .new-class { max-width: 280px; }
-        .new-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 20px; }
+        .new-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; }
+        /* Its own row above the buttons, sized from the start, so a wrapped line never covers the field above. */
+        .new-reading { flex: 1 0 100%; display: flex; justify-content: center; }
         .new-needs { margin: 12px 0 0; animation: new-note 150ms var(--ease) both; color: var(--ink); font: 600 0.9375rem/1.5 var(--font-sans); }
         @keyframes new-note { from { opacity: 0; } to { opacity: 1; } }
         @media (prefers-reduced-motion: reduce) { .new-needs { animation: none; } }
         .new-foot :global(.c-btn.is-needs) { opacity: .6; }
         .new-error { margin: 16px 0 0; color: var(--error); font:600 0.9375rem/1.5 var(--font-sans); }
         .new-build { display: grid; gap: 16px; }
+        .new-build :global(.step-line) { justify-self: center; }
         .new-build-title { margin: 0; font: 600 var(--fs-20)/var(--lh-title) var(--font-sans); letter-spacing: var(--track-title); color: var(--ink); text-wrap: balance; }
         .new-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
         .new-steps li { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: var(--r-input); font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); color: var(--muted); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }

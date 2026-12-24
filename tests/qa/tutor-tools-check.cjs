@@ -3,8 +3,7 @@
 //  - a study plan's "Build the Learn set" sends its tool, so it never depends on the model;
 //  - the Tutor never builds on its own (review round 3, option b): a request for a set is offered as one button naming
 //    the tool and the material, which sends the tool with that material; with nothing selected, a line and no button;
-//  - a general answer comes back at once, and the "unchecked" line lands under it after the check, only when the
-//    check found claims; the "General knowledge" label shows only when the check found claims or did not run (round 15).
+//  - a general answer comes back at once and carries no label.
 // Light and dark at 1440 x 900 and 390 x 844.   BASE=http://localhost:3128 SHOTS=/tmp/shots node tests/qa/tutor-tools-check.cjs
 const fs = require('fs');
 const path = require('path');
@@ -443,37 +442,19 @@ const noSideScroll = page => page.evaluate(() => document.documentElement.scroll
         });
       }
 
-      await check(`${theme} ${size}: a general answer shows no "Unchecked" line under it`, async () => {
-        const { page, context, problems } = await session(browser, { width, height, theme, setup: s => { s.claims = ['Rembrandt', '1642']; s.claimsDelay = 300; } });
+      await check(`${theme} ${size}: a general answer carries no label, and nothing checks it`, async () => {
+        const { page, context, problems, state } = await session(browser, { width, height, theme });
         await ask(page, 'Who painted The Night Watch?');
         await page.waitForSelector('text=Rembrandt painted it in 1642', { timeout: 8000 });
-        await page.waitForTimeout(1200);
-        expect(await page.locator('.cordia-tutor-unchecked').count() === 0, 'no unchecked line');
+        await page.waitForTimeout(600);
+        expect(await page.locator('.cordia-tutor-source').count() === 0, 'no label');
+        expect(!state.claimChecks, 'no claims check');
         expect(await noSideScroll(page), 'no sideways scroll');
         expect(problems.length === 0, `page errors ${problems}`);
         await context.close();
       });
     }
   }
-
-  await check('no claims: no line and no label; a failed check: no line but the label stays (round 15)', async () => {
-    for (const [setup, label] of [[s => { s.claims = []; }, 0], [s => { s.claimsFail = true; s.claims = ['Rembrandt']; }, 1]]) {
-      const { page, context, state } = await session(browser, { setup });
-      await ask(page, 'Who painted The Night Watch?');
-      await page.waitForSelector('text=Rembrandt painted it in 1642', { timeout: 8000 });
-      await page.waitForTimeout(1200);
-      expect(state.claimChecks === 1, `checked once (${state.claimChecks})`);
-      expect(await page.locator('.cordia-tutor-unchecked').count() === 0, 'no line');
-      expect(await page.locator('.cordia-tutor-source.is-general').count() === label, `the General knowledge label: ${label} (found ${await page.locator('.cordia-tutor-source.is-general').count()})`);
-      await context.close();
-    }
-    const { page, context, state } = await session(browser, { setup: s => { s.claims = ['Rembrandt']; } });
-    await ask(page, 'I need practice problems on heart failure, digoxin and diuretics');
-    await page.waitForSelector('.tool-card, .cordia-tutor-guide-link', { timeout: 8000 });
-    await page.waitForTimeout(800);
-    expect(!state.claimChecks, 'a reply that is not a general answer is never checked');
-    await context.close();
-  });
 
   await check('a guide that has its questions: Learn opens at once in the pane, no button, nothing built', async () => {
     const { page, context, state, problems } = await session(browser);

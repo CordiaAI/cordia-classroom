@@ -10,14 +10,17 @@ export const BUSY = { light: 0.70, dark: 0.84, cardLight: 0.68, cardDark: 0.78, 
 const FLOOR = { light: 0.30, dark: 0.45, cardLight: 0.28, cardDark: 0.40, titleLight: 0.20, sideLight: 0.30, sideDark: 0.45 };
 // The sidebar's frost at Clear, px: the sidebar's own 10 over a busy photo, down to this where the tint is thinnest.
 const SIDE_BLUR = { least: 2, busy: 10 };
-// The fills (styles/glass.css) and the weakest words on them (styles/tokens.css, the card-muted colours).
+// The fills (styles/glass.css) and the words on them (styles/tokens.css): the muted ones, and on cards the coloured ones
+// (accent ink and status, the darker --card-* mixes of styles/glass.css), in the default accent. The raw accent and
+// status inks on a plain pane are left out: they would take a calm photo to (or past) the busy strength.
 const INK = [23, 27, 24];
 const PALE = [255, 255, 255];
+const opaque = (...colours) => colours.map(colour => [colour, 1]);
 const SURFACES = {
   light: { dark: false, fill: [248, 250, 247], words: [[INK, 0.74]] },
   dark: { dark: true, fill: [34, 34, 36], words: [[PALE, 0.78]] },
-  cardLight: { dark: false, fill: [250, 251, 249], words: [[INK, 0.84], [[52, 61, 47], 1]] }, // muted, accent words
-  cardDark: { dark: true, fill: [20, 20, 21], words: [[[240, 240, 238], 0.84]] },
+  cardLight: { dark: false, fill: [250, 251, 249], words: [[INK, 0.84], ...opaque([52, 61, 47], [109, 31, 24], [35, 67, 44], [70, 52, 10])] },
+  cardDark: { dark: true, fill: [20, 20, 21], words: [[[240, 240, 238], 0.84], ...opaque([222, 228, 214], [248, 207, 201], [187, 223, 195], [241, 212, 142])] },
   titleLight: { dark: false, fill: [248, 250, 247], words: [[INK, 1]] },
   titleDark: { dark: true, fill: [26, 26, 28], words: [[[240, 240, 238], 1]] }, // no number of its own: the dark heading pane stays charcoal
   // The sidebar (styles/glass-menus.css): --glass-solid under its quiet words and icons, its weakest.
@@ -116,16 +119,22 @@ const LINEAR = Float64Array.from({ length: 256 }, (_, v) => linear(v));
 export function statsFromPixels(data) {
   const count = Math.floor(data.length / 4);
   if (!count) return null;
-  const low = new Float32Array(count);
-  const high = new Float32Array(count);
+  // A count per thousandth of luminance, not a sort of a million values.
+  const low = new Uint32Array(1001);
+  const high = new Uint32Array(1001);
   for (let p = 0; p < count; p += 1) {
     const r = data[p * 4];
     const g = data[p * 4 + 1];
     const b = data[p * 4 + 2];
-    low[p] = LINEAR[Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)];
-    high[p] = 0.2126 * LINEAR[r] + 0.7152 * LINEAR[g] + 0.0722 * LINEAR[b];
+    low[Math.round(LINEAR[Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)] * 1000)] += 1;
+    high[Math.min(1000, Math.round((0.2126 * LINEAR[r] + 0.7152 * LINEAR[g] + 0.0722 * LINEAR[b]) * 1000))] += 1;
   }
-  const at = (all, q) => Math.min(1, Math.round(all.sort()[Math.round(q * (count - 1))] * 1000) / 1000);
+  const at = (bins, q) => {
+    const rank = Math.round(q * (count - 1));
+    let bin = 0;
+    for (let seen = bins[0]; seen <= rank; seen += bins[bin]) bin += 1;
+    return bin / 1000;
+  };
   return { lf: at(low, 0.01), hf: at(high, 0.99) };
 }
 

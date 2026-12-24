@@ -500,13 +500,14 @@ test('crisis: no note about the microphone or writing words down stays beside th
 });
 
 test('crisis: words are screened when voice mode closes on a limit, or was closed while a quiz answer was out', () => {
-  const finish = body('const finishTurn = useCallback', 'const interrupt = useCallback');
+  const finish = body('const takeTurn = useCallback', 'const interrupt = useCallback');
   const limit = finish.slice(finish.indexOf('if (written?.limit)'), finish.indexOf("new CustomEvent(LIMIT_EVENT"));
   assert.match(limit, /recognized \? await tutorRef\.current\.screenSpoken\(recognized, user\) : null/);
   assert.match(limit, /if \(checked\?\.crisis\) \{[^}]*giveCrisis\(checked\.answer, turn\); return; \}/);
-  const quiz = body('const quizTurn = useCallback', 'const finishTurn = useCallback');
-  assert.match(finish, /if \(s\.turn !== turn\) \{ dropped\(recognized\); return; \}/);
-  assert.match(finish, /dropped\(\(typeof written === 'string' && written\) \|\| recognized\); return;/);
-  assert.match(quiz, /if \(data\?\.crisis && data\.say && !data\.saved\) tutorRef\.current\.keepSpokenCrisis\(text, data\.say, user\);\s*else if \(!data\?\.say\) tutorRef\.current\.screenSpoken\(text, user\);/);
-  assert.match(quiz, /if \(after\.next === 'crisis'\) tutorRef\.current\.keepSpokenCrisis\(text, after\.reply, user\);\s*else tutorRef\.current\.screenSpoken\(text, user\);/);
+  const quiz = body('const quizTurn = useCallback', 'const takeTurn = useCallback');
+  assert.match(finish, /if \(s\.turn !== turn && \(recognized \|\| getUserId\(\) !== user\)\) \{ await dropped\(recognized\); return; \}/);
+  assert.match(finish, /const finishTurn = useCallback\(\(\) => whileScreening\(takeTurn\(\)\)/); // held to its end, also when closed
+  assert.match(finish, /await dropped\(\(typeof written === 'string' && written\) \|\| recognized\); return;/);
+  assert.match(quiz, /if \(data\?\.crisis && data\.say && !data\.saved\) tutorRef\.current\.keepSpokenCrisis\(text, data\.say, user\);\s*else if \(!data\?\.say\) await tutorRef\.current\.screenSpoken\(text, user\);/);
+  assert.match(quiz, /if \(after\.next === 'crisis'\) tutorRef\.current\.keepSpokenCrisis\(text, after\.reply, user\);\s*else await tutorRef\.current\.screenSpoken\(text, user\);/);
 });

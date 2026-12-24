@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
 const { chromium } = require('playwright');
+const { blockLive } = require('./qa/no-live.cjs');
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const OTHER = '33333333-3333-4333-8333-333333333333';
@@ -19,6 +20,7 @@ test('the side panel follows the website copy, then the account, keeps it offlin
     viewport: { width: 400, height: 820 },
     args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
   });
+  await blockLive(context);
   let account = null; // what Supabase answers (null: 401, as for an expired sign-in)
   let linkCalls = 0;
   await context.route('https://xoolkofwihjasrvjpbrs.supabase.co/auth/v1/user', route => (account
