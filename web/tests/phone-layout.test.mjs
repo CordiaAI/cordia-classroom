@@ -73,6 +73,8 @@ test('the phone menu never drops a crisis reply the server could not save', () =
   assert.match(menu, /closest\('\[inert\]'\)/, 'the closed Tutor drawer is not on screen');
   assert.match(read('components/TutorMessages.js'), /data-unsaved=\{crisis && message\.local/);
   assert.ok(ask.indexOf('cordia:tutor-new') > ask.indexOf('} else if'), 'a new chat starts only after that check');
+  assert.ok(ask.indexOf('cordia:tutor-show-chat') > 0 && ask.indexOf('cordia:tutor-show-chat') < shown, 'Past chats closes first, so a reply under it is back in view');
+  assert.match(read('components/AIChatWidget.js'), /addEventListener\('cordia:tutor-show-chat'/);
   assert.match(menu, /onClick=\{askTutor\}/);
 });
 

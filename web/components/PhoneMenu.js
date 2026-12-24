@@ -112,10 +112,16 @@ function Pane({ open, account }) {
   async function askTutor(event) {
     const onTutor = router.pathname === '/tutor' && !router.query.chat;
     const onHome = router.pathname === HOME_ROUTE;
+    // Past chats covers the conversation, and any reply in it: back to the conversation first (components/AIChatWidget.js).
+    if (router.pathname === '/tutor' && onScreen('.tutor-chats')) {
+      event.preventDefault();
+      window.dispatchEvent(new Event('cordia:tutor-show-chat'));
+      return;
+    }
     // On screen and not saved: it stays, whatever chat or page this is.
     if (onScreen('.cordia-tutor-message:is(.is-crisis, [data-unsaved])')) { event.preventDefault(); return; }
     // On the Tutor page the kept reply may belong to an older chat: a chat that doesn't show it makes way for a new one.
-    // With no message on screen (an error line is none) it is loading, or new, or Past chats covers it.
+    // With no message on screen (an error line is none) the chat is still loading, or is new already.
     const loading = onTutor && !onScreen('.cordia-tutor-message:not(.error)');
     if (keepsCrisisReply() && (!onTutor || loading)) {
       event.preventDefault();
