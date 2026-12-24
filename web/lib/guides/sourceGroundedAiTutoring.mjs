@@ -2,7 +2,8 @@
 // read (listed in `sources`). The Cordia section matches backend/services/tutor_agent.py (what
 // the Tutor is told), backend/services/tutor_reading.py and backend/routers/chat.py (what it reads,
 // and the "Using" label), backend/services/guide_tutor.py (shared guides) and
-// web/lib/useTutorChat.js (attached files). When one of those changes, check this section.
+// web/lib/useTutorChat.js (attached files), and for the extension extension/popup.js and
+// backend/services/llm.py (answer_question). When one of those changes, check this section.
 import { AUTHOR } from './author.mjs';
 
 export default {
@@ -79,15 +80,15 @@ So treat a grounded answer as a strong lead, then check the parts that matter ag
 
 ## How does Cordia's Tutor use my own material?
 
-You don't have to pick anything first. On the Cordia website, the Tutor can see the titles of your study guides, lectures and notes, and it reads the ones that fit your question. You can also choose a guide or a class yourself, attach up to five files, or ask about the page the Cordia Chrome extension read.
+You don't have to pick anything first. On the Cordia website, the Tutor can look through your study guides, lectures and notes and read the ones that seem to fit your question. You can also choose a guide, a note or a class yourself, or attach up to five files. In the Cordia Chrome extension, the Tutor answers from the page you had open when you first asked or made a guide, and doesn't read your saved guides. To ask about a different page, close the side panel and open it again there.
 
-Its instructions treat that material as the authority for what the course teaches. It can add general knowledge to make something clearer, but it is told not to contradict your material and to say so when it goes beyond it. A reply that used your material shows a label with its name, such as "Using Week 6 notes". For a guide, a lecture, a note, a class or a captured page, choose the label to open it and check the answer.
+Its instructions treat that material as the authority for what the course teaches. It can add general knowledge to make something clearer, but it is told not to contradict your material and to say so when it goes beyond it. On the website, when a reply uses your material, a label names what it used, such as "Using Week 6 notes". If the label names a guide, a lecture, a note or a class, choose it to open that material and check the answer. The extension doesn't show this label.
 
 A few more details, as the Tutor works today:
 
 - **It doesn't search the web.** Cordia uses the material you added, not search results.
-- **Long guides, lectures and notes are read in parts.** The Tutor can go to a later part when your question is about it. Attached files and captured pages are different: it reads up to 25,000 characters of those, so the end of a very long file may be left out.
-- **When nothing you've added fits**, it still answers, from general knowledge, and the reply has no "Using" label. It is told not to state a name, number or date as settled when it is unsure.
+- **On the website, long guides, lectures and notes are read in parts.** The Tutor can go to a later part when your question is about it. Attached files are different: it reads up to 25,000 characters in total, shared between them, so part of a long file may be left out. In the extension, the limit is 25,000 characters of the page.
+- **When nothing you've added fits**, it still answers from general knowledge. On the website, that reply has no "Using" label. The Tutor there is told not to state a name, number or date as settled when it is unsure.
 - **On a guide someone shared with you**, the Tutor answers only from that guide and says "This guide doesn't cover that." when the answer isn't there.
 
 Refusing felt like the wrong way to help a student. If you're stuck at midnight and the tool just says "that's not in your guide," you leave and go ask something that won't tell you where its answer came from. Labeling it gets you the help and still tells you clearly which part goes beyond your course material, so you know what to double-check with your class. You get the help and you know exactly what to trust.

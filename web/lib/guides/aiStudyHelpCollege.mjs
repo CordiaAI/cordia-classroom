@@ -144,7 +144,7 @@ Good ways to use a tutor while studying:
 - Ask it to quiz you, one question at a time, and answer before it reveals anything.
 - Ask where an answer came from, and read that part of your material.
 
-Cordia's Tutor answers from your own material first: it finds the guide, lecture or note that fits your question, or uses the one you choose, a file you attach or the page the extension read. It treats that material as the authority and is told to say when it goes beyond it. A reply that used your material shows which one, and the Tutor never searches the web.
+On the Cordia website, the Tutor answers from your own material first. It looks for the guide, lecture or note that fits your question, or uses a guide or note you choose or files you attach. In the Chrome extension, it answers from the page you had open when you first asked or made a guide. In both places it is told to treat that material as the authority and to say when it goes beyond it. On the website, a label shows which material a reply used. The Tutor never searches the web.
 
 ## Is it safe and allowed to study with AI?
 
