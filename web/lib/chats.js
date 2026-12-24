@@ -77,6 +77,20 @@ function hasLooseTurns(chats) {
   try { return Object.keys(window.sessionStorage).some(key => key.startsWith(own) && !listed.has(key.slice(own.length))); } catch { return false; }
 }
 
+// Whether this tab still keeps a crisis reply the server could not save, in any chat.
+export const keepsCrisisReply = () => hasLooseTurns([]);
+
+// A crisis reply that could not be saved has no chat to open: the Tutor page shows it (lib/tutorCrisis.mjs keeps it).
+// It opens on that conversation (the kept mark): a new one there would drop the reply. A kept draft stays as it is.
+// '' when there is none.
+export async function crisisTutorHref() {
+  if (!keepsCrisisReply()) return '';
+  await inTime(store.load());
+  if (!hasLooseTurns(store.snapshot().chats)) return '';
+  if (!peekKeptTutorChat(getUserId())) keepTutorChat(getUserId());
+  return '/tutor';
+}
+
 // Where a phone's Tutor button goes with the new shell on: back to the live chat when one was kept for this account
 // (Cordia's cursor closed the Tutor, Learn's Back to Tutor: lib/tutorKept.mjs), else the chat home, on the guide the
 // student is looking at.
@@ -89,15 +103,8 @@ export async function phoneTutorHref(guideId = '') {
     const live = liveChatHref();
     if (live) return live;
   }
-  // A crisis reply that could not be saved has no chat to open: the Tutor page shows it (lib/tutorCrisis.mjs keeps it).
-  // It opens on that conversation (the kept mark): a new one there would drop the reply. A kept draft stays as it is.
-  if (hasLooseTurns([])) {
-    await inTime(store.load());
-    if (hasLooseTurns(store.snapshot().chats)) {
-      if (!peekKeptTutorChat(getUserId())) keepTutorChat(getUserId());
-      return '/tutor';
-    }
-  }
+  const crisis = await crisisTutorHref();
+  if (crisis) return crisis;
   return guideId ? `${HOME_ROUTE}?guide=${encodeURIComponent(guideId)}` : HOME_ROUTE;
 }
 

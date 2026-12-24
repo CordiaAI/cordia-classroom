@@ -10,7 +10,7 @@ import { COVER_ICON_COMPONENTS } from './CoverArt';
 import PhoneSky from './PhoneSky';
 import SidebarChats from './SidebarChats';
 import { sidebarClasses } from './Sidebar';
-import { useChats } from '../lib/chats';
+import { crisisTutorHref, keepsCrisisReply, useChats } from '../lib/chats';
 import { MAX_LIMIT } from '../lib/chatStore.mjs';
 import { loadClassReadiness } from '../lib/classReadiness';
 import { latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
@@ -72,8 +72,8 @@ function Pane({ open, account }) {
     setAccountOpen(false);
     if (refocus) accountRef.current?.focus({ preventScroll: true });
   }, []);
-  // Escape closes the account menu first, then this.
-  useDialogFocus(paneRef, () => (accountOpen ? closeAccount(true) : closePhoneMenu()), open);
+  // Escape closes the account menu first, then this. A chat's title being edited, and its options, take their own.
+  useDialogFocus(paneRef, () => (accountOpen ? closeAccount(true) : closePhoneMenu()), open, { ownEscape: '.c-side-chat-rename, [role="menu"]:not(.acct-menu)' });
 
   const [classes, setClasses] = useState(() => (latestFolders() ? sidebarClasses(latestFolders()) : null));
   useEffect(() => {
@@ -104,9 +104,19 @@ function Pane({ open, account }) {
 
   // A link to the page already open changes no route, so the menu closes itself.
   const onClick = event => { if (event.target.closest('a')) closePhoneMenu(); };
-  // The home, and the Tutor page, start a new chat in place.
-  function newChat(event) {
-    if (router.pathname !== HOME_ROUTE && !(router.pathname === '/tutor' && !router.query.chat)) return;
+  // The home, and the Tutor page, start a new chat in place. A crisis reply that could not be saved is never dropped
+  // that way: where it is on screen it stays, and anywhere else this opens it, as the Tutor button does.
+  async function askTutor(event) {
+    const onTutor = router.pathname === '/tutor' && !router.query.chat;
+    const onHome = router.pathname === HOME_ROUTE;
+    // The Tutor could not start a chat for that message: the reply stands on the home itself.
+    if (onHome && document.querySelector('.tutor-unsent .is-crisis')) { event.preventDefault(); return; }
+    if (keepsCrisisReply()) {
+      event.preventDefault();
+      if (onTutor) return;
+      const href = await crisisTutorHref();
+      if (href || !onHome) { router.push(href || HOME_ROUTE); return; }
+    } else if (!onHome && !onTutor) return;
     event.preventDefault();
     window.dispatchEvent(new Event('cordia:tutor-new'));
   }
@@ -122,7 +132,7 @@ function Pane({ open, account }) {
           <button type="button" className="c-icon-btn" aria-label="Close menu" onClick={closePhoneMenu}><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
         </div>
         <div className="phone-menu-scroll">
-          <Link href={HOME_ROUTE} className="c-btn c-btn--primary phone-menu-new" aria-current={current === 'new' ? 'page' : undefined} onClick={newChat}>
+          <Link href={HOME_ROUTE} className="c-btn c-btn--primary phone-menu-new" aria-current={current === 'new' ? 'page' : undefined} onClick={askTutor}>
             <MessageCircle size={20} strokeWidth={1.75} aria-hidden="true" />Ask the Tutor
           </Link>
           <nav aria-label="Places">

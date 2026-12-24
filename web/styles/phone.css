@@ -75,8 +75,9 @@
   /* While a lecture records, its pill takes the name's place in the bar. A chat and a study screen have no such bar:
      they start lower and the pill sits in the room above. It covers nothing anywhere. */
   :root[data-shell='new'] body .rec-pill { z-index: 95; top: calc(env(safe-area-inset-top) + 14px); right: auto; left: calc(max(16px, env(safe-area-inset-left)) + 54px); min-height: 44px; margin: 0; border: 0; background: var(--glass-sheen), var(--menu-frost-dense); -webkit-backdrop-filter: blur(28px) saturate(130%); backdrop-filter: blur(28px) saturate(130%); }
-  :root[data-shell='new'] body:not(:has(.app-shell.is-focus, .chat-home.is-chat)) .rec-pill { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  :root[data-shell='new'] body:not(:has(.app-shell.is-focus, .chat-home.is-chat)) .rec-pill-label { display: none; }
+  :root[data-shell='new'] body:not(:has(.app-shell.is-focus, .chat-home.is-chat)) .rec-pill { gap: 8px; padding: 0 6px; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  /* One word or the time: the bar has room for either. */
+  :root[data-shell='new'] body:not(:has(.app-shell.is-focus, .chat-home.is-chat)) .rec-pill :is(.rec-pill-dot:not(.is-paused) ~ .rec-pill-label, .rec-pill-dot.is-paused ~ .rec-pill-time) { display: none; }
   :root[data-shell='new'] body:has(.rec-pill) .c-topbar .c-brand { visibility: hidden; }
   :root[data-shell='new'] body:has(.app-shell.is-focus, .chat-home.is-chat) .rec-pill { right: 0; left: 0; margin: 0 auto; }
   :root[data-shell='new'] body:has(.app-shell.is-focus) .rec-pill { top: calc(env(safe-area-inset-top) + 8px); }
@@ -84,6 +85,7 @@
   :root[data-shell='new'] body:has(.chat-home.is-chat) .rec-pill { top: calc(var(--visible-top, 0px) + env(safe-area-inset-top) + 72px); }
   :root[data-shell='new'] body:has(.rec-pill) .chat-home.is-chat .chat-home-top { margin-bottom: 56px; }
 
+  :root:has(.phone-menu-layer:not(.is-leaving)) { overflow: hidden; } /* the page behind stays put */
   .phone-menu-layer { position: fixed; inset: 0; z-index: 150; display: block; }
   /* Transitions, not keyframes: closed halfway through opening, it turns around from where it is. */
   .phone-menu-layer::before { content: ''; position: absolute; inset: 0; background: var(--scrim); pointer-events: none; transition: opacity var(--dur-enter) var(--ease); }
@@ -249,6 +251,7 @@
   :root[data-theme='dark'][data-bg='own'] .main-content :is(.c-section-title, .c-btn--quiet, h1.c-title):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *),
   :root[data-theme='dark'][data-bg='own'] .chat-home-thread .msg-actions.is-user { background: var(--glass-sheen), var(--glass-fill-strong) !important; box-shadow: var(--glass-shadow-rest); text-shadow: none; }
   :root[data-theme='dark'][data-bg='own'] .main-content :is(.c-section-title, h1.c-title):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *) { width: fit-content !important; padding: 4px 16px; border-radius: 22px; }
+  :root[data-theme='dark'][data-bg='own'] .practice-title-row .practice-source-name { flex: 0 1 auto; }
   :root[data-theme='dark'][data-bg='own'] .chat-home-thread .msg-actions.is-user { margin: -8px 0 0; border-radius: 22px; }
   :root[data-bg='own'] .chat-home :is(.chat-home-pill, .chat-home-assignment, .chat-home-top .c-class-picker) { background: var(--glass-sheen), var(--glass-fill-strong) !important; text-shadow: none; }
 }

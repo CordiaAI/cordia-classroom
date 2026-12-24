@@ -35,7 +35,7 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
       // Above: beside the sidebar, bottom edge on the account row's, so it covers none of the sidebar.
       const side = anchorRef.current?.closest('.c-side')?.getBoundingClientRect();
       // The phone menu fills the width, so there it opens over the row instead of beside it.
-      if (rect && above && !side) setAnchor({ bottom: Math.max(8, window.innerHeight - rect.top + GAP), left: rect.left });
+      if (rect && above && !side) setAnchor({ bottom: Math.max(8, window.innerHeight - rect.top + GAP), left: rect.left, maxHeight: rect.top - GAP - 8 });
       else if (rect) setAnchor(above ? { bottom: Math.max(8, window.innerHeight - rect.bottom), left: side.right + GAP } : { top: rect.bottom + GAP, right: Math.max(8, window.innerWidth - rect.right) });
     }
     place();
@@ -82,7 +82,7 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
         className={`c-menu acct-menu is-${phase}${above ? ' is-above' : ''}${instant ? ' is-instant' : ''}`}
         role="menu"
         aria-label="Account"
-        style={above ? { bottom: anchor.bottom, left: anchor.left } : { top: anchor.top, right: anchor.right }}
+        style={above ? { bottom: anchor.bottom, left: anchor.left, maxHeight: anchor.maxHeight } : { top: anchor.top, right: anchor.right }}
         onKeyDown={onKeyDown}
       >
         {items.map(item => (

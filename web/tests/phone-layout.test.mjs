@@ -62,6 +62,16 @@ test('every way to the full Tutor on a phone goes to the chat page, not /tutor',
   assert.match(read('lib/chats.js'), /peekKeptTutorChat\(getUserId\(\)\)/);
 });
 
+test('the phone menu never drops a crisis reply the server could not save', () => {
+  const menu = read('components/PhoneMenu.js');
+  const ask = menu.slice(menu.indexOf('async function askTutor'), menu.indexOf('return (', menu.indexOf('async function askTutor')));
+  const kept = ask.slice(ask.indexOf('if (keepsCrisisReply())'), ask.indexOf('} else if'));
+  assert.ok(kept.includes('crisisTutorHref()'), 'a kept reply opens where it shows');
+  assert.ok(kept.includes('if (onTutor) return;'), 'on the Tutor page it stays on screen');
+  assert.ok(ask.indexOf('cordia:tutor-new') > ask.indexOf('} else if'), 'a new chat starts only after that check');
+  assert.match(menu, /onClick=\{askTutor\}/);
+});
+
 test("an assignment link keeps its assignment in the phone chat page, through the chat's own address and a reload", async () => {
   const session = new Map();
   globalThis.sessionStorage = { getItem: key => session.get(key) ?? null, setItem: (key, value) => session.set(key, String(value)), removeItem: key => session.delete(key) };
