@@ -162,7 +162,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       deliver: item => latest.current.deliver(item),
       screen: async text => {
         const { attachments: files, material: picked } = latest.current;
-        return screenWhileBusy(apiFetch, text, files, picked?.kind === 'attachment');
+        // The full screen: once it is clear, an earlier answer may open a page before this message goes out (crisisStay.mjs).
+        return screenWhileBusy(apiFetch, text, files, picked?.kind === 'attachment', { light: true });
       },
     });
   }
