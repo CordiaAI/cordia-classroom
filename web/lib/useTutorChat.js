@@ -643,7 +643,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (goneRef.current) { keepForNextPage(question, reply); return; }
     // With no chat open (the home, a class page) there is no thread to keep it in: the standing reply shows there instead.
     if (now.noChat) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
-    else keepCrisisTurn(now.turnsKey, now.countedLength, question, reply, { list: now.counted });
+    else keepCrisisTurn([now.turnsKey, now.sessionId], now.countedLength, question, reply, { list: now.counted }); // both: a saved chat may be becoming the live one right now
   }
 
   // Every message the student types or says is read by a crisis screen. One that goes out is screened by the server; one that
@@ -700,7 +700,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       const now = latest.current;
       if (outcome.gone) keepForNextPage(question, outcome.crisis);
       else if (outcome.switched) keepCrisisTurn([now.turnsKey, now.sessionId], now.countedLength, question, outcome.crisis, { list: now.counted });
-      else keepCrisisTurn(turnsKey, counted.length, question, outcome.crisis, { list: counted });
+      else keepCrisisTurn([turnsKey, session?.id], counted.length, question, outcome.crisis, { list: counted }); // both: a saved chat may be becoming the live one right now
       return { ok: true, answer: outcome.crisis, action: '', crisis: true };
     }
     if (outcome.full) return { ok: false, status: 0, message: FULL_CHAT_MESSAGE };

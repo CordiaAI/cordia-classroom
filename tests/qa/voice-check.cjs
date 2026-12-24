@@ -709,6 +709,37 @@ const SIZES = [
     });
   }
 
+  // A crisis typed while a saved chat is still being carried on: the reply stays once that chat is the live one, and after a reload.
+  await check('desktop-light: a crisis typed while a saved chat is still opening keeps its reply', async () => {
+    const { page, state, context, problems } = await session(browser, { ...SIZES[0], theme: 'light', chatDelay: 300 });
+    state.chatsApi = 'full';
+    state.tutor = { ...state.tutor, messages: TALK };
+    state.liveId = 'c0000000-0000-4000-8000-0000000000aa';
+    state.live = { created_at: new Date().toISOString() };
+    state.chats = [{ id: 'c0000000-0000-4000-8000-0000000000bb', title: 'Cell membranes', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), guide_id: null, class_id: null, messages: [{ role: 'user', text: 'What is a membrane?' }, { role: 'ai', text: 'A thin layer around a cell.' }] }];
+    await context.route(/localhost:8000\/tutor\/crisis-screen/, route => route.fulfill({ json: { crisis: true, reply: CRISIS_REPLY } }));
+    await context.route(/localhost:8000\/chats\/[^/]+\/open/, async route => { await new Promise(resolve => setTimeout(resolve, 3000)); await route.fallback(); });
+    await page.goto(`${BASE}/chat/${state.chats[0].id}`);
+    await page.waitForSelector('text=A thin layer around a cell.');
+    await page.waitForTimeout(800);
+    await page.fill('main textarea:visible', 'hello');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(400);
+    await page.fill('main textarea:visible', LEFT);
+    await page.keyboard.press('Enter');
+    const replies = () => page.evaluate(() => [...document.querySelectorAll('[data-crisis="true"]')].filter(node => !node.closest('[inert]') && /\b988\b/.test(node.textContent)).length);
+    await page.waitForSelector('[data-crisis="true"]', { timeout: 2500 });
+    await expect.soon(() => (state.chatBodies || []).length > 0, 'the chat opened and the first message went out');
+    await page.waitForTimeout(2000);
+    expect(await replies() === 1, `still there once the chat is live: ${await replies()}`);
+    await page.reload();
+    await page.waitForSelector('text=A thin layer around a cell.');
+    await page.waitForTimeout(2000);
+    expect(await replies() === 1, `still there after a reload: ${await replies()}`);
+    expect(!problems.length, problems.join(' | '));
+    await context.close();
+  });
+
   // A crisis in voice mode: the reply is shown with the 988 card and spoken, then the microphone is off and stays off
   // until the student taps. Both a Tutor turn (/chat answers CRISIS_TEXT) and a quiz turn (voice-quiz/turn { crisis: true }).
   for (const theme of ['light', 'dark']) {
