@@ -110,6 +110,15 @@ async function stays(page, was) {
   expect(await inView(page), 'the 988 reply scrolled out of view');
 }
 
+// They are told where it went, in a plain message: never as an error, and never as an alert that cuts into the reply being read out.
+async function toldKept(page) {
+  const said = () => page.evaluate(() => [...document.querySelectorAll('[data-toast-said], [role="alert"], [class*="problem"], [class*="error"]')]
+    .filter(node => /Library/.test(node.textContent)).map(node => node.dataset.toastSaid || 'an error: ' + node.className));
+  let how = [];
+  await until(async () => (how = await said()).length > 0, 'the message about the Library', 5000);
+  expect(how.join() === 'polite', 'told as ' + how.join());
+}
+
 // A review set the student asked for that is still being built; build.finish() lets it land.
 async function building(page, context) {
   const build = {};
@@ -234,6 +243,7 @@ for (const surface of SURFACES) {
     expect(at(page) === was, `taken from ${was} to ${at(page)} before the reply`);
     release(control);
     await until(async () => await replies(page) >= 1, 'the 988 reply');
+    await toldKept(page);
     await stays(page, was);
   });
   // The crisis is sent with the sheet closed while the guide builds, or just before the guide is asked for: its reply then lands
@@ -303,6 +313,7 @@ for (const surface of SURFACES) {
     await until(async () => await replies(page) >= 1, 'the 988 reply');
     written();
     await until(() => titled, 'the lecture to be named');
+    await toldKept(page);
     await stays(page, was);
   });
   if (surface.voice) each('spoken: a review set finishes building while the crisis is being written down', async ({ context, page, control }) => {

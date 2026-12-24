@@ -10,6 +10,7 @@ import { SectionLoader } from './CordiaLoader';
 import { READY_IN_LIBRARY, buildExamReview, getPlan, makePlan, minutesLabel, removePlan, scheduleNotice, schedulePlan, setStepDone } from '../lib/studyPlans';
 import { useRouter } from 'next/router';
 import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
+import { sayKept } from '../lib/toasts';
 import { dayKey } from '../lib/learnEngine.mjs';
 import { deadlineTitle } from '../lib/formatters';
 
@@ -61,7 +62,7 @@ export default function AssignmentSheet({ item, onClose }) {
     const result = await buildExamReview(item.id);
     setBusy('');
     // A 988 reply showed while it was building: the student stays on it (lib/crisisStay.mjs).
-    if (result?.guide?.id && !(await mayLeave(since))) setNotice(READY_IN_LIBRARY);
+    if (result?.guide?.id && !(await mayLeave(since))) sayKept(READY_IN_LIBRARY);
     else if (result?.guide?.id) router.push(`/learn/${result.guide.id}?test=${dayKey(result.due_at || item.due_at)}`);
     else setError(result?.detail || "That didn't work. Try again.");
   }

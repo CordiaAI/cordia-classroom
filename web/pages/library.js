@@ -12,7 +12,7 @@ import { useRequireAuth } from '../lib/auth';
 import { dueCount } from '../lib/studyQueue';
 import { listLectures } from '../lib/lectures';
 import { useUndoDelete } from '../lib/undoDelete';
-import { toasts } from '../lib/toasts';
+import { sayKept, toasts } from '../lib/toasts';
 import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndReport, moveGuide, offerMoveUndo, removeClass, takeNotice } from '../lib/guideActions';
 import ProgressRing from '../components/ProgressRing';
 import Menu from '../components/Menu';
@@ -156,7 +156,7 @@ export default function LibraryPage() {
     const since = crisisMark();
     try {
       const upload = await readPracticeFile(file);
-      if (!await mayLeave(since)) { toasts.say('Your file is ready. Choose it again to practice.'); return; }
+      if (!await mayLeave(since)) { sayKept('Your file is ready. Choose it again to practice.'); return; }
       handOffUpload(upload);
       router.push('/practice');
     } catch (error) {
