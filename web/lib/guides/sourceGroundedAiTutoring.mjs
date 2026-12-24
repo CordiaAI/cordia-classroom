@@ -80,7 +80,7 @@ So treat a grounded answer as a strong lead, then check the parts that matter ag
 
 ## How does Cordia's Tutor use my own material?
 
-You don't have to pick anything first. On the Cordia website, the Tutor can look through your study guides, lectures and notes and read the ones that seem to fit your question. You can also choose a guide, a note or a class yourself, or attach up to five files. In the Cordia Chrome extension, the Tutor answers from the page you had open when you first asked or made a guide, and doesn't read your saved guides. To ask about a different page, close the side panel and open it again there.
+You don't have to pick anything first. On the Cordia website, the Tutor can look through your study guides, lectures and notes and read the ones that seem to fit your question. You can also choose a guide, a note or a class yourself, or attach up to five files. In the Cordia Chrome extension, the Tutor answers from one page at a time: the one you had open when you first asked, or the last one you made a guide from. It doesn't read your saved guides. To ask about a different page, close the side panel and open it again there, which also starts a new chat.
 
 Its instructions treat that material as the authority for what the course teaches. It can add general knowledge to make something clearer, but it is told not to contradict your material and to say so when it goes beyond it. On the website, when a reply uses your material, a label names what it used, such as "Using Week 6 notes". If the label names a guide, a lecture, a note or a class, choose it to open that material and check the answer. The extension doesn't show this label.
 

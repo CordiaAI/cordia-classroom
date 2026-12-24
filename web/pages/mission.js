@@ -25,7 +25,7 @@ export default function MissionPage() {
     },
     {
       title: 'The Tutor in two places',
-      description: 'Ask the Tutor on the Cordia website or in the Chrome side panel. On the website it can use your guides, lectures and notes. In the side panel it answers from the page you had open when you first asked or made a guide. Each keeps its own conversation.',
+      description: 'Ask the Tutor on the Cordia website or in the Chrome side panel. On the website it can use your guides, lectures and notes. In the side panel it answers from one course page at a time. Each keeps its own conversation.',
     },
     {
       title: 'The cost',
