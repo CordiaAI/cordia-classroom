@@ -195,7 +195,7 @@ function guideSteps(destination, state) {
 export const LIBRARY_UNFILED_WAYS = ['library.misc', 'library.class-toggle:none'];
 
 // resolvePath(destination, state) -> { steps: [{ target, caption, turn? }], direct: bool, reason }
-// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, sidebarItems, folded, tutorOpen, phoneMenu, chatOpen }
+// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, sidebarItems, folded, tutorOpen, phoneMenu }
 // (sidebarItems: the keys of lib/navItems.mjs that are in the sidebar, or on the phone menu's tiles, now; without it,
 // today's layout)
 // `direct` (no steps): open it without the cursor (already there, or no path through the UI yet).

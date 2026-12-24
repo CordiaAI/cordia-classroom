@@ -127,7 +127,7 @@ function Pane({ open, account }) {
     classIds: (classes || []).map(item => String(item.id)), liveChatId: chats.find(chat => chat.live)?.id || '',
   });
   const [moreOpen, setMoreOpen] = useState(false);
-  // The page that is open but not on a tile: More is lit, and says which one.
+  // The page that is open but not on a tile: More is lit, and its name says which one.
   const openPlace = placeCurrent(router.pathname);
   const openInMore = current === 'place:more' ? NAV_ITEMS.find(item => item.key === openPlace)?.label || '' : '';
   // An item on a tile, or as a row under More with what it is for. One with no address opens the New sheet instead.

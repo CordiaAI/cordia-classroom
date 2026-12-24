@@ -23,7 +23,7 @@ export const NAV_ITEMS = [
   { key: 'assistant', label: 'Assistant', icon: 'MessageCircle', meta: 'Cordia Assistant settings', href: '/assistant', more: true },
 ];
 
-// A phone has these two in its top bar on every page (New and Search), so its menu, and Edit sidebar there, leave them out.
+// A phone has these two in its top bar (New and Search), so its menu, and Edit sidebar there, leave them out.
 const PHONE_BAR = ['make', 'search'];
 
 const KEYS = NAV_ITEMS.map(item => item.key);
