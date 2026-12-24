@@ -242,19 +242,45 @@
      The photo itself stays as they set it. */
   :root[data-bg='own'] .chat-home-thread .cordia-tutor-message.ai { background: var(--glass-sheen), var(--glass-fill-strong); box-shadow: var(--glass-shadow-rest); text-shadow: none; }
   :root[data-bg='own'] .chat-home-thread .cordia-tutor-message.ai { padding: 12px 14px; border-radius: 20px; }
-  :root[data-theme='dark'][data-bg='own'] .chat-home :is(.chat-home-copy-stack, .chat-home-note),
-  :root[data-theme='dark'][data-bg='own'] .library .c-page-head h1.c-title { background: var(--glass-sheen), var(--glass-fill-strong) !important; box-shadow: var(--glass-shadow-rest); text-shadow: none; }
-  :root[data-theme='dark'][data-bg='own'] .chat-home .chat-home-copy-stack { justify-self: start; padding: 12px 18px; border-radius: 24px; }
-  :root[data-theme='dark'][data-bg='own'] .chat-home:not(.is-chat) .chat-home-note { padding: 8px 16px; border-radius: 20px; }
-  :root[data-theme='dark'][data-bg='own'] .chat-home.is-chat .chat-home-note { margin: 0 16px; padding: 4px 12px; border-radius: 14px; }
-  :root[data-theme='dark'][data-bg='own'] .library .c-page-head h1.c-title { padding: 4px 16px; border-radius: 22px; }
-  /* The same for the words and quiet buttons that sit between a page's cards, and the actions under a student's message. */
-  :root[data-theme='dark'][data-bg='own'] .main-content :is(.c-section-title, .c-btn--quiet, h1.c-title):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *),
-  :root[data-theme='dark'][data-bg='own'] .chat-home-thread .msg-actions.is-user { background: var(--glass-sheen), var(--glass-fill-strong) !important; box-shadow: var(--glass-shadow-rest); text-shadow: none; }
-  :root[data-theme='dark'][data-bg='own'] .main-content :is(.c-section-title, h1.c-title):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *) { width: fit-content !important; padding: 4px 16px; border-radius: 22px; }
+  .chat-home-thread .cordia-tutor-message.tutor-thinking { padding-left: 0; }
+  :root[data-bg='own'] .chat-home-thread .cordia-tutor-message.tutor-thinking { padding: 12px 14px; }
+  /* The actions under a student's message are always shown on a phone, so they sit on the measured pane too. */
+  :root[data-bg='own'] .chat-home-thread .msg-actions.is-user { margin: -8px 0 0; border-radius: 22px; background: var(--glass-sheen), var(--photo-fill); box-shadow: var(--glass-shadow-rest); -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost); }
   :root[data-theme='dark'][data-bg='own'] .practice-title-row .practice-source-name { flex: 0 1 auto; }
-  :root[data-theme='dark'][data-bg='own'] .chat-home-thread .msg-actions.is-user { margin: -8px 0 0; border-radius: 22px; }
-  :root[data-bg='own'] .chat-home :is(.chat-home-pill, .chat-home-assignment, .chat-home-top .c-class-picker) { background: var(--glass-sheen), var(--glass-fill-strong) !important; text-shadow: none; }
+}
+
+/* ---------- The student's own photo: what only a phone puts straight on it ----------
+   The words shared with wider screens are in styles/glass.css. These take the same measured frost (--photo-fill,
+   lib/photoFrost.mjs: busy strength until the photo is measured; solid without see-through or blur). The photo itself
+   is never washed. */
+@media (max-width: 767px) {
+  /* The line under the message box runs to two or three lines here: even lines, on a corner that is not a pill's. */
+  :root[data-bg='own'] .chat-home .chat-home-note { border-radius: 20px; text-wrap: balance; }
+  /* The guide's view pills, and the current one's tint keeps the frost under it in light (dark's is solid enough). */
+  :root[data-bg='own']:not([data-look]) .main-content .guide-tabs-row .c-pill { background: var(--glass-sheen), var(--photo-fill) !important; }
+  :root[data-bg='own']:not([data-look], [data-theme='dark']) .main-content .guide-tabs-row .c-pill.c-pill:is([aria-current='page'], [aria-selected='true']) { background: linear-gradient(rgba(var(--sea-rgb), 0.08), rgba(var(--sea-rgb), 0.08)), var(--glass-sheen), var(--photo-fill) !important; }
+  :root[data-bg='own']:not([data-look]) .main-content .fc-swipe-hint {
+    width: fit-content; max-width: 100%; margin-inline: auto; padding: 4px 14px; border-radius: 22px;
+    background: var(--glass-sheen), var(--photo-fill); box-shadow: var(--glass-shadow-rest); text-shadow: none;
+    -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost);
+  }
+  /* Three small things under 4.5:1 by a little: a dark primary button's word, the class codes on a light card, and the
+     green count over a flashcard. */
+  :root[data-theme='dark'][data-bg='own']:not([data-look]) .main-content .c-btn--primary:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) { --glass-control: color-mix(in srgb, var(--glass-solid) 15%, var(--photo-fill)); }
+  :root[data-bg='own']:not([data-theme='dark'], [data-look]) .main-content .cal-tag { color: color-mix(in srgb, var(--tone-ink, var(--muted)) 55%, var(--ink)); }
+  :root[data-bg='own']:not([data-look]) .main-content .fc-progress { --success: var(--card-success); }
+  /* The line beside a Dashboard section's name, and the old Tutor page's placeholder. */
+  :root[data-bg='own']:not([data-look]) .main-content .c-section > .c-row > .c-meta:not(.c-card *, .c-glass *, .card *) {
+    padding: 4px 14px; border-radius: 22px; background: var(--glass-sheen), var(--photo-fill); box-shadow: var(--glass-shadow-rest); text-shadow: none;
+    -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost);
+  }
+  :root[data-bg='own']:not([data-look]) .main-content .cordia-tutor-input textarea::placeholder { color: var(--muted-strong); }
+  :root[data-bg='own']:not([data-theme='dark'], [data-look]) .main-content .cordia-tutor-input textarea::placeholder { color: var(--card-muted); }
+  /* The chart's last day ran past its card onto the photo: it ends where the card's words end. */
+  .pc-axis-x:not(.pc-axis-ends) span:last-child { position: relative; left: -10px; }
+  /* The menu frosts the photo itself, so a busy one takes it at least as dense as a card. */
+  :root[data-shell='new'][data-bg='own'] .phone-menu { --phone-frost: max(54%, calc(var(--photo-frost-card-light, 0.68) * 100%)); }
+  :root[data-shell='new'][data-theme='dark'][data-bg='own'] .phone-menu { --phone-frost: max(72%, calc(var(--photo-frost-card-dark, 0.78) * 100%)); }
 }
 
 /* ---------- Learn ---------- */
