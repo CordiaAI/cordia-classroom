@@ -4,7 +4,7 @@
 
 A new session resumes from here: read `docs/CORDIA-HANDOFF.md`, then the Roadmap section below. Everything below "Older records" is history and is out of date where it disagrees with this section.
 
-## Roadmap, 2026-12-23 (mirror of the Roadmap board)
+## Roadmap, 2026-12-24 (mirror of the Roadmap board)
 
 This is the current state. Where a later section disagrees, this one wins. "Done" means checked live; everything else that merged is listed as verifying.
 
@@ -15,29 +15,45 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **Repo visibility** (REPO): Deferred. Private on a paid plan, or stay public.
 
 ### In progress
-- **Disconnect Canvas works again** (CANVAS-OFF · high): In Settings the button crashed before it reached the server, so Canvas stayed connected. Fixed, with a test for the mistake behind it. Disconnecting now also deletes the announcements, grade alerts and activity log it used to leave behind, the dialog says so, and the exam cards a student dismissed stay dismissed. Disconnect is also there after a token expires. Needs a backend deploy.
-- **Every message is crisis-screened** (#449 · high): A spoken, typed or quiz message whose request fails, or that arrives while another answer is running, now gets the crisis check too. Needs sign-off on its crisis behavior before merge.
-- **Lecture recordings survive a crash** (#452): The words already written down stay on the device, and the recording is offered again after a crash or reload.
-- **Release checks that failed by chance** (#450): Two checks could fail with nothing wrong in the code and hold back a server deploy.
-- **Phone redesign** (MOBILE1 · P1 · high · #431): Full mobile rework so the web app matches every recent change. The first part is built and needs crisis sign-off. Includes the Home text showing through the bottom bar, phone chats still on the old Tutor page, 44 px touch targets, and the not-found page showing the app's bottom bar to signed-out visitors.
-- **Class page and Today** (SB1 · P1-A · old draft #335): The sidebar half is merged. Next: a chat-first class page with the tools inside it, then one Today page replacing Dashboard, Your week and the Calendar overview. /canvas goes away. Building mockup B.
-- **Tutor brain** (TB1 · #439 · old draft #336): Sees the entire library, picks the right guide itself, never deflects, and answers or quizzes in chat when no guide fits. Shows a "Using Music 101" chip. Knows Cordia's own features, uses recent chats, and answers everyday questions as well as ChatGPT or Claude. No false "cut off" replies, no odd openers like "Friend." Also reword the Features page, which says Cordia uses only the material you captured. Graded by a replay of real messages.
-- **Honest source labels** (TU-SRC · CHIP-RULE · GREY-LABEL · #439): A source pill only when a guide, lecture or note was really used. No "General knowledge" pill, no grey label on greetings. Built with Tutor brain.
+- **The 988 reply always comes, and stays** (#471 · high): Covers a crisis typed while making a guide, while another answer is running, or with no connection. The reply stays where the student can see it. Jude approved its table Dec 24.
+- **Phone slide-in menu** (MOBILE1 · P1 · high · #458): Chat first, with a slide-in menu in place of the bottom tab bar and a floating round top bar. Sign-in opens on the Tutor. Fixing a merge conflict. Also the not-found page, which shows the app's bottom bar to signed-out visitors.
+- **One Today page** (SB1 · P1-A · #470 · old draft #335): Takes the place of Dashboard, Your week and the Canvas page, and old links lead to it. The sidebar and class page parts are merged.
+- **Words and cards on glass over your own photo** (GLASS-FINISH · #468, #469): Titles and hints on the photo get small frosted panes. Cards, the sidebar and controls get only as much frost as each photo needs, and the photo is never dimmed. Jude approved the look Dec 24.
 - **Voice mode upgrades** (VOICE-UI · VOICE): The new look and the mute button are merged. Next, the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.
-- **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely.
-- **Practice, print and feedback fixes** (FB2-6, 8–11): built, in one PR. Feedback screenshots show the page (FB2-6); printed short answers also use the questions Quiz asks in Written, still only the guide's own (FB2-8); a Practice answer written the same way as the key is marked right without AI (FB2-9); Outline Tab and dictation (FB2-10); headings, tables, checklists and deeper lists in Tutor answers, web and side panel (FB2-11).
-- **3D: parts a detailed model left out** (VISUALS · #451): Detailed Moon and Earth models still come out thin. This adds the planned parts the build skipped.
-- **Buttons, fields, menus and glass finish** (GLASS-FINISH · P1-B · P1-C): One button, icon button and field; 44 px targets; one main action per screen; One dropdown, dialog, toast, empty state and page header; class picker matches guide picker; Glass circles on arrow buttons, no ring on click (FB2-3, FB2-4); "Study now" and "+ New" in accent-tinted glass; Subtle raised 3D icons and text on buttons; Dark "Clouds" tile shows plain charcoal: fix or rename; Search box draws a second box inside itself.
-- **Waits and leftover audit fixes** (P1-I · P1-L): Step text after 3 seconds on every long wait. One Practice answer box. Then any open smaller audit items.
-- **Scale and Canvas** (SCALE1 · S2 · #432, #436, #446): 100k-concurrent readiness: servers moved west to the database, shared rate limits, job queue, staging, Canvas LTI. The load test and the Canvas plan are merged. No spending and no production change without Jude's OK.
+- **Public pages match the new Tutor** (TB1 · #472): The Features page said Cordia uses only the material you captured. The Tutor now also answers from general knowledge, so the wording changes.
+- **Recorder test that failed by chance** (#473): It could fail with nothing wrong in the code and hold back a server deploy.
+- **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER · #474): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely.
+- **3D: the globe, and parts a detailed model left out** (VISUALS · #451): Detailed Moon and Earth models still come out thin. This adds the planned parts the build skipped.
+- **Buttons, fields, menus and glass finish** (GLASS-FINISH · P1-B · P1-C · #466): One button, icon button and field; one main action per screen; One dialog, toast, empty state, date field and page header (empty state and date field are in #466); Glass circles on arrow buttons, no ring on click (FB2-3, FB2-4); "Study now" and "+ New" in accent-tinted glass; Subtle raised 3D icons and text on buttons; Dark "Clouds" tile matches what it draws (#466); No false "moved on in another tab" banner in Tutor chats (#466); Search box draws a second box inside itself.
+- **Leftover audit fixes** (P1-L): One Practice answer box. Then any open smaller audit items.
+- **Scale and Canvas** (SCALE1 · S2): 100k-concurrent readiness: turning on the shared rate limits, job queue, staging, Canvas LTI. The load test, the Canvas plan and the server move are done. No spending and no production change without Jude's OK.
 
 ### Merged, verifying live
 Most of these need a signed-in test account to check.
 
+**Merged Dec 24**
+
+- **Tutor brain** (TB1 · #439 · old draft #336): Reads any guide, lecture or note itself, picks the right one, and answers or quizzes in chat when no guide fits. Knows Cordia's own features and recent chats, answers everyday questions, and no longer says it was "cut off". Website and server are both out. Still to check: the replay of real messages and odd openers like "Friend.".
+- **Honest source labels** (TU-SRC · CHIP-RULE · GREY-LABEL · #439): A "Using Music 101" chip only when a guide, lecture or note was really used. No "General knowledge" label. Website and server are both out.
+- **Disconnect Canvas works again** (CANVAS-OFF · high · #467): The button in Settings crashed, so Canvas stayed connected. It now disconnects and deletes what was stored. Website and server are both out.
+- **Students stay on the 988 reply** (#460 · high): Nothing asked for earlier opens a page over it.
+- **Edit sidebar** (SB1 · #463): In the More menu, students choose and reorder what shows. The sidebar's words are readable over any photo.
+- **Voice ribbon in the shape of the Cordia logo** (VOICE-UI · #465)
+- **Sheets and dialogs readable at Clear glass** (GLASS-FINISH · #459): New, Record lecture, Search and the others keep a dense frost over a busy photo.
+- **44 px tap areas on touch** (P1-B · #461): Small shared buttons, chips and toggles, with no change to how they look.
+- **Long waits say what's happening** (P1-I · #462): A short line after 3 seconds.
+- **Browser checks stay off the live database** (#464): Tests only. They were sending about 40,000 refused requests a day.
+
 **Merged Dec 23**
 
-- **Outline Source view** (G1 · #442): Shows the text of the pages or slides a guide came from, beside its outline. New uploads only; only the text is kept.
-- **Tutor: "I couldn't answer that just now"** (#445): A step the Tutor can't do no longer ends the whole answer with an error. The server half goes out with the next deploy.
+- **Every message is crisis-screened** (#449 · high): A spoken, typed or quiz message whose request fails, or that arrives while another answer is running, gets the crisis check too. Jude signed off on its crisis behavior.
+- **Crisis check before any usage limit** (#454, #456 · high): A student over a limit still gets the 988 reply. Also covers the voice quiz and very long answers.
+- **Lecture recordings survive a crash** (#452): The words stay on the device, and the recording is offered again after a crash or reload.
+- **Class page opens chat first** (SB1 · P1-A · #453): A class's chats sit under it, on its page and in the sidebar.
+- **One dropdown** (P1-C · #455): The class picker matches the guide picker.
+- **Practice, print and feedback fixes** (FB2-6, 8–11 · #457): Feedback screenshot no longer comes out black (FB2-6); Printed short answers also use Quiz's written questions (FB2-8); An answer that matches the key is marked right without AI (FB2-9); Outline Tab indent and dictation (FB2-10); Headings, tables and checklists in Tutor answers (FB2-11); the extension half ships with its next release.
+- **Servers next to the database** (SCALE1 · #432): The move finished Dec 24 at 1:43 PM CT. The backend runs in San Jose only.
+- **Tutor: "I couldn't answer that just now"** (#445): A step the Tutor can't do no longer ends the whole answer with an error. Server went out Dec 23 at 4:34 PM CT.
 - **Labelled class sidebar** (SB1 · P1-A · #433): Every class with its chosen icon, the study tools as tabs inside a guide, and the account menu as one glass panel.
 - **Voice mode's new look** (VOICE-UI · #441): Full screen, with large captions, one glass bar of controls and a microphone button. Jude signed off on its crisis behavior Dec 23.
 - **3D model quality** (VISUALS · #425): Correct counts, colors, shapes and labels, and the "Model this part" fix. Detailed Moon and Earth are still thin.
@@ -49,6 +65,11 @@ Most of these need a signed-in test account to check.
 - **Glass buttons, toggles and close buttons** (GLASS-FINISH · P1-B · #434): Glass thumb on every toggle, glass circles on X buttons, the app's font on every button.
 - **No white rims on glass** (GLASS-FINISH · #443): A soft neutral edge on every pane and menu. New dialog tiles keep radius 20.
 - **Dark mode over your own bright photo, desktop** (GLASS-FINISH · #440): Words that sat straight on the photo now sit on glass.
+- **Release checks that failed by chance** (#450): Two checks could fail with nothing wrong in the code and hold back a server deploy.
+- **Outline Source view** (G1 · #442): A Source button on the outline shows the text of each page or slide. New PDF and slide uploads only; the files themselves aren't kept. Server is out.
+- **Phones: chats, bars and touch targets** (MOBILE1 · #431): Chats open on the same page as desktop, bars and menus keep their frost so words no longer show through, and controls are at least 44 px.
+- **More requests at once** (SCALE1 · #436): A bigger worker pool, a steadier database connection, and a limit on slide conversions. Server is out.
+- **Shared rate limits, time limits and a busy limit** (SCALE1 · #446): Time and busy limits on AI calls, never on the crisis check. The shared rate limits are built but still switched off. Server is out.
 - **Load test and Canvas plan** (SCALE1 · #435): A repeatable load test, database timing in the server logs, and the written Canvas LTI plan. Server is out.
 - **Message actions** (MSG-ACTIONS · #392): Copy and Listen, then Flashcards, Quiz, Practice and Guide chips under an answer. Copy and Edit on your own messages, and actions on highlighted text. Listen stays as a small icon.
 - **Flashcard pictures** (#419): Make a visual shows its preview, and row pictures are readable and open larger.
@@ -120,6 +141,10 @@ Most of these need a signed-in test account to check.
 
 ### Up next, in priority order
 
+**Crisis safety**
+
+- **A 988 reply that can show on any page** (high · new): A short plan and its own table for Jude first, before any code.
+
 **Audit follow-ups**
 
 - **Email confirmation at sign-up** (P0-G · J7): Approved Dec 18.
@@ -127,7 +152,7 @@ Most of these need a signed-in test account to check.
 - **One Tutor composer everywhere** (P1-D): Message actions are merged, so this can start.
 - **One name for each thing** (P1-E): Apply the approved glossary across the app.
 - **Diagram re-check** (P1-J): Text colors follow the theme, and re-test the audit's wrong diagrams.
-- **Style guard** (P2-B): A check that fails when raw colors or sizes slip in outside the design tokens.
+- **Style guard** (P2-B · #466): A check that fails when raw colors or sizes slip in outside the design tokens. The first version is in #466.
 - **Theme screenshot tests** (P2-C): Keep every Make it yours option, with screenshots guarding each.
 - **One "How should I explain things?" setting** (P2-D): Merge the two that overlap.
 - **Classmates show name and shared classes only** (P2-E)
@@ -217,7 +242,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 
 ### Stopped part-way (drafts, both conflict with main)
 - **SB1 #335**, branch `feedback/SB1-sidebar-classes`: every class in the sidebar, class icons, chat-first class page. Needs a backend deploy.
-- **TB1**: rebuilt on main (branch `claude/project-thread-6gvitr`), in review; #336 stays stopped and is not merged. The Tutor reads any guide, lecture or note it picks (`services/tutor_reading.py`), quizzes from it, shows "Using <guide or class>" only for what it read, has no general-knowledge label, sees recent chats, and marks a shortened history turn as shortened.
+- **TB1**: rebuilt on main and merged 2026-12-24 (#439); #336 stays stopped and is not merged. The Tutor reads any guide, lecture or note it picks (`services/tutor_reading.py`), quizzes from it, shows "Using <guide or class>" only for what it read, has no general-knowledge label, sees recent chats, and marks a shortened history turn as shortened.
 
 ### Open, started by others
 - **#339** Tutor streaming (web): rebase now that H2b is merged.
@@ -260,12 +285,12 @@ Design B from 2026-11-18, "chat first": the desktop sidebar becomes a slide-in m
    - **SEC1-d** (Jude decides): error monitoring (Sentry) and shared request limits across machines (Postgres counter or Redis, with SCALE1).
    - **SEC1-e** (later): signing-key refetch throttle; check `ENVIRONMENT=production` on Fly for the API's HSTS; staging copy (S2) before any authorized attack-tool run.
    - **AI-BUDGET** (2026-12-21; SQL first, then web, then backend deploy): a monthly AI budget per plan from each call's real cost (`supabase/migrations/20261221180000_ai_budget.sql`: prices, caps, totals; `backend/services/ai_budget.py`, `web/lib/server/aiBudget.mjs`). Past the cap: lighter models, flat visuals, the browser's voice, and a glass notice. Past the stop line: new AI work waits for the 1st. The crisis check and reply never ask the budget. Napkin's price is an estimate until its invoice is checked.
-9. **TB1**, in review (see above).
+9. **TB1**: merged 2026-12-24 (#439, see above).
 10. **SB1** (replaces #335, in three web-only PRs: the sidebar, the class page, the Today page).
    - **SB1-1, the sidebar** (merged 2026-12-23, #433): one labelled sidebar (Make guide, Search, Dashboard, Library, Calendar, Plan my week, Progress, More), then every class with its icon, then Recent chats. The right-hand tool rail is gone: the study tools are tabs on a guide and on each of its study screens (`web/components/GuideTabs.js`), and a row on the class page that opens the Library picker for that class. The order lives in `web/lib/shellTools.mjs` (`SIDEBAR_PLACES`, `MORE_TOOLS`, `GUIDE_TABS`). The account menu is one glass panel (GL-MENU). The cursor's ids moved from `rail.*` to `sidebar.*` and `guide.tab.*`.
-   - **SB1-2, the class page** (in review): the page opens on the composer, focused, with the class's Chats list under it (eight, then See all). In the sidebar a class with chats has an arrow that opens its five newest, then See all; what is open is remembered per account (`cordiaOpenClasses`). Phones keep their page; the cursor now finds a guide there and scrolls rows out from under the tab bar. Check: `tests/qa/class-nest-check.cjs`.
-   - **SB1-2b, Edit sidebar** (in review): More ends with "Edit sidebar…", a panel with a switch and a drag handle (or the arrow keys) for every item, and Reset. A hidden item stays in More, and the cursor opens More to press it. One list, `web/lib/navItems.mjs` (`NAV_ITEMS`, `navLayout`), for the sidebar and the phone menu; the choice is `nav` in the account's progress (`web/lib/progress.js`), so no database change. Check: `tests/qa/edit-sidebar-check.cjs`. Same PR: over an own photo the sidebar keeps enough tint for 4.5:1 text at every Glass level (`tests/qa/sidebar-contrast-check.cjs`).
-   - **Not started:** one Today page for Dashboard, Your week and the Calendar overview, which also removes `/canvas`.
+   - **SB1-2, the class page** (merged 2026-12-23, #453): the page opens on the composer, focused, with the class's Chats list under it (eight, then See all). In the sidebar a class with chats has an arrow that opens its five newest, then See all; what is open is remembered per account (`cordiaOpenClasses`). Phones keep their page; the cursor now finds a guide there and scrolls rows out from under the tab bar. Check: `tests/qa/class-nest-check.cjs`.
+   - **SB1-2b, Edit sidebar** (merged 2026-12-24, #463): More ends with "Edit sidebar…", a panel with a switch and a drag handle (or the arrow keys) for every item, and Reset. A hidden item stays in More, and the cursor opens More to press it. One list, `web/lib/navItems.mjs` (`NAV_ITEMS`, `navLayout`), for the sidebar and the phone menu; the choice is `nav` in the account's progress (`web/lib/progress.js`), so no database change. Check: `tests/qa/edit-sidebar-check.cjs`. Same PR: over an own photo the sidebar keeps enough tint for 4.5:1 text at every Glass level (`tests/qa/sidebar-contrast-check.cjs`).
+   - **In progress (#470):** one Today page for Dashboard, Your week and the Calendar overview, which also removes `/canvas`.
 11. **GLASS G0 to G5:** the rest of the glass system (chips, tabs, cards, composer, guardrail, sweep, drawer removal, proof). Steps in `docs/GLASS.md`, not card **G1**.
 12. **V3b:** done (#346, merged 2026-12-16): sky tint on all backgrounds, plus a warm dawn.
 13. **ONB1:** onboarding audit and redesign (after TB1 and SB1, which change what a new student first sees).
