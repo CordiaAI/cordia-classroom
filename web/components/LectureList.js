@@ -7,6 +7,7 @@ import { listLectures, localDate, saveLecture } from '../lib/lectures';
 import { openNewSheet } from '../lib/newSheet';
 import { walkthroughEvent } from '../lib/walkthrough';
 import EmptyState from './EmptyState';
+import DateField from './DateField';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -56,7 +57,7 @@ export default function LectureList({ folders = [], adding, onAddingChange, show
             <textarea className="c-input lecture-add-text" value={form.text} onChange={event => setForm(current => ({ ...current, text: event.target.value }))} placeholder="Paste or type what was said in the lecture" autoFocus />
           </label>
           <div className="c-row c-row--wrap">
-            <label className="c-field lecture-add-small"><span>Date</span><input className="c-input" type="date" value={form.date} onChange={event => setForm(current => ({ ...current, date: event.target.value }))} /></label>
+            <label className="c-field lecture-add-small"><span>Date</span><DateField label="Date" value={form.date} onChange={date => setForm(current => ({ ...current, date }))} /></label>
             {folders.length > 0 && (
               <label className="c-field lecture-add-small">
                 <span>Class</span>

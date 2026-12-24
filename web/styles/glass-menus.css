@@ -5,7 +5,7 @@
    older per-component rules (the solid menu fill, --surface-raised, --canvas) no longer reach the surface.
    Solid, a look and reduced transparency keep a solid menu fill, so contrast holds without the frost. */
 :root:root :is(.c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel, .profile-menu,
-  .context-menu, .class-guide-popover, .cls-suggest, .ins-suggest, .hl-menu) {
+  .context-menu, .class-guide-popover, .cls-suggest, .ins-suggest, .hl-menu, .date-pop) {
   isolation: isolate;
   background: var(--glass-sheen), var(--menu-frost) !important;
   border: 1px solid var(--glass-rim-border) !important;
@@ -53,12 +53,12 @@
 /* The Practice-style tools pane and the composer's + menu keep their own shape and motion, only the surface is shared. */
 @media (prefers-reduced-transparency: reduce) {
   :root:root :is(.c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel, .profile-menu, .context-menu,
-    .class-guide-popover, .cls-suggest, .ins-suggest, .hl-menu) {
+    .class-guide-popover, .cls-suggest, .ins-suggest, .hl-menu, .date-pop) {
     background: var(--lg-menu) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
   }
 }
 :root[data-glass='solid']:root :is(.c-menu, .c-search-results, .tutor-select-options, .sn-notes-dropdown, .account-menu-panel, .profile-menu, .context-menu,
-  .class-guide-popover, .cls-suggest, .ins-suggest, .hl-menu) {
+  .class-guide-popover, .cls-suggest, .ins-suggest, .hl-menu, .date-pop) {
   background: var(--lg-menu) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
 }
 /* A menu opened a few times a session eases in: 160ms, a 4px rise and a fade, ease-out (never from scale 0); it is off

@@ -44,6 +44,7 @@ import { examWhen, learnAskPrompt, roundDots } from '../../lib/learnShell.mjs';
 import { studentSet, deviceSet } from '../../lib/browserStore.mjs';
 import { keepTutorChat } from '../../lib/tutorKept.mjs';
 import { phoneTutorHref } from '../../lib/chats';
+import DateField from '../../components/DateField';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const TYPE_NAMES = { mc: 'Choose', fill: 'Type it', written: 'Type it', cloze: 'Fill the blank', self: 'Flashcard' };
@@ -626,7 +627,7 @@ export default function LearnPage() {
           <section className="c-card learn-panel learn-test">
             <label className="learn-date" htmlFor="learn-test-date">
               <span><CalendarClock {...ICON} />Test date</span>
-              <input id="learn-test-date" type="date" data-agent-target="learn.test-date" className="c-input" value={testDate} min={today} onChange={event => changeDate(event.target.value)} />
+              <DateField id="learn-test-date" label="Test date" data-agent-target="learn.test-date" value={testDate} min={today} onChange={changeDate} />
             </label>
             <p className="c-meta">{plan ? whenLabel(plan) : 'Add the date and Learn paces you so everything is mastered the day before.'}</p>
             {LEARN_LADDER_V2 && testDate && (
@@ -842,7 +843,7 @@ export default function LearnPage() {
         .learn-way:focus-visible { outline: 2px solid var(--olive); outline-offset: 2px; }
         .learn-date { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font: 600 1rem/1.3 var(--font-sans); }
         .learn-date span { display: inline-flex; align-items: center; gap: 8px; }
-        .learn-date input { width: auto; min-width: 170px; }
+        .learn-date :global(.date-field) { width: auto; min-width: 170px; }
         .learn-date select { width: auto; min-width: 170px; }
         .learn-recall-note { margin: 0; padding: 10px 14px; border-radius: var(--r-row); background: var(--olive-tint); color: var(--ink); font: 600 0.875rem/1.45 var(--font-sans); }
         .learn-fallback { margin: 0; }
