@@ -5,6 +5,8 @@ import { ArrowRight, BookOpen, CalendarDays, Compass, Globe, Layers, Library, Mi
 import { matchesMakeItYours, openMakeItYours } from '../lib/makeItYours.mjs';
 import { featureRows } from '../lib/appFeatures.mjs';
 import { openNewSheet } from '../lib/newSheet';
+import { openEditSidebar } from '../lib/navItems.mjs';
+import { useNewShell } from '../lib/useNewShell';
 import { CLASSROOMS_ON } from '../lib/featureFlags';
 import { apiFetch } from '../lib/api';
 import { onStudentReset } from '../lib/browserStore.mjs';
@@ -40,6 +42,7 @@ const PUBLIC_ASK = 6;
 // instant: opened from the keyboard, so it shows on the next frame with no fade or rise (DESIGN-SPEC 6.1).
 export default function SearchModal({ onClose, instant = false }) {
   const router = useRouter();
+  const shell = Boolean(useNewShell()); // Edit sidebar is listed only where there is that sidebar
   const [query, setQuery] = useState('');
   // The last answer, with the query it was for: another query's rows are never read as this one's.
   // found is null when the older search answered (the migration behind the shared one is not applied yet).
@@ -146,7 +149,7 @@ export default function SearchModal({ onClose, instant = false }) {
     const recentNotes = (library?.notes || []).slice(0, 2).map(note => ({ key: 'n' + note.id, kind: 'recent', icon: NotebookPen, title: note.title || 'Untitled', href: '/smartnotes?id=' + note.id }));
     const recent = uniqueRows([...recentRows, ...recentNotes, ...JUMPS]);
     if (!q) return { recent, answered: [], publicOnly: [] };
-    const settings = [...(matchesMakeItYours(q) ? [MAKE_IT_YOURS] : []), ...featureRows(q, { classrooms: CLASSROOMS_ON })];
+    const settings = [...(matchesMakeItYours(q) ? [MAKE_IT_YOURS] : []), ...featureRows(q, { classrooms: CLASSROOMS_ON, sidebar: shell })];
     const publicGuides = publicHits.q === q ? publicHits.guides : [];
     // Every guide in the library is the student's own, so none of them shows again under Public sets.
     const publicFor = rows => publicSetRows(publicGuides, q, ownedGuideIds(library?.guides, rows));
@@ -168,7 +171,7 @@ export default function SearchModal({ onClose, instant = false }) {
       .slice(0, 6)
       .map(note => ({ key: 'n' + note.id, kind: 'note', title: note.title || 'Untitled', href: '/smartnotes?id=' + note.id }));
     return { recent, answered: uniqueRows([...guides, ...cards, ...notes, ...settings, ...publicFor([...guides, ...cards])]), publicOnly };
-  }, [q, answer, library, publicHits]);
+  }, [q, answer, library, publicHits, shell]);
 
   const list = screenList({ q, answerQ: answer.q, failedQ: failed, recent: lists.recent, answered: lists.answered, publicOnly: lists.publicOnly });
   const results = list.rows;
@@ -192,6 +195,7 @@ export default function SearchModal({ onClose, instant = false }) {
     onClose();
     if (result.record) { openNewSheet('record'); return; }
     if (result.sheet) { openMakeItYours(openerRef.current); return; }
+    if (result.sidebar) { openEditSidebar(); return; }
     router.push(result.href);
   }
 
