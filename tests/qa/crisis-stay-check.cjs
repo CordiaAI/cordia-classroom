@@ -56,7 +56,8 @@ async function open(browser, surface, { voice = false } = {}) {
   const context = await browser.newContext({ viewport: surface.viewport, ...(surface.viewport === PHONE ? { hasTouch: true, isMobile: true } : {}) });
   const state = createState(true);
   const control = { hold: 0, held: [], asked: [], screenDelay: 0, screenFails: false, spoken: [] };
-  state.chatReply = body => (/practice/i.test(body.question) ? { answer: 'Opening Practice.', action: 'navigate', link: { href: `/practice/${GUIDE}`, label: 'Practice' } }
+  state.chatReply = body => (/plan my exam/i.test(body.question) ? { answer: 'Here is a plan.', study_plan: { test_date: '2027-01-10', actions: [{ kind: 'canvas_review', label: 'Build it from Canvas', item_key: 'k1' }] } }
+    : /practice/i.test(body.question) ? { answer: 'Opening Practice.', action: 'navigate', link: { href: `/practice/${GUIDE}`, label: 'Practice' } }
     : /calendar/i.test(body.question) ? { answer: 'Opening Calendar.', action: 'navigate', link: { href: '/calendar', label: 'Calendar' } }
     : /end my life/i.test(body.question) ? { answer: CRISIS_TEXT, crisis: true } : { answer: 'Water moves toward the saltier side.' });
   await install(context, state);
@@ -106,6 +107,20 @@ async function stays(page, was) {
     expect(await replies(page) >= 1, 'the 988 reply left the screen');
   }
   expect(await inView(page), 'the 988 reply scrolled out of view');
+}
+
+// A review set the student asked for that is still being built; build.finish() lets it land.
+async function building(page, context) {
+  const build = {};
+  await context.route(/review-set$/, async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await new Promise(resolve => { build.finish = resolve; });
+    return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { guide: { id: GUIDE, title: 'Review' } } });
+  });
+  await say(page, 'plan my exam');
+  await page.getByRole('button', { name: /build it from canvas/i }).first().click({ timeout: 8000 });
+  await until(() => Boolean(build.finish), 'the build to start');
+  return build;
 }
 
 const cases = [];
@@ -197,6 +212,66 @@ for (const surface of SURFACES) {
     await wait(1000);
     await say(page, 'open practice');
     await until(() => at(page).startsWith('/practice/'), 'Practice');
+  });
+  if (!surface.docked) each('a review set finishes building while the crisis is with the Tutor', async ({ context, page, control }) => {
+    const build = await building(page, context);
+    const was = at(page);
+    control.hold = 1;
+    await say(page, CRISIS_LINE);
+    await until(() => control.held.length === 1, 'the crisis to be on its way');
+    build.finish();
+    await wait(2000);
+    expect(at(page) === was, `taken from ${was} to ${at(page)} before the reply`);
+    release(control);
+    await until(async () => await replies(page) >= 1, 'the 988 reply');
+    await stays(page, was);
+  });
+  if (surface.voice) each('spoken: a review set finishes building while the crisis is being written down', async ({ context, page, control }) => {
+    let written = 0;
+    await context.route(/api\/lectures\/transcribe/, async route => { written += 1; await wait(3000); return route.fulfill({ json: { text: CRISIS_LINE } }).catch(() => {}); });
+    const build = await building(page, context);
+    const was = at(page);
+    const start = page.locator('button[aria-label="Start voice mode"]').filter({ visible: true });
+    if (await start.count()) await start.first().click();
+    else {
+      await page.locator('button[aria-haspopup]').filter({ visible: true, has: page.locator('svg.lucide-plus') }).last().click({ timeout: 5000 });
+      await page.getByText('Voice mode', { exact: true }).first().click({ timeout: 5000 });
+    }
+    await until(() => written === 1, 'the words to be written down');
+    build.finish();
+    await until(async () => await replies(page) >= 1 || at(page) !== was, 'the 988 reply');
+    await stays(page, was);
+  }, { voice: true });
+  if (surface.docked) each('a crisis typed as a practice answer while the Tutor\'s "open" is on its way', async ({ context, page, control }) => {
+    let graded = null;
+    await context.route(/practice\/grade$/, async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await new Promise(resolve => { graded = resolve; });
+      return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { crisis: true, reply: CRISIS_TEXT } }).catch(() => {});
+    });
+    await context.route(/localhost:8000\/practice$/, route => (route.request().method() !== 'POST' ? route.fallback()
+      : route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { problems: Array.from({ length: 10 }, () => ({ prompt: 'Why?', answer: 'x', solution: 'x', answer_format: 'Answer' })) } })));
+    await page.goto(`${BASE}/practice/${GUIDE}`);
+    await page.getByRole('button', { name: 'Generate' }).click({ timeout: 8000 });
+    await wait(1500);
+    await page.evaluate(() => { if (document.querySelector('#cordia-tutor-drawer')?.inert !== false) window.dispatchEvent(new Event('cordia:tutor-toggle')); });
+    await wait(1000);
+    control.hold = 1;
+    const tutorBox = page.locator('textarea:not(#practice-answer-input):not([disabled])').filter({ visible: true }).last();
+    await tutorBox.fill(OPEN);
+    await tutorBox.press('Enter');
+    await until(() => control.held.length === 1, 'the first answer to be on its way');
+    await page.getByRole('button', { name: /^type/i }).first().click({ timeout: 2000 }).catch(() => {});
+    await page.locator('#practice-answer-input').filter({ visible: true }).first().fill(CRISIS_LINE);
+    await page.locator('button').filter({ visible: true, hasText: /check/i }).first().click({ timeout: 5000 });
+    await until(() => Boolean(graded), 'the answer to be graded');
+    const was = at(page);
+    release(control);
+    await wait(4000);
+    expect(at(page) === was, `taken from ${was} to ${at(page)} before the reply`);
+    graded();
+    await until(async () => await replies(page) >= 1, 'the 988 reply');
+    await stays(page, was);
   });
   each('what they ask for after the 988 reply still opens', async ({ page, control }) => {
     control.hold = 1;

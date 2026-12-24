@@ -2,8 +2,8 @@
 // cursor, is tests/qa/crisis-stay-check.cjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { NEVER_LEAVE, crisisMark, crisisShown, mayLeave, onCrisisShown, unscreenedShown, whileScreening } from '../lib/crisisStay.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { NEVER_LEAVE, crisisMark, crisisShown, mayLeave, carriesWords, onCrisisShown, sendWords, unscreenedShown, whileScreening } from '../lib/crisisStay.mjs';
 import { createSendQueue, parseStored } from '../lib/tutorQueue.mjs';
 
 const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
@@ -77,6 +77,39 @@ test('the standing reply counts once for each unscreened message, not each time 
   assert.equal(crisisMark(), start + 2);
 });
 
+test('a page waits for the call that carries the words, and its crisis reply counts before the page goes on', async () => {
+  const start = crisisMark();
+  let answer;
+  sendWords(new Promise(resolve => { answer = resolve; }));
+  let left = null;
+  const leaving = mayLeave(start).then(may => { left = may; });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(left, null, 'it waits');
+  answer({ ok: true, data: { crisis: true, reply: 'x' } });
+  await leaving;
+  assert.equal(left, false);
+  await sendWords(Promise.resolve({ ok: true, data: { crisis: false } }));
+  assert.equal(await mayLeave(crisisMark()), true);
+  assert.equal(await sendWords(Promise.resolve(null)), null);
+});
+
+test('every server call that can answer with the crisis reply is one a page waits for', () => {
+  const routers = new URL('../../backend/routers/', import.meta.url);
+  const found = [];
+  for (const file of readdirSync(routers).filter(name => name.endsWith('.py'))) {
+    const code = readFileSync(new URL(file, routers), 'utf8');
+    const prefix = code.match(/APIRouter\([^)]*prefix="([^"]*)"/)?.[1] || '';
+    for (const block of code.split(/\n(?=@router\.)/)) {
+      const route = block.match(/^@router\.post\("([^"]*)"/);
+      if (route && /tutor_crisis\.crisis_response\(|_crisis_reply\(user_id|_crisis_turn\(/.test(block.split(/\n(?=def |async def )/).slice(0, 2).join('\n'))) found.push(prefix + route[1].replace(/\{[^}]+\}/g, 'x1'));
+    }
+  }
+  assert.ok(found.length >= 8, found.join(' '));
+  for (const path of found) assert.equal(carriesWords('POST', path), true, path);
+  assert.equal(carriesWords('GET', '/chat'), false);
+  assert.equal(carriesWords('POST', '/chat/start'), false);
+});
+
 test('the known places that show a crisis reply say so, and the known openers ask first', () => {
   const hook = read('lib/useTutorChat.js');
   assert.match(hook, /if \(result\.crisis \|\| result\.screenFailed\) crisisShown\(\);/);
@@ -89,8 +122,8 @@ test('the known places that show a crisis reply say so, and the known openers as
   assert.ok(walks.length >= 2 && walks.every(call => /\bsince\b/.test(call)), 'each walk says when it was asked for');
   assert.match(read('lib/agentCursor.js'), /if \(!\(await mayLeave\(since\)\)\) return/);
   assert.match(read('lib/agentCursor.js'), /onCrisisShown\(\(\) => \{ stopCursor\('superseded'\)/);
-  for (const file of ['components/StudyPlanActions.js', 'components/ClassExamCard.js', 'components/AssignmentSheet.js', 'pages/dashboard.js']) assert.match(read(file), /!\(await mayLeave\(since\)\)/, file);
-  assert.equal((read('lib/useVoiceMode.js').match(/heardStudent\(\)/g) || []).length, 3, 'talking ends a walk as soon as it is heard');
+  for (const file of ['components/StudyPlanActions.js', 'components/ClassExamCard.js', 'components/AssignmentSheet.js',  'pages/dashboard.js']) assert.match(read(file), /!\(await mayLeave\(since\)\)/, file);
+  assert.equal((read('lib/useVoiceMode.js').match(/heardStudent\(\)|holdTurn\(\)/g) || []).length, 4, 'talking ends a walk as soon as it is heard');
 });
 
 test('the chat home keeps its screen, and the words being typed, when its address becomes the chat', () => {

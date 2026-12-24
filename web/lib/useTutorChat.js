@@ -812,6 +812,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const sentPastes = material?.kind === 'attachment' ? sentPasteIds(attachments) : [];
     const data = await apiFetch('/chat', {
       method: 'POST',
+      screened: Boolean(fromQueue), // a waiting message was screened when it was sent (lib/crisisStay.mjs)
       timeoutMs: 75000, // a little over the server's 60 s Tutor cap, so its clean 504 arrives first
       withStatus: true,
       reportFailure: true, // a timeout or no connection says which (chatFailureMessage)

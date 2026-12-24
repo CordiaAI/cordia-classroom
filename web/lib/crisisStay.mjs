@@ -40,6 +40,17 @@ export function whileScreening(promise) {
   return promise;
 }
 
+// The server calls that carry the student's own words and may answer with the crisis reply. lib/api.js holds every page that is
+// about to open until one of these is back, and counts its crisis reply before anything waiting can go on.
+const WORDS = /^\/(chat|tutor\/crisis-screen|practice\/grade|study-aids\/check|tutor\/voice-quiz\/(start|turn)|guides\/[^/]+\/ask|quiz\/[^/]+\/(grade|why))$/;
+export const carriesWords = (method, path) => method === 'POST' && WORDS.test(path);
+export function sendWords(call) {
+  return whileScreening(Promise.resolve(call).then(result => {
+    if (result?.data?.crisis === true) crisisShown();
+    return result;
+  }));
+}
+
 export const screeningNow = () => screens.size > 0;
 
 // Whether something asked for at `mark` may still take the student to another page.

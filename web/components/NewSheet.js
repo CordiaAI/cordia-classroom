@@ -5,6 +5,7 @@ import {
   ArrowLeft, Brain, Check, ClipboardPaste, FileImage, FileText, FolderPlus, Layers, Link as LinkIcon, Mic, Minimize2, NotebookPen, PencilRuler, Presentation, Sparkles, Upload, X,
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch, getUserId } from '../lib/api';
+import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
 import { loadFolders } from '../lib/folders';
 import { classLoadResult } from '../lib/sheetClass.mjs';
 import { unsupportedFileMessage, useFileDropZone } from '../lib/fileDrop';
@@ -275,6 +276,7 @@ export default function NewSheet({ inApp = true }) {
   }, [status, mode]);
 
   // Land on the new guide when it is ready, if the sheet is still open.
+  const askedAt = useRef(0);
   useEffect(() => {
     if (!jobId) return;
     const job = jobs.find(item => item.id === jobId);
@@ -284,7 +286,8 @@ export default function NewSheet({ inApp = true }) {
       reset();
       setOpen(false);
       walkthroughEvent('guide-ready');
-      router.push(newGuideHref(job.guideId));
+      // A 988 reply showed while it was building: the guide waits in the Library (lib/crisisStay.mjs).
+      mayLeave(askedAt.current).then(may => { if (may) router.push(newGuideHref(job.guideId)); });
     } else {
       setStatus('idle');
       setError(job.error || 'This guide could not be built.');
@@ -419,7 +422,7 @@ export default function NewSheet({ inApp = true }) {
         externalSourceId: '', folderId: classId, notes: true, flashcards: true,
       }),
     });
-    if (!quiet) setJobId(id);
+    if (!quiet) { askedAt.current = crisisMark(); setJobId(id); }
     walkthroughEvent('guide-building');
   }
 
@@ -494,6 +497,7 @@ export default function NewSheet({ inApp = true }) {
         return saved.guide;
       },
     });
+    askedAt.current = crisisMark();
     setJobId(id);
   }
 
