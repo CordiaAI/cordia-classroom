@@ -333,8 +333,11 @@ const fromFlat = part => {
   }
   return [{ ...rest, ...(label ? { label } : {}), ...(Number(cap) > 0 ? { cap } : {}), ...(Array.isArray(points) && points.length ? { points } : {}), ...(Array.isArray(at) && at.length ? { repeat: { at } } : {}) }];
 };
-// The same body twice: one shape, centre and size (within 3%), whatever its turn or cut; a patch is never a body.
-const sameBody = (built, part) => !part.cap && !built.cap && built.shape === part.shape
+// The same body twice: one shape, centre and size (within 3%); a sphere whatever its cut, anything else turned the same
+// way too (an equator and a prime meridian share a centre and size). A patch, a path or an outline is never compared.
+const sameTurn = (a, b) => [0, 1, 2].every(k => Math.abs((((a.rotation?.[k] || 0) - (b.rotation?.[k] || 0)) % 360 + 540) % 360 - 180) <= 2);
+const sameBody = (built, part) => !part.cap && !built.cap && built.shape === part.shape && !['tube', 'lathe', 'extrude'].includes(part.shape)
+  && (part.shape === 'sphere' || sameTurn(built, part))
   && Math.hypot(...built.position.map((value, k) => value - part.position[k])) <= 0.05 * Math.max(...built.size)
   && built.size.length === part.size.length && built.size.every((value, k) => Math.abs(value - part.size[k]) <= 0.03 * Math.abs(value) + 0.01);
 // The add call's reply as model parts, cleaned as the model is (repeats expanded): only whole, drawable parts.
