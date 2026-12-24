@@ -284,9 +284,9 @@ export default function QuizPage() {
         )}
         </>
       ) : making ? (
-        <div className="quiz-check-wait"><CordiaLoader size={28} label="Making questions from your notes" /><span className="c-meta">Making questions from your notes…</span><StepLine text="Still working, long notes can take a minute." /></div>
+        <div className="quiz-check-wait"><CordiaLoader size={28} label="Making questions from your notes" /><span className="c-meta">Making questions from your notes…</span><StepLine text="Still working on your questions." /></div>
       ) : check || quick ? (
-        <div className="quiz-check-wait"><CordiaLoader size={28} label="Getting your questions ready" /><span className="c-meta">Getting your questions ready…</span><StepLine text="Still working, this can take a minute." /></div>
+        <div className="quiz-check-wait"><CordiaLoader size={28} label="Getting your questions ready" /><span className="c-meta">Getting your questions ready…</span><StepLine text="Still working on your questions." /></div>
       ) : (
         <>
           <SegmentedControl kind="tabs" label="Mode" className="quiz-switch">
