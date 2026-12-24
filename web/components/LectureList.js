@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { AudioLines, Eye, ListChecks, Mic, NotebookPen, X } from 'lucide-react';
 import { SectionLoader } from './CordiaLoader';
+import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
+import { sayKept } from '../lib/toasts';
 import { listLectures, localDate, saveLecture } from '../lib/lectures';
 import { openNewSheet } from '../lib/newSheet';
 import { walkthroughEvent } from '../lib/walkthrough';
@@ -32,12 +34,17 @@ export default function LectureList({ folders = [], adding, onAddingChange, show
     if (form.text.trim().length < 40) { setError('Add a little more: at least a few sentences.'); return; }
     setSaving(true);
     setError('');
+    const since = crisisMark();
     const saved = await saveLecture({
       transcript: form.text.trim(), source: 'notes', lecture_date: form.date, folder_id: form.folderId,
       classes: folders.map(folder => ({ id: folder.id, name: folder.name })),
     });
     setSaving(false);
-    if (saved?.lecture?.id) router.push('/lecture/' + saved.lecture.id);
+    if (saved?.lecture?.id && !(await mayLeave(since))) { // a 988 reply showed meanwhile: the student stays here
+      sayKept('Your lecture is in your Library');
+      setForm(current => ({ ...current, text: '' }));
+      listLectures().then(setData);
+    } else if (saved?.lecture?.id) router.push('/lecture/' + saved.lecture.id);
     else setError(saved?.detail || "Couldn't save this lecture. Try again.");
   }
 

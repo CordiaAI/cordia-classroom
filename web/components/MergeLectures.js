@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Merge } from 'lucide-react';
 import BodyPortal from './BodyPortal';
+import { crisisMark } from '../lib/crisisStay.mjs';
 import { listLectures, mergeLectures } from '../lib/lectures';
 
 function dateLabel(value) {
@@ -37,11 +38,12 @@ export default function MergeLectures({ lecture, folders = [], onMerged, onCance
   const toggle = id => setPicked(current => (current.includes(id) ? current.filter(item => item !== id) : current.length < 7 ? [...current, id] : current));
 
   async function merge() {
+    const since = crisisMark();
     setBusy(true);
     setError('');
     const result = await mergeLectures([lecture.id, ...picked]);
     setBusy(false);
-    if (result?.lecture?.id) onMerged(result.lecture);
+    if (result?.lecture?.id) onMerged(result.lecture, since);
     else setError(result?.detail || "These lectures weren't merged. Try again.");
   }
 

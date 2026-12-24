@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { BookOpen, GraduationCap, X } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
+import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
+import { sayKept } from '../lib/toasts';
 import { SAMPLE_GUIDE } from '../lib/sampleGuide';
 import { firstGuideClasses } from '../lib/studySet.mjs';
 import CordiaLoader from './CordiaLoader';
@@ -16,17 +18,29 @@ export default function FirstGuide({ canvas, coursework, onDismiss }) {
   const [error, setError] = useState('');
   const classes = canvas?.connected ? firstGuideClasses(canvas.courses, coursework?.upcoming) : [];
 
+  const sampleId = useRef(''); // the sample, once it is made: another press opens it instead of making a second one
+
+  // Opens the guide, unless a 988 reply showed meanwhile: then it waits in the Library (lib/crisisStay.mjs).
+  async function openGuide(id, since) {
+    if (await mayLeave(since)) { router.push('/learn/' + id); return; }
+    setBusy('');
+    sayKept('Your guide is ready in your Library');
+  }
+
   async function sample() {
+    if (sampleId.current) { router.push('/learn/' + sampleId.current); return; }
+    const since = crisisMark();
     setBusy('sample');
     setError('');
     const saved = await apiFetch('/guides', { method: 'POST', body: JSON.stringify(SAMPLE_GUIDE) });
-    if (saved?.guide?.id) { router.push('/learn/' + saved.guide.id); return; }
+    if (saved?.guide?.id) { sampleId.current = saved.guide.id; openGuide(saved.guide.id, since); return; }
     setBusy('');
     setError(apiErrorMessage(saved?.detail, "The sample didn't open. Try again."));
   }
 
   // The class is imported if it isn't yet, its module files come in, and the newest one opens.
   async function bringIn(course) {
+    const since = crisisMark();
     setBusy(String(course.id));
     setError('');
     const fail = detail => { setBusy(''); setError(apiErrorMessage(detail, 'Canvas could not be reached. Try again.')); };
@@ -40,7 +54,7 @@ export default function FirstGuide({ canvas, coursework, onDismiss }) {
     // Newest first: the last file brought in is from the latest module reached.
     const imports = (list?.guides || []).filter(guide => guide.source_type === 'canvas_module');
     const latest = imports.find(guide => course.name && String(guide.source_title || '').startsWith(course.name)) || imports[0];
-    if (latest) { router.push('/learn/' + latest.id); return; }
+    if (latest) { openGuide(latest.id, since); return; }
     setBusy('');
     setError(`${course.code || course.name} has no module files or pages Cordia can read yet. Try another class or the sample.`);
   }
