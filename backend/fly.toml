@@ -4,7 +4,10 @@
 #
 
 app = 'autostudy-ai'
-primary_region = 'iad'
+# San Jose, next to the database (Supabase us-west-2, Oregon): every database round trip was a Virginia-to-Oregon
+# trip before (SCALE1, docs/ops/REGION-MOVE.md). min_machines_running counts machines in this region only, so this
+# must name the region the machines are in.
+primary_region = 'sjc'
 
 [build]
 

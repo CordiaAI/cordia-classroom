@@ -53,11 +53,23 @@ class MatchingAndShortTests(unittest.TestCase):
         self.assertEqual(items["Idée fixe"], "Berlioz's recurring main theme, transformed in each movement")
         self.assertNotIn("Impressionism", " ".join(items))
 
-    def test_short_answer_uses_the_guides_own_why_how_questions(self):
+    def test_short_answer_puts_why_how_first_then_what_quiz_asks_in_written_then_matching_terms(self):
         items = P.short_answer(PAIRS)
-        self.assertEqual([item["question"] for item in items], ["What characterizes Impressionist music?"])
+        self.assertEqual([item["question"] for item in items], [
+            "What characterizes Impressionist music?",
+            "What is program music?", "Where did Impressionism begin, and where did the term come from?",
+            "What is a Lied?", "What is the idée fixe?"])
+        self.assertTrue(all(item["key"] == PAIRS[item["source"]]["answer"] for item in items))
         self.assertEqual(items[0]["key"], PAIRS[4]["answer"])
         self.assertEqual(items[0]["points"], 4)
+
+    def test_short_answer_leaves_out_what_one_word_answers(self):
+        pairs = [
+            {"question": "Is a contract without consideration enforceable?", "answer": "No, a promise without consideration is generally not enforceable in court."},
+            {"question": "What is the time complexity of binary search?", "answer": "O(log n)."},
+            {"question": "What does the green light stand for in the novel?", "answer": "It stands for Gatsby's hope of winning back a past that is gone."},
+        ]
+        self.assertEqual([item["source"] for item in P.short_answer(pairs)], [2])
 
 
 class FillTests(unittest.TestCase):
@@ -197,7 +209,7 @@ class LikelyTermTests(unittest.TestCase):
         pairs[4]["hidden"] = True
         self.assertNotIn("Lied", [item["term"] for item in P.matching(pairs)])
         self.assertNotIn(4, P.matching_candidates(pairs) + P.fill_candidates(pairs))
-        self.assertEqual(P.short_answer(pairs), [])
+        self.assertNotIn(4, [item["source"] for item in P.short_answer(pairs)])
         self.assertIn(5, [item["source"] for item in P.matching(pairs)])  # later pairs keep the guide's own index
 
     def test_hiding_or_showing_a_pair_changes_the_cache_key(self):
