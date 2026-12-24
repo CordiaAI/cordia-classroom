@@ -6,6 +6,7 @@ import ProgressRing from './ProgressRing';
 import Menu from './Menu';
 import { READY_IN_LIBRARY, buildExamReview, buildReview } from '../lib/studyPlans';
 import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
+import { sayKept } from '../lib/toasts';
 import { dayKey } from '../lib/learnEngine.mjs';
 import { examPace } from '../lib/homeText.mjs';
 import { examWhen } from '../lib/classPage.mjs';
@@ -36,7 +37,7 @@ export default function ClassExamCard({ exam, folderId, className, hasGuides, on
     setBusy(false);
     const date = exam ? dayKey(result?.due_at || exam.dueAt || exam.date) : '';
     // A 988 reply showed while it was building: the student stays on it (lib/crisisStay.mjs).
-    if (result?.guide?.id && !(await mayLeave(since))) setError(READY_IN_LIBRARY);
+    if (result?.guide?.id && !(await mayLeave(since))) sayKept(READY_IN_LIBRARY);
     else if (result?.guide?.id) router.push(`/learn/${encodeURIComponent(result.guide.id)}${date ? `?test=${date}` : ''}`);
     else setError(result?.detail || "That didn't work. Try again.");
   }

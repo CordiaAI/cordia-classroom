@@ -16,7 +16,7 @@ import { generateAndSave, newRequestId } from '../../lib/guideCreate';
 import { analyzeLecture, clock, deleteLecture, dueLabel, getLecture, updateLecture, updateTodo } from '../../lib/lectures';
 import { outlineHtml } from '../../lib/lectureOutline.mjs';
 import { collapseLoops } from '../../lib/lectureText.mjs';
-import { toasts } from '../../lib/toasts';
+import { sayKept, toasts } from '../../lib/toasts';
 import { mayLeave } from '../../lib/crisisStay.mjs';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
@@ -340,7 +340,7 @@ export default function LecturePage() {
       {merging && <MergeLectures lecture={lecture} folders={folders} onCancel={() => setMerging(false)} onMerged={async (merged, since) => {
         setMerging(false);
         if (await mayLeave(since)) router.push('/lecture/' + merged.id);
-        else setToast('The joined lecture is in your Library');
+        else sayKept('Joined into one lecture, in your Library. This part was removed.');
       }} />}
       {confirmDelete && <ConfirmDialog title={`Delete ${lecture.title}?`} onConfirm={remove} onCancel={() => setConfirmDelete(false)} />}
 

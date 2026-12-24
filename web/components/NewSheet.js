@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch, getUserId } from '../lib/api';
 import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
+import { sayKept } from '../lib/toasts';
 import { loadFolders } from '../lib/folders';
 import { classLoadResult } from '../lib/sheetClass.mjs';
 import { unsupportedFileMessage, useFileDropZone } from '../lib/fileDrop';
@@ -203,7 +204,8 @@ export default function NewSheet({ inApp = true }) {
   async function openMade(href, left) {
     if (recordingRef.current) { if (!left()) setStatus('idle'); return; }
     if (!left()) { reset(); setOpen(false); }
-    if (await mayLeave(left.since) && !recordingRef.current) router.push(href);
+    if (!await mayLeave(left.since)) sayKept();
+    else if (!recordingRef.current) router.push(href);
   }
   // The name an opened-with text comes with (an imported Doc), used instead of a made-up one.
   const pasteTitleRef = useRef('');
@@ -302,7 +304,7 @@ export default function NewSheet({ inApp = true }) {
       setOpen(false);
       walkthroughEvent('guide-ready');
       // A 988 reply showed while it was building: the guide waits in the Library (lib/crisisStay.mjs).
-      mayLeave(job.since).then(may => { if (may) router.push(newGuideHref(job.guideId)); });
+      mayLeave(job.since).then(may => { if (may) router.push(newGuideHref(job.guideId)); else sayKept(); });
     } else {
       setStatus('idle');
       setError(job.error || 'This guide could not be built.');
@@ -384,6 +386,9 @@ export default function NewSheet({ inApp = true }) {
         const href = url.trim();
         // A Quizlet set becomes cards, not a guide: open it in the card editor's importer.
         if (isQuizletUrl(href)) {
+          const may = await mayLeave(left.since);
+          if (left()) return; // closed or reopened meanwhile, perhaps to record
+          if (!may) { setStatus('idle'); return; } // the link stays in the sheet
           setOpen(false);
           reset();
           router.push(`/create?import=quizlet&url=${encodeURIComponent(href)}`);

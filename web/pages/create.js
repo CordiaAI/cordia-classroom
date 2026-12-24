@@ -11,7 +11,7 @@ import CardPhoto from '../components/CardPhoto';
 import CardVisualsBulk from '../components/CardVisualsBulk';
 import { studentSet } from '../lib/browserStore.mjs';
 import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
-import { toasts } from '../lib/toasts';
+import { sayKept } from '../lib/toasts';
 
 // Write cards by hand, edit a guide's cards, or import a Quizlet set. Guides from files, pasted
 // text and links are made in the New sheet.
@@ -198,7 +198,7 @@ export default function CreateGuidePage() {
       // A 988 reply showed while it saved: the student stays here (lib/crisisStay.mjs), with a fresh sheet so nothing saves twice.
       if (!editId) { setTitle(''); setManualPairs(EMPTY_PAIRS); }
       setStatus('');
-      toasts.say('Saved to your Library');
+      sayKept('Saved to your Library');
     } catch (caught) {
       setError(caught.message || 'Failed to save guide.');
       setStatus('');
