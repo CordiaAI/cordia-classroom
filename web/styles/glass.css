@@ -974,15 +974,6 @@ textarea:not(.c-input) {
   }
 }
 
-/* The sidebar too: at the clear end in light its rows sat on the photo itself (about 1:1 over a busy one). It takes the
-   cards' frost, so a calm photo still shows through. Dark has its own floor (tokens.css). */
-:root[data-bg='own']:not([data-look], [data-theme='dark']):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .c-side {
-  background: var(--glass-sheen), var(--card-fill) !important;
-  -webkit-backdrop-filter: var(--card-frost-blur);
-  backdrop-filter: var(--card-frost-blur);
-  --muted: var(--card-muted); --muted-strong: var(--card-muted); --text-muted: var(--card-muted); --olive-ink: var(--card-olive-ink);
-}
-
 /* The Quiz setup's labels, the Learn page's helper words and the flashcard counts are lines straight on the photo too:
    the same pane. The flashcard's own faces are cards, so they take the card frost (no blur: it would break the flip). */
 @media (min-width: 768px) {
