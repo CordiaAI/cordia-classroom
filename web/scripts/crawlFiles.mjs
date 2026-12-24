@@ -67,7 +67,7 @@ export function llmsTxt() {
     '## What it does',
     '',
     '- Turns uploaded PDFs, PowerPoint and Word files, notes, photos, web pages, YouTube videos and recorded lectures into study guides, flashcards and practice tests.',
-    '- Uses only the material you add; it does not search the web for answers.',
+    '- Writes study guides from the material you add. The Tutor also looks to that material first, and never searches the web.',
     `- Quizzes with ${list(quizTypes)} questions.`,
     `- Flashcard review spaced ${list(INTERVALS.map(String))} days apart.`,
     '- NCLEX-style practice questions from your own nursing material.',
