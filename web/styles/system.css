@@ -485,10 +485,7 @@ body:has(.about) .c-fab { display: none; }
 .cordia-tutor-context { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .cordia-tutor-context > .lucide { color: var(--muted); flex: 0 0 auto; }
 .cordia-tutor-context .tutor-select { flex: 1; min-width: 0; }
-.tutor-select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius:var(--r-pill); background: var(--card); color: var(--ink); font:600 0.8125rem/1 var(--font-sans); cursor: pointer; }
-.tutor-select-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tutor-select-options { border-radius:var(--r-input); }
-.tutor-select-option { font:500 0.9375rem/1.5 var(--font-sans); color: var(--ink); }
+.c-picker { gap: 8px; height: 36px; padding: 0 12px; border-radius:var(--r-pill); background: var(--card); line-height: 1; }
 .tutor-select-option small { font-size: 0.8125rem; color: var(--muted); }
 /* Past chats sits where Options used to; the Tutor's options live in Settings › Tutor. */
 .tutor-past-chats { display: inline-flex; align-items: center; gap: 6px; justify-self: start; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius:var(--r-pill); background: transparent; color: var(--ink); font:600 0.8125rem/1 var(--font-sans); cursor: pointer; }
@@ -667,7 +664,7 @@ body:has(.about) .c-fab { display: none; }
    where a mouse can hover; keyboard focus gets the same lift plus the olive ring. Press settles
    to --press (0.97). --lift and --press are off under reduced motion (tokens.css). */
 
-:is(.c-btn, .btn, .btn-outline, .btn-gray, .btn-green, .c-pill, .c-chip, .c-seg button, .c-seg a, .pricing-btn, .upgrade-intervals button, .upgrade-later, .btn-upgrade, .study-aid-tab, .tutor-select-trigger, .quiz-option, .c-avatar, .c-nav a):not(:disabled) {
+:is(.c-btn, .btn, .btn-outline, .btn-gray, .btn-green, .c-pill, .c-chip, .c-seg button, .c-seg a, .pricing-btn, .upgrade-intervals button, .upgrade-later, .btn-upgrade, .study-aid-tab, .c-picker, .quiz-option, .c-avatar, .c-nav a):not(:disabled) {
   cursor: pointer;
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease), transform var(--dur) var(--ease);
 }
@@ -681,7 +678,7 @@ body:has(.about) .c-fab { display: none; }
 .c-icon-btn:not(:disabled) { cursor: pointer; transition: background-color var(--dur) var(--ease), transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
 
 @media (hover: hover) {
-  :is(.c-btn, .btn, .btn-outline, .btn-gray, .btn-green, .c-pill, .c-chip, .pricing-btn, .upgrade-intervals button, .upgrade-later, .btn-upgrade, .study-aid-tab, .tutor-select-trigger, .quiz-option, .c-avatar):not(:disabled):not(.is-current):hover {
+  :is(.c-btn, .btn, .btn-outline, .btn-gray, .btn-green, .c-pill, .c-chip, .pricing-btn, .upgrade-intervals button, .upgrade-later, .btn-upgrade, .study-aid-tab, .c-picker, .quiz-option, .c-avatar):not(:disabled):not(.is-current):hover {
     box-shadow: var(--lift-shadow) !important;
     transform: var(--lift);
     text-decoration: none;
@@ -745,7 +742,7 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 
 /* Keyboard focus: the same lift as hover; the ring is the rule above. A keyboard change shows on
    the next frame (DESIGN-SPEC 6.1), so the lift doesn't ease in; pointer hover keeps its 180ms. */
-:is(.c-btn, .btn, .btn-outline, .btn-gray, .btn-green, .c-pill, .c-chip, .pricing-btn, .upgrade-intervals button, .upgrade-later, .btn-upgrade, .study-aid-tab, .tutor-select-trigger, .quiz-option, .c-avatar, .c-nav a):not(:disabled):focus-visible {
+:is(.c-btn, .btn, .btn-outline, .btn-gray, .btn-green, .c-pill, .c-chip, .pricing-btn, .upgrade-intervals button, .upgrade-later, .btn-upgrade, .study-aid-tab, .c-picker, .quiz-option, .c-avatar, .c-nav a):not(:disabled):focus-visible {
   box-shadow: var(--lift-shadow) !important;
   transform: var(--lift);
   transition: none;
@@ -760,15 +757,15 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 /* Press: buttons and chips settle to --press (0.97). A pressed control is hovered too, so press
    has to outrank the hover lift above (0,4,1): the second selector matches its weight and comes
    later; the quiet button's no-rise steps aside while pressed. */
-:is(.c-btn, .btn, .btn-outline, .btn-gray, .btn-green, .c-pill, .c-chip, .c-seg button, .c-seg a, .pricing-btn, .upgrade-intervals button, .upgrade-later, .btn-upgrade, .study-aid-tab, .tutor-select-trigger, .quiz-option, .c-avatar, .c-nav a, .c-icon-btn):not(:disabled):active,
-:is(.c-btn, .btn, .btn-outline, .btn-gray, .btn-green, .c-pill, .c-chip, .c-seg button, .c-seg a, .pricing-btn, .upgrade-intervals button, .upgrade-later, .btn-upgrade, .study-aid-tab, .tutor-select-trigger, .quiz-option, .c-avatar, .c-nav a, .c-icon-btn):not(:disabled):not(.is-current):active { transform: var(--press); }
+:is(.c-btn, .btn, .btn-outline, .btn-gray, .btn-green, .c-pill, .c-chip, .c-seg button, .c-seg a, .pricing-btn, .upgrade-intervals button, .upgrade-later, .btn-upgrade, .study-aid-tab, .c-picker, .quiz-option, .c-avatar, .c-nav a, .c-icon-btn):not(:disabled):active,
+:is(.c-btn, .btn, .btn-outline, .btn-gray, .btn-green, .c-pill, .c-chip, .c-seg button, .c-seg a, .pricing-btn, .upgrade-intervals button, .upgrade-later, .btn-upgrade, .study-aid-tab, .c-picker, .quiz-option, .c-avatar, .c-nav a, .c-icon-btn):not(:disabled):not(.is-current):active { transform: var(--press); }
 /* Wide surfaces (cards, rows) keep their lift on press and don't scale: 2% of a wide card is a jump. */
 :is(a.c-card, button.c-card, a.c-list-row, button.c-list-row, .sn-card, a.calendar-item):active { transform: var(--lift-card); }
 .c-list > :is(a.c-list-row, button.c-list-row):is(:active, :focus-visible), .c-list > div.c-list-row:has(> a[href]):focus-within { transform: none; }
 
 /* Reduced motion: no lift or squeeze; the shadow and pane still show. */
 @media (prefers-reduced-motion: reduce) {
-  @media (hover: hover) { :is(a.c-card, button.c-card, a.c-list-row, button.c-list-row, .lib-row, .sn-card, a.calendar-item, div.c-list-row:has(> a[href]), .c-btn, .btn, .btn-outline, .btn-gray, .btn-green, .c-pill, .c-chip, .c-seg button, .c-seg a, .pricing-btn, .upgrade-intervals button, .upgrade-later, .btn-upgrade, .study-aid-tab, .tutor-select-trigger, .quiz-option, .c-avatar, .c-icon-btn, .c-nav a, .c-side-item, .c-menu [role='menuitem']):is(:hover, :focus-visible, :focus-within, :active) { transform: none !important; } }
+  @media (hover: hover) { :is(a.c-card, button.c-card, a.c-list-row, button.c-list-row, .lib-row, .sn-card, a.calendar-item, div.c-list-row:has(> a[href]), .c-btn, .btn, .btn-outline, .btn-gray, .btn-green, .c-pill, .c-chip, .c-seg button, .c-seg a, .pricing-btn, .upgrade-intervals button, .upgrade-later, .btn-upgrade, .study-aid-tab, .c-picker, .quiz-option, .c-avatar, .c-icon-btn, .c-nav a, .c-side-item, .c-menu [role='menuitem']):is(:hover, :focus-visible, :focus-within, :active) { transform: none !important; } }
 }
 .cordia-tutor-attachments li .c-truncate { flex: 1; min-width: 0; }
 
@@ -1426,20 +1423,16 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
 }
 .cordia-tutor > .dictation-slot { margin: -0.25rem 1.5rem 0.5rem; }
 
-/* The class picker (components/ClassPicker.js): a quiet button with the class's dot and code. */
-.c-class-picker {
-  display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border: 0; border-radius: var(--r-pill);
-  background: transparent; color: var(--ink); font: 600 0.9375rem/1 var(--font-sans); white-space: nowrap; cursor: pointer;
-  transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
+/* The class picker (components/ClassPicker.js): the class's dot and code on the shared dropdown (.c-picker).
+   On a class page the chat stays in its class (CLASS-SCOPE): a label, not a button. */
+.c-class-picker { white-space: nowrap; }
+.c-class-picker.is-locked {
+  display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border-radius: var(--r-pill);
+  color: var(--ink); font: 600 0.9375rem/1 var(--font-sans); cursor: default;
 }
-.c-class-picker.is-sm { height: 34px; padding: 0 10px; font-size: 0.875rem; }
-/* On a class page the chat stays in its class (CLASS-SCOPE): a label, not a button. */
-.c-class-picker.is-locked { cursor: default; }
-@media (hover: hover) { .c-class-picker.is-locked:hover { background: transparent; box-shadow: none; } }
+.c-class-picker.is-sm { height: 34px; padding: 0 10px; }
+.c-class-picker.is-sm.is-locked { font-size: 0.875rem; }
 .c-class-picker.is-sm.is-locked::after { content: none; }
-.c-class-picker .lucide { flex: none; color: var(--muted); }
-.c-class-picker[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
-@media (hover: hover) { .c-class-picker:hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); } }
 /* A guide as the picker's value (S1): its title, cut to one line so the composer's row keeps its shape. */
 .c-class-picker-label { min-width: 0; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
 .chat-home-chip .c-chip-text { min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1453,6 +1446,8 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
 /* Small controls keep their look and get a 40px target (DESIGN-SPEC 6.1; the same idea as .c-side-add). */
 .c-class-picker.is-sm, .composer-file-remove { position: relative; }
 .c-class-picker.is-sm::after, .composer-file-remove::after { content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 40px); height: max(100%, 40px); translate: -50% -50%; }
+/* Touch: both dropdown triggers take 44px (the small one by its target). */
+@media (pointer: coarse) { :root:root .c-picker.c-picker:not(.is-sm) { min-height: 44px; } .c-class-picker.is-sm::after { height: 44px; } }
 
 /* A Tutor reply's tool card (components/ToolCard.js): a link to the tool's own page. */
 .tool-card-tile {
