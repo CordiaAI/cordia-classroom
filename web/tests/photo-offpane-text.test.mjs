@@ -24,7 +24,7 @@ test('buttons and tab tracks on the background keep their tint and get the same 
 });
 
 test('words inside a card, sheet or menu are left alone, and a light crisis reply keeps its denser pane', () => {
-  assert.ok(block.includes(':not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *)'));
+  assert.ok(block.includes(':not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *)'));
   assert.match(block, /:not\(\[data-theme='dark'\]\) \.chat-home-thread [^\n]*:not\(\[data-crisis\], \.is-crisis\)/);
 });
 
@@ -45,4 +45,29 @@ test('the fill holds muted words at 4.5:1, light over black and dark over white'
   const darkMuted = mix([255, 255, 255], 0.78, darkPane);
   assert.ok(ratio(L(lightMuted), L(lightPane)) >= 4.5, `light ${ratio(L(lightMuted), L(lightPane)).toFixed(2)}`);
   assert.ok(ratio(L(darkMuted), L(darkPane)) >= 4.5, `dark ${ratio(L(darkMuted), L(darkPane)).toFixed(2)}`);
+});
+
+// The block that holds these rules, by brace depth: every own-photo pane rule stays on desktop, so phones keep their own.
+function desktopBlock() {
+  const open = glass.indexOf('@media (min-width: 768px) {', glass.indexOf("/* ---------- Desktop, the student's own photo"));
+  for (let i = glass.indexOf('{', open), depth = 0; i < glass.length; i += 1) {
+    if (glass[i] === '{') depth += 1;
+    else if (glass[i] === '}' && (depth -= 1) === 0) return [open, i];
+  }
+  return [-1, -1];
+}
+
+test('the pane rules live only inside the desktop block, and no pane sits inside another', () => {
+  const [open, close] = desktopBlock();
+  assert.ok(open > 0 && close > open);
+  for (const name of ['.chat-home-copy-stack', '.chat-home-note', '.cal-range', '.week-hint', '.bd-summary', '.lib-empty-group']) {
+    for (let at = glass.indexOf(name); at >= 0; at = glass.indexOf(name, at + 1)) {
+      const line = glass.slice(glass.lastIndexOf('\n', at), glass.indexOf('\n', at));
+      if (line.includes("data-bg='own'") && line.includes('--overlay-fill')) assert.ok(at > open && at < close, `${name} pane outside the desktop block`);
+    }
+  }
+  const inner = glass.slice(open, close);
+  for (const line of inner.split('\n').filter((l) => l.includes('.main-content') && l.includes('.c-empty') && l.includes('--overlay-fill'))) {
+    assert.ok(line.includes('.c-empty *') && line.includes('.cls-pane *'), 'an empty state or the class pane would hold a second pane');
+  }
 });
