@@ -61,7 +61,7 @@ class AppHelpRepliesCarryNoSource(unittest.TestCase):
     material = None
 
     def source(self, kind, answer, question=CALENDAR_ASK):
-        return chat.reply_source(question, {"kind": kind}, chat.Material(""), [], answer)
+        return chat.reply_source(question, {"kind": kind}, None, [], answer)
 
     def test_a_short_app_help_reply_has_no_source(self):
         self.assertIsNone(self.source("app_help", CALENDAR_REPLY))

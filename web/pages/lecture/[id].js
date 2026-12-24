@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { ArrowLeft, BookOpen, CalendarCheck, CalendarPlus, Check, Folder, Merge, MessageCircle, NotebookPen, Pencil, Sparkles, Trash2, X } from 'lucide-react';
 import { LoadingArea, Reveal, SectionLoader, useLoadGate } from '../../components/CordiaLoader';
+import StepLine from '../../components/StepLine';
 import Menu from '../../components/Menu';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import MergeLectures from '../../components/MergeLectures';
@@ -235,6 +236,7 @@ export default function LecturePage() {
           <div className="lecture-notes-writing">
             <SectionLoader height={96} label="Writing your notes" />
             <p className="c-meta">Writing your notes from the lecture…</p>
+            <StepLine text="Still writing your notes." />
           </div>
         ) : (
           <div className="lecture-notes-empty">

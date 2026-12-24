@@ -22,7 +22,7 @@ import { requestClass, scopedKey } from './chatScope.mjs';
 import { CRISIS_TEXT, END, FULL_CHAT_MESSAGE, NEXT_CHAT, addTurn, anchorFor, continuesInNewChat, dropTurns, isUnsavedCrisisReply, loadTurns, needsScreen, saveSettled, settleTurns, takeNextTurns, turnFits, withCrisisLine, withTurns } from './tutorCrisis.mjs';
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
-import { isCrisisReply } from './tutorFormat.mjs';
+import { isCrisisReply, sourceHref } from './tutorFormat.mjs';
 import { isCrisisSpoken } from './voiceMode.mjs';
 import { NEVER_LEAVE, crisisMark, crisisShown, onCrisisShown, unscreenedShown, whileScreening } from './crisisStay.mjs';
 import { QUEUE_FULL, createSendQueue, nextRefused, screenWhileBusy, showsStandingReply, withRestored, withoutSent } from './tutorQueue.mjs';
@@ -984,7 +984,6 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         setSavedDraft('');
       }
       setSession(data.session);
-      checkClaims(data.session);
     } else {
       // The Tutor didn't answer. The session goes back to before the question and the question to the
       // box in the same step as the page's own reply (onSendFailed: the home first message goes back
@@ -1049,35 +1048,6 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (!next?.id) return { ok: false, message: apiErrorMessage(next?.detail, 'Could not start a new chat.') };
     tutorChatsChanged();
     return { session: next };
-  }
-
-  // A general answer (no material selected) has its specific claims checked after it lands (POST
-  // /tutor/check-claims: one light model call the server logs and never counts), so the answer never waits.
-  // The "General knowledge" label and the line under the answer show only when the check ran and found factual claims
-  // (TU2 round 15, Jude: hidden on a reply with none: a mood reply, small talk). A check that didn't run or failed keeps
-  // the label (the safe default). While it runs the label is held back (`checking`, never saved), so it doesn't appear
-  // and vanish. The server keeps the result on the message (`unchecked`, an empty list when there were none), so a
-  // reopened chat shows the same.
-  function checkClaims(saved) {
-    const index = (saved?.messages || []).length - 1;
-    const last = saved?.messages?.[index];
-    if (!saved?.id || last?.role === 'user' || last?.source?.type !== 'general' || Array.isArray(last.unchecked)) return;
-    const mark = change => setSession(current => {
-      const message = current?.id === saved.id ? current.messages?.[index] : null;
-      if (!message || message.text !== last.text || message.role !== last.role) return current;
-      const messages = [...current.messages];
-      messages[index] = change(message);
-      return { ...current, messages };
-    });
-    const settle = result => mark(({ checking, ...message }) => (
-      result?.checked === true && Array.isArray(result.claims) ? { ...message, unchecked: result.claims } : message));
-    mark(message => ({ ...message, checking: true }));
-    apiFetch('/tutor/check-claims', {
-      method: 'POST',
-      timeoutMs: 30000,
-      quiet: true,
-      body: JSON.stringify({ session_id: saved.id, conversation_version: saved.conversation_version }),
-    }).then(settle, () => settle(null));
   }
 
   // Chats: the live conversation is saved when a new one starts, and saved chats can be reopened.
@@ -1206,9 +1176,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }
 
   function openSource(source) {
-    if (source?.type === 'study_guide') router.push('/guide/' + source.id);
-    if (source?.type === 'smartnote') router.push('/smartnotes?id=' + source.id);
-    if (source?.type === 'browser' && source.url) window.open(source.url, '_blank', 'noopener,noreferrer');
+    const href = sourceHref(source);
+    if (href?.startsWith('/')) router.push(href);
+    else if (href) window.open(href, '_blank', 'noopener,noreferrer');
   }
 
   return {

@@ -176,7 +176,7 @@ test('point-only: every never-click control carries data-agent-wait and no data-
   };
   has('components/ConnectorsSettings.js', 'onClick={() => connect(connector)}', "'wait.connect:' + connector.id");
   has('components/ConnectorsSettings.js', 'onClick={() => subscribe(connector)}', "'wait.connect:' + connector.id");
-  has('components/ConnectorsSettings.js', "{feed ? 'Add access token' : 'Connect'}", 'wait.connect:canvas');
+  has('components/ConnectorsSettings.js', "feed ? 'Add access token' : 'Connect'}", 'wait.connect:canvas');
   has('pages/settings.js', 'Get extension</a>', 'wait.extension');
   has('pages/settings.js', 'onClick={handleManageBilling}', 'wait.plan.manage');
   has('pages/settings.js', 'onClick={() => handleSwitch(key)}', "'wait.plan.switch:' + key");
