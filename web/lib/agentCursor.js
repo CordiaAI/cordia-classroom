@@ -137,8 +137,9 @@ function readState() {
     folded: document.documentElement.dataset.side === 'collapsed',
     // The Tutor drawer is open when its own registered Close shows (findRegistered skips an inert, hidden drawer).
     tutorOpen: Boolean(findRegistered('tutor.close')),
-    // A phone's chat is full screen (styles/phone.css): its own Back shows and the tab bar does not.
-    chatOpen: Boolean(findRegistered('chat.back')),
+    // Phones with the new shell's switch on open their places from a menu; the others keep the tab bar. Shown counts
+    // even while the full-screen Tutor covers it.
+    phoneMenu: [...document.querySelectorAll('[data-agent-target="phone.menu"]')].some(element => element.getClientRects().length > 0),
   };
 }
 

@@ -125,7 +125,9 @@ export const AGENT_TARGETS = [
   { id: 'settings.phone', file: 'components/PhoneSettings.js', what: 'Add or change phone' },
   // TU4a: the shell's own places, so the cursor can walk to the opens the Tutor does today (lib/agentPaths.mjs).
   { id: 'composer.input', file: 'components/Composer.js', what: 'The message box (where the cursor starts and ends)' },
-  { id: 'chat.back', file: 'pages/home.js', what: 'Phones: Back to the home from a full-screen chat (the cursor leaves the chat before it walks)' },
+  { id: 'phone.menu', file: 'components/PhoneMenu.js', what: 'Phones: open the menu (the top bar, and a chat\'s own header)' },
+  { id: 'phone.new', file: 'components/LegacySidebar.js', what: 'Phone top bar: New' },
+  { id: 'menu.more', file: 'components/PhoneMenu.js', what: 'Phone menu: More (shows its other tools)' },
   { id: 'tutor.close', file: 'components/TutorDrawer.js', what: "The Tutor drawer's own Close (phones: the cursor closes the full-screen Tutor before it walks)" },
   { id: 'nav.new', file: 'components/LegacySidebar.js', what: "Today's navigation, wide windows: New" },
   { id: 'tabbar.new', file: 'components/LegacySidebar.js', what: 'Phone tab bar: New' },
@@ -184,6 +186,9 @@ export const AGENT_TARGET_PATTERNS = [
   { pattern: 'guide.row:<id>', file: 'components/ClassProject.js', source: "'guide.row:' + guide.id", what: "Class page › Guides: open a guide's row" },
   { pattern: 'nav.<place>', file: 'components/LegacySidebar.js', source: "'nav.' + item.key", keys: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], what: "Today's navigation, wide windows: a place" },
   { pattern: 'tabbar.<place>', file: 'components/LegacySidebar.js', source: "'tabbar.' + item.key", keys: ['dashboard', 'library', 'calendar', 'assistant'], what: 'Phone tab bar: a place' },
+  { pattern: 'menu.<place>', file: 'components/PhoneMenu.js', source: "'menu.' + place.key", keys: SIDEBAR_PLACES.map(item => item.key), what: 'Phone menu: a place' },
+  { pattern: 'menu.<tool>', file: 'components/PhoneMenu.js', source: "'menu.' + item.key", keys: MORE_TOOLS.map(item => item.key), what: 'Phone menu, More: a tool' },
+  { pattern: 'menu.class:<id>', file: 'components/PhoneMenu.js', source: "'menu.class:' + item.id", what: 'Phone menu: open a class' },
   { pattern: 'newsheet.mode:<mode>', file: 'components/NewSheet.js', source: "'newsheet.mode:' + option.mode", keys: ['upload', 'paste', 'link', 'record'], what: 'The New sheet: Upload, Paste, Link or Record' },
   { pattern: 'record.start', file: 'components/LectureRecorder.js', source: "'record.start'", keys: [''], what: 'Record lecture: Record (no id while it would open the upgrade, or while it reads "Allow the microphone"; never the consent or the browser prompt)' },
 ];

@@ -20,9 +20,31 @@ test('phone.css loads last and never touches a wider screen', () => {
 test('the bars and menus keep their frost at Clear glass, and are solid when transparency is reduced', () => {
   for (const surface of ['.c-topbar, .c-tabbar', '.c-menu, .c-search-results']) {
     const rules = [...phone.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(rule => rule[1].includes(surface));
-    assert.ok(rules.some(rule => /[^-]backdrop-filter: blur\(28px\)/.test(rule[2])), `${surface} frost`);
+    assert.ok(rules.some(rule => /[^-]backdrop-filter: (blur\(28px\)|var\(--phone-frost-blur\))/.test(rule[2])), `${surface} frost`);
     assert.ok(rules.some(rule => /background: var\(--lg-menu\)/.test(rule[2])), `${surface} solid fallback`);
   }
+});
+
+test('the page is hidden behind the top bar and the menu by the background itself, not by a blur', () => {
+  assert.match(phone, /--phone-frost-blur: blur\(\d+px\)/);
+  assert.match(phone, /\.phone-top-fade \{[^}]*z-index: 89/);
+  assert.match(read('components/LegacySidebar.js'), /className="phone-top-fade" aria-hidden="true"><PhoneSky \/>/);
+  assert.match(read('components/PhoneMenu.js'), /<PhoneSky \/>/);
+  // The same layers as the page's own background (styles/tokens.css).
+  const tokens = read('styles/tokens.css');
+  for (const name of ['--backdrop-sky', '--backdrop-sky-pos', '--backdrop-sky-opacity', '--backdrop-sky-filter', '--backdrop-sky-transform', '--backdrop-sky-origin', '--backdrop-wash', '--backdrop-field']) {
+    assert.ok(tokens.includes(`var(${name}`) && phone.includes(`var(${name}`), name);
+  }
+});
+
+test('with no tab bar, the Tutor is named on every page and a tap never waits long for it', () => {
+  assert.match(phone, /data-shell='new'\] \.c-tutor-bubble-label \{ display: inline; \}/);
+  assert.match(read('components/PhoneMenu.js'), /Ask the Tutor/);
+  const chats = read('lib/chats.js');
+  assert.match(chats, /if \(!await inTime\(store\.load\(\{ fresh: true \}\)\)\) return '\/tutor';/);
+  assert.ok(Number(chats.match(/TAP_WAIT_MS = (\d+)/)[1]) <= 1000);
+  // A phone picks up the switch as soon as the server answers, not on the next full page load.
+  assert.match(read('lib/useNewShell.js'), /useEffect\(\(\) => subscribe\(syncShellAttribute\), \[\]\);/);
 });
 
 test('the chat page serves phones: only the switch turned off sends a chat to the Tutor page', () => {

@@ -34,7 +34,9 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
       const rect = anchorRef.current?.getBoundingClientRect();
       // Above: beside the sidebar, bottom edge on the account row's, so it covers none of the sidebar.
       const side = anchorRef.current?.closest('.c-side')?.getBoundingClientRect();
-      if (rect) setAnchor(above ? { bottom: Math.max(8, window.innerHeight - rect.bottom), left: (side?.right ?? rect.right) + GAP } : { top: rect.bottom + GAP, right: Math.max(8, window.innerWidth - rect.right) });
+      // The phone menu fills the width, so there it opens over the row instead of beside it.
+      if (rect && above && !side) setAnchor({ bottom: Math.max(8, window.innerHeight - rect.top + GAP), left: rect.left });
+      else if (rect) setAnchor(above ? { bottom: Math.max(8, window.innerHeight - rect.bottom), left: side.right + GAP } : { top: rect.bottom + GAP, right: Math.max(8, window.innerWidth - rect.right) });
     }
     place();
     window.addEventListener('resize', place);

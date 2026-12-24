@@ -80,16 +80,19 @@ function hasLooseTurns(chats) {
 // Where a phone's Tutor button goes with the new shell on: back to the live chat when one was kept for this account
 // (Cordia's cursor closed the Tutor, Learn's Back to Tutor: lib/tutorKept.mjs), else the chat home, on the guide the
 // student is looking at.
+// The tap never waits long on a slow connection: past TAP_WAIT_MS it opens the Tutor page, which finds the kept chat itself.
+const TAP_WAIT_MS = 800;
+const inTime = work => Promise.race([work.then(() => true, () => false), new Promise(resolve => setTimeout(() => resolve(false), TAP_WAIT_MS))]);
 export async function phoneTutorHref(guideId = '') {
   if (peekKeptTutorChat(getUserId())) {
-    await store.load({ fresh: true });
+    if (!await inTime(store.load({ fresh: true }))) return '/tutor';
     const live = liveChatHref();
     if (live) return live;
   }
   // A crisis reply that could not be saved has no chat to open: the Tutor page shows it (lib/tutorCrisis.mjs keeps it).
   // It opens on that conversation (the kept mark): a new one there would drop the reply. A kept draft stays as it is.
   if (hasLooseTurns([])) {
-    await store.load();
+    await inTime(store.load());
     if (hasLooseTurns(store.snapshot().chats)) {
       if (!peekKeptTutorChat(getUserId())) keepTutorChat(getUserId());
       return '/tutor';

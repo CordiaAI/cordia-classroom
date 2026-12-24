@@ -39,9 +39,9 @@ export function shellOnPhone() {
   return shellFlag() && !window.matchMedia(WIDE_QUERY).matches;
 }
 
-// Where a signed-in student lands: the chat home in the new shell, the Dashboard otherwise.
+// Where a signed-in student lands: the chat home with the switch on (phones too), the Dashboard otherwise.
 export function homeRoute() {
-  return typeof window !== 'undefined' && shellActive() ? HOME_ROUTE : '/dashboard';
+  return shellFlag() ? HOME_ROUTE : '/dashboard';
 }
 
 // Keeps <html data-shell> in step with the switch after sign-in or a change of account (the boot
@@ -113,12 +113,20 @@ function subscribe(onChange) {
   };
 }
 
+// homeRoute() for a link: the Dashboard while the server renders and the page hydrates.
+export function useHomeRoute() {
+  return useSyncExternalStore(subscribe, homeRoute, () => '/dashboard');
+}
+
 // true or false in the browser; null while the server renders and while the page hydrates (the
 // server can't know who is signed in, so it renders today's navigation and the stylesheet hides
 // it for anyone on the new shell until this turns true, before the next paint).
 export function useNewShell() {
   const active = useSyncExternalStore(subscribe, shellActive, () => null);
   useLayoutEffect(() => { if (active !== null) syncShellAttribute(); }, [active]);
+  // On a phone the answer never changes `active` (always false there), so the attribute follows the switch itself:
+  // without this, a fresh sign-in would keep the old navigation until the next full page load.
+  useEffect(() => subscribe(syncShellAttribute), []);
   useEffect(() => {
     if (checkedThisLoad) return;
     checkedThisLoad = true;

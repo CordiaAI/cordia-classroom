@@ -3,7 +3,8 @@ import { setSheetScopeClass } from '../lib/sheetClass.mjs';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { ArrowLeft, CalendarCheck, FileText, FolderInput, GraduationCap, Layers, MessagesSquare, PenLine, SquarePen, Trash2 } from 'lucide-react';
+import { CalendarCheck, FileText, FolderInput, GraduationCap, Layers, MessagesSquare, PenLine, SquarePen, Trash2 } from 'lucide-react';
+import { PhoneMenuButton } from '../components/PhoneMenu';
 import { useRequireAuth } from '../lib/auth';
 import { useCachedPage } from '../lib/pageCache';
 import { loadHome } from '../lib/homeData';
@@ -551,7 +552,7 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
         <header className="chat-home-top">
           {chatting ? (
             <>
-              {phone && <Link href={HOME_ROUTE} className="c-icon-btn chat-home-back" aria-label="Back to the home" data-agent-target="chat.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></Link>}
+              {phone && <PhoneMenuButton className="chat-home-back" />}
               {renaming ? (
                 <input className="chat-home-rename" defaultValue={title} aria-label="Chat title" maxLength={120} autoFocus
                   onFocus={event => event.currentTarget.select()}
