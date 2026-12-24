@@ -56,7 +56,8 @@ function toastSlotBox(from, to) {
 // or a key moves (the first arrow lands on the first row); opened from the keyboard, the first row takes focus as usual.
 // menuClassName: more classes on the menu (the composer's + menu animates in). leaveMs: with it, a closing menu stays
 // for that long as data-leaving (inert, no clicks) so its exit can play; focus still returns at once.
-export default function Menu({ label = 'More', items, align = 'right', trigger, triggerClassName = 'c-icon-btn', note = '', triggerRef = null, target, menuClassName = '', leaveMs = 0, anchorRef = null, pointerFocus = 'item' }) {
+// currentMark: drawn in the current row in place of the ✓ after its label (the class picker's check).
+export default function Menu({ label = 'More', items, align = 'right', trigger, triggerClassName = 'c-icon-btn', note = '', triggerRef = null, target, menuClassName = '', leaveMs = 0, anchorRef = null, pointerFocus = 'item', currentMark = null }) {
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const leaveTimer = useRef(null);
@@ -233,6 +234,7 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
                   <span className="c-menu-label">{item.label}</span>
                   {item.meta && <span className="c-menu-meta">{item.meta}</span>}
                 </span>
+                {item.current && currentMark}
               </button>
             ))}
             {note && !sub && <p className="c-menu-note">{note}</p>}

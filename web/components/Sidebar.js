@@ -13,7 +13,6 @@ import AccountMenu from './AccountMenu';
 import ShortcutsSheet from './ShortcutsSheet';
 import TutorBubble from './TutorBubble';
 import NotificationBell from './NotificationBell';
-import ProgressRing from './ProgressRing';
 import ShellMenu from './ShellMenu';
 import { COVER_ICON_COMPONENTS } from './CoverArt';
 import { ShellTipLayer, useShellTips } from './ShellTips';
@@ -31,11 +30,13 @@ import { openMakeItYours } from '../lib/makeItYours.mjs';
 import { tierName } from '../lib/plans';
 import { loadClassReadiness } from '../lib/classReadiness';
 import { useChats } from '../lib/chats';
-import { MAX_LIMIT } from '../lib/chatStore.mjs';
+import '../lib/lastInput';
+import { MAX_LIMIT, newestChats } from '../lib/chatStore.mjs';
 import { moreHref, moreTools, placeCurrent, recentChats, sidebarCurrent, sidebarPlaces } from '../lib/shellTools.mjs';
 import { useWhatsNew } from '../lib/whatsNew';
 import { walkthroughEvent } from '../lib/walkthrough';
 import SidebarChats from './SidebarChats';
+import SidebarClasses from './SidebarClasses';
 import ChatToast from './ChatToast';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
 import { deviceSet } from '../lib/browserStore.mjs';
@@ -414,36 +415,11 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
             <div className="c-side-heading-row">
               <h2 id="c-side-classes" className="c-side-heading">Classes</h2>
             </div>
-            {shownClasses.length > 0 && (
-              <ul className="c-side-list">
-                {shownClasses.map(item => {
-                  const ready = readiness[item.id];
-                  const ClassIcon = COVER_ICON_COMPONENTS[item.icon];
-                  return (
-                    <li key={item.id}>
-                      <Link className="c-side-item c-side-class" href={`/folder/${item.id}`} data-agent-target={'sidebar.class:' + item.id} aria-current={current === 'class:' + item.id ? 'page' : undefined}
-                        aria-label={[item.code === item.name ? item.name : `${item.code}, ${item.name}`, ready && `${ready.percent}% ready for the next exam`].filter(Boolean).join(', ')}
-                        {...tipFor('class:' + item.id)}>
-                        <span className="c-side-dot" style={{ '--dot': `var(--cover-ink-${item.tone})`, '--dot-wash': `var(--cover-${item.tone})` }} aria-hidden="true">
-                          <span className="c-side-initials">{ClassIcon ? <ClassIcon size={20} strokeWidth={1.75} aria-hidden="true" /> : item.initials}</span>
-                        </span>
-                        <span className="c-side-label">{item.code}</span>
-                        {ready && (
-                          <span className="c-side-ready" aria-hidden="true">
-                            <span className="c-side-label">{ready.percent}%</span>
-                            <ProgressRing value={ready.percent / 100} size={16} stroke={2.25} label={false} title={`${ready.percent}% ready for the next exam`} />
-                          </span>
-                        )}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+            {shownClasses.length > 0 && <SidebarClasses classes={shownClasses} chats={chats} current={current} readiness={readiness} tipFor={tipFor} />}
             {classes && classes.length === 0 && <Link className="c-side-item c-side-link" href="/library?add=class" aria-label="Add a class" {...tipFor('add')}><Plus size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-side-label">Add a class</span></Link>}
           </div>
 
-          <SidebarChats chats={chats} current={current} editable={saved.editable} classes={classes || []} failed={saved.failed} loaded={saved.loaded} more={saved.more} limited={saved.limited} />
+          <SidebarChats chats={chats} current={current} editable={saved.editable} classes={classes || []} failed={saved.failed} loaded={saved.loaded} limited={saved.limited} />
           {/* Folded, the chats open from one icon, in a menu beside the sidebar. */}
           <button ref={chatsRef} type="button" className="c-side-item c-side-chats-icon" aria-label="Recent chats" aria-haspopup="menu" aria-expanded={chatsOpen}
             aria-current={folded && current.startsWith('chat:') ? 'page' : undefined} {...tipFor('chats')} onClick={() => { hide(); setChatsOpen(open => !open); }}>
@@ -462,7 +438,7 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
       </aside>
       <ShellTipLayer tip={menuOpen || chatsOpen || moreOpen ? null : tip} items={sideTips} />
       <ShellMenu open={chatsOpen && folded} onClose={closeChats} anchorRef={chatsRef} side="right" label="Recent chats"
-        items={chats.slice(0, 12).map(chat => ({ key: chat.key, label: chat.title, href: chat.href, current: current === chat.key }))} />
+        items={newestChats(chats, 12, current).map(chat => ({ key: chat.key, label: chat.title, href: chat.href, current: current === chat.key }))} />
       <ShellMenu open={moreOpen} onClose={closeMore} anchorRef={moreRef} side="right" label="More" items={moreItems} instant={moreInstant} />
       <ChatToast />
 

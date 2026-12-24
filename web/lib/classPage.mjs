@@ -19,14 +19,23 @@ export const CLASS_TABS = [
   { key: 'deadlines', label: 'Deadlines' },
   { key: 'grades', label: 'Grades', canvas: true },
 ];
-export const DEFAULT_TAB = 'guides';
+// Chat first: a class opens on its chats, the list under the composer.
+export const DEFAULT_TAB = 'chats';
+
+// That list shows this many, then "See all".
+export const CHAT_ROWS = 8;
+export function visibleChats(chats, all = false) {
+  const list = chats || [];
+  return { rows: all ? list : list.slice(0, CHAT_ROWS), total: list.length, more: list.length > CHAT_ROWS };
+}
 
 export function classTabs(canvas) {
   return CLASS_TABS.filter(tab => !tab.canvas || canvas);
 }
 
-// The tab in the address (?tab=), when the class has it; Guides otherwise.
+// The tab in the address (?tab=), when the class has it; Chats otherwise. Class sets (?tab=sets) are under Guides.
 export function pickTab(wanted, canvas) {
+  if (wanted === 'sets') return 'guides';
   return classTabs(canvas).some(tab => tab.key === wanted) ? wanted : DEFAULT_TAB;
 }
 

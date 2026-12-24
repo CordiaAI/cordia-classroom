@@ -25,6 +25,20 @@
   .context-menu-item, .profile-menu > button) {
   min-height: 44px; border-radius: 12px; padding-inline: 14px;
 }
+/* One dropdown: the class picker's and the Tutor picker's lists (.c-picker-list). 16px corners, rows as separate
+   tiles, a check in the chosen one, which is lit (glass.css, "Where you are, on glass"). */
+:root:root .c-picker-list.c-picker-list { gap: 6px; padding: 8px; border-radius: var(--r-row) !important; }
+:root:root .c-picker-list.c-menu { display: flex; flex-direction: column; }
+:root:root .c-picker-list.c-picker-list > :is([role='option'], [role='menuitem']) {
+  display: flex; position: relative; flex-shrink: 0; gap: 3px; width: 100%; height: auto; padding: 11px 40px 11px 14px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); text-align: left; font: 500 0.9375rem/1.5 var(--font-sans); cursor: pointer;
+}
+:root:root .c-picker-list.c-picker-list > [role='menuitem'] { gap: 12px; }
+/* The menu grows from its trigger (both pickers line up with the trigger's left edge). */
+:root .c-picker-list.c-menu { transform-origin: left top; }
+:root .c-picker-list.c-menu[data-side='above'] { transform-origin: left bottom; }
+.c-picker-list .c-menu-label::after { content: none !important; }
+.c-picker-list .c-picker-check { position: absolute; top: 50%; right: 10px; translate: 0 -50%; }
 :root:root :is(.c-menu [role='menuitem']:focus-visible, .tutor-select-options [role='option']:focus-visible, .cls-suggest button:focus-visible, .ins-suggest button:focus-visible, .context-menu-item:focus-visible, .profile-menu > button:focus-visible) {
   background: var(--lift-pane); box-shadow: var(--glass-inner-shadow); outline: none;
 }
