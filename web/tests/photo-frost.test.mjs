@@ -42,9 +42,9 @@ const INK = [23, 27, 24];
 const PALE = [240, 240, 238];
 const WORDS = {
   light: [[248, 250, 247], [[INK, 1], [INK, 0.74], [INK, 0.82]]], // ink, muted, muted strong
-  cardLight: [[250, 251, 249], [[INK, 1], [INK, 0.84], [[52, 61, 47], 1]]], // ink, card muted, accent words
-  dark: [[34, 34, 36], [[PALE, 1], [[255, 255, 255], 0.78]]],
-  cardDark: [[20, 20, 21], [[PALE, 1], [PALE, 0.84]]],
+  cardLight: [[250, 251, 249], [[INK, 1], [INK, 0.84], [[52, 61, 47], 1], [[109, 31, 24], 1], [[35, 67, 44], 1], [[70, 52, 10], 1]]], // ink, card muted, accent and status words
+  dark: [[34, 34, 36], [[PALE, 1], [[255, 255, 255], 0.78]]], // ink, muted
+  cardDark: [[20, 20, 21], [[PALE, 1], [PALE, 0.84], [[222, 228, 214], 1], [[248, 207, 201], 1], [[187, 223, 195], 1], [[241, 212, 142], 1]]],
   titleLight: [[248, 250, 247], [[INK, 1]]],
   titleDark: [[34, 34, 36], [[PALE, 1]]],
 };
