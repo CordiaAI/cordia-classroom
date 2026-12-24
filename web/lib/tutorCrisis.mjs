@@ -199,9 +199,10 @@ export function takeNextTurns(storage, userId, shown) {
 }
 
 // The settled turns replace the ones they came from under each key (other turns kept there stay as they are). Under `home`, the
-// key of the chat it is shown in, a settled turn that is not there yet is added, so that chat keeps it after a reload.
+// key (or keys) of the chat it is shown in, a settled turn that is not there yet is added, so that chat keeps it after a reload.
 export function saveSettled(storage, userId, chatIds, before, after, home = '') {
-  [...new Set([home, ...chatIds].filter(Boolean))].forEach(chatId => {
+  const homes = [].concat(home).filter(Boolean);
+  [...new Set([...homes, ...chatIds].filter(Boolean))].forEach(chatId => {
     const stored = loadTurns(storage, userId, chatId);
     let touched = false;
     const next = stored.map(turn => {
@@ -210,7 +211,7 @@ export function saveSettled(storage, userId, chatIds, before, after, home = '') 
       touched = true;
       return after[index];
     });
-    if (chatId === home) {
+    if (homes.includes(chatId)) {
       after.forEach((turn, index) => {
         if (!sameTurn(before[index], turn) && !next.some(kept => sameTurn(kept, turn))) { next.push(turn); touched = true; }
       });

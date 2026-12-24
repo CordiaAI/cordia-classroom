@@ -166,17 +166,20 @@ test('a reply for a page the student left waits apart from every chat until one 
   assert.deepEqual(loadTurns(storage, 'u2', NEXT_CHAT), [], 'another account never sees it');
   const chat = [{ role: 'user', text: 'hi' }, { role: 'ai', text: 'hello' }];
   const { turns } = settleTurns(chat, waiting);
-  saveSettled(storage, 'u1', ['session-1', 'chat-9'], waiting, turns, 'chat-9');
+  saveSettled(storage, 'u1', ['session-1', 'chat-9'], waiting, turns, ['chat-9', 'session-1']);
   takeNextTurns(storage, 'u1', waiting);
-  assert.deepEqual([...storage.map.keys()], ['cordiaCrisisTurns:u1:chat-9'], 'no second copy waits for another chat');
+  assert.deepEqual([...storage.map.keys()].sort(), ['cordiaCrisisTurns:u1:chat-9', 'cordiaCrisisTurns:u1:session-1'], 'no copy waits for another chat');
+  const goneOn = [...chat, { role: 'user', text: 'thanks' }, { role: 'ai', text: 'I am here.' }];
+  assert.equal(withTurns(goneOn, loadTurns(storage, 'u1', 'session-1')).length, 6, 'a saved chat that is carried on as the live session still shows it');
+  assert.equal(withTurns([{ role: 'user', text: 'other' }, { role: 'ai', text: 'x' }], loadTurns(storage, 'u1', 'session-1')).length, 2, 'another chat in that session does not');
   assert.equal(withTurns(chat, loadTurns(storage, 'u1', 'chat-9')).length, 4);
   clearTurns(storage);
   assert.equal(storage.map.size, 0);
 });
 
-test('every place a crisis verdict can arrive after the page was left keeps the reply for the next chat', () => {
+test('wiring: the six places a crisis verdict can arrive after the page was left keep the reply for the next chat', () => {
   const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
-  assert.equal((hook.match(/keepForNextPage\(question, (reply|outcome\.crisis)\)/g) || []).length, 5 + 1, 'spoken, unsent, queued, no chat made, full chat, and the function itself');
+  assert.equal((hook.match(/keepForNextPage\(question, (reply|outcome\.crisis|data\.answer)\)/g) || []).length, 6 + 1, 'spoken, unsent, queued, no chat made, full chat, unsaved, and the function itself');
   assert.match(hook, /light: !press/, 'a button press gets the word screen only, as on the server');
 });
 

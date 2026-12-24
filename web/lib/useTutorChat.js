@@ -455,6 +455,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   useEffect(() => {
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     const seen = new Set();
+    takeNextTurns(storage, turnsUser, loadTurns(storage, turnsUser, NEXT_CHAT).filter(turn => !turnFits([], turn))); // waited too long (END_MS)
     // A chat opened by its own id reads only what was kept under that id: the shared session id is read only where there is no
     // chat id (the Tutor page and the panel), whose chat changes only through startChat or New chat (leaveCrisisTurns).
     // A reply for a page the student had left (NEXT_CHAT) shows in the chat they are in now, wherever that is.
@@ -522,7 +523,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (!settled.changed) return;
     const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
     const bare = ({ for: _key, convo: _convo, ...turn }) => turn;
-    saveSettled(storage, getUserId(), [session?.id, openedKey], mine.map(bare), settled.turns.map(bare), turnsKey);
+    saveSettled(storage, getUserId(), [session?.id, openedKey], mine.map(bare), settled.turns.map(bare), [turnsKey, session?.id]); // both: a saved chat that is carried on becomes the live session
     takeNextTurns(storage, getUserId(), mine.filter(turn => turn.at === END).map(bare));
     // A settled turn keeps which chat and conversation it was read for, so it can settle again (an END turn landing in an empty chat).
     setCrisisTurns(current => current.map(turn => (mine.includes(turn) ? { ...settled.turns[mine.indexOf(turn)], for: turn.for, convo: turn.convo } : turn)));
@@ -640,7 +641,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (goneRef.current) { keepForNextPage(question, reply); return; }
     // With no chat open (the home, a class page) there is no thread to keep it in: the standing reply shows there instead.
     if (now.noChat) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
-    else keepCrisisTurn(now.turnsKey, now.countedLength, question, reply, { list: now.counted });
+    else keepCrisisTurn([now.turnsKey, now.sessionId], now.countedLength, question, reply, { list: now.counted });
   }
 
   // Every message the student types or says is read by a crisis screen. One that goes out is screened by the server; one that
@@ -697,7 +698,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       const now = latest.current;
       if (outcome.gone) keepForNextPage(question, outcome.crisis);
       else if (outcome.switched) keepCrisisTurn([now.turnsKey, now.sessionId], now.countedLength, question, outcome.crisis, { list: now.counted });
-      else keepCrisisTurn(turnsKey, counted.length, question, outcome.crisis, { list: counted });
+      else keepCrisisTurn([turnsKey, session?.id], counted.length, question, outcome.crisis, { list: counted });
       return { ok: true, answer: outcome.crisis, action: '', crisis: true };
     }
     if (outcome.full) return { ok: false, status: 0, message: FULL_CHAT_MESSAGE };
@@ -903,7 +904,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // student's own message stays, nothing goes back to the box, and voice mode speaks it.
       setSession(current);
       setLocalError('');
-      keepCrisisTurn([current.id, openedKey], (current.messages || []).length, question, data.answer, { list: current.messages || [] });
+      if (goneRef.current) keepForNextPage(question, data.answer);
+      else keepCrisisTurn([current.id, openedKey], (current.messages || []).length, question, data.answer, { list: current.messages || [] });
       setLoading(false);
       const refreshed = await apiFetch('/tutor/session');
       if (refreshed?.id) setSession(refreshed);
@@ -953,6 +955,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       setSession(current);
       giveBack();
       setLocalError(message);
+      // A crisis reply in a chat that was still empty was tied to this message (settleTurns): with it gone, it waits for the next one.
+      if (!(current.messages || []).length) setCrisisTurns(turns => turns.map(turn => (turn.at === 0 && turn.first === question ? { ...turn, first: '' } : turn)));
       setLoading(false);
       onSendFailed?.({ status: data?.httpStatus || 0, detail: data?.detail, failed: data?.failed, question });
       const refreshed = await apiFetch('/tutor/session');

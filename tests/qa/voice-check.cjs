@@ -683,6 +683,23 @@ const SIZES = [
       await shot(page, `left-page-${how}-${where.replace(' ', '-')}`);
       const kept = await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('cordiaCrisisTurns') && key.endsWith(':next')));
       expect(!kept.length, 'nothing is left waiting for another chat');
+      // The student goes on in that chat (a saved one becomes the live session): the reply stays. So does it when the message fails.
+      const box = where === 'side panel' ? '.tutor-drawer textarea' : '.chat-home textarea';
+      const failing = route => route.fulfill({ status: 500, json: { detail: 'down' } });
+      if (where === 'side panel') {
+        await context.route(/localhost:8000\/chat$/, failing);
+        await page.fill(box, 'are you there');
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(2500);
+        expect(await replies() === 1, `still there after a message that failed: ${await replies()}`);
+        await context.unroute(/localhost:8000\/chat$/, failing);
+      }
+      const sent = (state.chatBodies || []).length;
+      await page.fill(box, 'can we keep talking');
+      await page.keyboard.press('Enter');
+      await expect.soon(() => (state.chatBodies || []).length > sent, 'the next message was sent');
+      await page.waitForTimeout(3000);
+      expect(await replies() === 1, `still there as the chat goes on: ${await replies()}`);
       expect(!problems.length, problems.join(' | '));
       await context.close();
     });
