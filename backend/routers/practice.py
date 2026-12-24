@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from auth_utils import get_user_id
 from ids import is_uuid
 from database import get_supabase
-from rate_limit import ai_rate_limit, limiter
+from rate_limit import ai_rate_limit, failed_sign_in, limiter, route_limit
 from schemas import PracticeGradeRequest, PracticeProgressRequest, PracticeRecognizeRequest, PracticeRequest
 from services.entitlements import record, require
 from services import exact_answer, tutor_deadline
@@ -116,22 +116,27 @@ def save_practice_progress(guide_id: str, body: PracticeProgressRequest, request
     return {"saved": True}
 
 
-@router.post("/grade", dependencies=[Depends(ai_rate_limit(max_calls=30, shared=False))])
-@limiter.limit("60/minute")
+@router.post("/grade")
 def grade_practice(body: PracticeGradeRequest, request: Request, authorization: str = Header(default="")):
     """Mark one answer right or wrong; a wrong answer's explanation goes to the Tutor."""
-    user_id = get_user_id(authorization)
+    try:
+        user_id = get_user_id(authorization)
+    except HTTPException as error:
+        raise failed_sign_in(request, error)
     # Hotfix C2: the student's typed answer and work get the same crisis screen as POST /chat, before the allowance
     # check and any model call. A crisis is answered with the supportive reply, not a grade; the Tutor conversation
     # gets that reply and nothing else.
     if tutor_crisis.screens_typed(body.student_answer, body.work):
+        if not tutor_crisis.event_allowed(user_id):
+            return tutor_crisis.crisis_response(user_id, counted=False)  # over the allowance: the reply, no post or event
         try:
             # Flagged crisis (no scope label) and posted at most once per answer, however often it is sent again.
             once = "crisis:" + hashlib.sha256(f"{body.student_answer}\n{body.work}".encode("utf-8")).hexdigest()[:16]
             append_tutor_message(user_id, tutor_crisis.CRISIS_TEXT, {"crisis": True}, once=once)
         except Exception:
             logger.warning("Could not post the supportive reply to the Tutor", exc_info=True)
-        return tutor_crisis.crisis_response(user_id)
+        return tutor_crisis.crisis_response(user_id, counted=True)
+    route_limit(request, 30)  # after the screen: a crisis answer is never refused by the limit
     # The reference itself, or the same number: right, with no model to get it wrong and nothing charged.
     if exact_answer.matches(body.reference, body.student_answer):
         return {"correct": True, "explanation": "That matches the answer."}

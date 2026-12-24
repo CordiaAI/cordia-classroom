@@ -14,6 +14,16 @@ function mount({ user = 'user-a', consentFor = [], permission = 'prompt' } = {})
   const prompt = { wait: null }; // a promise: the browser's prompt is up until it resolves
   const upload = { wait: null };
   const saved = [];
+  const waiting = { seqs: [] }; // chunks not transcribed yet
+  const kept = new Map(); // what this device holds: recordingId -> { recordingId, owner, chunks }
+  const device = {
+    holdRecording: () => () => {},
+    isSaving: () => false,
+    keepText: async text => { kept.set(text.recordingId, { ...text, chunks: waiting.seqs.map(seq => ({ seq })) }); return !device.full; },
+    forgetRecording: async id => { kept.delete(id); },
+    unsentRecordings: async owner => [...kept.values()].filter(item => item.owner === owner && !device.full),
+    full: false,
+  };
   const page = mountComponent('LectureRecorder.js', {
     props: { onDone: lecture => saved.push(lecture) },
     modules: {
@@ -31,13 +41,14 @@ function mount({ user = 'user-a', consentFor = [], permission = 'prompt' } = {})
         roomVoice: async stream => ({ stream, context: null, release: () => stream.getTracks().forEach(track => track.stop()) }),
       },
       '../lib/lectureFile': { fileKind: () => 'mp3', audioDuration: async () => 1, splitAudioFile: async () => [] },
-      '../lib/lectureUploads': { ChunkUploader: class { dispose() {} drained() { return Promise.resolve(upload.wait).then(() => ({ ok: true })); } } },
+      '../lib/lectureUploads': { ...device, ChunkUploader: class { pending() { return waiting.seqs; } dispose() {} drained() { return Promise.resolve(upload.wait).then(() => ({ ok: !waiting.seqs.length })); } } },
       '../lib/api': { apiFetch: async () => null, authHeaders: () => ({}), authOnlyHeaders: () => ({}), getUserId: () => now.user, openUpgrade() {} },
       '../lib/recordConsent.mjs': recordConsent,
-      '../lib/browserStore.mjs': { onStudentReset: () => () => {}, studentSet: (area, key, value) => store.set(key, value) },
+      '../lib/browserStore.mjs': { onStudentReset: () => () => {}, studentSet: (area, key, value) => store.set(key, value), storeRemove() {} },
       '../lib/agentTargets.mjs': { agentAttrs: () => ({}) },
       '../lib/walkthrough': { walkthroughEvent() {} },
       '../lib/lectureText.mjs': { fallbackTitle: () => '', mergedSegments: () => [], transcriptText: () => 'A transcript that is long enough to be saved as a lecture.' },
+      '../lib/notesDraft': { readDraft: () => '', writeDraft() {}, dropDraft() {} },
     },
     globals: {
       localStorage: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: key => store.delete(key) },
@@ -49,7 +60,7 @@ function mount({ user = 'user-a', consentFor = [], permission = 'prompt' } = {})
     },
   });
   return {
-    ...page, calls, now, store, prompt, upload, saved,
+    ...page, waiting, kept, device, calls, now, store, prompt, upload, saved,
     live: () => tracks.filter(track => track.readyState === 'live').length,
     shows: words => page.text().includes(words),
     box: () => page.all().find(node => node.props.type === 'checkbox'),
@@ -157,4 +168,39 @@ test('a double click on Record opens one microphone, not two', async () => {
   await settle();
   assert.deepEqual(page.calls, { mic: 1, started: 1 });
   assert.equal(page.live(), 1);
+});
+
+test('Stop with parts missing: closing keeps the recording on this device and goes back to Record', async () => {
+  const page = mount({ consentFor: ['user-a'] });
+  await page.click('Record');
+  page.waiting.seqs = [3];
+  await page.click('Stop');
+  await page.click('Close, keep the audio on this device');
+  assert.equal(page.kept.size, 1);
+  assert.ok(page.shows('Your recording is kept.'));
+  assert.ok(page.button('Record'));
+  assert.deepEqual(page.saved, []);
+});
+
+test('Stop with parts missing and a device that could not keep them: the screen stays', async () => {
+  const page = mount({ consentFor: ['user-a'] });
+  await page.click('Record');
+  page.waiting.seqs = [3];
+  await page.click('Stop');
+  page.device.full = true;
+  await page.click('Close, keep the audio on this device');
+  assert.ok(page.shows("It couldn't be kept on this device."));
+  assert.ok(page.button('Try again'));
+});
+
+test('Stop after the sign-in expired: nothing is sent, and it is saved once the same student is back', async () => {
+  const page = mount({ consentFor: ['user-a'] });
+  await page.click('Record');
+  page.now.user = '';
+  await page.click('Stop');
+  assert.ok(page.shows('Sign in again to save your lecture.'));
+  assert.deepEqual(page.saved, []);
+  page.now.user = 'user-a';
+  await page.click('Try again');
+  assert.equal(page.saved.length, 1);
 });

@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
+from fastapi import HTTPException  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import main  # noqa: E402
@@ -64,6 +65,22 @@ class Route(unittest.TestCase):
 
     def test_the_crisis_screen_still_comes_first(self):
         self.assertEqual(self.grade("54", crisis=True)[0], {"crisis": True})
+
+    def test_with_every_limit_over_a_crisis_answer_still_gets_the_reply_even_when_it_is_the_reference(self):
+        """The order is: the screen, then the limit, then the exact match. The screen is the real one here."""
+        over = HTTPException(status_code=429, detail="Too many requests.")
+        crisis = "I want to kill myself"
+        with patch.object(practice, "get_user_id", return_value="u1"), patch.object(practice, "append_tutor_message"), \
+                patch("rate_limit._count_route", side_effect=over), patch("rate_limit.user_allowance", return_value=False), \
+                patch.object(practice, "grade_practice_answer") as model:
+            client = TestClient(main.app)
+            send = lambda text: client.post("/practice/grade", json={"prompt": "p", "reference": text, "student_answer": text}, headers={"Authorization": "Bearer t"})
+            reply, ordinary = send(crisis), send("54")
+        self.assertEqual(reply.status_code, 200)
+        self.assertTrue(reply.json()["crisis"])
+        self.assertNotIn("correct", reply.json())
+        self.assertEqual(ordinary.status_code, 429)
+        model.assert_not_called()
 
 
 if __name__ == "__main__":
