@@ -45,6 +45,7 @@ import { toasts } from '../../lib/toasts';
 import { isNursing, noteGuide } from '../../lib/guideInfo';
 import { useNewShell } from '../../lib/useNewShell';
 import GuideTabs from '../../components/GuideTabs';
+import { crisisMark, mayLeave } from '../../lib/crisisStay.mjs';
 import { GUIDE_TABS } from '../../lib/shellTools.mjs';
 import { GUIDES_CHANGED, mergedInto, restoreMerged, useDuplicates } from '../../lib/duplicates';
 
@@ -540,9 +541,13 @@ export default function GuidePage() {
   const makesFirst = tab => tab.needsCards && !hasMaterial && !(autoSet && tab.key !== 'practice');
   async function makeAndOpen(tab) {
     setOpening(tab.key);
+    const since = crisisMark();
     const made = await makeStudySet();
     setOpening('');
-    if (made) { if (tab.event) walkthroughEvent(tab.event); router.push(tab.href); }
+    if (made && await mayLeave(since)) { // not once a 988 reply showed meanwhile (lib/crisisStay.mjs)
+      if (tab.event) walkthroughEvent(tab.event);
+      router.push(tab.href);
+    }
   }
   const buildTitle = autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first';
   // The new shell's strip (the same one the study screens show), in its order and with its icons.

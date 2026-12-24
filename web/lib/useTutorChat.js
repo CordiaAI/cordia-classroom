@@ -702,11 +702,20 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const user = getUserId();
     const { reply, failed } = await screenWhileBusy(apiFetch, question, attachments, material?.kind === 'attachment');
     if (getUserId() !== user) return false;
-    if (reply || failed) setRefused(current => nextRefused(current, { type: 'turned-away', question }));
+    if (reply || failed) {
+      crisisShown(); // now, not when it is drawn: a page may be waiting for this
+      setRefused(current => nextRefused(current, { type: 'turned-away', question }));
+    }
     return Boolean(reply);
   }
 
-  async function send(question, { voice = false, fromQueue = null, button = false, make = '' } = {}) {
+  // The whole of a send is one hold: a new chat may have to be made first, and only then do the words reach the crisis screen
+  // (lib/crisisStay.mjs). A waiting message had its screen already; one whose screen failed is held like a new one.
+  function send(question, options = {}) {
+    const sent = sendNow(question, options);
+    return options.fromQueue && !options.fromQueue.screenFailed ? sent : whileScreening(sent);
+  }
+  async function sendNow(question, { voice = false, fromQueue = null, button = false, make = '' } = {}) {
     if (!question || !canSubmit || !session?.id) return { ok: false, status: 0, message: '' };
     const since = fromQueue?.stay ? NEVER_LEAVE : crisisMark(); // a 988 reply shown from here on keeps the student on it
     if (voice) stopCursor('superseded'); // speaking again ends a walk, as a key or a tap does, before the words are screened
@@ -812,7 +821,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const sentPastes = material?.kind === 'attachment' ? sentPasteIds(attachments) : [];
     const data = await apiFetch('/chat', {
       method: 'POST',
-      screened: Boolean(fromQueue), // a waiting message was screened when it was sent (lib/crisisStay.mjs)
+      screened: Boolean(fromQueue && !fromQueue.screenFailed), // a waiting message was screened when it was sent (lib/crisisStay.mjs)
       timeoutMs: 75000, // a little over the server's 60 s Tutor cap, so its clean 504 arrives first
       withStatus: true,
       reportFailure: true, // a timeout or no connection says which (chatFailureMessage)

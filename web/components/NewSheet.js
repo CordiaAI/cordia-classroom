@@ -182,15 +182,21 @@ export default function NewSheet({ inApp = true }) {
   // Reading, saving and note-making take a while, and the sheet can be closed and used again meanwhile (to record, say).
   // Each takes a turn; once the sheet has moved on, its result must not change what the sheet shows now.
   const turn = useRef(0);
-  function takeTurn() { const mine = turn.current += 1; return () => turn.current !== mine; }
+  const askedAt = useRef(0);
+  function takeTurn() {
+    const mine = turn.current += 1;
+    const left = () => turn.current !== mine;
+    left.since = askedAt.current = crisisMark(); // a 988 reply from here on keeps the student where they are (lib/crisisStay.mjs)
+    return left;
+  }
   // Whose sheet this is. What was begun under one account is never saved under another; the same one signing in again is fine.
   const owner = useRef('');
   const someoneElse = who => { const now = getUserId(); return Boolean(now) && now !== who; };
   // Opens what was just made. A recording started meanwhile stays put, and keeps the student on this page.
-  function openMade(href, left) {
+  async function openMade(href, left) {
     if (recordingRef.current) { if (!left()) setStatus('idle'); return; }
     if (!left()) { reset(); setOpen(false); }
-    router.push(href);
+    if (await mayLeave(left.since)) router.push(href);
   }
   // The name an opened-with text comes with (an imported Doc), used instead of a made-up one.
   const pasteTitleRef = useRef('');
@@ -277,7 +283,6 @@ export default function NewSheet({ inApp = true }) {
   }, [status, mode]);
 
   // Land on the new guide when it is ready, if the sheet is still open.
-  const askedAt = useRef(0);
   useEffect(() => {
     if (!jobId) return;
     const job = jobs.find(item => item.id === jobId);
@@ -429,7 +434,7 @@ export default function NewSheet({ inApp = true }) {
         } finally { onSettled?.(Boolean(guide)); }
       },
     });
-    if (!quiet) { askedAt.current = crisisMark(); setJobId(id); }
+    if (!quiet) setJobId(id);
     walkthroughEvent('guide-building');
   }
 

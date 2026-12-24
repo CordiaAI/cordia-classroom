@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { heardStudent } from './agentCursor';
-import { whileScreening } from './crisisStay.mjs';
+import { crisisShown, whileScreening } from './crisisStay.mjs';
 import { LIMIT_EVENT, apiFetch, authOnlyHeaders, authorizedFetch } from './api';
 import { applyResults, dictationInterim, dictationText, finishDictation, startDictation } from './dictation.mjs';
 import { tutorVoice } from './tutorPrefs';
@@ -323,6 +323,7 @@ export default function useVoiceMode({ tutor, onClose }) {
   // A crisis reply: the quiz (if any) is over, the 988 card shows, the microphone goes off now (nothing is listened to while
   // it is spoken, and nothing after), and the reply is spoken; speak() then rests instead of listening.
   const giveCrisis = useCallback((text, turn) => {
+    crisisShown(); // before the turn is over: the Tutor can write this reply itself, with no screen to say so (lib/crisisStay.mjs)
     const s = live.current;
     s.quiz = null;
     setQuiz(null);

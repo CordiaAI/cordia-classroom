@@ -123,6 +123,15 @@ async function building(page, context) {
   return build;
 }
 
+async function startVoice(page) {
+  const start = page.locator('button[aria-label="Start voice mode"]').filter({ visible: true });
+  if (await start.count()) return start.first().click();
+  await page.locator('button[aria-haspopup]').filter({ visible: true, has: page.locator('svg.lucide-plus') }).last().click({ timeout: 5000 });
+  return page.getByText('Voice mode', { exact: true }).first().click({ timeout: 5000 });
+}
+const newChat = page => page.getByRole('link', { name: /new chat/i }).or(page.getByRole('button', { name: /new chat/i })).filter({ visible: true }).first().click({ timeout: 5000 });
+const ALLOW = { 'access-control-allow-origin': '*' };
+
 const cases = [];
 for (const surface of SURFACES) {
   const each = (name, run, options) => cases.push({ name: `${surface.name}: ${name}`, run: async browser => { const opened = await open(browser, surface, options); try { await run({ ...opened, was: at(opened.page) }); } finally { await opened.context.close(); } } });
@@ -231,12 +240,7 @@ for (const surface of SURFACES) {
     await context.route(/api\/lectures\/transcribe/, async route => { written += 1; await wait(3000); return route.fulfill({ json: { text: CRISIS_LINE } }).catch(() => {}); });
     const build = await building(page, context);
     const was = at(page);
-    const start = page.locator('button[aria-label="Start voice mode"]').filter({ visible: true });
-    if (await start.count()) await start.first().click();
-    else {
-      await page.locator('button[aria-haspopup]').filter({ visible: true, has: page.locator('svg.lucide-plus') }).last().click({ timeout: 5000 });
-      await page.getByText('Voice mode', { exact: true }).first().click({ timeout: 5000 });
-    }
+    await startVoice(page);
     await until(() => written === 1, 'the words to be written down');
     build.finish();
     await until(async () => await replies(page) >= 1 || at(page) !== was, 'the 988 reply');
@@ -273,6 +277,75 @@ for (const surface of SURFACES) {
     await until(async () => await replies(page) >= 1, 'the 988 reply');
     await stays(page, was);
   });
+  if (surface.voice) each('spoken: the Tutor writes a 988 reply itself while a review set finishes building', async ({ context, page, control }) => {
+    const own = "I'm so sorry you're carrying this. Please call or text 988, the Suicide & Crisis Lifeline. I'm here with you.";
+    let answer = null;
+    await context.route(/localhost:8000\/chat$/, async route => {
+      const body = route.request().method() === 'POST' ? JSON.parse(route.request().postData()) : {};
+      if (!/hopeless/.test(body.question || '')) return route.fallback();
+      await new Promise(resolve => { answer = resolve; });
+      return route.fulfill({ headers: ALLOW, json: { answer: own, crisis: false, session: { id: body.session_id, status: 'ready', conversation_version: 2, messages: [{ role: 'user', text: body.question }, { role: 'assistant', text: own }] } } });
+    });
+    control.spoken = ['everything is hopeless'];
+    const build = await building(page, context);
+    const was = at(page);
+    await startVoice(page);
+    await until(() => Boolean(answer), 'the words to be with the Tutor');
+    build.finish();
+    await wait(1000);
+    answer();
+    await until(async () => await page.locator('.crisis-reply').count() > 0 || !same(page, was), 'the 988 card');
+    for (const end = Date.now() + 5000; Date.now() < end; await wait(100)) expect(same(page, was), `taken from ${was} to ${at(page)}`);
+    expect(await page.locator('.crisis-reply').count() > 0, 'the 988 card left the screen');
+  }, { voice: true });
+  if (surface.name === 'home chat, desktop') {
+    each('a crisis is the first message of a new chat, still being made, when a review set finishes', async ({ context, page }) => {
+      const build = await building(page, context);
+      await wait(1000);
+      let making = 0;
+      await context.route(/localhost:8000\/tutor\/session\/new/, async route => { if (route.request().method() === 'POST') { making += 1; await wait(1200); } return route.fallback(); });
+      await newChat(page);
+      await wait(1200);
+      await say(page, CRISIS_LINE);
+      await until(() => making > 0, 'the new chat');
+      build.finish();
+      await until(async () => await replies(page) >= 1 || !/^\/(home|chat)/.test(at(page)), 'the 988 reply');
+      await stays(page, '/home');
+    });
+    each('no chat could be made and the crisis screen cannot be reached, when a review set finishes', async ({ context, page, control }) => {
+      const build = await building(page, context);
+      await wait(1000);
+      await context.route(/localhost:8000\/tutor\/session\/new/, route => (route.request().method() === 'POST' ? route.fulfill({ status: 500, headers: ALLOW, json: { detail: 'no' } }) : route.fallback()));
+      control.screenFails = true;
+      control.screenDelay = 1200;
+      await newChat(page);
+      await wait(1200);
+      await say(page, CRISIS_LINE);
+      await wait(500);
+      build.finish();
+      await until(async () => await replies(page) >= 1 || at(page) !== '/home', 'the standing 988 reply');
+      await stays(page, '/home');
+    });
+    each('a new note finishes saving after the 988 reply', async ({ context, page }) => {
+      let save = null;
+      await context.route(/localhost:8000\/guides$/, async route => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        await new Promise(resolve => { save = resolve; });
+        return route.fulfill({ headers: ALLOW, json: { guide: { id: GUIDE, title: 'Untitled notes' } } });
+      });
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:new', { detail: { mode: '', folderId: '' } })));
+      if (!await page.locator('[role=dialog]').filter({ visible: true }).count()) await page.locator('button').filter({ visible: true, hasText: /^(New|Create|Add)/ }).first().click({ timeout: 5000 });
+      await page.locator('[role=dialog] button').filter({ visible: true, hasText: /^note/i }).first().click({ timeout: 5000 });
+      await until(() => Boolean(save), 'the note to be saving');
+      await page.keyboard.press('Escape');
+      await wait(600);
+      await say(page, CRISIS_LINE);
+      await until(async () => await replies(page) >= 1, 'the 988 reply');
+      const was = at(page);
+      save();
+      await stays(page, was);
+    });
+  }
   each('what they ask for after the 988 reply still opens', async ({ page, control }) => {
     control.hold = 1;
     await say(page, 'what is osmosis?');
