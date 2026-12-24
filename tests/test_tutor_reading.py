@@ -218,6 +218,21 @@ class UsingChipTests(Base):
         reply = tools.tool_offer_guides(offer, "1. What did the Hansa trade?")
         self.assertEqual((reply.answer, len(reply.study_plan["actions"])), ("1. What did the Hansa trade?", 1))
 
+    def test_two_unread_guides_are_both_handed_over_and_a_spent_turn_is_not_held_up(self):
+        tools = self.tools()
+        handed = str(tools.tool_offer_guides({"guides": [TRADE, TORTS], "tool": "quiz"}, "1. A question?"))
+        self.assertTrue(TRADE in handed and TORTS in handed)
+        self.assertEqual(set(tools.read), {TRADE, TORTS})
+        spent = self.tools()
+        spent.reads = [LECTURE] * chat.MAX_READS
+        self.assertEqual(spent.tool_offer_guides({"guides": [TRADE], "tool": "quiz"}, "1. A question?").answer, "1. A question?")
+
+    def test_a_turn_that_breaks_after_the_hand_over_shows_the_button_and_not_the_unread_answer(self):
+        for tool in ("quiz", "learn"):
+            tools = self.tools()
+            tools.tool_offer_guides({"guides": [TRADE], "tool": tool}, "1. What was a guild?")
+            self.assertEqual((tools.held.answer, len(tools.held.study_plan["actions"])), ("Medieval Trade covers that. Press the button to start.", 1))
+
     def test_a_selected_or_unreadable_guide_does_not_hold_the_answer_up(self):
         selected = chat._load_material(chat.ChatRequest(question="q", content="", guide_id=TRADE), ME)
         offer = {"guides": [TRADE], "tool": "quiz"}
@@ -317,6 +332,10 @@ class UsingChipTests(Base):
         selected = chat._load_material(chat.ChatRequest(question="q", content="", guide_id=TORTS), ME)
         for info in ({"used_material": True, "used": [TRADE]}, {"used_material": False, "used": [TRADE]}, {}):
             self.assertEqual(self.read(TRADE, material=selected).used_source(info)["id"], TRADE, info)
+        for source in ({"type": "file", "title": "notes.pdf"}, {"type": "browser", "title": "A page", "url": "https://example.com"}):  # no id
+            attached = chat.Material("Some text.", source)
+            self.assertEqual(self.read(TRADE, material=attached).used_source({"used_material": False, "used": [TRADE]}), {"type": "study_guide", "id": TRADE, "title": "Medieval Trade"})
+            self.assertEqual(self.read(TRADE, material=attached).used_source({"used_material": True, "used": ["selected"]})["title"], source["title"])
         both = self.read(TRADE, material=selected).used_source({"used_material": True, "used": ["selected", TRADE]})
         self.assertEqual((both["id"], both["more"]), (TORTS, 1))
 

@@ -1728,8 +1728,8 @@ class TurnTools:
         selected = self.material.source if self.material.source and self.material.content.strip() else {}
         named = [item for item in named if item != selected.get("id")]
         found = []
-        # used_material alone means the selected material only when the model named nothing else.
-        if selected and ("selected" in said or str(selected.get("id") or "-") in said or (info.get("used_material") is True and not named)):
+        # used_material alone means the selected material only when the model named nothing else. A file or a page has no id.
+        if selected and ("selected" in said or bool(selected.get("id") and str(selected["id"]) in said) or (info.get("used_material") is True and not named)):
             found.append({**selected, "folder_id": self.material.owned.get("folder_id")})
         elif info.get("used_material") is True and not named:  # nothing is selected: one thing it read, or several of one class
             homes = {item.get("folder_id") for item in self.read.values()}
@@ -1892,8 +1892,8 @@ class TurnTools:
         reply = ChatResponse(answer=answer or ready, action="offer_tool" if built else None, study_plan=plan, source=GENERAL_SOURCE)
         unread = self.unread_text(guides) if answer else ""
         if unread:  # questions or an answer beside a guide come from that guide, so it is read before they are shown
-            # Should the turn break here, a set the guide had no part in is not shown as if it did: the button is.
-            self.held = reply.model_copy(update={"answer": ready}) if buttons and tool != "learn" else reply
+            # Should the turn break here, what the guide had no part in is not shown as if it did: the button is.
+            self.held = reply.model_copy(update={"answer": ready}) if buttons else reply
             self.held_none_fit = False
             return tutor_agent.Unread(f"You had not read what you offered. The student has not seen your answer yet.\n{unread}\n\nWrite your whole answer again "
                                       "from this, and call offer_guides in that same message: with the ids that cover what they asked, or an empty list if none does.")
