@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { ArrowLeft, ArrowRight, CalendarCheck, GraduationCap } from 'lucide-react';
 import { agendaDays, clock, dueBy, dueSoon, dueWhen, monthGrid, nextExam, rowAction, sameDay, span, startOfWeek } from '../../lib/calendarViews.mjs';
 import { dayKey } from '../../lib/learnEngine.mjs';
 import { ClassTag, DueIcon, EmptyRing, ICON, ReadyRing, SMALL_ICON, StudyIcon, toneStyle } from './parts';
+import EmptyState from '../EmptyState';
 
 const longDate = day => day.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 
@@ -49,10 +49,7 @@ export default function AgendaView({ deadlines, blocks, needs, readiness, readin
     <div className={`ag${wide ? ' ag--wide' : ''}`}>
       <section className="c-card ag-list" aria-label="Agenda">
         {empty && (
-          <div className="ag-none">
-            <p className="ag-none-text">Nothing due or planned this week.</p>
-            <Link href="/week" className="c-btn c-btn--secondary ag-none-plan"><CalendarCheck {...SMALL_ICON} />Plan my week</Link>
-          </div>
+          <EmptyState icon={CalendarCheck} title="Nothing due or planned this week." action={{ label: 'Plan my week', href: '/week' }} />
         )}
         {!empty && days.map(({ day, entries }) => (
           <section key={dayKey(day)} className="ag-day" aria-labelledby={`ag-${dayKey(day)}`}>
@@ -167,9 +164,6 @@ export default function AgendaView({ deadlines, blocks, needs, readiness, readin
         .ag-row.is-done :global(.ag-title) { text-decoration: line-through; color: var(--muted); }
         .ag-row.is-past :global(.ag-title) { color: var(--muted); }
         .ag-empty { margin: 0; padding: 0.5rem 0; color: var(--muted); font: 500 0.9375rem/1.4 var(--font-sans); }
-        .ag-none { display: grid; justify-items: start; gap: 0.75rem; padding: 0.5rem 0; }
-        .ag-none-text { margin: 0; color: var(--ink); font: 600 1.0625rem/1.4 var(--font-sans); }
-        .ag-none :global(.ag-none-plan) { min-height: 2.75rem; }
 
         .ag-side { display: grid; gap: 1rem; min-width: 0; }
         .ag-exam { display: flex; align-items: center; gap: 1.125rem; padding: 1.25rem; }

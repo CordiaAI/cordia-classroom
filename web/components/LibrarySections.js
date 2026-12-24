@@ -7,6 +7,7 @@ import { readUserValue, writeUserValue } from '../lib/userStore';
 import { savedMeta } from '../lib/guideVisibility.mjs';
 import { CLASSROOMS_ON } from '../lib/featureFlags';
 import SegmentedControl from './SegmentedControl';
+import EmptyState from './EmptyState';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 export const SECTIONS = [
@@ -53,11 +54,8 @@ export function SavedGuides({ onToast }) {
   if (!guides) return <SectionLoader height={120} label="Loading saved guides" />;
   if (!guides.length) {
     return (
-      <div className="c-empty">
-        <Bookmark size={32} strokeWidth={1.75} aria-hidden="true" />
-        <span className="c-section-title">Nothing saved yet</span>
-        <span className="c-meta">Save a guide someone shared and it shows up here.</span>
-      </div>
+      <EmptyState icon={Bookmark} title="Nothing saved yet" help="Save a guide someone shared and it shows up here."
+        action={{ label: 'Find guides', href: '/explore' }} />
     );
   }
   return (
@@ -99,11 +97,8 @@ export function SavedGuides({ onToast }) {
 export function ClassSetList({ classes }) {
   if (!classes.length) {
     return (
-      <div className="c-empty">
-        <Users size={32} strokeWidth={1.75} aria-hidden="true" />
-        <span className="c-section-title">No classes yet</span>
-        <span className="c-meta">Add a class in Mine to see what classmates share.</span>
-      </div>
+      <EmptyState icon={Users} title="No classes yet" help="Add a class in Mine to see what classmates share."
+        action={{ label: 'Add a class', href: '/library?add=class' }} />
     );
   }
   return (

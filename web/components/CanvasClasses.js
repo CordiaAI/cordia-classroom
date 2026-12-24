@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, ChevronDown, Download, FileImage, FileSpreadsheet, FileText, FileVideo, Images, Presentation, Search, Settings2, Sparkles } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Download, FileImage, FileSpreadsheet, FileText, FileVideo, Images, Presentation, Search, Settings2, Sparkles, GraduationCap } from 'lucide-react';
 import { apiErrorMessage, apiFetch, authorizedFetch } from '../lib/api';
 import { openNewSheet } from '../lib/newSheet';
 import CordiaLoader from './CordiaLoader';
@@ -8,6 +8,7 @@ import CanvasCourseList from './CanvasCourseList';
 import ClassCard from './ClassCard';
 import ViewToggle from './ViewToggle';
 import { useListView } from '../lib/listView';
+import EmptyState from './EmptyState';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -218,10 +219,7 @@ export default function CanvasClasses({ status, onStatus, folders: given }) {
       </div>
       {choosing && <div className="c-card cc-choose"><CanvasCourseList courses={status.courses || []} onChange={onStatus} /></div>}
       {!imported.length && !choosing && (
-        <div className="c-empty">
-          <span className="c-section-title">No classes brought in yet</span>
-          <button type="button" className="c-btn c-btn--primary" onClick={() => setChoosing(true)}>Choose classes</button>
-        </div>
+        <EmptyState icon={GraduationCap} title="No classes brought in yet" action={{ label: 'Choose classes', primary: true, onClick: () => setChoosing(true) }} />
       )}
       {view === 'cards' && imported.length > 0 && (
         <div className="cc-grid">

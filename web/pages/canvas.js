@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
-import { RefreshCw, Settings2 } from 'lucide-react';
+import { CalendarDays, RefreshCw, Settings2 } from 'lucide-react';
 import { useRequireAuth } from '../lib/auth';
 import { apiErrorMessage } from '../lib/api';
 import { canvasStatus, settleCanvasSync, syncCanvas } from '../lib/canvas';
@@ -9,6 +9,7 @@ import { loadFolders } from '../lib/folders';
 import CanvasClasses from '../components/CanvasClasses';
 import CanvasConnectButton from '../components/CanvasConnectButton';
 import { LoadingArea, Reveal, useLoadGate } from '../components/CordiaLoader';
+import EmptyState from '../components/EmptyState';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -72,11 +73,8 @@ export default function CanvasPage() {
           <p className="c-meta canvas-note">Connect once to bring in every class, its files and its deadlines. Make a study guide from any file in one tap.</p>
         </div>
       ) : (
-        <div className="c-empty">
-          <span className="c-section-title">Canvas classes are almost ready</span>
-          <p className="c-meta">Your Canvas calendar works now on the Calendar page.</p>
-          <Link href="/calendar" className="c-btn c-btn--secondary">Open Calendar</Link>
-        </div>
+        <EmptyState icon={CalendarDays} title="Canvas classes are almost ready" help="Your Canvas calendar works now on the Calendar page."
+          action={{ label: 'Open Calendar', href: '/calendar' }} />
       )}
       <style jsx>{`
         .canvas-page { width: min(var(--page-max), 100%); margin: 0 auto; }
