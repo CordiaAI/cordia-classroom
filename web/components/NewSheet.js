@@ -19,6 +19,7 @@ import { onStudentReset } from '../lib/browserStore.mjs';
 import { lastGuide } from '../lib/userStore';
 import LectureRecorder from './LectureRecorder';
 import CordiaLoader from './CordiaLoader';
+import StepLine from './StepLine';
 import { sensibleTitle } from '../lib/noteMeta.mjs';
 import { forgetRecording, holdRecording } from '../lib/lectureUploads';
 import { localDate, saveLecture, saveTranscriptNote } from '../lib/lectures';
@@ -551,6 +552,7 @@ export default function NewSheet({ inApp = true }) {
                 </li>
               ))}
             </ol>
+            <StepLine text="Still working, long material can take a few minutes." />
             <p className="c-meta">You can close this. It keeps building and shows at the top right.</p>
           </div>
         ) : !mode ? (
@@ -620,6 +622,7 @@ export default function NewSheet({ inApp = true }) {
 
         {mode && mode !== 'sample' && mode !== 'record' && status !== 'building' && (
           <div className="new-foot">
+            <span className="new-reading"><StepLine active={status === 'reading'} text={mode === 'upload' ? 'Reading your files, big ones can take a minute.' : mode === 'link' ? 'Still reading the page at that link.' : 'Still reading your text.'} /></span>
             <button type="button" className="c-btn c-btn--quiet" onClick={() => { close(); router.push('/create'); }}>Write cards</button>
             <button type="button" className={'c-btn c-btn--primary' + (ready ? '' : ' is-needs')} onClick={ready ? create : needMore} aria-disabled={!ready || undefined} disabled={status !== 'idle' || classState === 'loading'}>
               {option && <option.icon size={20} strokeWidth={1.75} aria-hidden="true" />}
@@ -644,7 +647,8 @@ export default function NewSheet({ inApp = true }) {
         .new-files li span { flex: 1; min-width: 0; }
         .new-text { min-height: 200px; }
         .new-class { max-width: 280px; }
-        .new-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 20px; }
+        .new-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 28px; position: relative; }
+        .new-reading { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); display: flex; justify-content: center; pointer-events: none; }
         .new-needs { margin: 12px 0 0; animation: new-note 150ms var(--ease) both; color: var(--ink); font: 600 0.9375rem/1.5 var(--font-sans); }
         @keyframes new-note { from { opacity: 0; } to { opacity: 1; } }
         @media (prefers-reduced-motion: reduce) { .new-needs { animation: none; } }

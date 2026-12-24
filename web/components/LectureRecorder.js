@@ -10,6 +10,7 @@ import { dropDraft, readDraft, writeDraft } from '../lib/notesDraft';
 import { audioDuration, fileKind, splitAudioFile } from '../lib/lectureFile';
 import { fallbackTitle, mergedSegments, transcriptText } from '../lib/lectureText.mjs';
 import CordiaLoader from './CordiaLoader';
+import StepLine from './StepLine';
 import { STOP_RECORDING_EVENT } from '../lib/newSheet';
 import MicHelp from './MicHelp';
 import SavedRecordings from './SavedRecordings';
@@ -624,6 +625,7 @@ export default function LectureRecorder({ owner = '', folders = [], folderId, on
       <div className="rec rec-finishing">
         <CordiaLoader label={step || 'Finishing'} />
         <p className="rec-note" role="status">{problem || (left > 1 && step.startsWith('Transcrib') ? `${step} · ${left} left` : step)}</p>
+        {!problem && <StepLine text="Still working, long recordings take a while." />}
         <RecorderStyle />
       </div>
     );

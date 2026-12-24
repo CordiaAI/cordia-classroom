@@ -5,6 +5,7 @@ import { apiErrorMessage, apiFetch } from '../lib/api';
 import { SAMPLE_GUIDE } from '../lib/sampleGuide';
 import { firstGuideClasses } from '../lib/studySet.mjs';
 import CordiaLoader from './CordiaLoader';
+import StepLine from './StepLine';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -62,7 +63,10 @@ export default function FirstGuide({ canvas, coursework, onDismiss }) {
               </button>
             ))}
           </div>
-          <button type="button" className="c-btn c-btn--quiet first-guide-sample" disabled={Boolean(busy)} onClick={sample}><BookOpen {...ICON} />{busy === 'sample' ? 'Opening…' : 'Or try a sample'}</button>
+          <div className="first-guide-foot">
+            <button type="button" className="c-btn c-btn--quiet" disabled={Boolean(busy)} onClick={sample}><BookOpen {...ICON} />{busy === 'sample' ? 'Opening…' : 'Or try a sample'}</button>
+            <StepLine active={Boolean(busy) && busy !== 'sample'} text="Still bringing in your class files." />
+          </div>
         </>
       ) : (
         <>
@@ -80,7 +84,8 @@ export default function FirstGuide({ canvas, coursework, onDismiss }) {
         .first-guide-head :global(.lucide) { color: var(--olive-ink); }
         .first-guide-head h2 { flex: 1; margin: 0; }
         .first-guide-classes { display: flex; flex-wrap: wrap; gap: 8px; }
-        .first-guide-try, .first-guide-sample { justify-self: start; }
+        .first-guide-try { justify-self: start; }
+        .first-guide-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
         .first-guide-error { color: var(--error); font: 600 0.9375rem/1.4 var(--font-sans); }
       `}</style>
     </section>

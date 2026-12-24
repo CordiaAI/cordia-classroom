@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
 import CordiaLoader from './CordiaLoader';
+import StepLine from './StepLine';
 import UserChip from './UserChip';
 import { previewLine, studiedBy } from '../lib/discover.mjs';
 
@@ -21,8 +22,9 @@ export function DiscoverLoading({ label = 'Loading' }) {
   return (
     <div className="dp-loading" aria-busy="true">
       {shown && <CordiaLoader label={label} />}
+      <StepLine text={`${label}…`} />
       <style jsx>{`
-        .dp-loading { display: grid; place-items: center; min-height: 240px; }
+        .dp-loading { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 240px; }
       `}</style>
     </div>
   );
