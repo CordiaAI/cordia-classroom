@@ -19,9 +19,15 @@
 
 import { chatTitle } from './shellTools.mjs';
 
+// Recent chats draws this many until "Show more" (components/SidebarChats.js).
 export const LIST_LIMIT = 30;
-// The most the backend lists at once (GET /chats limit 1-100, no paging): "Show more" asks for this
-// many, and a class's Chats tab always does.
+// The chats a short list draws: the newest `limit`, with the chat on screen first when it is older than those.
+export function newestChats(rows, limit, current) {
+  const open = rows.slice(limit).find(row => row.key === current);
+  return open ? [open, ...rows.slice(0, limit)] : rows.slice(0, limit);
+}
+// The most the backend lists at once (GET /chats limit 1-100, no paging). Every list asks for this many: the sidebar
+// also puts each class's newest chats under the class, and those can be older than the 30 it draws in Recent chats.
 export const MAX_LIMIT = 100;
 // The Undo toast after a delete stays this long (at least 5 seconds; the Library's Undo uses 6).
 export const UNDO_MS = 6000;
@@ -167,7 +173,6 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
   let loading = null;
   let lastFailure = null;
   let open = null; // the chat on screen, kept in the list (and so current in the sidebar) while it is open
-  let limit = LIST_LIMIT; // how many the sidebar asks for ("Show more" raises it)
   let toast = null;
   let toastId = 0;
   let soon = null;
@@ -187,7 +192,7 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
     owner = id;
     epoch += 1;
     mode = null; editable = false; chats = null; failed = false; loadedAt = 0; loading = null; lastFailure = null;
-    open = null; toast = null; classMap = null; classMapAt = 0; limit = LIST_LIMIT;
+    open = null; toast = null; classMap = null; classMapAt = 0;
     removed.clear(); edits.clear(); deleted.clear();
     clearTimeout(soon);
     namingChecks = 0;
@@ -205,11 +210,9 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
     }
     return list;
   }
-  // more: the list may hold more than it shows ("Show more" in Recent chats). Only the /chats API
-  // can: the Tutor-only list is whole, and 100 is the most the backend lists at once (limited).
+  // limited: there may be older chats than the list holds. Only the /chats API can have them (the Tutor-only list is whole).
   function build(failedNow) {
-    const full = mode === 'chats' && chats !== null && chats.length >= limit;
-    return { chats: visible(), editable, failed: failedNow && chats === null, loaded: chats !== null, toast, more: full && limit < MAX_LIMIT, limited: full && limit >= MAX_LIMIT };
+    return { chats: visible(), editable, failed: failedNow && chats === null, loaded: chats !== null, toast, limited: mode === 'chats' && chats !== null && chats.length >= MAX_LIMIT };
   }
   function emit() {
     snap = build(failed);
@@ -265,8 +268,7 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
 
   async function fetchList(classId = '') {
     if (mode !== 'tutor') {
-      // A class's Chats tab lists as many as the backend allows; the sidebar starts with 30.
-      const data = await request(`/chats?limit=${classId ? MAX_LIMIT : limit}${classId ? `&class_id=${encodeURIComponent(classId)}` : ''}`);
+      const data = await request(`/chats?limit=${MAX_LIMIT}${classId ? `&class_id=${encodeURIComponent(classId)}` : ''}`);
       if (stale(data)) return lapsed();
       if (Array.isArray(data?.chats)) {
         mode = 'chats';
@@ -308,19 +310,6 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
       return snapshot();
     });
     return loading;
-  }
-  // "Show more": ask for the most the backend lists at once, from now on. If that can't be read the
-  // list stays as it was (and the button stays), with a plain line.
-  async function showMore() {
-    check();
-    if (limit >= MAX_LIMIT) return snapshot();
-    const mine = epoch;
-    if (loading) await loading; // an answer for the shorter list is already on its way
-    if (mine !== epoch) return snapshot();
-    limit = MAX_LIMIT;
-    const answer = await load({ fresh: true });
-    if (mine === epoch && failed) { limit = LIST_LIMIT; say(lastFailure?.message || MESSAGES.network); }
-    return answer;
   }
   // Which backend this is isn't known until /chats has answered once; until then nothing else is tried
   // (a failed first answer must not fall through to the Tutor-only calls, which change things).
@@ -581,7 +570,7 @@ export function createChatStore({ request: send, identify = () => '', onTutorCha
 
   return {
     subscribe, snapshot, load, refreshSoon, classChats, getChat, start, openChat, rename, move, remove, restore,
-    keepOpen, say, dismiss, showMore, check, guidesChanged,
+    keepOpen, say, dismiss, check, guidesChanged,
     get editable() { return editable; },
   };
 }

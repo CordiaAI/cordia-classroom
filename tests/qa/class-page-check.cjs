@@ -149,7 +149,8 @@ async function session(browser, { width = 1440, height = 900, theme = 'light', r
   return { context, page, state, problems };
 }
 
-async function open(page, folderId, tab = '') {
+// The class page opens on Chats; most checks here are about the Guides list. tab '' is the bare address.
+async function open(page, folderId, tab = 'guides') {
   await page.goto(`${BASE}/folder/${folderId}${tab ? `?tab=${tab}` : ''}`);
   await page.waitForSelector(process.env.OFF ? '.cls-page, .c-empty' : '.cls-v2, .c-empty[role="alert"]', { timeout: 60000 });
   await settled(page);
@@ -536,7 +537,8 @@ async function shot(page, name) {
     await open(page, CALC, 'chats');
     await choose(page, 'chat:d0000000-0000-4000-8000-000000000001', 'Delete');
     await page.waitForFunction(() => !document.querySelector('[data-row="chat:d0000000-0000-4000-8000-000000000001"]'));
-    await page.waitForTimeout(250);
+    // The Undo chip takes focus once it is fully shown (up to 900ms).
+    await page.waitForFunction(() => document.activeElement?.closest('.c-chat-toast'), null, { timeout: 2000 }).catch(() => {});
     const focused = await active(page);
     expect(/button/.test(focused) && /Undo/.test(focused) && await page.evaluate(() => Boolean(document.activeElement.closest('.c-chat-toast'))), 'focus ' + focused);
     await context.close();
@@ -878,13 +880,13 @@ async function shot(page, name) {
     await page.waitForSelector('.c-menu.is-floating [role="menuitem"]');
     const rest = await menuGeometry(page, button);
     // A small scroll that keeps the button in view: the menu stays, attached.
-    await page.evaluate(() => document.querySelector('.c-side-chat-list').scrollBy({ top: 16, behavior: 'instant' }));
+    await page.evaluate(() => document.querySelector('.c-side-nav').scrollBy({ top: 16, behavior: 'instant' }));
     await page.waitForTimeout(200);
     const small = await menuGeometry(page, button);
     expect(small.open && Math.abs(small.gap - rest.gap) <= 2 && Math.abs((rest.buttonTop - small.buttonTop) - 16) <= 2, 'after a small scroll ' + JSON.stringify({ rest, small }));
     // Scroll until the list hides the button (it slides under the list's top edge).
-    const dy = await page.evaluate(sel => { const list = document.querySelector('.c-side-chat-list').getBoundingClientRect(); const box = document.querySelector(sel).getBoundingClientRect(); return Math.ceil(box.bottom - list.top + 12); }, button);
-    await page.evaluate(by => document.querySelector('.c-side-chat-list').scrollBy({ top: by, behavior: 'instant' }), dy);
+    const dy = await page.evaluate(sel => { const list = document.querySelector('.c-side-nav').getBoundingClientRect(); const box = document.querySelector(sel).getBoundingClientRect(); return Math.ceil(box.bottom - list.top + 12); }, button);
+    await page.evaluate(by => document.querySelector('.c-side-nav').scrollBy({ top: by, behavior: 'instant' }), dy);
     await page.waitForFunction(() => !document.querySelector('.c-menu.is-floating'), null, { timeout: 2000 }).catch(() => {});
     const clipped = await page.evaluate(sel => ({ open: Boolean(document.querySelector('.c-menu.is-floating')), active: document.activeElement === document.body ? 'BODY' : document.activeElement === document.querySelector(sel) ? 'button' : document.activeElement?.tagName }), button);
     expect(!clipped.open, 'the menu stayed open over other rows');
