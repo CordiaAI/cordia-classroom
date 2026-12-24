@@ -60,7 +60,7 @@ async function open(browser, surface, { voice = false } = {}) {
     : /plan my exam/i.test(body.question) ? { answer: 'Here is a plan.', study_plan: { test_date: '2027-01-10', actions: [{ kind: 'canvas_review', label: 'Build it from Canvas', item_key: 'k1' }] } }
     : /practice/i.test(body.question) ? { answer: 'Opening Practice.', action: 'navigate', link: { href: `/practice/${GUIDE}`, label: 'Practice' } }
     : /calendar/i.test(body.question) ? { answer: 'Opening Calendar.', action: 'navigate', link: { href: '/calendar', label: 'Calendar' } }
-    : /end my life/i.test(body.question) ? { answer: CRISIS_TEXT, crisis: true } : { answer: 'Water moves toward the saltier side.' });
+    : /end my life|a burden/i.test(body.question) ? { answer: CRISIS_TEXT, crisis: true } : { answer: 'Water moves toward the saltier side.' });
   await install(context, state);
   await context.route(/localhost:8000\/chat$/, async route => {
     if (route.request().method() !== 'POST') return route.fallback();
@@ -72,7 +72,7 @@ async function open(browser, surface, { voice = false } = {}) {
     if (route.request().method() !== 'POST') return route.fallback();
     if (control.screenDelay) await wait(control.screenDelay);
     if (control.screenFails) return route.abort('failed');
-    return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: /end my life/i.test(route.request().postData()) ? { crisis: true, reply: CRISIS_TEXT } : { crisis: false } });
+    return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: /end my life/i.test(route.request().postData()) || (/a burden/i.test(route.request().postData()) && JSON.parse(route.request().postData()).light === true) ? { crisis: true, reply: CRISIS_TEXT } : { crisis: false } });
   });
   if (voice) await speech(context, control);
   const page = await context.newPage();
@@ -247,6 +247,29 @@ for (const surface of SURFACES) {
     await until(async () => await replies(page) >= 1 || at(page) !== was, 'the 988 reply');
     await stays(page, was);
   }, { voice: true });
+  if (surface.voice) each('spoken: voice mode is closed while the crisis is being written down, and a review set finishes building', async ({ context, page }) => {
+    let written = 0;
+    await context.route(/api\/lectures\/transcribe/, async route => { written += 1; await wait(3000); return route.fulfill({ json: { text: CRISIS_LINE } }).catch(() => {}); });
+    const build = await building(page, context);
+    const was = at(page);
+    await startVoice(page);
+    await until(() => written === 1, 'the words to be written down');
+    await page.keyboard.press('Escape');
+    build.finish();
+    await until(async () => await replies(page) >= 1 || at(page) !== was, 'the 988 reply');
+    await stays(page, was);
+  }, { voice: true });
+  each('a crisis only the full screen catches, sent while the Tutor\'s "open" is on its way', async ({ page, control, was }) => {
+    control.hold = 1;
+    await say(page, OPEN);
+    await until(() => control.held.length === 1, 'the first answer to be on its way');
+    await say(page, 'i am a burden to everyone');
+    await until(async () => await replies(page) >= 1 || page.evaluate(() => Boolean(document.querySelector('.is-waiting, .is-queued'))), 'the verdict');
+    await wait(500);
+    release(control);
+    await until(async () => await replies(page) >= 1 || !same(page, was), 'the 988 reply');
+    await stays(page, was);
+  });
   if (surface.docked) each('a crisis typed as a practice answer while the Tutor\'s "open" is on its way', async ({ context, page, control }) => {
     let graded = null;
     await context.route(/practice\/grade$/, async route => {

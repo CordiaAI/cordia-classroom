@@ -38,6 +38,7 @@ const FRAME_MS = 50;
 const MAX_TURN_MS = 60000; // one turn is at most a minute of talking
 const IDLE_RESTART_MS = 20000; // nobody talking: the recording starts over, so it never grows
 const SETTLE_MS = 700; // speech recognition's last words arrive after it is told to stop
+const WRITE_DOWN_MS = 60000; // the longest wait for a turn's audio to be written down
 const MIN_AUDIO_BYTES = 1200;
 
 export default function useVoiceMode({ tutor, onClose }) {
@@ -223,9 +224,11 @@ export default function useVoiceMode({ tutor, onClose }) {
   const transcribe = useCallback(async blob => {
     const s = live.current;
     if (!s.whisper || !blob || blob.size < MIN_AUDIO_BYTES) return '';
+    const controller = new AbortController(); // one that never answers doesn't hold the turn (and every page) for good
+    const timer = setTimeout(() => controller.abort(), WRITE_DOWN_MS);
     try {
       const response = await fetch('/api/lectures/transcribe', {
-        method: 'POST', headers: { ...authOnlyHeaders(), 'Content-Type': blob.type || s.type }, body: blob,
+        method: 'POST', signal: controller.signal, headers: { ...authOnlyHeaders(), 'Content-Type': blob.type || s.type }, body: blob,
       });
       const data = await response.json().catch(() => null);
       if (response.status === 503 || response.status === 415) { s.whisper = false; return ''; }
@@ -237,6 +240,8 @@ export default function useVoiceMode({ tutor, onClose }) {
       return response.ok ? String(data?.text || '').trim() : '';
     } catch {
       return '';
+    } finally {
+      clearTimeout(timer);
     }
   }, []);
 
@@ -397,7 +402,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     return true;
   }, [end, giveCrisis, listen, showQuiz]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const finishTurn = useCallback(async () => {
+  const takeTurn = useCallback(async () => {
     const s = live.current;
     if (s.phase !== 'listening' || s.closed) return;
     const turn = s.turn;
@@ -406,10 +411,10 @@ export default function useVoiceMode({ tutor, onClose }) {
     setError('');
     const [blob, recognized] = await Promise.all([stopRecorder(true), stopRecognition()]);
     // Ended while the words were being written down: they are not sent, only screened (a crisis shows in the chat).
-    const dropped = words => { if (words) tutorRef.current.screenSpoken(words, user); };
-    if (s.turn !== turn) { dropped(recognized); return; }
+    const dropped = words => (words ? tutorRef.current.screenSpoken(words, user) : null);
+    if (s.turn !== turn) { await dropped(recognized); return; }
     const written = await transcribe(blob);
-    if (s.turn !== turn) { dropped((typeof written === 'string' && written) || recognized); return; }
+    if (s.turn !== turn) { await dropped((typeof written === 'string' && written) || recognized); return; }
     if (written?.limit) {
       // Voice mode closes on this limit, so words the browser heard would go nowhere: they are screened first.
       const checked = recognized ? await tutorRef.current.screenSpoken(recognized, user) : null;
@@ -449,6 +454,9 @@ export default function useVoiceMode({ tutor, onClose }) {
     if (s.turn !== turn) return;
     speak(result.answer, turn);
   }, [beginQuiz, end, giveCrisis, go, listen, quizTurn, speak, stopRecognition, stopRecorder, transcribe]);
+  // The turn is one hold to its end, also when voice mode is closed meanwhile: its words are still written down and screened, and
+  // no page opens before that (lib/crisisStay.mjs).
+  const finishTurn = useCallback(() => whileScreening(takeTurn()), [takeTurn]);
 
   // Talking over the Tutor, a tap or Space: the voice stops at once and Cordia listens. While listening, a tap
   // after the student has talked sends the turn without waiting for the silence.
