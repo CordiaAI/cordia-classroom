@@ -4,6 +4,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
+const { blockLive } = require('./no-live.cjs');
 
 const OUT = process.argv[2] || 'shots';
 const WIDTH = Number(process.argv[3]) || 400;
@@ -38,6 +39,7 @@ async function main() {
     viewport: { width: WIDTH, height: HEIGHT },
   });
   try {
+    await blockLive(context);
     // The panel checks the sign-in with Classroom's API and Supabase on open: both accept or ignore this sample token,
     // so the kept look stays (the account read answers 401, which keeps what is kept).
     await context.route('https://autostudy-ai.fly.dev/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ email: 'student@example.edu' }) }));
