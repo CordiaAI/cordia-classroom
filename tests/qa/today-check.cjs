@@ -50,6 +50,15 @@ async function check(name, fn) {
     expect(await section.getByText('Lab report moved').count() === 1, 'an announcement that has an alert shows twice');
   });
 
+  await check('a dismissed announcement stays gone', async () => {
+    const section = page.locator('section[aria-labelledby="updates-title"]');
+    calls.length = 0;
+    await section.locator('.today-alert', { hasText: 'Lab report moved' }).getByRole('button', { name: 'Dismiss' }).click();
+    await page.waitForTimeout(300);
+    expect(await section.getByText('Lab report moved').count() === 0, 'it came back as a plain row');
+    expect(calls.some(call => /^DELETE \/alerts\/announcement(:|%3A)5$/.test(call)), 'calls ' + calls.join());
+  });
+
   await check('Plan my week takes the course work’s place, plans, and closes again', async () => {
     expect(await page.getByRole('heading', { name: 'Course work' }).count() === 1, 'no course work');
     await page.click(PLAN);
@@ -65,6 +74,11 @@ async function check(name, fn) {
     await page.click(PLAN);
     await page.waitForSelector('.wp-row', { state: 'detached' });
     expect(at() === '/dashboard', at());
+    await page.click(PLAN);
+    await page.waitForSelector('.wp-row');
+    await page.goBack();
+    await page.waitForSelector('.wp-row', { state: 'detached' });
+    expect(at() === '/dashboard', 'Back left Today: ' + at());
   });
 
   await check('old addresses: Your week, the Canvas page and its calendar', async () => {
@@ -93,6 +107,41 @@ async function check(name, fn) {
       if (process.env.SHOTS) await fresh.page.screenshot({ path: `${process.env.SHOTS}/today-new-${device}.png` });
       await fresh.context.close();
     }
+  });
+
+  const CORS = { 'access-control-allow-origin': '*' };
+  const api = path => new RegExp(`localhost:8000/${path}(\\?|$)`);
+  await check('deadlines that fail to load say so, and Retry brings them back', async () => {
+    const down = await account(createState(true));
+    let broken = true;
+    await down.context.route(api('calendar/connection'), route => (broken ? route.fulfill({ status: 500, json: { detail: 'down' }, headers: CORS }) : route.fallback()));
+    await down.page.goto(BASE + '/dashboard');
+    const failed = down.page.getByText('Your deadlines didn’t load.');
+    await failed.waitFor();
+    expect(await down.page.getByText('Nothing due').count() === 0, 'says nothing is due');
+    broken = false;
+    await down.page.locator('.today-failed button').click();
+    await failed.waitFor({ state: 'detached' });
+    await down.context.close();
+  });
+
+  await check('a slow server: what answers after 8 s but before the slowest request still shows', async () => {
+    const slow = await account(createState(true));
+    const after = (path, ms) => slow.context.route(api(path), async route => { await new Promise(resolve => setTimeout(resolve, ms)); await route.fallback(); });
+    await after('week', 9000); await after('calendar/connection', 9000); await after('smart_notes', 11000);
+    await slow.page.goto(BASE + '/dashboard?plan=week');
+    await slow.page.waitForSelector('.wp-title', { timeout: 20000 });
+    await slow.page.waitForSelector('.wp-row', { timeout: 3000 });
+    expect(await slow.page.getByText('Loading deadlines').count() === 0, 'deadlines still loading');
+    await slow.context.close();
+  });
+
+  await check('/canvas with Canvas down says so', async () => {
+    const down = await account(createState(true));
+    await down.context.route(api('canvas/status'), route => route.fulfill({ status: 500, json: { detail: 'down' }, headers: CORS }));
+    await down.page.goto(BASE + '/canvas');
+    await down.page.getByText("Canvas didn't load.").waitFor();
+    await down.context.close();
   });
 
   await check('no page errors', async () => expect(!problems.length, problems.join(' | ')));

@@ -22,7 +22,7 @@ export default function WeekGlance({ streak, minutes, week, onOpen }) {
             </span>
           )}
           <span className="wg-stat"><strong>{minutesLabel(minutes)}</strong><span className="c-meta">studied in the last 7 days</span></span>
-          {last && last.planned_minutes > 0 && <span className="wg-stat"><strong>{minutesLabel(last.done_minutes)}</strong><span className="c-meta">done of {minutesLabel(last.planned_minutes)} planned last week</span></span>}
+          {last && (last.planned_minutes > 0 || last.done_minutes > 0) && <span className="wg-stat"><strong>{minutesLabel(last.done_minutes)}</strong><span className="c-meta">{last.planned_minutes > 0 ? `done of ${minutesLabel(last.planned_minutes)} planned last week` : 'of steps done last week'}</span></span>}
           {week && <span className="wg-stat"><strong>{minutesLabel(week.next_week_minutes)}</strong><span className="c-meta">planned for the next 7 days</span></span>}
         </span>
         <ChevronRight size={20} strokeWidth={1.75} aria-hidden="true" />

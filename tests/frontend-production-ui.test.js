@@ -75,7 +75,7 @@ assert.match(navigation, /apiFetch\('\/auth\/me'\)/);
 assert.match(navigation, /displayName/);
 assert.match(calendarDashboard, /Due today/);
 assert.match(calendarPage, /<CalendarDashboard \/>/);
-// Canvas is not in the sidebar; its page opens from Settings › Connectors.
+// Canvas is not in the sidebar; Settings › Connectors has it.
 assert.doesNotMatch(navigation, /label: 'Canvas', href: '\/canvas'/);
 assert.doesNotMatch(read('web', 'components', 'ConnectorsSettings.js'), /href="\/canvas"/); // The Canvas page is gone (lib/moved.mjs).
 assert.match(dashboard, /calendar: '\/calendar'/);

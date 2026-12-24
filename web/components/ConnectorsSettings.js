@@ -350,6 +350,12 @@ export default function ConnectorsSettings() {
     const { open: _drop, ...rest } = router.query;
     router.replace({ pathname: router.pathname, query: rest }, undefined, { shallow: true });
   }, [router.query.open, connectors]);
+  // Sent here for Canvas, but its status didn't load: there is no sheet to open, so say why.
+  useEffect(() => {
+    if (open !== 'canvas' || canvas !== null) return;
+    setOpen(null);
+    setError("Canvas didn't load. Reload the page to try again.");
+  }, [open, canvas]);
 
   function say(text) { setNotice(text); setError(''); }
 

@@ -31,7 +31,10 @@ export default function TodayTasks({ tasks, onPlan }) {
               {source ? <button type="button" className="tt-main" onClick={() => onPlan(source)}>{body}</button> : <Link href={task.href} className="tt-main">{body}</Link>}
               {task.guideId && (
                 <span className="tt-tools">
-                  <Link href={'/learn/' + encodeURIComponent(task.guideId)} className="c-btn c-btn--quiet c-btn--sm">Learn</Link>
+                  {/* The exam's row opens Learn itself, so it offers the guide instead. */}
+                  {task.kind === 'exam'
+                    ? <Link href={'/guide/' + encodeURIComponent(task.guideId)} className="c-btn c-btn--quiet c-btn--sm">Guide</Link>
+                    : <Link href={'/learn/' + encodeURIComponent(task.guideId)} className="c-btn c-btn--quiet c-btn--sm">Learn</Link>}
                   <Link href={'/flashcards/study?guideId=' + encodeURIComponent(task.guideId)} className="c-btn c-btn--quiet c-btn--sm">Flashcards</Link>
                 </span>
               )}

@@ -32,7 +32,7 @@ import { buildBlocks, buildDeadlines, classIndex } from '../lib/calendarViews.mj
 import { cardsDueTotal } from '../lib/cardCounts.mjs';
 import { lastInputWasKey } from '../lib/lastInput';
 import { WEEK_HREF } from '../lib/moved.mjs';
-import { classUpdates, todayTasks } from '../lib/todayTasks.mjs';
+import { announcementOf, classUpdates, todayTasks } from '../lib/todayTasks.mjs';
 import { deadlineTitle, safeHref } from '../lib/formatters';
 import { examReadiness, learnQuestions, nearestExam } from '../lib/examCountdown.mjs';
 import FirstGuide from '../components/FirstGuide';
@@ -67,6 +67,7 @@ export default function Today() {
   const legacy = LEGACY_VIEWS[router.query.view];
   const progress = useProgress();
   const weekOpen = router.query.plan === 'week';
+  const planPushed = useRef(false); // the planner was opened by the button on this visit
   const planSlides = useRef(false); // a click slides the planner in; the keyboard and a link show it at once
 
   useEffect(() => {
@@ -78,15 +79,15 @@ export default function Today() {
   const { data, ready: loaded, update, refresh } = useCachedPage('today', async () => {
     const tz = -new Date().getTimezoneOffset();
     const safe = promise => promise.catch(() => null);
-    const calendarRequest = safe(apiFetch('/calendar/connection'));
     const orSlow = request => Promise.race([request, new Promise(resolve => setTimeout(() => resolve(SLOW), SLOW_MS))]);
-    const calendarOrSlow = orSlow(calendarRequest);
+    const orNow = request => Promise.race([request, Promise.resolve(SLOW)]);
+    const calendarRequest = safe(apiFetch('/calendar/connection'));
     // Course work (upcoming / missing / completed) is part of the first view, not a card that pops in.
     const courseworkRequest = safe(apiFetch('/calendar/coursework'));
     // What Your week showed: the next 7 days with their study time, last week's, and grades. It reads the same feed.
     const weekRequest = safe(getWeek());
     const usableWeek = result => (Array.isArray(result?.due) ? result : null);
-    const [foldersData, guidesData, statsData, streakData, onboardingData, insightsData, notesData, checklistData, calendarData, lectureTodos, alertsData, studyWeek, courseworkData, appsData, canvasData, blocksData, newsData, weekData] = await Promise.all([
+    const [foldersData, guidesData, statsData, streakData, onboardingData, insightsData, notesData, checklistData, , lectureTodos, alertsData, studyWeek, , appsData, canvasData, blocksData, newsData] = await Promise.all([
       safe(apiFetch('/folders')),
       safe(apiFetch('/guides?fields=summary&limit=500')),
       safe(apiFetch('/stats/overview')),
@@ -95,7 +96,7 @@ export default function Today() {
       safe(apiFetch('/stats/insights')),
       safe(apiFetch('/smart_notes')),
       safe(apiFetch('/onboarding/checklist')),
-      calendarOrSlow,
+      orSlow(calendarRequest),
       safe(confirmedTodos()),
       safe(getAlerts()),
       safe(apiFetch('/stats/week?tz_offset=' + tz)),
@@ -106,9 +107,13 @@ export default function Today() {
       safe(getAnnouncements()),
       orSlow(weekRequest),
     ]);
+    // Asked again now: one that passed 8 s may have answered while something else was still loading.
+    const [calendarData, courseworkData, weekData] = await Promise.all([calendarRequest, courseworkRequest, weekRequest].map(orNow));
+    // Still out: its answer goes in after this load's own data is on the page (the timeout keeps that order).
+    const whenLate = (data, request, change) => { if (data === SLOW) request.then(result => setTimeout(() => update(current => ({ ...current, ...change(result, current) })))); };
     const usableCoursework = result => (result && result !== SLOW && !result.detail ? result : null);
-    if (courseworkData === SLOW) courseworkRequest.then(result => update(current => ({ ...current, coursework: usableCoursework(result) })));
-    if (weekData === SLOW) weekRequest.then(result => update(current => ({ ...current, week: usableWeek(result) })));
+    whenLate(courseworkData, courseworkRequest, result => ({ coursework: usableCoursework(result) }));
+    whenLate(weekData, weekRequest, result => ({ week: usableWeek(result) }));
     const failure = [foldersData, guidesData, statsData].find(item => !item || item.detail);
     const guideList = Array.isArray(guidesData?.guides) ? guidesData.guides : [];
     // New account, nothing made yet: the day-one walkthrough starts with "About you".
@@ -125,8 +130,12 @@ export default function Today() {
       if (calendar?.connected) markUsed('calendar');
       else if (calendar && !calendar.detail && calendar.connected === false) unmarkUsed('calendar');
     };
-    if (calendarData === SLOW) calendarRequest.then(calendar => { applyCalendar(calendar); update(current => ({ ...current, calendar, calendarSlow: false })); });
-    else applyCalendar(calendarData);
+    if (calendarData !== SLOW) applyCalendar(calendarData);
+    // A late failure keeps the deadlines this device last saw.
+    whenLate(calendarData, calendarRequest, (calendar, current) => {
+      applyCalendar(calendar);
+      return { calendar: calendar && !calendar.detail ? calendar : current.calendar, calendarSlow: false };
+    });
     return {
       loadError: failure ? apiErrorMessage(failure?.detail, 'Some Classroom data could not be refreshed. Your saved work is unchanged.') : '',
       folders: Array.isArray(foldersData?.folders) ? foldersData.folders : [],
@@ -193,11 +202,13 @@ export default function Today() {
     .filter(item => new Date(item.due_at).getTime() >= Date.now() - 86400000 && !item.done)
     .sort((a, b) => new Date(a.due_at) - new Date(b.due_at))
     .slice(0, 3);
+  // No answer is not "nothing due".
+  const deadlinesFailed = !calendarSlow && (!calendar || Boolean(calendar.detail));
   // The study list: study time from the calendar carries the deadline it is for, so its row can open that plan.
   const index = classIndex(folders);
   const deadlines = buildDeadlines(mergeCalendarItems(calendar?.connected ? calendar.items || [] : [], data?.lectureItems || []), index);
   const tasks = todayTasks({
-    exam, percent: exam && examReady?.guideId === exam.guideId ? examReady.percent : null,
+    exam, percent: exam && examReady?.guideId === exam.guideId ? examReady.percent : null, examGuide: exam && guides.find(guide => guide.id === exam.guideId),
     blocks: buildBlocks(data?.blocks || [], deadlines, index), cardsDue: cardsDueTotal(guides), guide: continueGuide,
   });
   // Study time over the last 7 days, counted by the server the same way as Progress (this
@@ -214,7 +225,11 @@ export default function Today() {
   }
   const togglePlan = () => {
     planSlides.current = !lastInputWasKey();
-    router.replace(weekOpen ? '/dashboard' : WEEK_HREF, undefined, { shallow: true, scroll: false });
+    const go = { shallow: true, scroll: false };
+    // Opening it is a step of its own, so Back closes it; closing it here takes that same step back.
+    if (!weekOpen) { planPushed.current = true; router.push(WEEK_HREF, undefined, go); }
+    else if (planPushed.current) { planPushed.current = false; router.back(); }
+    else router.replace('/dashboard', undefined, go);
   };
   // Exam prep: gather the class's material into a review set and open Learn on it, paced to the
   // exam date (Learn makes the questions). A finished module's review set opens as a guide.
@@ -235,12 +250,21 @@ export default function Today() {
     setReviewing(alert.id);
     const data = await acceptChange(alert.change_id);
     setReviewing('');
-    if (data?.ok) refresh();
+    if (data?.ok) { await readAnnouncement(alert); refresh(); }
     else update(current => ({ ...current, alerts: (current.alerts || []).map(item => (item.id === alert.id ? { ...item, summary: data?.detail || "That didn't work. Try again." } : item)) }));
   }
   async function dismiss(alert) {
-    update(current => ({ ...current, alerts: (current.alerts || []).filter(item => item.id !== alert.id) }));
-    await dismissAlert(alert.id);
+    const announcement = announcementOf(alert);
+    update(current => ({
+      ...current, alerts: (current.alerts || []).filter(item => item.id !== alert.id),
+      news: (current.news || []).map(row => (String(row.canvas_announcement_id) === announcement ? { ...row, read_at: new Date().toISOString() } : row)),
+    }));
+    await Promise.all([dismissAlert(alert.id), readAnnouncement(alert)]);
+  }
+  // A date change found in an announcement: once it is answered, the announcement behind it is read too. Left unread,
+  // the server would list it as an alert of its own on the next load.
+  async function readAnnouncement(alert) {
+    if (alert.kind === 'date_change' && announcementOf(alert)) await dismissAlert(`announcement:${announcementOf(alert)}`);
   }
   const firstWeek = !progress.first || Date.now() - progress.first < 7 * 86400000;
   // The day-one walkthrough makes a first guide its own way; the first-guide card waits for it.
@@ -285,6 +309,12 @@ export default function Today() {
           <span className="c-spacer" />
           <Link href="/calendar" className="c-btn c-btn--quiet today-see-calendar">See calendar</Link>
         </div>
+        {deadlinesFailed && (
+          <div className="today-failed" role="alert">
+            <span>Your deadlines didn’t load.</span>
+            <button type="button" className="c-btn c-btn--secondary" onClick={refresh}>Retry</button>
+          </div>
+        )}
         {(dueItems.length > 0 || calendarSlow) ? (
           <div className="c-card c-list">
             {calendarSlow && <SectionLoader height={3 * 61} label="Loading deadlines" />}
@@ -301,7 +331,7 @@ export default function Today() {
               </div>
             ))}
           </div>
-        ) : calendar?.connected || !data?.canvas || data.canvas.connected ? (
+        ) : deadlinesFailed ? null : calendar?.connected || data?.canvas?.connected ? (
           <p className="c-meta today-none">Nothing due in the next few days.</p>
         ) : (
           <CanvasConnectButton card className="c-btn c-btn--secondary" spot="canvas-connect" />
@@ -326,6 +356,7 @@ export default function Today() {
       <style jsx>{`
         .today-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 18px; border-radius:var(--r-card); background: var(--error-bg); color: var(--error); font-weight:600; }
         .today-none, .today-date { margin: 0; }
+        .today-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
         .today-due { gap: 14px; }
         .today-due .c-meta { flex: none; white-space: nowrap; }
         .today-due-link { color: var(--ink); text-decoration: none; }

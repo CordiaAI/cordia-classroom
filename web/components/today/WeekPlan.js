@@ -20,7 +20,11 @@ export default function WeekPlan({ slides = false, week, onReload, onSteps }) {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const heading = useRef(null);
-  useEffect(() => { heading.current?.focus({ preventScroll: true }); heading.current?.scrollIntoView({ block: 'nearest' }); }, []);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    // Opened low on a short screen: bring it up far enough to read the list, not only its heading.
+    if (heading.current?.getBoundingClientRect().top > window.innerHeight - 320) heading.current.scrollIntoView({ block: 'start' });
+  }, []);
 
   const due = week?.due || [];
   const isPicked = item => picked[item.id] ?? !item.scheduled_minutes;
@@ -75,6 +79,7 @@ export default function WeekPlan({ slides = false, week, onReload, onSteps }) {
         .wp-slides { animation: wp-in 200ms cubic-bezier(0.32, 0.72, 0, 1); }
         @keyframes wp-in { from { opacity: 0; transform: translateY(8px); } }
         @media (prefers-reduced-motion: reduce) { .wp-slides { animation: none; } }
+        .wp-title { scroll-margin-top: 88px; }
         .wp-title:focus { outline: none; }
         .wp-row { gap: 14px; }
         .wp-pick { display: flex; flex: 1; align-items: center; gap: 14px; min-width: 0; cursor: pointer; }
