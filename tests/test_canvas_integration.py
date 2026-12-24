@@ -247,7 +247,7 @@ class CanvasIntegrationTests(unittest.TestCase):
             ("canvas_announcements", {"canvas_announcement_id": 7, "canvas_course_id": 101, "title": "Midterm moved", "message": "Now Friday."}),
             ("canvas_calendar_connections", {"feed_url": "https://testu.instructure.com/feeds/calendars/user_x.ics"}),
             ("canvas_activity", {"endpoint": "courses.list", "status": 200}),
-            ("connector_settings", {"connector": "canvas", "tutor": False, "assistant": False, "last_synced_at": "2026-11-01T00:00:00Z", "last_error": "x",
+            ("connector_settings", {"connector": "canvas", "last_synced_at": "2026-11-01T00:00:00Z", "last_error": "x",
                                     "needs_reconnect": True, "stats": {"alerts": [{"kind": "grade_drop", "from": 91.0, "to": 81.0}],
                                                                        "auto_import": [101], "exam_dismissed": ["canvas-1010"]}}),
             ("connector_settings", {"connector": "gmail", "stats": {"watch_dates": True}}),
@@ -306,14 +306,14 @@ class CanvasIntegrationTests(unittest.TestCase):
         self.assertEqual(left["connector_settings"][0]["stats"], {"exam_dismissed": ["canvas-1010"]})
         self.assertEqual(len(left["deadline_changes"]), 4)
 
-    def test_disconnect_keeps_the_switches_and_dismissed_exams_a_calendar_link_uses(self):
+    def test_disconnect_keeps_the_dismissed_exams_a_calendar_link_shows(self):
         """Canvas has one settings row, for the token and the calendar link both."""
         self.store_canvas_data("user-1")
         canvas.disconnect("Bearer x")
         self.assertEqual(len(self.db.rows("canvas_calendar_connections")), 1)
         row = self.rows_of("user-1")["connector_settings"][0]
         self.assertEqual({key: value for key, value in row.items() if key != "created_at"}, {
-            "user_id": "user-1", "connector": "canvas", "tutor": False, "assistant": False,
+            "user_id": "user-1", "connector": "canvas",
             "stats": {"exam_dismissed": ["canvas-1010"]}, "last_synced_at": None, "last_error": None, "needs_reconnect": False})
 
     def test_a_sync_still_running_at_disconnect_leaves_nothing_behind(self):

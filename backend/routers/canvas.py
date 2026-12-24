@@ -115,8 +115,8 @@ def _delete_synced(db, user_id: str) -> None:
 
 
 def _clear_settings(db, user_id: str) -> None:
-    """Empties Canvas's settings row of what syncs saved (grade alerts, module names, sync health). The Tutor and
-    Assistant switches stay, and so do the exam cards the student dismissed: a calendar link shows those too."""
+    """Empties Canvas's settings row of what syncs saved (grade alerts, module names, sync health). The exam
+    cards the student dismissed stay: a calendar link shows those too."""
     rows = db.table("connector_settings").select("stats").eq("user_id", user_id).eq("connector", "canvas").limit(1).execute().data
     if not rows:
         return
