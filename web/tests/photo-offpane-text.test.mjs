@@ -83,3 +83,26 @@ test('the own-photo pane rules live only on desktop, and none puts a pane inside
     }
   }
 });
+
+// The Clear-and-Clearer controls (the icon buttons, the search field, the Tutor button) and the flashcard's faces.
+const clearOnly = ":is([data-glass='clear'], [data-glass='level'], [data-glass='clearer'])";
+
+test('the controls on the photo frost only from Clearer to Clear: Frosted is as it was', () => {
+  const all = rules(glass).flatMap((r) => topLevel(r.selector).map((part) => ({ part: part.trim(), body: r.body })));
+  const controls = all.filter((r) => /\.c-tutor-bubble|\.c-icon-btn|\.c-search > \.c-input|\.quiz-count|\.fb-label|\.learn-how/.test(r.part) && r.part.includes("data-bg='own'"));
+  assert.ok(controls.length >= 6, `found ${controls.length}`);
+  for (const r of controls) assert.ok(r.part.includes(clearOnly), `not scoped to the see-through levels: ${r.part.slice(0, 90)}`);
+});
+
+test('an icon button takes the photo fill as its control glass, never over the selected one, and not twice', () => {
+  const [icon] = rules(glass).filter((r) => r.selector.includes("data-bg='own'") && r.selector.includes('.main-content .c-icon-btn'));
+  assert.match(icon.body, /--glass-control: var\(--photo-fill\);/);
+  assert.doesNotMatch(icon.body, /!important/);
+  for (const pane of ['.practice-toolbar', '.practice-main', '.quiz-card', '.composer']) assert.ok(icon.selector.includes(pane), pane);
+});
+
+test('a flashcard face takes the card frost, never white and never a blur (it would break the flip)', () => {
+  const faces = rules(glass).filter((r) => r.selector.includes("data-bg='own'") && r.selector.includes('.fc-face'));
+  assert.equal(faces.length, 1);
+  assert.match(faces[0].body, /^\s*background: var\(--glass-sheen\), var\(--card-fill\) !important;\s*$/);
+});

@@ -4,16 +4,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { BUSY, PHOTO_VARIABLES, photoAttributes, photoFrosts, photoVariables, statsFromPixels } from '../lib/photoFrost.mjs';
+import { BUSY, PHOTO_VARIABLES, SAMPLE_SIDE, measurePhoto, photoAttributes, photoFrosts, photoVariables, statsFromPixels } from '../lib/photoFrost.mjs';
 import { cleanWallpaper } from '../lib/wallpaper.mjs';
 import { applySettings, bootCache, DEFAULT_SETTINGS } from '../lib/themeSettings.mjs';
 import { bootScript, lookKeyFor } from '../lib/themeBoot.mjs';
 
 const path = '11111111-2222-4333-8444-555555555555/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp';
 const settings = extra => ({ ...DEFAULT_SETTINGS, bg: 'own', wallpaper: { path, x: 50, y: 50, dim: 0, z: 1, ...extra } });
-const busy = { lo: 0, hi: 1 };
-const calm = { lo: 0.208, hi: 0.826 }; // the pale sign-in artwork
-const grey = { lo: 0.21, hi: 0.23 };
+const busy = { lf: 0, hf: 1 };
+const calm = { lf: 0.208, hf: 0.826 }; // the pale sign-in artwork
+const grey = { lf: 0.21, hf: 0.23 };
 
 test('a black-and-white busy photo keeps the full strength', () => {
   const f = photoFrosts(busy);
@@ -82,7 +82,7 @@ test('the sidebar thins its tint and frost over a calm photo', () => {
 });
 
 test('no numbers, no variables', () => {
-  for (const bad of [null, {}, { lo: 0.5 }, { lo: 0.9, hi: 0.1 }, { lo: -1, hi: 2 }, { lo: '0', hi: 1 }]) {
+  for (const bad of [null, {}, { lf: 0.5 }, { lf: 0.9, hf: 0.1 }, { lf: -1, hf: 2 }, { lf: '0', hf: 1 }, { lo: 0.2, hi: 0.8 }]) {
     assert.equal(photoFrosts(bad), null);
     assert.deepEqual(photoVariables(bad), {});
     assert.deepEqual(photoAttributes(bad), {});
@@ -94,11 +94,11 @@ test('the percentiles ignore a stray pixel', () => {
   data.set([0, 0, 0, 255], 0);
   data.set([255, 255, 255, 255], 4);
   const s = statsFromPixels(data);
-  assert.ok(s.lo > 0.2 && s.hi < 0.23, JSON.stringify(s));
+  assert.ok(s.lf > 0.2 && s.hf < 0.23, JSON.stringify(s));
 });
 
 test('the numbers are kept with the wallpaper, and this device\'s own stand in for a photo without them', () => {
-  assert.deepEqual([cleanWallpaper({ path, ...calm }).lo, cleanWallpaper({ path }).lo], [calm.lo, undefined]);
+  assert.deepEqual([cleanWallpaper({ path, ...calm }).lf, cleanWallpaper({ path }).lf], [calm.lf, undefined]);
   for (const cache of [bootCache(settings(calm)), bootCache(settings(), null, calm)]) {
     assert.equal(cache.v['--photo-frost-light'], String(photoFrosts(calm).light));
     assert.equal(cache.a['data-titlelight'], 'bare');
@@ -159,4 +159,36 @@ test('the sidebar falls back to its own strengths, and a dark heading pane is th
   }
   assert.ok(read('tokens.css').includes('--photo-title-fill: var(--glass-fill-strong);'));
   assert.match(read('glass.css'), /\[data-theme='dark'\] \.chat-home \.chat-home-copy-stack \{ --photo-fill: var\(--glass-fill-strong\); \}/);
+});
+
+// Many panes have no blur, so the photo is read finely and unblurred: a fine pattern must not average away to grey.
+test('the photo is read at about a screen pixel per sample, with no blur', async t => {
+  const sizes = [];
+  t.after(() => { delete globalThis.createImageBitmap; delete globalThis.document; });
+  globalThis.createImageBitmap = async () => ({ width: 2560, height: 1600, close() {} });
+  globalThis.document = { createElement: () => {
+    const canvas = { getContext: () => ({
+      set filter(value) { assert.fail(`no filter: ${value}`); },
+      drawImage: () => sizes.push([canvas.width, canvas.height]),
+      getImageData: (x, y, w, h) => ({ data: Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) => (i % 8 < 4 ? 0 : 255)) }),
+    }) };
+    return canvas;
+  } };
+  assert.deepEqual(await measurePhoto({}), { lf: 0, hf: 1 });
+  assert.ok(SAMPLE_SIDE >= 1280);
+  assert.deepEqual(sizes.at(-1), [SAMPLE_SIDE, SAMPLE_SIDE * 1600 / 2560]);
+});
+
+test('with no blur or with less transparency asked for, every photo pane is solid and no heading goes bare', () => {
+  const tokens = readFileSync(new URL('../styles/tokens.css', import.meta.url), 'utf8');
+  const glass = readFileSync(new URL('../styles/glass.css', import.meta.url), 'utf8');
+  const defined = tokens.indexOf('--photo-title-fill: color-mix');
+  for (const query of ['@media (prefers-reduced-transparency: reduce) {', '@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {']) {
+    const block = `${query}\n  :root:root[data-bg='own'] { --photo-fill: var(--glass-solid); --photo-title-fill: var(--glass-solid); --photo-bare: var(--glass-sheen), var(--glass-solid);`;
+    const at = tokens.indexOf(block);
+    assert.ok(at > defined, `${query} after the thinned values`);
+    assert.ok(tokens.slice(at, at + 400).includes('--photo-halo: none; }'), query);
+  }
+  assert.ok(glass.includes('background: var(--photo-bare, none) !important'));
+  assert.equal(glass.split('text-shadow: var(--photo-halo, ').length - 1, 2);
 });

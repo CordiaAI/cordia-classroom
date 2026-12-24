@@ -1104,6 +1104,14 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   --photo-text-halo-near: rgba(0, 0, 0, 0.60); --photo-text-halo-mid: rgba(0, 0, 0, 0.50); --photo-text-halo-far: rgba(0, 0, 0, 0.40);
 }
 :root:root[data-bg='own']:is([data-glass='solid'], [data-look]) { --photo-fill: var(--overlay-fill); }
+/* The thinned frost counts on the blur and on see-through being wanted: without either the panes are solid, the large
+   headings' too (--photo-bare and --photo-halo are read by styles/glass.css where a heading would go bare). */
+@media (prefers-reduced-transparency: reduce) {
+  :root:root[data-bg='own'] { --photo-fill: var(--glass-solid); --photo-title-fill: var(--glass-solid); --photo-bare: var(--glass-sheen), var(--glass-solid); --photo-bare-shadow: var(--glass-shadow-rest); --photo-halo: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root:root[data-bg='own'] { --photo-fill: var(--glass-solid); --photo-title-fill: var(--glass-solid); --photo-bare: var(--glass-sheen), var(--glass-solid); --photo-bare-shadow: var(--glass-shadow-rest); --photo-halo: none; }
+}
 
 /* Dark glass over the student's own photo. The photo stays sharp and unwashed at Dim 0, so a bright photo (sky,
    snow, a white wall) frosted through Clear or Frosted dark glass gave a pale grey pane under white text (about

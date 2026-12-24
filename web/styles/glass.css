@@ -953,22 +953,31 @@ textarea:not(.c-input) {
   :root[data-bg='own']:not([data-glass='solid'], [data-look]) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn) { --photo-fill: var(--photo-title-fill); }
   :root:root[data-bg='own']:not([data-theme='dark'], [data-glass='solid'], [data-look]):is([data-titlelight='bare'], [data-titlelight='halo']) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn),
   :root:root[data-bg='own'][data-theme='dark']:not([data-glass='solid'], [data-look]):is([data-titledark='bare'], [data-titledark='halo']) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn) {
-    background: none !important; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+    background: var(--photo-bare, none) !important; box-shadow: var(--photo-bare-shadow, none); -webkit-backdrop-filter: none; backdrop-filter: none;
   }
   :root:root[data-bg='own'][data-titlelight='halo']:not([data-theme='dark'], [data-glass='solid'], [data-look]) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn) {
-    text-shadow: 0 0 1px var(--photo-text-halo-near), 0 0 6px var(--photo-text-halo-mid), 0 1px 18px var(--photo-text-halo-far);
+    text-shadow: var(--photo-halo, 0 0 1px var(--photo-text-halo-near), 0 0 6px var(--photo-text-halo-mid), 0 1px 18px var(--photo-text-halo-far));
   }
   :root:root[data-bg='own'][data-theme='dark'][data-titledark='halo']:not([data-glass='solid'], [data-look]) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn) {
-    text-shadow: 0 0 1px var(--photo-text-halo-near), 0 0 6px var(--photo-text-halo-mid), 0 1px 18px var(--photo-text-halo-far);
+    text-shadow: var(--photo-halo, 0 0 1px var(--photo-text-halo-near), 0 0 6px var(--photo-text-halo-mid), 0 1px 18px var(--photo-text-halo-far));
   }
 }
 
 /* Controls that sit straight on the own photo but are neither words nor buttons with a fill of their own: the icon
-   buttons, the Library's search field and the floating Tutor button take the same frost (--photo-fill). */
+   buttons, the Library's search field and the floating Tutor button take the same frost (--photo-fill), from Clearer to
+   Clear like the cards (Frosted is as it was). Those already on a frosted pane are left alone. An icon button takes it
+   as its control glass, so pressed, hover and open draw as everywhere (the plain fill is for a disabled one). */
 @media (min-width: 768px) {
-  :root[data-bg='own']:not([data-look]) .main-content .c-icon-btn:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *),
-  :root[data-bg='own']:not([data-look]) .main-content .c-search > .c-input:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *),
-  :root[data-bg='own']:not([data-look]) .c-tutor-bubble {
+  :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .main-content .c-icon-btn:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *, :is(.folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar, .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card, .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card, .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero, .extension-install-step, .extension-install-footer, .practice-toolbar, .create-split-settings, .learn-way, .quiz-mode, .composer) *) {
+    --glass-control: var(--photo-fill);
+    background: var(--glass-sheen), var(--photo-fill);
+    -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost);
+  }
+  :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .main-content .c-search > .c-input:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *, :is(.folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar, .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card, .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card, .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero, .extension-install-step, .extension-install-footer, .practice-toolbar, .create-split-settings, .learn-way, .quiz-mode, .composer) *) {
+    --lg-fill-field: var(--photo-fill);
+    -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost);
+  }
+  :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .c-tutor-bubble {
     background: var(--glass-sheen), var(--photo-fill) !important;
     -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost);
   }
@@ -977,17 +986,22 @@ textarea:not(.c-input) {
 /* The Quiz setup's labels, the Learn page's helper words and the flashcard counts are lines straight on the photo too:
    the same pane. The flashcard's own faces are cards, so they take the card frost (no blur: it would break the flip). */
 @media (min-width: 768px) {
-  :root[data-bg='own']:not([data-look]) .main-content :is(.quiz-count, .fb-label, .quiz-note, .learn-ways > p.c-meta, .learn-how, .fc-progress):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) {
+  :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .main-content :is(.quiz-count, .fb-label, .quiz-note, .learn-ways > p.c-meta, .learn-how, .fc-progress):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) {
     background: var(--glass-sheen), var(--photo-fill); -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost);
     box-shadow: var(--glass-shadow-rest); text-shadow: none; border-radius: 22px; padding-block: 6px; padding-inline: 14px; --olive-ink: var(--card-olive-ink); --warning: var(--card-warning);
   }
-  :root[data-bg='own']:not([data-look]) .main-content :is(.quiz-count, .quiz-note, .learn-ways > p.c-meta):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) { width: fit-content; max-width: 100%; }
-  :root[data-bg='own']:not([data-look]) .main-content .fb-label:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) { align-self: center; }
-  :root[data-bg='own']:not([data-look]) .main-content .learn-how:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) { padding-block: 12px; padding-inline: 32px 18px; }
+  :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .main-content :is(.quiz-count, .quiz-note, .learn-ways > p.c-meta):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) { width: fit-content; max-width: 100%; }
+  :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .main-content .fb-label:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) { align-self: center; }
+  :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .main-content .learn-how:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) { padding-block: 12px; padding-inline: 32px 18px; }
 }
 :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .fc-face { background: var(--glass-sheen), var(--card-fill) !important; }
 
 /* The Home heading's pane keeps that charcoal in dark when it has a small line under the headline too. */
 @media (min-width: 768px) {
   :root[data-bg='own'][data-theme='dark'] .chat-home .chat-home-copy-stack { --photo-fill: var(--glass-fill-strong); }
+}
+/* Solid there too without see-through or blur, like every photo pane (tokens.css). */
+@media (min-width: 768px) {
+  @media (prefers-reduced-transparency: reduce) { :root:root[data-bg='own'][data-theme='dark'] .chat-home .chat-home-copy-stack { --photo-fill: var(--glass-solid); } }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root:root[data-bg='own'][data-theme='dark'] .chat-home .chat-home-copy-stack { --photo-fill: var(--glass-solid); } }
 }

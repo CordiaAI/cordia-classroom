@@ -172,8 +172,8 @@ function storedLink(settings) {
   const held = path ? rawCache()?.w : null;
   return held && held.p === path && typeof held.u === 'string' && Number(held.e) > Date.now() ? held : null;
 }
-// A photo saved before its numbers were (lib/photoFrost.mjs) is measured once on each device that shows it, and the
-// numbers kept with the look as `m` { p: path, lo, hi }. A new upload carries its own (WallpaperControls.js). One that
+// A photo saved without its numbers (lib/photoFrost.mjs; older, blurred `lo`/`hi` ones don't count) is measured once on each device that shows it, and the
+// numbers kept with the look as `m` { p: path, lf, hf }. A new upload carries its own (WallpaperControls.js). One that
 // can't be read is noted as `m` { p: path, fail: ms } and tried again after a day, not downloaded on every page load.
 function deviceStats(settings) {
   const path = settings?.wallpaper?.path;

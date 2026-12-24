@@ -1,16 +1,23 @@
 // The new shell's sidebar over the student's own photo: every word and icon in it is 4.5:1 or better, open and folded,
-// light and dark, at each see-through Glass level, over a busy photo, a black one and a white one.
+// light and dark, at each see-through Glass level, over a busy photo, a black one, a white one, a fine black and white
+// pattern and two calm ones. Each photo is measured by lib/photoFrost.mjs, as the app does, so the thinned floor and
+// blur are what is checked.
 //   cd web && npx next build && npx next start -p 3201;  BASE=http://localhost:3201 node tests/qa/sidebar-contrast-check.cjs
 // CHROME=<path> picks the browser. Each word is measured against the worst pixel behind it, with the words hidden.
 const { chromium } = require('playwright');
 const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
 
+const fs = require('fs');
+const FROST = fs.readFileSync(`${__dirname}/../../web/lib/photoFrost.mjs`, 'utf8');
 const BASE = process.env.BASE || 'http://localhost:3201';
 const LEVELS = ['clear', 'level:0.9', 'clearer', 'frosted'];
 
 const svg = body => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900">${body}</svg>`)}")`;
 const tiles = Array.from({ length: 29 * 18 }, (_, i) => `<rect x="${(i % 29) * 50}" y="${Math.floor(i / 29) * 50}" width="50" height="50" fill="${['black', 'white', 'red', 'blue', 'gold', 'black', 'white'][(i * 5 + Math.floor(i / 29) * 3) % 7]}"/>`);
-const PHOTOS = { busy: svg(tiles.join('')), black: svg('<rect width="1440" height="900"/>'), white: svg('<rect width="1440" height="900" fill="white"/>') };
+// 2px black squares: detail far finer than the sidebar's blur at Clear.
+const checks = '<pattern id="p" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="white"/><path d="M0 0h2v2H0zM2 2h2v2H2z"/></pattern><rect width="1440" height="900" fill="url(#p)"/>';
+const flat = fill => `<rect width="1440" height="900" fill="${fill}"/>`;
+const PHOTOS = { busy: svg(tiles.join('')), black: svg(flat('black')), white: svg(flat('white')), fine: svg(checks), 'calm pale': svg(flat('#b4bcb6')), 'calm deep': svg(flat('#3c4640')) };
 
 // Every visible word and icon in the sidebar: its box and its colour.
 function readItems() {
@@ -68,20 +75,37 @@ async function worst([image, items]) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: theme });
     const state = createState(true); state.newShell = true;
     await install(context, state);
+    await context.route('**/__frost.mjs', route => route.fulfill({ contentType: 'text/javascript', body: FROST }));
     await context.addInitScript(([token, user, look, fold]) => {
       localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('theme', look);
       localStorage.setItem('cordiaShell', JSON.stringify({ user, on: true })); localStorage.setItem('cordiaSide', fold);
     }, [TOKEN, USER, theme, side]);
     const page = await context.newPage();
     await page.goto(BASE + '/library'); await page.waitForSelector('.c-side [data-nav-item]'); await page.waitForTimeout(1500);
-    for (const [photo, url] of Object.entries(PHOTOS)) for (const level of LEVELS) {
-      await page.evaluate(([look, wall, glass]) => {
+    // Each photo as a picture file with its numbers, measured as the app measures an upload.
+    const measured = await page.evaluate(async ([photos, frost]) => {
+      const { measurePhoto, photoVariables, photoAttributes } = await import(frost);
+      return Promise.all(photos.map(async ([photo, url]) => {
+        const picture = new Image(); picture.src = url.slice(5, -2); await picture.decode();
+        const canvas = document.createElement('canvas'); canvas.width = 1440; canvas.height = 900;
+        canvas.getContext('2d').drawImage(picture, 0, 0);
+        const blob = await new Promise(done => canvas.toBlob(done));
+        const stats = await measurePhoto(blob);
+        return [photo, { wall: `url("${canvas.toDataURL()}")`, variables: photoVariables(stats), attributes: photoAttributes(stats), stats }];
+      }));
+    }, [Object.entries(PHOTOS), '/__frost.mjs']);
+    for (const [photo, { wall, variables, attributes, stats }] of measured) for (const level of LEVELS) {
+      if (!stats) throw new Error(`could not measure ${photo}`);
+      await page.evaluate(([look, wall, glass, variables, attributes]) => {
         const root = document.documentElement; const [name, amount] = glass.split(':');
-        root.dataset.theme = look; root.dataset.bg = 'own'; root.style.setProperty('--wall-url', wall);
+        root.dataset.theme = look; root.dataset.bg = 'own';
+        root.style.setProperty('--wall-url', wall);
+        for (const [key, value] of Object.entries(variables)) root.style.setProperty(key, value);
+        for (const key of ['data-titlelight', 'data-titledark']) { if (attributes[key]) root.setAttribute(key, attributes[key]); else root.removeAttribute(key); }
         if (name === 'frosted') root.removeAttribute('data-glass'); else root.dataset.glass = name;
         if (amount) root.style.setProperty('--glass-level', amount); else root.style.removeProperty('--glass-level');
-      }, [theme, url, level]);
-      await page.waitForTimeout(300);
+      }, [theme, wall, level, variables, attributes]);
+      await page.waitForTimeout(500);
       const items = await page.evaluate(readItems);
       const hide = await page.addStyleTag({ content: '.c-side * { color: transparent !important; text-shadow: none !important; transition: none !important; } .c-side svg { opacity: 0 !important; }' });
       await page.waitForTimeout(150);
