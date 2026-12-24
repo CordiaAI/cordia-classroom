@@ -564,6 +564,77 @@ async function assertNotMarked(page) {
     await context.close();
   });
 
+  // The reply under a new chat's failed first message belongs to that chat: the student's next chat doesn't open with their crisis words.
+  for (const from of ['home', 'class', 'docked']) await check(`e: a 988 reply under a failed first message stays out of the next chat (${from})`, async () => {
+    const state = seed();
+    state.chatCrisis = false;
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    let fail;
+    let hold = true;
+    await context.route(/localhost:8000\/chat$/, async route => {
+      if (!hold || route.request().method() !== 'POST') return route.fallback();
+      await new Promise(resolve => { fail = resolve; });
+      return route.fulfill({ status: 500, json: { detail: 'down' } });
+    });
+    const page1 = from === 'class' ? `/folder/${state.folders[0].id}` : from === 'home' ? '/home' : '/library';
+    const box = page.locator(from === 'docked' ? '.agent-panel textarea, .cordia-tutor textarea' : COMPOSER).filter({ visible: true }).last();
+    await page.goto(BASE + page1);
+    if (from === 'docked') { await page.waitForTimeout(1500); await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle'))); }
+    await box.waitFor({ timeout: 15000 });
+    await page.waitForTimeout(800);
+    await box.fill('what is osmosis');
+    await box.press('Enter');
+    await until(() => fail, 'the first message to go out');
+    await box.fill(MESSAGE);
+    await box.press('Enter');
+    await page.waitForSelector('.tutor-crisis-text', { timeout: 8000 });
+    hold = false;
+    fail();
+    await page.waitForTimeout(1500);
+    if (from !== 'docked') { await page.evaluate(() => window.next.router.push('/library')); await page.waitForURL(/library/); await page.waitForTimeout(800); }
+    const next = from === 'docked' ? '/home' : page1;
+    await page.evaluate(where => window.next.router.push(where), next);
+    await page.waitForFunction(where => location.pathname === where, next);
+    const composer = page.locator(COMPOSER).filter({ visible: true }).last();
+    await composer.waitFor({ timeout: 15000 });
+    await page.waitForTimeout(800);
+    await composer.fill('Explain supply and demand');
+    await composer.press('Enter');
+    await page.waitForFunction(() => /chat/.test(location.href), null, { timeout: 10000 });
+    await page.waitForTimeout(2500);
+    const words = await page.evaluate(text => [...document.querySelectorAll('.cordia-tutor-message.user')].filter(node => node.getClientRects().length && node.textContent.includes(text)).length, MESSAGE);
+    expect(words === 0, `the next chat shows the earlier crisis words: ${words}`);
+    await context.close();
+  });
+
+  await check('e: a message that fails because the sign-in ended leaves none of the crisis words on the device', async () => {
+    const state = seed();
+    state.chatCrisis = false;
+    const { context, page } = await open(browser, state, SIZES[0][1]);
+    let fail;
+    await context.route(/refresh/, route => route.fulfill({ status: 401, json: { detail: 'expired' } }));
+    await context.route(/localhost:8000\/chat$/, async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await new Promise(resolve => { fail = resolve; });
+      return route.fulfill({ status: 401, json: { detail: 'expired' } });
+    });
+    await page.goto(BASE + '/home');
+    const box = page.locator(COMPOSER).filter({ visible: true }).last();
+    await box.waitFor({ timeout: 15000 });
+    await page.waitForTimeout(800);
+    await box.fill('what is osmosis');
+    await box.press('Enter');
+    await until(() => fail, 'the first message to go out');
+    await box.fill(MESSAGE);
+    await box.press('Enter');
+    await page.waitForSelector('.tutor-crisis-text', { timeout: 8000 });
+    fail();
+    await page.waitForTimeout(3000);
+    const left = await page.evaluate(() => ({ kept: Object.keys(sessionStorage).filter(key => key.startsWith('cordiaCrisisTurns:')).length, user: localStorage.getItem('user_id') || '' }));
+    expect(left.kept === 0, `crisis words are still kept after the sign-in ended: ${JSON.stringify(left)}`);
+    await context.close();
+  });
+
   await check('e: a 988 reply under a message that fails after the student went to the library waits for them on the home', async () => {
     const state = seed();
     state.tutor.messages = [{ role: 'user', text: 'Hi' }, { role: 'ai', text: 'Hello.' }];

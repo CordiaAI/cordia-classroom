@@ -922,6 +922,12 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     }));
     let current = session;
     if (starting) {
+      // No chat is open, so what is kept under the shared session id belongs to an earlier one (a first message that failed): the new
+      // chat doesn't open with it. A reply that waits for the next chat (END) stays, and so does the standing one.
+      if (!carryOn && latest.current.noChat) {
+        dropTurns(window.sessionStorage, sender, session?.id);
+        setCrisisTurns(turns => turns.filter(turn => turn.at === END));
+      }
       const started = await starter({ session, material, question });
       if (!started?.session?.id) {
         // No chat was made, so nothing was sent: everything goes back as it was in one step (the
@@ -1051,7 +1057,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // once the student has left the page, the one that waits for wherever they are now.
       const { crisisTurns: showing, counted: shown } = latest.current;
       const lost = showing.filter(turn => turn.at !== END && turnFits(shown, turn) && !turnFits(current.messages || [], turn)).at(-1);
-      if (lost && !goneRef.current) {
+      if (lost && getUserId() === sender && !goneRef.current) { // (not after a failed sign-in: its kept turns are gone for good)
         turnedAway(lost.question, true);
         // And in the thread, after what the chat holds now, so a reload keeps it too (where the thread shows it, the standing one gives way).
         const at = (current.messages || []).length;

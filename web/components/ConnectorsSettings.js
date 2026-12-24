@@ -294,7 +294,7 @@ export default function ConnectorsSettings() {
     else fail(data?.detail || "Canvas couldn't be reached. Try again.");
   }
 
-  async function disconnectCanvas() {
+  async function removeCanvas() {
     setCanvasRemoving(false);
     setBusy('canvas');
     const data = await disconnectCanvas();
@@ -308,15 +308,23 @@ export default function ConnectorsSettings() {
   function canvasActions() {
     const { status, feed } = canvas;
     const working = busy === 'canvas';
-    if (status.status === 'needs_reconnect') return <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" onClick={() => setCanvasConnecting(true)}>Reconnect</button>;
+    // Also when the token expired: what came from Canvas is still stored, and only Disconnect deletes it.
+    const disconnect = (status.connected || status.status === 'needs_reconnect') && (
+      <button type="button" className="c-btn c-btn--quiet" disabled={working} onClick={() => setCanvasRemoving(true)}>Disconnect</button>
+    );
     if (!status.connected) {
-      return <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" onClick={() => setCanvasConnecting(true)}>{feed ? 'Add access token' : 'Connect'}</button>;
+      return (
+        <>
+          <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" disabled={working} onClick={() => setCanvasConnecting(true)}>{status.status === 'needs_reconnect' ? 'Reconnect' : feed ? 'Add access token' : 'Connect'}</button>
+          {disconnect}
+        </>
+      );
     }
     return (
       <>
         <button type="button" className="c-btn c-btn--primary" disabled={working} onClick={syncCanvasNow}>{working ? 'Syncing…' : 'Sync now'}</button>
         <button type="button" className="c-btn c-btn--secondary" onClick={() => setShowClasses(value => !value)} aria-expanded={showClasses}>Classes</button>
-        <button type="button" className="c-btn c-btn--quiet" disabled={working} onClick={() => setCanvasRemoving(true)}>Disconnect</button>
+        {disconnect}
       </>
     );
   }
@@ -636,9 +644,9 @@ export default function ConnectorsSettings() {
       {canvasRemoving && (
         <ConfirmDialog
           title="Disconnect Canvas?"
-          message="Your classes and guides stay. Deadlines, grades and files stop updating until you connect again."
+          message="Your deadlines, grades and announcements from Canvas are deleted. Your classes, guides and any calendar link stay."
           confirmLabel="Disconnect"
-          onConfirm={disconnectCanvas}
+          onConfirm={removeCanvas}
           onCancel={() => setCanvasRemoving(false)}
         />
       )}
