@@ -222,3 +222,14 @@ test('plan entries the build left out get their parts from one short call, added
   await writeVisual({ text: 'Earth', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: whole.fetch, timeoutMs: 75000, budgetMs: 140000, now: () => (t += 10) });
   assert.equal(whole.added.length, 0);
 });
+
+test('a part the add call draws again over one the model has is left out', async () => {
+  const plan = JSON.stringify({ kind: 'scene3d', title: 'Earth', parts: [{ name: 'Crust', build: 'sphere', count: 1 }, { name: 'Crust shell', build: 'sphere', count: 1 }, { name: 'Continents', build: 'sphere cap', count: 3 }] });
+  const model = JSON.stringify({ kind: 'scene3d', title: 'Earth', alt: 'Earth', scene: { camera: [0, 2, 12], objects: [{ shape: 'sphere', size: [4], position: [0, 0, 0], color: 'grey', label: 'Crust', cutaway: 90 }] } });
+  const flat = (extra) => ({ shape: 'sphere', label: '', color: 'grey', opacity: 1, position: [0, 0, 0], size: [4], rotation: [0, 0, 0], cap: 0, points: [], at: [], ...extra });
+  const parts = JSON.stringify({ parts: [flat({ label: 'Crust shell', size: [4.04] }), flat({ label: 'Continents', color: 'green', size: [4.05], cap: 25, rotation: [70, 0, 0] })] });
+  const fake = claude({ plans: [plan, plan], builds: [model], adds: [parts] });
+  let t = 0;
+  const made = await writeVisual({ text: 'Earth', detail: 'detailed', kinds: KINDS_ALL, env: ENV, fetch: fake.fetch, timeoutMs: 75000, budgetMs: 140000, now: () => (t += 10) });
+  assert.deepEqual(made.spec.scene.objects.map(part => part.label), ['Crust', 'Continents']);
+});

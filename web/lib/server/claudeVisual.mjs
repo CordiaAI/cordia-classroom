@@ -3,7 +3,7 @@
 // and returns it as data; lib/visualSpec.mjs checks it before it is cached or sent to the browser.
 import { aiChat } from './aiChat.mjs';
 import { chatProvider, smallChatProvider } from './aiProvider.mjs';
-import { KINDS_2D, KINDS_ALL, MAX_PARTS, bodyUnder, cleanSpec, copyAt, facing, specProblem, svgPaint } from '../visualSpec.mjs';
+import { KINDS_2D, KINDS_ALL, MAX_PARTS, REAL_ROLES, bodyUnder, cleanSpec, copyAt, facing, specProblem, svgPaint } from '../visualSpec.mjs';
 import { checkVisual, factCheck } from './visualCheck.mjs';
 import { LIGHT_PALETTE } from '../visualPalette.mjs';
 import { partialReader, readPartial } from '../visualStream.mjs';
@@ -304,10 +304,11 @@ export function repairJson(text) {
 // Every field is required and nothing is nested past a list of places: structured output compiles each optional field
 // and union into its grammar, and a schema with many of them is refused as "too complex" (it was, at 23 optional fields).
 const ADD_PROMPT = `You add the parts a 3D study model left out of its plan. The model so far, the plan and the entries it is missing follow. Write the parts of each missing entry, as the plan says (its shape, place, size, color and count), fitted to the model as it stands: the same scale and centre, touching what they touch in reality. Name the first part of each entry with the entry's name; leave out an entry that is not a part of its own (a cut, a label, a view) and anything already built. Reply with only {"parts": [...]}, every part with all of these fields:
-{"shape": "sphere" | "box" | "cylinder" | "cone" | "torus" | "capsule" | "tube", "label": the entry's name on its first part, else "", "color": a real colour name, "opacity": 0.15 to 1, "position": [x, y, z], "size": sphere [radius]; box [width, height, depth]; cylinder, cone and capsule [radius, height]; torus [radius, tube]; tube [radius], "rotation": [degrees x, y, z], "cap": 0, or degrees for only the patch of a sphere's surface around +y (a patch, a crater floor, an ice cap, a continent: centred where the body it lies on is centred, its radius just over that body's, turned by rotation so the patch faces its spot, on the side the camera sees when the subject allows), "points": a tube's path [[x, y, z], ...] or [], "at": [[x, y, z], ...] the places of more identical copies (a set of the same part), or []}`;
+{"shape": "sphere" | "box" | "cylinder" | "cone" | "torus" | "capsule" | "tube", "label": the entry's name on its first part, else "", "color": one of ${REAL_ROLES.join(', ')}, "opacity": 0.15 to 1, "position": [x, y, z], "size": sphere [radius]; box [width, height, depth]; cylinder, cone and capsule [radius, height]; torus [radius, tube]; tube [radius], "rotation": [degrees x, y, z], "cap": 0, or degrees for only the patch of a sphere's surface around +y (a patch, a crater floor, an ice cap, a continent: centred where the body it lies on is centred, its radius just over that body's, turned by rotation so the patch faces its spot, on the side the camera sees when the subject allows), "points": a tube's path [[x, y, z], ...] or [], "at": [[x, y, z], ...] the places of more identical copies (a set of the same part), or []}`;
 const NUMBERS = { type: 'array', items: { type: 'number' } };
 const PLACES = { type: 'array', items: NUMBERS };
-const ADD_FIELDS = { shape: { type: 'string' }, label: { type: 'string' }, color: { type: 'string' }, opacity: { type: 'number' }, position: NUMBERS, size: NUMBERS, rotation: NUMBERS, cap: { type: 'number' }, points: PLACES, at: PLACES };
+// Colours as a list of names: a name the page doesn't know ("dark grey") would be drawn in the theme's blue.
+const ADD_FIELDS = { shape: { type: 'string' }, label: { type: 'string' }, color: { type: 'string', enum: REAL_ROLES }, opacity: { type: 'number' }, position: NUMBERS, size: NUMBERS, rotation: NUMBERS, cap: { type: 'number' }, points: PLACES, at: PLACES };
 export const ADD_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['parts'],
   properties: { parts: { type: 'array', items: { type: 'object', additionalProperties: false, required: Object.keys(ADD_FIELDS), properties: ADD_FIELDS } } },
@@ -332,6 +333,10 @@ const fromFlat = part => {
   }
   return [{ ...rest, ...(label ? { label } : {}), ...(Number(cap) > 0 ? { cap } : {}), ...(Array.isArray(points) && points.length ? { points } : {}), ...(Array.isArray(at) && at.length ? { repeat: { at } } : {}) }];
 };
+// The same body twice: one shape, centre and size (within 3%), whatever its turn or cut; a patch is never a body.
+const sameBody = (built, part) => !part.cap && !built.cap && built.shape === part.shape
+  && Math.hypot(...built.position.map((value, k) => value - part.position[k])) <= 0.05 * Math.max(...built.size)
+  && built.size.length === part.size.length && built.size.every((value, k) => Math.abs(value - part.size[k]) <= 0.03 * Math.abs(value) + 0.01);
 // The add call's reply as model parts, cleaned as the model is (repeats expanded): only whole, drawable parts.
 export function addMissingParts(text) {
   const parsed = partsJson(text || '');
@@ -350,8 +355,8 @@ async function addMissing({ provider, plan, spec, entries, room, timeoutMs, fetc
     maxTokens: 2500, json: true, schema: ADD_SCHEMA, timeoutMs, retries: 0, fetchImpl, signal, effort: 'low',
   }).catch(() => null);
   if (!partsJson(reply?.text || '')) return { parts: [], why: reply?.text ? `not JSON: ${reply.text.slice(0, 200)}` : 'no answer' };
-  const cleaned = addMissingParts(reply.text);
-  const parts = cleaned.slice(0, Math.max(0, room));
+  // A part drawn again over one the model has (a whole crust over the cut-open crust, a second equator) is left out.
+  const parts = addMissingParts(reply.text).filter(part => !spec.scene.objects.some(built => sameBody(built, part))).slice(0, Math.max(0, room));
   return { parts, why: parts.length ? '' : `no parts: ${String(reply?.text || '').slice(0, 200)}` };
 }
 // Returns { copies, why }: why says what was left as it was (a set that can't be copied, an answer with no places).

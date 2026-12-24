@@ -75,3 +75,8 @@ test('patches given with more places stay on their body, each turned to face its
   assert.equal(parts[0].label, 'Maria');
   assert.ok(!parts[1].label && !parts[2].label);
 });
+
+test('the add call can only name colours the page draws', () => {
+  assert.deepEqual(ADD_SCHEMA.properties.parts.items.properties.color.enum.includes('grey'), true);
+  assert.equal(ADD_SCHEMA.properties.parts.items.properties.color.enum.includes('dark grey'), false);
+});
