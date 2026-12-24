@@ -37,7 +37,7 @@ from fastapi.responses import JSONResponse
 from auth_utils import get_user_id
 from ids import is_uuid, require_uuid
 from database import get_supabase
-from rate_limit import limiter, user_allowance
+from rate_limit import caller_ip, chip_allowance, client_ip, failed_sign_in, paid_check, user_allowance
 from routers import connectors, folders, guides, practice, quiz, smart_notes
 from routers.quiz import _parse_qa_pairs, start_quiz_warmup
 from schemas import ChatRequest, ChatResponse
@@ -2410,10 +2410,15 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
     return _sessionless_reply(body, user_id, question, material, class_id, skill)
 
 
+# No limit before the route: the crisis screen runs first (_chat), then the student's CHAT_LIMIT. A limit here answered a
+# crisis message with "too many requests" before the screen could run.
 @router.post("/chat", response_model=ChatResponse)
-@limiter.limit("30/minute")
 def chat(body: ChatRequest, request: Request, authorization: str = Header(default="")):
-    user_id = get_user_id(authorization)
+    try:
+        user_id = get_user_id(authorization)
+    except HTTPException as error:
+        raise failed_sign_in(request, error)
+    caller_ip.set(client_ip(request))  # for paid_check's per-address count inside _chat
     tutor_status.begin(user_id, body.session_id)
     tutor_deadline.note_status(user_id, body.session_id)
     try:
@@ -2482,6 +2487,8 @@ def _crisis_turn(body: ChatRequest, user_id: str) -> ChatResponse:
     or the save fails, the reply comes back unsaved (no session), and a claimed turn is failed, never left running."""
     tutor_deadline.exempt()  # never a 504 for this message: the reply below is what the student gets
     reply = ChatResponse(answer=tutor_crisis.CRISIS_TEXT, crisis=True)
+    if not tutor_crisis.event_allowed(user_id):
+        return reply  # over the student's crisis_event allowance: the reply, unsaved and with no event (database bounded)
     return _crisis_bounded(user_id, lambda: _crisis_save(body, user_id, reply)) or reply
 
 
@@ -2537,11 +2544,11 @@ def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
     schema's length is still screened (services.tutor_crisis.screens_long). When it fires, the student gets the
     supportive reply (200, unsaved, no session) and one count event; otherwise None, and the usual 422 stands.
 
-    This runs BEFORE the route's own @limiter (a 422 happens before the route), so it keeps its own guards (review 10, A-M1):
+    This runs BEFORE the route (a 422 happens before the route), so it keeps its own guards (review 10, A-M1):
     1. Sign-in first. No valid sign-in gives the usual 422 and no screen of any kind, so nobody anonymous reaches the
        paid light call.
     2. A per-student allowance (30 a minute, the same as /chat) is counted before the light call and before the event is
-       logged. Over it: layer 1 only (local, free), and a layer-1 hit still gets the reply (always), just no event.
+       logged. Over it: no light call, and a soft phrase counts as a crisis (fail safe); the reply comes with no event.
     3. The handler is run in a worker thread by main.py (run_in_threadpool), so the light call and the sign-in check
        (which can ask Supabase) never block the event loop."""
     if not tutor_crisis.only_question_too_long(exc):
@@ -2550,15 +2557,16 @@ def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
         user_id = get_user_id(request.headers.get("authorization", ""))
     except HTTPException:
         return None
-    # This handler runs before POST /chat's own 30/minute limiter, so the same per-student limit applies here before an
+    # This handler runs before POST /chat and its per-student CHAT_LIMIT, so the same per-student limit applies here before an
     # event is written: over it, the student still gets the reply, but no further event is logged (re-review N1).
     text = exc.body["question"]
     counted = None  # None: not asked yet; True/False: the allowance's answer for this request
     fired = tutor_crisis.screens_long(text, light=False)
     if not fired and tutor_crisis.soft_hit(text):
         counted = user_allowance(user_id, OVERSIZED_ALLOWANCE, 30, 60)
-        if counted:
-            fired = tutor_crisis.screens_long(text)  # layer 1 again (free) then the ONE light call
+        # Within the allowance: layer 1 again (free) then the ONE light call. Over it: the fail safe, as for any message over
+        # the paid check's allowance (tutor_crisis.screen): a crisis reply with no model call.
+        fired = tutor_crisis.screens_long(text) if counted else True
     if not fired:
         return None
     if counted is None:
@@ -2580,6 +2588,9 @@ def _release_failed_turn(user_id: str, turn, message: str) -> None:
         logger.error("Tutor turn could not be released after a failure", exc_info=True)
 
 
+CHAT_LIMIT = 30  # messages a minute, per student, counted after the crisis screen
+
+
 def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
     # The ONE crisis screen (hotfix C1 and TU2 round 10, Jude): before anything else, on every request (web app, extension
     # side panel, a press, every skill and mode). Layer 1 is Classroom's title crisis screen, is_crisis, imported unchanged;
@@ -2590,12 +2601,19 @@ def _chat(body: ChatRequest, user_id: str, authorization: str) -> ChatResponse:
     # words the student typed: it is screened by layer 1 only, so a guide called "Hopeless Romantics" cannot turn a press into a
     # crisis reply through the soft list's light check. Typed text (no press) gets both layers. A press whose text is a layer-1
     # line is still answered with 988 and nothing runs.
-    if tutor_crisis.screens(body.question, light=not (body.tool or body.confirm)):
+    # The paid light check is bounded per student (paid_check, asked only when a soft phrase needs it); over it, the message
+    # gets the supportive reply with no model call.
+    if tutor_crisis.screens(body.question, light=False if (body.tool or body.confirm) else paid_check(user_id)):
         return _crisis_turn(body, user_id)
     # L1b (Jude 2026-12-10): then what the student PASTED (the web app's "Pasted text" chips), whole, by the same screen
     # and with the same reply. Uploaded files and readings are never screened (they quote crisis lines).
-    if tutor_crisis.screens_pasted(body.pasted_text):
+    # A generous per-student ceiling on reading chips whole (up to the material limit each); over it, each chip's first and
+    # last stretch is read, so the screen's cost stays bounded and a crisis line at either end still gets the reply.
+    if tutor_crisis.screens_pasted(body.pasted_text, whole=not body.pasted_text or chip_allowance(user_id)):
         return _crisis_turn(body, user_id)
+    # Only a message the screen let through is counted and can be refused.
+    if not user_allowance(user_id, "chat", CHAT_LIMIT, 60):
+        raise HTTPException(status_code=429, detail="Too many requests. Wait a moment and try again.")
     if body.guide_id and body.note_id:
         raise HTTPException(status_code=400, detail="Choose one study source")
     question = body.question

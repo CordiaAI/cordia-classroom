@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Depends, Request
-from rate_limit import ai_rate_limit, limiter
+from rate_limit import ai_rate_limit, failed_sign_in, limiter, route_limit
 from pydantic import BaseModel, Field, field_validator
 
 import access
@@ -436,13 +436,17 @@ def create_study_aid(body: StudyAidRequest, authorization: str = Header(default=
     return public_aid(body.mode, content)
 
 
-@router.post("/study-aids/check", dependencies=[Depends(ai_rate_limit(max_calls=20, shared=False))])
-def check_study_aid(body: StudyAidCheck, authorization: str = Header(default="")):
-    user_id = get_user_id(authorization)
+@router.post("/study-aids/check")
+def check_study_aid(body: StudyAidCheck, authorization: str = Header(default=""), request: Request = None):
+    try:
+        user_id = get_user_id(authorization)
+    except HTTPException as error:
+        raise failed_sign_in(request, error)
     _require_enabled()
     # Hotfix C2: the typed attempt gets the POST /chat crisis screen before any lookup or model call.
     if tutor_crisis.screens_typed(body.attempt):
         return tutor_crisis.crisis_response(user_id)
+    route_limit(request, 20)  # after the screen
     item, _ = _owned_item(user_id, body.guide_id, body.number)
     cached = _cached_aid(user_id, body.guide_id, item_key(item), body.mode) or {}
     task = cached.get("task") or "Explain this idea in your own words."
