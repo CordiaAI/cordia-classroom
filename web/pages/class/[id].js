@@ -71,7 +71,7 @@ export default function SharedClassPage() {
         .cp-heading { min-width: 0; overflow-wrap: anywhere; }
         .cp-heading span { color: var(--muted); }
         :global(.cp-tabs) { justify-self: start; }
-        .cp-missing { display: grid; justify-items: start; gap: 12px; max-width: 520px; }
+        .cp-missing { display: grid; justify-items: start; gap: 12px; max-width: 520px; padding: 20px 24px; }
         .cp-missing :is(h2, p) { margin: 0; }
       `}</style>
     </div>

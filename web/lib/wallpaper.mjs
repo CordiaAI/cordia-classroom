@@ -7,6 +7,8 @@
 // keeps only its path, where it is centred and the dims. The browser reads it through a short-lived signed link
 // that lib/theme.js keeps on the device, never in the account.
 
+import { PHOTO_VARIABLES, isPhotoStats, photoVariables } from './photoFrost.mjs';
+
 export const OWN_BG = 'own';
 // What the student may pick (checked again in the browser before anything is read, and on the server).
 export const WALLPAPER_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
@@ -38,13 +40,16 @@ const clampNumber = (value, min, max, fallback) => {
 // the first version (al, ad) simply loses them.
 export function cleanWallpaper(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !isWallpaperPath(raw.path)) return null;
-  return {
+  const clean = {
     path: raw.path,
     x: clampNumber(raw.x, 0, 100, 50),
     y: clampNumber(raw.y, 0, 100, 50),
     dim: clampNumber(raw.dim, 0, 100, 0),
     z: clampNumber(raw.z, 1, MAX_ZOOM, 1),
   };
+  // What the photo measured when it was added (lib/photoFrost.mjs): its darkest and brightest luminance.
+  if (isPhotoStats(raw)) Object.assign(clean, { lf: raw.lf, hf: raw.hf });
+  return clean;
 }
 
 // How much of the wash colour lies over the photo: none at 0, MAX_DIM at 100.
@@ -69,9 +74,10 @@ export function wallVariables(wallpaper) {
     '--wall-dim-light': String(washAlpha(clean.dim)),
     '--wall-dim-dark': String(washAlpha(clean.dim)),
     '--wall-filter': wallBlur(clean.dim) ? `blur(${wallBlur(clean.dim)}px)` : 'none',
+    ...photoVariables(clean),
   };
 }
-export const WALL_VARIABLES = ['--wall-url', '--wall-pos', '--wall-zoom', '--wall-dim-light', '--wall-dim-dark', '--wall-filter'];
+export const WALL_VARIABLES = ['--wall-url', '--wall-pos', '--wall-zoom', '--wall-dim-light', '--wall-dim-dark', '--wall-filter', ...PHOTO_VARIABLES];
 
 // A signed link as the CSS value the first-paint script accepts (and nothing else): url("https://...") with no
 // quote, bracket, backslash or space inside.
