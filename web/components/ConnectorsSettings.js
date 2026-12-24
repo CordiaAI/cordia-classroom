@@ -288,7 +288,7 @@ export default function ConnectorsSettings() {
     else fail(data?.detail || "Canvas couldn't be reached. Try again.");
   }
 
-  async function removeCanvas() {
+  async function disconnectCanvas() {
     setCanvasRemoving(false);
     setBusy('canvas');
     const data = await disconnectCanvas();
@@ -637,7 +637,7 @@ export default function ConnectorsSettings() {
           title="Disconnect Canvas?"
           message="Your classes and guides stay. Deadlines, grades and files stop updating until you connect again."
           confirmLabel="Disconnect"
-          onConfirm={removeCanvas}
+          onConfirm={disconnectCanvas}
           onCancel={() => setCanvasRemoving(false)}
         />
       )}

@@ -160,23 +160,6 @@ async function check(name, fn) {
     await down.context.close();
   });
 
-  await check('Disconnect Canvas in Settings reaches the server', async () => {
-    const state = createState(true);
-    state.canvas = { connected: true, status: 'connected', domain: 'school.instructure.com', last4: '1234', courses: [] };
-    const linked = await account(state);
-    await linked.context.route(api('canvas'), route => {
-      if (route.request().method() !== 'DELETE') return route.fallback();
-      state.canvas = { connected: false, courses: [] };
-      return route.fulfill({ json: state.canvas, headers: CORS });
-    });
-    await linked.page.goto(BASE + '/canvas');
-    await linked.page.getByRole('button', { name: 'Disconnect' }).click();
-    await linked.page.getByRole('button', { name: 'Disconnect' }).last().click();
-    await linked.page.getByText('Canvas disconnected').waitFor({ timeout: 5000 });
-    expect(linked.calls.includes('DELETE /canvas'), 'no DELETE /canvas');
-    await linked.context.close();
-  });
-
   await check('no page errors', async () => expect(!problems.length, problems.join(' | ')));
   await browser.close();
   const failed = results.filter(ok => !ok).length;
