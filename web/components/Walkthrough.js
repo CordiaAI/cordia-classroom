@@ -10,6 +10,7 @@ import { DAY_ONE, MINI, WT_EVENT, activeStep, endWalkthrough, setWalkthrough } f
 import { saveOnboardingStep } from '../lib/onboarding';
 import { lastGuide } from '../lib/userStore';
 import { homeRoute, useNewShell } from '../lib/useNewShell';
+import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
 
 const OPTIONAL_WAIT_MS = 1500;
 
@@ -76,10 +77,16 @@ export default function Walkthrough() {
   // questions were up, open it.
   const jobs = useGuideJobs();
   const built = jobs.find(job => job.status === 'done' && job.guideId && !job.serverId);
+  const buildSince = useRef(0);
+  useEffect(() => { if (step?.id === 'build') buildSince.current = crisisMark(); }, [step?.id]);
   useEffect(() => {
-    if (step?.id !== 'build') return;
-    if (router.pathname === '/guide/[id]') advance(wtRef.current);
-    else if (built) router.push('/guide/' + encodeURIComponent(built.guideId));
+    if (step?.id !== 'build') return undefined;
+    if (router.pathname === '/guide/[id]') { advance(wtRef.current); return undefined; }
+    if (!built) return undefined;
+    // A 988 reply showed while it was building: the guide waits in the Library (lib/crisisStay.mjs).
+    let live = true;
+    mayLeave(buildSince.current).then(may => { if (may && live) router.push('/guide/' + encodeURIComponent(built.guideId)); });
+    return () => { live = false; };
   }, [step?.id, built?.guideId, router.pathname]);
 
   if (!wt || !step) return null;

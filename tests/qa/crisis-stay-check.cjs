@@ -236,6 +236,27 @@ for (const surface of SURFACES) {
     await until(async () => await replies(page) >= 1, 'the 988 reply');
     await stays(page, was);
   });
+  if (!surface.docked) each('a new student\'s first guide finishes building, with its sheet closed, after the crisis', async ({ context, page }) => {
+    let finish = null;
+    await context.route(/localhost:8000\/guides$/, async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await new Promise(resolve => { finish = resolve; });
+      return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { guide: { id: GUIDE, title: 'Sample' } } });
+    });
+    // The first-run walkthrough at "Building your guide", its profile questions answered (lib/walkthrough.js DAY_ONE).
+    await page.evaluate(user => localStorage.setItem(`cordiaProgress:${user}`, JSON.stringify({ v: 1, at: Date.now(), wt: { id: 'day1', step: 1, sub: 1, status: 'active' } })), USER);
+    await page.reload();
+    await wait(2500);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:new', { detail: {} })));
+    await page.locator('.new-sample').click({ timeout: 8000 });
+    await page.keyboard.press('Escape');
+    await until(() => Boolean(finish), 'the guide to be saved', 20000);
+    const was = at(page);
+    await say(page, CRISIS_LINE);
+    await until(async () => await replies(page) >= 1, 'the 988 reply');
+    finish();
+    await stays(page, at(page) === was ? was : at(page));
+  });
   if (surface.voice) each('spoken: a review set finishes building while the crisis is being written down', async ({ context, page, control }) => {
     let written = 0;
     await context.route(/api\/lectures\/transcribe/, async route => { written += 1; await wait(3000); return route.fulfill({ json: { text: CRISIS_LINE } }).catch(() => {}); });
