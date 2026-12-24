@@ -1,5 +1,8 @@
 import { apiFetch, authHeaders, getToken, responseJson } from './api';
 import { heuristicTitle, sensibleTitle } from './noteMeta.mjs';
+import { baseName, combinedPages, combinedSource } from './sourcePages.mjs';
+
+export { baseName, combinedPages, combinedSource };
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 // A long document can take a few minutes to become a guide.
@@ -12,17 +15,8 @@ export function fileKey(file) {
   return `${file.name}:${file.size}:${file.lastModified}`;
 }
 
-export function baseName(name) {
-  return name.replace(/\.[^.]+$/, '');
-}
-
 export function newRequestId() {
   return typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
-}
-
-export function combinedSource(items) {
-  if (items.length === 1) return items[0].text;
-  return items.map(item => `${baseName(item.name)}\n\n${item.text}`).join('\n\n');
 }
 
 export function pairsToGuide(pairs, offset = 0) {
@@ -73,13 +67,15 @@ async function waitForJob(jobId, title) {
 // values passed in, never page state. The server builds it (services/generation_jobs.py), so it
 // carries on if the student closes the page; before that server code is deployed, the guide is
 // built in two requests while the page waits (/generate, then /guides).
-export async function generateAndSave({ source, requestId, title, keepTitle = false, sourceTitle, sourceType, sourceUrl, externalSourceId, folderId, notes, flashcards }) {
+export async function generateAndSave({ source, requestId, title, keepTitle = false, sourceTitle, sourceType, sourceUrl, externalSourceId, folderId, notes, flashcards, sourcePages }) {
   const queued = await apiFetch('/study-set-jobs', {
     method: 'POST',
     body: JSON.stringify({
       content: source, title, keep_title: keepTitle, notes: Boolean(notes), flashcards: Boolean(flashcards),
       source_type: sourceType || null, source_title: sourceTitle || null, source_url: sourceUrl || null,
       external_source_id: externalSourceId || null, folder_id: folderId || null,
+      // Which part of the source is which page or slide, for the guide's Source view.
+      ...(sourcePages?.length ? { source_pages: sourcePages } : {}),
     }),
     reportFailure: true,
   });
@@ -128,7 +124,8 @@ export async function generateAndSave({ source, requestId, title, keepTitle = fa
 }
 
 
-// Reads a file's text through the backend (PDF, DOCX, PPTX, images via OCR, text).
+// Reads a file through the backend (PDF, DOCX, PPTX, images via OCR, text): { text, pages }, where pages says which
+// part of the text is which page or slide (PDFs and slides only).
 export async function extractFileText(file) {
   const formData = new FormData();
   formData.append('file', file);
@@ -139,7 +136,7 @@ export async function extractFileText(file) {
   });
   const data = await responseJson(response);
   if (!response.ok || !data.text) throw new Error(`${file.name}: ${data.detail || 'Could not read this file.'}`);
-  return data.text;
+  return { text: data.text, pages: data.pages };
 }
 
 // A name for pasted text: a short AI title when it reads like one, else its first line or sentence.

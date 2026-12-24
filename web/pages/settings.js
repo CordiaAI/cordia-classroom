@@ -428,7 +428,7 @@ export default function SettingsPage() {
             </div>
             <PhoneSettings />
             <div className="c-card settings-card settings-row">
-              <span className="setting-text"><Download size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-section-title">Download my data</span><span className="c-meta">Your profile, guides, notes, lectures, practice history, Tutor chats and what the Tutor remembers, as one JSON file.</span></span>
+              <span className="setting-text"><Download size={20} strokeWidth={1.75} aria-hidden="true" /><span className="c-section-title">Download my data</span><span className="c-meta">Your profile, guides and their source text, notes, lectures, practice history, Tutor chats and what the Tutor remembers, as one JSON file.</span></span>
               <button type="button" className="c-btn c-btn--secondary" disabled={exporting === 'busy'} data-agent-target="settings.download-data"
                 onClick={async () => { setExporting('busy'); setExporting((await downloadMyData()) ? '' : 'failed'); }}>
                 {exporting === 'busy' ? 'Preparing…' : 'Download'}
