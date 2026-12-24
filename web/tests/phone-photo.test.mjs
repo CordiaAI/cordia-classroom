@@ -52,3 +52,10 @@ test('quiet words on a phone pane hold 4.5:1 for a calm, a middling and a black-
     assert.ok(ratio(L(mix([255, 255, 255], 0.78, dark)), L(dark)) >= 4.5, `dark ${JSON.stringify(stats)}`);
   }
 });
+
+test('the assignment strip and the user message row keep their own-photo pane on phones', () => {
+  const glass = code(readFileSync(new URL('../styles/glass.css', import.meta.url), 'utf8'));
+  assert.match(glass, /\.chat-home :is\([^)]*\.chat-home-assignment[^)]*\)[^{]*\{[^}]*var\(--photo-fill\)/);
+  assert.match(code(phone), /data-bg='own'\] \.chat-home-thread \.msg-actions\.is-user \{[^}]*var\(--photo-fill\)/);
+  assert.doesNotMatch(code(phone), /(^|\}\s*)\.pc-axis-x/);
+});

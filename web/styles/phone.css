@@ -277,7 +277,7 @@
   :root[data-bg='own']:not([data-look]) .main-content .cordia-tutor-input textarea::placeholder { color: var(--muted-strong); }
   :root[data-bg='own']:not([data-theme='dark'], [data-look]) .main-content .cordia-tutor-input textarea::placeholder { color: var(--card-muted); }
   /* The chart's last day ran past its card onto the photo: it ends where the card's words end. */
-  .pc-axis-x:not(.pc-axis-ends) span:last-child { position: relative; left: -10px; }
+  :root[data-bg='own'] .pc-axis-x:not(.pc-axis-ends) span:last-child { position: relative; left: -10px; }
   /* The menu frosts the photo itself, so a busy one takes it at least as dense as a card. */
   :root[data-shell='new'][data-bg='own'] .phone-menu { --phone-frost: max(54%, calc(var(--photo-frost-card-light, 0.68) * 100%)); }
   :root[data-shell='new'][data-theme='dark'][data-bg='own'] .phone-menu { --phone-frost: max(72%, calc(var(--photo-frost-card-dark, 0.78) * 100%)); }

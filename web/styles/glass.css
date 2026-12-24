@@ -898,7 +898,7 @@ textarea:not(.c-input) {
 :root[data-bg='own'] .chat-home:not(.is-chat) .chat-home-top :is(.c-class-picker, .chat-home-date:not(:empty)),
 :root[data-theme='dark'][data-bg='own'] .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking),
 :root[data-bg='own']:not([data-theme='dark']) .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking):not([data-crisis], .is-crisis),
-:root[data-bg='own'] .chat-home :is(.chat-home-copy-stack, .chat-home-missing, .chat-home-pill, .chat-notice, .chat-home-note),
+:root[data-bg='own'] .chat-home :is(.chat-home-copy-stack, .chat-home-missing, .chat-home-pill, .chat-notice, .chat-home-note, .chat-home-assignment),
 :root[data-bg='own'] :is(.guide-title-btn, .guide-meta),
 :root[data-bg='own'] .main-content :is(.c-section-title, .c-btn--quiet, h1.c-title:not(.guide-title), .cal-range, .cal-tools-note, .c-toggle, .week-hint, .week-actions > .c-meta, .settings-links > a, .c-empty, .lib-empty-group, .bd-summary):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) {
   background: var(--glass-sheen), var(--photo-fill) !important; box-shadow: var(--glass-shadow-rest); text-shadow: none;
