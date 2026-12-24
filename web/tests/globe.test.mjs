@@ -112,3 +112,10 @@ test('a line is one ring on a whole globe, and on a cut one its unnamed pieces f
   // The second piece starts where the first ends (Scene3D joins pieces that meet).
   assert.deepEqual(pieces[1].points[0], pieces[0].points.at(-1));
 });
+
+test('a globe is framed with room round it for its names (it never fills the frame)', () => {
+  const scene = readFileSync(new URL('../components/visuals/Scene3D.js', import.meta.url), 'utf8');
+  assert.match(scene, /if \(item\.surface\) globeBody = \{ mesh, radius: item\.size\[0\] \};/);
+  assert.match(scene, /const framed = globeRoom\(view\.distance\);/);
+  assert.match(scene, /const far = Math\.max\(room\.distance, globeRoom\(view\.distance\)\);/); // and again on a resize
+});

@@ -287,6 +287,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         clip.planes.forEach((plane, i) => plane.copy(clip.local[i]).applyMatrix4(clip.body.mesh.matrixWorld));
       });
       const orbiting = [];
+      let globeBody = null; // a globe's photo-carrying body (lib/globe.mjs), framed with room for its names
       const moving = [];
       const joins = [];
       const joinA = new THREE.Vector3();
@@ -337,6 +338,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         }
         const mesh = new THREE.Mesh(geometryFor(item), material);
         mesh.castShadow = material.opacity >= 0.5;
+        if (item.surface) globeBody = { mesh, radius: item.size[0] };
         if (item.cutaway) {
           // The two flat faces of the cut, in the layer's color. Layers cut alike share these planes: a smaller one is drawn
           // in front, so each layer shows as its own band (core, then mantle, then crust).
@@ -512,6 +514,16 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       // Room for the column at a camera distance: { distance, shift }. The body moves aside (by shift px, toward the side
       // away from the cut) only as far as it must, and steps back (a larger distance) only when the frame is too narrow
       // for the body and the column side by side (a phone).
+      // A globe fills at most ~70% of the frame's shorter side, so the names round it (poles, axis, places at its edge)
+      // stay in view: the distance that needs, or the one given when that is already far enough.
+      const globeRoom = distance => {
+        const { width, height } = canvas.getBoundingClientRect();
+        if (!globeBody || !width || !height) return distance;
+        const radius = globeBody.radius * globeBody.mesh.getWorldScale(new THREE.Vector3()).x;
+        const share = Math.min(height, width) / height;
+        const most = Math.atan(0.7 * share * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))); // the outline's widest half-angle
+        return Math.max(distance, radius / Math.sin(most));
+      };
       const columnRoom = (distance, from, to) => {
         const stack = columnStack();
         const { width, height } = canvas.getBoundingClientRect();
@@ -559,6 +571,11 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         view.distance = reach / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.94; // the part spheres already overstate the size
         view.position.copy(center.clone().add(towards.multiplyScalar(view.distance)));
         view.target.copy(center);
+        const framed = globeRoom(view.distance);
+        if (framed > view.distance) {
+          view.distance = framed;
+          view.position.copy(center.clone().add(towards.normalize().multiplyScalar(view.distance)));
+        }
         // Layers cut open together are named in a column beside the body on its cut side: when the frame is too narrow
         // for the body and the column side by side (a phone), the body moves aside and, if it must, steps back.
         // Once the student has turned or zoomed it, the view stays where they put it (no sideways jump under them).
@@ -1030,10 +1047,11 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         if (!moved && controls) {
           const room = columnRoom(view.distance, view.position, view.target);
           view.shift = room.shift;
-          // Narrower (a phone turned upright): the view steps back as far as the column needs, easing there.
-          if (room.distance > view.distance) {
-            view.position.sub(view.target).setLength(room.distance).add(view.target);
-            view.distance = room.distance;
+          // Narrower (a phone turned upright): the view steps back as far as the column (or a globe's names) needs, easing there.
+          const far = Math.max(room.distance, globeRoom(view.distance));
+          if (far > view.distance) {
+            view.position.sub(view.target).setLength(far).add(view.target);
+            view.distance = far;
             view.moving = true;
             limits();
           }
