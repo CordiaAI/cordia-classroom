@@ -29,11 +29,11 @@ test('one frost per spot: a card in a sheet, the sidebar or another card is left
 
 test('the card frost: 60% in light, 78% charcoal in dark, solid below Frosted and with less transparency', () => {
   const light = vars(':root');
-  assert.match(light, /--card-frost: 60%;/);
+  assert.match(light, /--card-frost: calc\(var\(--photo-frost-card-light, 0\.60\) \* 100%\);/);
   assert.match(light, /--card-frost-blur: blur\(44px\) saturate\(180%\);/);
   assert.match(light, /--card-fill: color-mix\(in srgb, var\(--glass-solid\) var\(--gl-solid, 0%\), color-mix\(in srgb, var\(--lg-fill-menu\) var\(--card-frost\), transparent\)\);/);
   const dark = vars(":root[data-theme='dark']");
-  assert.match(dark, /--card-frost: 78%;/);
+  assert.match(dark, /--card-frost: calc\(var\(--photo-frost-card-dark, 0\.78\) \* 100%\);/);
   assert.match(dark, /var\(--canvas\) var\(--card-frost\)/);
   assert.match(css, /@media \(prefers-reduced-transparency: reduce\) \{ :root, :root\[data-theme='dark'\] \{ --card-frost: 100%; --card-frost-blur: none; \} \}/);
 });

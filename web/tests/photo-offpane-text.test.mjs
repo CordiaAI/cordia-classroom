@@ -15,12 +15,12 @@ test('every bare text on the background is named, inside min-width 768px', () =>
     '.week-hint', '.week-actions > .c-meta', '.settings-links > a', '.c-empty', '.lib-empty-group', '.bd-summary', '.bd-col']) {
     assert.ok(block.includes(selector), `${selector} missing`);
   }
-  assert.match(block, /background: var\(--glass-sheen\), var\(--overlay-fill\) !important;[^}]*text-shadow: none;/);
+  assert.match(block, /background: var\(--glass-sheen\), var\(--photo-fill\) !important;[^}]*text-shadow: none;/);
 });
 
 test('buttons and tab tracks on the background keep their tint and get the same fill under it', () => {
-  assert.match(block, /\.main-content \.c-btn:not\([^{]*\{ --glass-control: var\(--overlay-fill\); \}/);
-  assert.match(block, /\.main-content \.c-seg:not\([^{]*\{ --seg-track: var\(--overlay-fill\); \}/);
+  assert.match(block, /\.main-content \.c-btn:not\([^{]*\{ --glass-control: var\(--photo-fill\); \}/);
+  assert.match(block, /\.main-content \.c-seg:not\([^{]*\{ --seg-track: var\(--photo-fill\); \}/);
 });
 
 test('words inside a card, sheet or menu are left alone, and a light crisis reply keeps its denser pane', () => {
@@ -74,7 +74,7 @@ function topLevel(list) {
 }
 
 test('the own-photo pane rules live only on desktop, and none puts a pane inside a card, an empty state or the class pane', () => {
-  const panes = rules(glass).filter((r) => r.selector.includes("data-bg='own'") && /--overlay-fill/.test(r.body) && /\.main-content|\.chat-home/.test(r.selector));
+  const panes = rules(glass).filter((r) => r.selector.includes("data-bg='own'") && /--photo-fill/.test(r.body) && /\.main-content|\.chat-home/.test(r.selector));
   assert.ok(panes.length >= 5, `found ${panes.length} pane rules`);
   for (const r of panes) {
     assert.ok(r.media.some((m) => m.startsWith('@media (min-width: 768px)')), `outside the desktop block: ${r.selector.slice(0, 80)}`);

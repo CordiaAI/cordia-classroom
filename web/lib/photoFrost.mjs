@@ -1,0 +1,126 @@
+// How much frost the panes over "Your own" photo need. The photo is measured once on the device (two numbers: the
+// relative luminance of its darkest and brightest places a word could sit on) and the frost follows from them, so a
+// calm photo shows through and a busy one keeps the full frost. No numbers (not measured, or unmeasurable) means the
+// stylesheet's own fallbacks, which are the busy strengths. Plain JS; only measurePhoto needs a browser.
+
+// The strengths for a photo that runs from black to white: the ceiling here and the CSS fallbacks.
+export const BUSY = { light: 0.70, dark: 0.84, cardLight: 0.60, cardDark: 0.78, titleLight: 0.70, titleDark: 0.84 };
+const FLOOR = { light: 0.30, dark: 0.45, cardLight: 0.28, cardDark: 0.40, titleLight: 0.20, titleDark: 0.30 };
+// The fills (styles/glass.css) and the weakest words on them (styles/tokens.css, the card-muted colours).
+const INK = [23, 27, 24];
+const PALE = [255, 255, 255];
+const SURFACES = {
+  light: { dark: false, fill: [248, 250, 247], words: [[INK, 0.74]] },
+  dark: { dark: true, fill: [34, 34, 36], words: [[PALE, 0.78]] },
+  cardLight: { dark: false, fill: [250, 251, 249], words: [[INK, 0.84], [[52, 61, 47], 1]] }, // muted, accent words
+  cardDark: { dark: true, fill: [20, 20, 21], words: [[[240, 240, 238], 0.84]] },
+  titleLight: { dark: false, fill: [248, 250, 247], words: [[INK, 1]] },
+  titleDark: { dark: true, fill: [34, 34, 36], words: [[[240, 240, 238], 1]] },
+};
+const TARGET = 4.8; // 4.5 with room for the sheen and the blur's unevenness
+const LARGE_TARGET = 3.2; // large headings need 3:1
+const HALO_REACH = 0.12; // a heading this close to passing bare takes the soft halo, not a box
+// A photo this close to black (light) or white (dark) gets today's strength.
+const BUSY_REACH = 0.96;
+// Dark takes a little more: a tinted button (Study now, + New) lightens the pane under its own word.
+const MARGIN = { light: 0.02, dark: 0.05 };
+
+const linear = v => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+const luminance = (r, g, b) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+const gray = l => 255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055);
+const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+const mix = (top, alpha, under) => top.map((c, i) => c * alpha + under[i] * (1 - alpha));
+
+export function isPhotoStats(stats) {
+  return Boolean(stats) && [stats.lo, stats.hi].every(v => typeof v === 'number' && v >= 0 && v <= 1) && stats.lo <= stats.hi;
+}
+
+// The least fill alpha (0..1) at which every word of the surface reaches `target` over a grey of value g.
+function need(surface, g, target) {
+  const passes = alpha => {
+    const pane = mix(surface.fill, alpha, [g, g, g]);
+    return surface.words.every(([color, a]) => contrast(luminance(...mix(color, a, pane)), luminance(...pane)) >= target);
+  };
+  // Light words need a dark enough pane and dark words a light enough one, so over the wrong side of the word's own
+  // value contrast first falls: walk up and take the first alpha from which it passes.
+  for (let step = 0; step <= 100; step += 1) if (passes(step / 100)) return step / 100;
+  return 1;
+}
+
+const round = v => Math.round(v * 100) / 100;
+
+function strength(name, g, target) {
+  const surface = SURFACES[name];
+  const needed = need(surface, g, target);
+  if (needed >= need(surface, surface.dark ? 255 : 0, target) * BUSY_REACH) return BUSY[name];
+  return round(Math.min(BUSY[name], Math.max(FLOOR[name], needed + MARGIN[surface.dark ? 'dark' : 'light'])));
+}
+
+// { lo, hi } -> the alphas, and for large headings 'bare', 'halo' or 'pane'. null when there are no numbers.
+export function photoFrosts(stats) {
+  if (!isPhotoStats(stats)) return null;
+  const under = { light: gray(stats.lo), dark: gray(stats.hi) };
+  const out = {};
+  for (const name of ['light', 'dark', 'cardLight', 'cardDark']) out[name] = strength(name, under[SURFACES[name].dark ? 'dark' : 'light'], TARGET);
+  for (const [name, side] of [['titleLight', 'light'], ['titleDark', 'dark']]) {
+    const needed = need(SURFACES[name], under[side], LARGE_TARGET);
+    out[`${name}Mode`] = needed === 0 ? 'bare' : needed <= HALO_REACH ? 'halo' : 'pane';
+    out[name] = strength(name, under[side], LARGE_TARGET);
+  }
+  return out;
+}
+
+export const PHOTO_VARIABLES = ['--photo-frost-light', '--photo-frost-dark', '--photo-frost-card-light', '--photo-frost-card-dark', '--photo-frost-title-light', '--photo-frost-title-dark'];
+export const PHOTO_ATTRIBUTES = ['data-titlelight', 'data-titledark'];
+
+export function photoVariables(stats) {
+  const f = photoFrosts(stats);
+  if (!f) return {};
+  return Object.fromEntries([f.light, f.dark, f.cardLight, f.cardDark, f.titleLight, f.titleDark].map((v, i) => [PHOTO_VARIABLES[i], String(v)]));
+}
+
+// The heading treatment on <html>: only 'bare' and 'halo' are written; a pane is the default.
+export function photoAttributes(stats) {
+  const f = photoFrosts(stats);
+  const out = {};
+  if (f && f.titleLightMode !== 'pane') out['data-titlelight'] = f.titleLightMode;
+  if (f && f.titleDarkMode !== 'pane') out['data-titledark'] = f.titleDarkMode;
+  return out;
+}
+
+// RGBA pixels of the shrunk photo -> { lo, hi }: the 1st and 99th percentile of relative luminance.
+export function statsFromPixels(data) {
+  const all = [];
+  for (let i = 0; i < data.length; i += 4) all.push(luminance(data[i], data[i + 1], data[i + 2]));
+  if (!all.length) return null;
+  all.sort((a, b) => a - b);
+  const at = q => Math.round(all[Math.round(q * (all.length - 1))] * 1000) / 1000;
+  return { lo: at(0.01), hi: at(0.99) };
+}
+
+// Measures a photo (a Blob) in the browser. The panes blur what is behind them by 20px or more, so the photo is shrunk
+// to 64px on its long side (one sample is about 20px of a desktop screen), halving so every pixel counts. The whole
+// photo is read, whatever its crop: what is in view is part of it. null when it can't be read.
+export async function measurePhoto(blob) {
+  try {
+    let source = await createImageBitmap(blob);
+    const scale = Math.min(1, 64 / Math.max(source.width, source.height));
+    const width = Math.max(1, Math.round(source.width * scale));
+    const height = Math.max(1, Math.round(source.height * scale));
+    for (;;) {
+      const w = Math.max(width, Math.ceil(source.width / 2));
+      const h = Math.max(height, Math.ceil(source.height / 2));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const context = canvas.getContext('2d', { willReadFrequently: w === width });
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(source, 0, 0, w, h);
+      source.close?.();
+      source = canvas;
+      if (w === width && h === height) return statsFromPixels(context.getImageData(0, 0, w, h).data);
+    }
+  } catch {
+    return null;
+  }
+}

@@ -4,6 +4,7 @@ import LevelSlider from './LevelSlider';
 import { WALL_LINK_EVENT, heldWallLink, holdWallLink, saveLook } from '../lib/theme';
 import { toasts, UNDO_MS } from '../lib/toasts';
 import { MAX_ZOOM, OWN_BG, wallBlur } from '../lib/wallpaper.mjs';
+import { measurePhoto } from '../lib/photoFrost.mjs';
 import { prepareWallpaper, removeWallpaper, uploadWallpaper } from '../lib/wallpaperUpload.js';
 
 // "Your own" background in Make it yours (W1): the tile that adds or picks the photo, and under the tiles while it is
@@ -58,9 +59,10 @@ export function useWallpaperUpload(settings, commit) {
       const prepared = await prepareWallpaper(file);
       objectUrl = URL.createObjectURL(prepared.blob);
       setPreview(objectUrl);
+      const stats = await measurePhoto(prepared.blob); // here, so the panes are right the moment the photo shows
       const stored = await uploadWallpaper(prepared.blob, latest.current.wallpaper?.path || '');
       holdWallLink(stored.path, stored.url, stored.expiresAt);
-      commit({ ...latest.current, bg: OWN_BG, wallpaper: { path: stored.path, x: 50, y: 50, dim: 0, z: 1 } });
+      commit({ ...latest.current, bg: OWN_BG, wallpaper: { path: stored.path, x: 50, y: 50, dim: 0, z: 1, ...stats } });
       setStatus('Your photo is the background');
     } catch (error) {
       setStatus('');
