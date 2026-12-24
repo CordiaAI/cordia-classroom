@@ -148,8 +148,18 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       const geometryFor = ({ shape, size: [a = 1, b = a, c = a], points, closed, profile, outline, sides, turns, teeth, hole, cutaway, cap, surface }) => {
         switch (shape) {
           // A cutaway sphere opens toward +z (the gap centred on it); a cap is the patch of surface around +y.
-          case 'sphere': return cutaway ? new THREE.SphereGeometry(a, surface ? 128 : 64, surface ? 64 : 32, Math.PI / 2 + THREE.MathUtils.degToRad(cutaway) / 2, Math.PI * 2 - THREE.MathUtils.degToRad(cutaway))
-            : cap ? new THREE.SphereGeometry(a, 48, 12, 0, Math.PI * 2, 0, THREE.MathUtils.degToRad(cap)) : new THREE.SphereGeometry(a, surface ? 128 : 48, surface ? 64 : 32);
+          case 'sphere': {
+            if (!cutaway) break;
+            const gap = THREE.MathUtils.degToRad(cutaway);
+            const cut = new THREE.SphereGeometry(a, surface ? 128 : 64, surface ? 64 : 32, Math.PI / 2 + gap / 2, Math.PI * 2 - gap);
+            // A photo is laid on the whole way round: three.js would stretch it over the part left after the cut.
+            if (surface) { const uv = cut.attributes.uv; for (let i = 0; i < uv.count; i += 1) uv.setX(i, (Math.PI / 2 + gap / 2 + uv.getX(i) * (Math.PI * 2 - gap)) / (Math.PI * 2)); }
+            return cut;
+          }
+          default: break;
+        }
+        switch (shape) {
+          case 'sphere': return cap ? new THREE.SphereGeometry(a, 48, 12, 0, Math.PI * 2, 0, THREE.MathUtils.degToRad(cap)) : new THREE.SphereGeometry(a, surface ? 128 : 48, surface ? 64 : 32);
           // Edges softly rounded, as made things are: a box reads as a part, not a placeholder block.
           case 'box': return new RoundedBoxGeometry(a, b, c, 2, Math.min(a, b, c) * 0.08);
           // [radius, height] or [top radius, height, bottom radius] (a tapered part); sides makes it a
@@ -303,6 +313,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           // Its paint entry follows the material if the model is redrawn plain before the photo comes.
           const entry = painted.find(each => each.material === material);
           new THREE.TextureLoader().load(`/visuals/globes/${item.surface}.jpg`, photo => {
+            if (disposed) { photo.dispose(); return; }
             photo.colorSpace = THREE.SRGBColorSpace;
             photo.wrapS = THREE.RepeatWrapping;
             photo.offset.x = -item.turn / 360;
@@ -922,6 +933,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         leaders.remove();
         group.traverse(object => {
           object.geometry?.dispose();
+          object.material?.map?.dispose();
           object.material?.dispose();
         });
         world.environment?.dispose();
