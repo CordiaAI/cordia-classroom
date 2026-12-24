@@ -114,13 +114,24 @@ def _delete_synced(db, user_id: str) -> None:
     tutor_cache.forget(user_id)
 
 
+def _clear_settings(db, user_id: str) -> None:
+    """Empties Canvas's settings row of what syncs saved (grade alerts, module names, sync health). The Tutor and
+    Assistant switches stay, and so do the exam cards the student dismissed: a calendar link shows those too."""
+    rows = db.table("connector_settings").select("stats").eq("user_id", user_id).eq("connector", "canvas").limit(1).execute().data
+    if not rows:
+        return
+    stats = {key: value for key, value in (rows[0].get("stats") or {}).items() if key == "exam_dismissed"}
+    db.table("connector_settings").update({"stats": stats, "last_synced_at": None, "last_error": None, "needs_reconnect": False}) \
+        .eq("user_id", user_id).eq("connector", "canvas").execute()
+
+
 def _delete_canvas_data(db, user_id: str) -> None:
     """Hard delete, when the student disconnects: everything syncs stored from Canvas. Their classes,
     guides and study plans stay, and so does a new date they accepted, without the announcement's words."""
     _delete_synced(db, user_id)
     db.table("canvas_announcements").delete().eq("user_id", user_id).execute()
     db.table("canvas_activity").delete().eq("user_id", user_id).execute()
-    db.table("connector_settings").delete().eq("user_id", user_id).eq("connector", "canvas").execute()  # grade alerts, module names
+    _clear_settings(db, user_id)
     db.table("deadline_changes").delete().eq("user_id", user_id).eq("source", "canvas_announcement").neq("status", "accepted").execute()
     db.table("deadline_changes").update({"title": "", "summary": "", "sender": ""}).eq("user_id", user_id) \
         .eq("source", "canvas_announcement").execute()

@@ -15,7 +15,7 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **Repo visibility** (REPO): Deferred. Private on a paid plan, or stay public.
 
 ### In progress
-- **Disconnect Canvas works again** (CANVAS-OFF · high): In Settings the button crashed before it reached the server, so Canvas stayed connected. Fixed, with a test for the mistake behind it. Disconnecting now also deletes the announcements, grade alerts and activity log it used to leave behind, the dialog says so, and Disconnect is also there after a token expires. Needs a backend deploy.
+- **Disconnect Canvas works again** (CANVAS-OFF · high): In Settings the button crashed before it reached the server, so Canvas stayed connected. Fixed, with a test for the mistake behind it. Disconnecting now also deletes the announcements, grade alerts and activity log it used to leave behind, the dialog says so, and the Tutor and Assistant switches and dismissed exam cards stay. Disconnect is also there after a token expires. Needs a backend deploy.
 - **Every message is crisis-screened** (#449 · high): A spoken, typed or quiz message whose request fails, or that arrives while another answer is running, now gets the crisis check too. Needs sign-off on its crisis behavior before merge.
 - **Lecture recordings survive a crash** (#452): The words already written down stay on the device, and the recording is offered again after a crash or reload.
 - **Release checks that failed by chance** (#450): Two checks could fail with nothing wrong in the code and hold back a server deploy.
