@@ -885,3 +885,65 @@ textarea:not(.c-input) {
   :root[data-bg='own'] .guide-title-btn { padding: 2px 18px; border-radius: 24px; }
   :root[data-bg='own'] .guide-meta { width: fit-content; max-width: calc(100% - 48px); padding: 4px 8px 4px 16px; border-radius: var(--r-pill); }
 }
+
+/* ---------- Light, the student's own photo, Clear and Clearer: cards and the composer stay readable ----------
+   There a card's own fill is nearly gone (10% at Clear), so its words, buttons and the message box read at about 1:1
+   over a busy photo. Cards, the composer and the student's own chat bubble keep a floor of the sheet frost's recipe: thin
+   enough that the photo's colour comes through (never a plain white panel), over a wide blur, with their quieter words
+   a step towards ink. Below Frosted the Glass slider mixes in its solid fill (--gl-solid). A card on a card, or in a
+   sheet or the sidebar, keeps what it had: one frost per spot. Grids of cards still skip the blur (above), and the
+   fill holds the words without it. In dark the same rules use charcoal (the page canvas), a little denser: the dark floor
+   (tokens.css) left the quieter words at 3.5:1 to 4.5:1 over a bright patch. */
+:root {
+  --card-frost: 60%;
+  --card-frost-blur: blur(44px) saturate(180%);
+  --card-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), color-mix(in srgb, var(--lg-fill-menu) var(--card-frost), transparent));
+  --card-muted: color-mix(in srgb, var(--ink) 84%, transparent);
+  --card-olive-ink: color-mix(in srgb, var(--olive-ink) 55%, var(--ink));
+  --card-error: color-mix(in srgb, var(--error) 55%, var(--ink));
+  --card-success: color-mix(in srgb, var(--success) 50%, var(--ink));
+  --card-warning: color-mix(in srgb, var(--warning) 60%, var(--ink));
+  --card-current-ink: color-mix(in srgb, var(--current-ink) 55%, var(--ink));
+}
+:root[data-theme='dark'] {
+  --card-frost: 78%;
+  --card-frost-blur: blur(44px) saturate(130%);
+  --card-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), color-mix(in srgb, var(--canvas) var(--card-frost), transparent));
+}
+@media (prefers-reduced-transparency: reduce) { :root, :root[data-theme='dark'] { --card-frost: 100%; --card-frost-blur: none; } }
+:root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) :is(.c-card, .c-glass, .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard,
+  .compact-calendar, .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
+  .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
+  .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
+  .extension-install-step, .extension-install-footer, .practice-toolbar, .create-split-settings, .learn-way, .quiz-mode):not(.c-side, .c-sheet, .tutor-drawer, .cc-card, :is(.c-card, .c-glass, .card, .c-side, .c-sheet, .tutor-drawer, .c-menu) *),
+:root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) :is(.composer, .chat-home-thread .cordia-tutor-message.user):not(.c-sheet *) {
+  background: var(--glass-sheen), var(--card-fill) !important;
+  -webkit-backdrop-filter: var(--card-frost-blur);
+  backdrop-filter: var(--card-frost-blur);
+}
+:root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) :is(.c-card, .c-glass, .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard,
+  .compact-calendar, .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
+  .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
+  .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
+  .extension-install-step, .extension-install-footer, .practice-toolbar, .create-split-settings, .learn-way, .quiz-mode, .composer, .chat-home-thread .cordia-tutor-message.user):not(.c-side, .c-sheet, .tutor-drawer, :is(.c-side, .c-sheet, .tutor-drawer, .c-menu) *) {
+  --muted: var(--card-muted); --muted-strong: var(--card-muted); --text-muted: var(--card-muted); --muted-ink: var(--card-muted); --text-secondary: var(--card-muted);
+  --olive-ink: var(--card-olive-ink); --meter-ink: var(--card-olive-ink); --error: var(--card-error); --success: var(--card-success); --warning: var(--card-warning);
+  --current-ink: var(--card-current-ink);
+}
+/* A class card keeps its colour: the same tint, over the card frost (components/ClassCard.js). */
+:root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .c-card.cc-card:not(.is-drop) {
+  background: var(--glass-sheen), linear-gradient(180deg, color-mix(in srgb, var(--cc-tint) var(--cc-top), transparent), color-mix(in srgb, var(--cc-tint) var(--cc-bottom), transparent)), var(--card-fill) !important;
+  -webkit-backdrop-filter: var(--card-frost-blur) !important; /* a few big cards, so they keep the blur the other grids skip */
+  backdrop-filter: var(--card-frost-blur) !important;
+  --cc-top: 10%; --cc-bottom: 18%; /* a step thinner than usual, or the count chip fell under 4.5:1 */
+}
+:root[data-bg='own'][data-theme='dark']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .c-card.cc-card:not(.is-drop) { --cc-top: 8%; --cc-bottom: 12%; }
+/* On a phone the Tutor's answer is a card of its own too (styles/phone.css); wider, it sits on the desktop pane above. */
+@media (max-width: 767px) {
+  :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .chat-home-thread .cordia-tutor-message.ai:not([data-crisis], .is-crisis) {
+    background: var(--glass-sheen), var(--card-fill) !important;
+    -webkit-backdrop-filter: var(--card-frost-blur);
+    backdrop-filter: var(--card-frost-blur);
+    --muted: var(--card-muted); --olive-ink: var(--card-olive-ink); --meter-ink: var(--card-olive-ink); --error: var(--card-error);
+  }
+}
