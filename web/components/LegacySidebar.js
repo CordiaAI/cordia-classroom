@@ -12,7 +12,6 @@ import HelpSheet from './HelpSheet';
 import AccountMenu from './AccountMenu';
 import ShortcutsSheet from './ShortcutsSheet';
 import StudyTimer from './StudyTimer';
-import TutorBubble from './TutorBubble';
 import ChatToast from './ChatToast';
 import NotificationBell from './NotificationBell';
 import { loadSocialSummary, onSocialSummary } from '../lib/social';
@@ -36,7 +35,7 @@ import AvatarPhoto from './AvatarPhoto';
 // The sidebar (wide screens), top to bottom: New, Search, the main places, your classes, the
 // Assistant, then the account row with its menu. Study modes (guides, Learn, lectures, flashcards,
 // practice) are Library filters and guide tabs; Canvas is in Settings › Connectors and on the
-// Dashboard. The Tutor is the bubble in the corner (TutorBubble).
+// Dashboard. The Tutor is the glass button in the corner, or ⌘/ (CursorPrompt).
 const navItems = [
   { key: 'dashboard', label: 'Dashboard', href: '/dashboard', icon: House, spot: 'nav-today' },
   { key: 'library', label: 'Library', href: '/library', icon: Library, spot: 'nav-library' },
@@ -372,7 +371,6 @@ export default function Sidebar({ timerState, setTimerState }) {
           </Link>
         ))}
       </nav>
-      <TutorBubble />
       <ChatToast />
 
       {showSearch && <SearchModal onClose={() => setShowSearch(false)} />}

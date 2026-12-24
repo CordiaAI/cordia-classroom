@@ -102,7 +102,7 @@ export function useCursorNoteHost(ref) {
   }, [ref]);
 }
 
-// Whether Cordia's cursor is mid-walk (components/TutorDrawer.js: its click on Close Tutor is not the student closing it).
+// Whether Cordia's cursor is mid-walk (components/CursorPrompt.js: its click on Close Tutor is not the student closing it).
 export function cursorRunning() { return Boolean(executor?.running); }
 
 // ---- The engine and its view ----
@@ -139,7 +139,7 @@ function readState() {
     sidebarItems: [...document.querySelectorAll('.c-side [data-nav-item], .c-shell-menu.is-open [data-agent-target^="sidebar."]')]
       .map(element => element.getAttribute('data-nav-item') || element.getAttribute('data-agent-target').slice('sidebar.'.length)),
     folded: document.documentElement.dataset.side === 'collapsed',
-    // The Tutor drawer is open when its own registered Close shows (findRegistered skips an inert, hidden drawer).
+    // The Tutor prompt is open when its own registered Close shows (findRegistered skips it while it is closed and inert).
     tutorOpen: Boolean(findRegistered('tutor.close')),
     // A phone's chat is full screen (styles/phone.css): its own Back shows and the tab bar does not.
     chatOpen: Boolean(findRegistered('chat.back')),

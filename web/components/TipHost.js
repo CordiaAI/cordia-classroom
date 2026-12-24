@@ -70,15 +70,15 @@ export default function TipHost() {
     }, 300);
     const leave = () => setTip(null);
     router.events.on('routeChangeStart', leave);
-    // Escape dismisses it, like the X.
-    const onKey = event => { if (event.key === 'Escape') close(false); };
-    window.addEventListener('keydown', onKey);
+    // Escape dismisses it, like the X, and only it (not the Tutor prompt too).
+    const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); close(false); } };
+    window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
       clearInterval(gone);
       router.events.off('routeChangeStart', leave);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [tip?.id, router.events]);
 

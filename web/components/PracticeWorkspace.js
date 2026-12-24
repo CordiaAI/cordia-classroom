@@ -20,6 +20,7 @@ import CrisisReply from './CrisisReply';
 import { crisisLineIf, screenMarked, screenTyped } from '../lib/tutorCrisis.mjs';
 import { useNewShell } from '../lib/useNewShell';
 import { studentSet } from '../lib/browserStore.mjs';
+import useOnScreen from '../lib/useOnScreen';
 import { noteGuide } from '../lib/guideInfo';
 
 // Drawing in the air with the webcam is off on the live site until it tracks well enough.
@@ -240,6 +241,7 @@ export default function PracticeWorkspace() {
   const sourceTitle = upload?.title || guide?.title || 'Study material';
   const sourceText = readableText(upload?.content || guide?.study_guide || guide?.notes);
   const current = problems[problemIndex];
+  useOnScreen(current?.prompt, Boolean(evaluations[problemIndex] || revealed[problemIndex]));
   // Each answer is timed from when the problem shows (or from the last check of it).
   const answerClock = useRef(null);
   useEffect(() => { answerClock.current = answerTimer(() => performance.now(), document.hidden); }, [problemIndex, problems]);

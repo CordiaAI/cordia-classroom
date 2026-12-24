@@ -11,6 +11,7 @@ import '../styles/glass-menus.css';
 import '../styles/assistant.css';
 import '../styles/motion.css';
 import '../styles/cursor.css';
+import '../styles/cursor-prompt.css';
 import '../styles/phone.css';
 import Head from 'next/head';
 import { useRouter } from 'next/router';

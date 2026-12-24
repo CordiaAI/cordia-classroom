@@ -39,6 +39,7 @@ test('Feedback, Upgrade and Make it yours use the same frost, and light sheets d
 });
 
 test('the floor is for sheets and dialogs only: panes, cards, menus, the sidebar and the phone menu stay as they are', () => {
-  for (const pane of ['.c-card', '.c-menu', '.c-side', '.c-glass', '.tutor-drawer']) assert.ok(!floor.selector.includes(pane), pane);
+  for (const pane of ['.c-card', '.c-menu', '.c-side', '.c-glass']) assert.ok(!floor.selector.includes(pane), pane);
   assert.ok(floor.selector.includes('.c-sheet:not(.phone-menu)'));
+  assert.ok(floor.selector.includes('.cordia-prompt'), 'the Cordia prompt is read and typed in too');
 });

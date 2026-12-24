@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const source = relativePath => readFile(new URL(`../${relativePath}`, import.meta.url), 'utf8');
 
-test('one navigation: Dashboard, Library, Calendar, Progress, then classes and Assistant; Tutor is a bubble; Library owns study screens, notes and lectures', async () => {
+test('one navigation: Dashboard, Library, Calendar, Progress, then classes and Assistant; Tutor is the glass prompt, not a nav row; Library owns study screens, notes and lectures', async () => {
   const sidebar = await source('components/Sidebar.js');
   const navigation = sidebar.split('const navItems = [')[1].split('];')[0];
   const labels = [...navigation.matchAll(/label: '([^']+)'/g)].map(match => match[1]);
@@ -12,8 +12,7 @@ test('one navigation: Dashboard, Library, Calendar, Progress, then classes and A
   assert.deepEqual(labels, ['Dashboard', 'Library', 'Calendar', 'Progress']);
   assert.doesNotMatch(sidebar, /studyItems|label: 'Canvas'/);
   assert.match(sidebar, /'\/smartnotes', '\/lecture'\]/);
-  assert.match(sidebar, /<TutorBubble \/>/);
-  assert.match(await source('components/TutorBubble.js'), /cordia:tutor-toggle/);
+  assert.match(await source('components/Layout.js'), /<CursorPrompt /);
   assert.match(sidebar, /const LIBRARY_PATHS = \['\/library', '\/guide', '\/flashcards', '\/quiz', '\/practice'/);
   assert.match(sidebar, /aria-current=\{active === item\.href \? 'page' : undefined\}/);
   assert.match(sidebar, /isMac\(\) \? '⌘K' : 'Ctrl K'/);

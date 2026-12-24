@@ -126,8 +126,9 @@ test('the page: one switch picks today\'s page or the project page, with no flas
   assert.match(page, /shell \? <ClassProject \/> : <ClassPageLegacy \/>/);
   const layout = await source('components/Layout.js');
   assert.match(layout, /Boolean\(shell && router\.pathname === '\/folder\/\[id\]'\)/);
-  const bubble = await source('components/TutorBubble.js');
-  assert.match(bubble, /shell && router\.pathname === '\/folder\/\[id\]'/);
+  // The class page has its own message box, so Cordia's prompt and its button stand down there.
+  assert.match(layout, /<CursorPrompt owned=\{pageOwnsTutor\}/);
+  assert.match(await source('components/CursorPrompt.js'), /if \(owned\) return null;/);
 });
 
 test('the class composer starts a saved chat in this class; the Chats tab reads the same saved chats', async () => {

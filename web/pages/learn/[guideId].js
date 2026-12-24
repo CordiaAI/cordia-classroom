@@ -43,6 +43,7 @@ import ProgressRing from '../../components/ProgressRing';
 import { examWhen, learnAskPrompt, roundDots } from '../../lib/learnShell.mjs';
 import { studentSet, deviceSet } from '../../lib/browserStore.mjs';
 import { keepTutorChat } from '../../lib/tutorKept.mjs';
+import useOnScreen from '../../lib/useOnScreen';
 import { phoneTutorHref } from '../../lib/chats';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
@@ -348,6 +349,7 @@ export default function LearnPage() {
   const gate = useLoadGate(questions !== null || making);
   // Only recognition tiles on: the first mastery step explains once why it asks for recall.
   const noteCard = screen === 'round' ? currentCard(round) : null;
+  useOnScreen(noteCard && questions?.[noteCard.concept]?.question, answered);
   const recallNoteNow = Boolean(LEARN_LADDER_V2 && recallNote && noteCard?.recall && !noteCard.practice && onlyRecognition(types));
   useEffect(() => {
     if (!recallNoteNow) return;
@@ -887,7 +889,7 @@ export default function LearnPage() {
         .learn-round.is-shell { display: flex; flex-direction: column; min-height: calc(100dvh - 160px - var(--guide-strip, 0px)); }
         /* Ask the Tutor stands in for the Tutor bubble while a round shows (screens/4-learn-in-shell.html), so the
            bubble never covers it. */
-        body:has(.learn-round.is-shell) .c-tutor-bubble { display: none; }
+        body:has(.learn-round.is-shell) .c-cordia-btn { display: none; }
         /* The card's top is fixed by the window's height only, so it grows downward when feedback shows. */
         .learn-round.is-shell > .learn-card { margin-top: max(12px, calc((100dvh - 760px) / 2 - var(--guide-strip, 0px))); }
         .learn-round.is-shell > .learn-shell-ask { margin-top: auto; }

@@ -11,7 +11,6 @@ import SearchModal from './SearchModal';
 import HelpSheet from './HelpSheet';
 import AccountMenu from './AccountMenu';
 import ShortcutsSheet from './ShortcutsSheet';
-import TutorBubble from './TutorBubble';
 import NotificationBell from './NotificationBell';
 import ShellMenu from './ShellMenu';
 import { COVER_ICON_COMPONENTS } from './CoverArt';
@@ -514,7 +513,6 @@ export default function Sidebar({ studyFold = false, onStudyFold = null }) {
           </Link>
         ))}
       </nav>
-      <TutorBubble />
 
       {search && <SearchModal instant={search.instant} onClose={() => setSearch(null)} />}
       {showHelp && (

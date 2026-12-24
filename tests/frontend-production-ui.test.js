@@ -14,7 +14,7 @@ const styles = read('web', 'styles', 'globals.css');
 const calendarDashboard = read('web', 'components', 'CalendarDashboard.js');
 // The Tutor panel, the conversation it shares with the chat home, and the client they both use.
 const tutor = [read('web', 'components', 'AIChatWidget.js'), read('web', 'components', 'TutorMessages.js'), read('web', 'lib', 'useTutorChat.js')].join('\n');
-const tutorDrawer = read('web', 'components', 'TutorDrawer.js');
+const cursorPrompt = read('web', 'components', 'CursorPrompt.js');
 const retain = read('web', 'components', 'RetainCards.js');
 const flashcards = read('web', 'components', 'FlashcardViewer.js');
 const createPage = read('web', 'pages', 'create.js');
@@ -138,12 +138,11 @@ for (const policy of [
 assert.doesNotMatch(rlsMigration, /drop policy[^;]*(?:select|view)/i);
 assert.match(rlsMigration, /alter function public\.handle_new_user\(\) set search_path = ''/);
 assert.match(rlsMigration, /revoke execute on function public\.handle_new_user\(\) from public, anon, authenticated/);
-assert.match(tutorDrawer, /role="separator"/);
-assert.match(tutorDrawer, /aria-valuenow=\{width\}/);
-assert.match(tutorDrawer, /onKeyDown=\{resizeWithKeyboard\}/);
-assert.match(tutorDrawer, /cordiaTutorOpen/);
-assert.match(tutorDrawer, /event\.key !== 'Escape'/);
-assert.match(tutorDrawer, /cordia:tutor-prompt/);
+assert.match(cursorPrompt, /role="separator"/);
+assert.match(cursorPrompt, /aria-valuenow=\{width\}/);
+assert.match(cursorPrompt, /onKeyDown=\{resizeWithKeyboard\}/);
+assert.match(cursorPrompt, /event\.key !== 'Escape'/);
+assert.match(cursorPrompt, /cordia:tutor-prompt/);
 assert.match(retain, /retainContext/);
 assert.match(retain, /selected_answer: selectedAnswer/);
 assert.match(retain, /correct_answer: conceptAnswer\(question\)/);
@@ -166,9 +165,9 @@ for (const folderPage of folderPages) assert.match(folderPage, /Class unavailabl
 assert.match(guidePage, /role="alert"/);
 for (const folderPage of folderPages) assert.match(folderPage, /role="alert"/);
 for (const folderPage of folderPages) assert.doesNotMatch(folderPage, /Unknown Folder/);
-assert.match(layout, /!pageOwnsTutor && <TutorDrawer preferredGuideId=\{activeGuideId\} preferredNoteId=\{activeNoteId\} \/>/);
+assert.match(layout, /<CursorPrompt owned=\{pageOwnsTutor\} preferredGuideId=\{activeGuideId\} preferredNoteId=\{activeNoteId\} \/>/);
 assert.match(layout, /<Walkthrough \/>/);
-assert.match(tutorDrawer, /tutor-drawer-shell/);
+assert.match(cursorPrompt, /cordia-prompt-shell/);
 assert.doesNotMatch(tutor, /requestAnimationFrame|MAX_BUBBLES|stepPhysics/);
 assert.match(nextConfig, /Strict-Transport-Security/);
 assert.match(nextConfig, /X-Content-Type-Options/);

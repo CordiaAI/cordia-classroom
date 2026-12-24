@@ -9,7 +9,7 @@
    4. ::before: the grain tile under the content (the pane isolates, the layer sits at z-index -1),
    5. ::after: the 1px rim, masked to the edge. The rim is the edge now, so the pane's 1px border
       turns clear (its width stays, so nothing moves). */
-:is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+:is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .c-sheet, .cordia-prompt, .c-toast, .c-tip, .c-cordia-btn,
   .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
   .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
@@ -30,7 +30,7 @@
   .nclex-card, .completion-card, .guide-reader-window, .sn-viewer-wrap, .sn-diagram-wrap, .extension-install-hero,
   .extension-install-step, .extension-install-footer, .c-sheet, .c-tip, .upgrade-dialog, .feedback-modal,
   .practice-toolbar, .create-split-settings, .c-search-results, .sn-notes-dropdown, .account-menu-panel) { position: relative; }
-:is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+:is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .c-sheet, .cordia-prompt, .c-toast, .c-tip, .c-cordia-btn,
   .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
   .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
@@ -40,7 +40,7 @@
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
   background: var(--glass-grain) repeat; background-size: 180px 180px; opacity: var(--glass-grain-opacity);
 }
-:is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+:is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .c-sheet, .cordia-prompt, .c-toast, .c-tip, .c-cordia-btn,
   .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
   .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
@@ -65,7 +65,7 @@
   .practice-toolbar::before, .practice-toolbar::after { content: none; }
 }
 /* Raised panes: sheets, the Tutor, the phone bars (page text scrolls under them) and floating things. */
-:is(.c-topbar, .c-tabbar, .c-sheet, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble, .upgrade-dialog, .feedback-modal) {
+:is(.c-topbar, .c-tabbar, .c-sheet, .cordia-prompt, .c-toast, .c-tip, .c-cordia-btn, .upgrade-dialog, .feedback-modal) {
   background: var(--glass-sheen), var(--glass-fill-strong) !important;
 }
 .c-sheet { background: var(--glass-sheen), var(--lg-grain), var(--glass-fill-strong) !important; }
@@ -108,19 +108,19 @@
 }
 /* Every sheet and dialog gets the same floor on the see-through side of the Glass slider (Clearer, Clear and the levels
    between, where the sheet's own fill is nearly gone and a photo read straight through its words): the sheet frost
-   above. That is .c-sheet (New, Record lecture and every sheet built on it; not the phone menu, which frosts its own
+   above. That is the Cordia prompt, .c-sheet (New, Record lecture and every sheet built on it; not the phone menu, which frosts its own
    copy of the background, styles/phone.css), and the dialogs drawn without it: Search, the full-screen 3D model and the
    walkthrough's label. Frosted, Solid, a look and reduced transparency keep their own fills; panes, cards, menus and
    the sidebar stay as the slider has them. */
 :root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look])
-  :is(.c-sheet:not(.phone-menu), .c-search-palette > :is(.search-pill, .search-bubble), .mx, .mx-panel, .spot-label, .spot-skip) {
+  :is(.c-sheet:not(.phone-menu), .cordia-prompt, .c-search-palette > :is(.search-pill, .search-bubble), .mx, .mx-panel, .spot-label, .spot-skip) {
   background: var(--glass-sheen), var(--lg-grain), linear-gradient(var(--sheet-fill), var(--sheet-fill)) !important;
   -webkit-backdrop-filter: var(--sheet-frost-blur) !important;
   backdrop-filter: var(--sheet-frost-blur) !important;
 }
 :root:not([data-theme='dark']):not([data-look]):not([data-glass='solid']) :is(.upgrade-dialog, .feedback-modal, .miy-sheet),
 :root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look]):not([data-theme='dark'])
-  :is(.c-sheet:not(.phone-menu), .c-search-palette > :is(.search-pill, .search-bubble), .mx, .mx-panel, .spot-label, .spot-skip) {
+  :is(.c-sheet:not(.phone-menu), .cordia-prompt, .c-search-palette > :is(.search-pill, .search-bubble), .mx, .mx-panel, .spot-label, .spot-skip) {
   --muted: var(--sheet-muted); --muted-strong: var(--sheet-muted); --muted-ink: var(--sheet-muted);
   --text-muted: var(--sheet-muted); --text-secondary: var(--sheet-muted);
   --olive-ink: var(--sheet-olive-ink);
@@ -129,7 +129,7 @@
 @media (prefers-reduced-transparency: reduce) {
   :root:root:root :is(.upgrade-dialog, .feedback-modal) { background: var(--lg-menu) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   :root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look])
-    :is(.c-sheet:not(.phone-menu), .c-search-palette > :is(.search-pill, .search-bubble), .mx, .mx-panel, .spot-label, .spot-skip) {
+    :is(.c-sheet:not(.phone-menu), .cordia-prompt, .c-search-palette > :is(.search-pill, .search-bubble), .mx, .mx-panel, .spot-label, .spot-skip) {
     background: var(--lg-menu) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
   }
 }
@@ -174,13 +174,13 @@
 }
 /* Nest glass once at most, and one frost per spot: a pane on a pane is --glass-inner with no blur,
    grain or depth of its own. */
-:is(.c-card, .c-glass, .c-side, .c-sheet, .tutor-drawer, .card) :is(.c-card, .c-glass, .card, .folder-card, .stat-card, .settings-section, .create-card, .quiz-card, .quiz-question-card, .completion-card) {
+:is(.c-card, .c-glass, .c-side, .c-sheet, .cordia-prompt, .card) :is(.c-card, .c-glass, .card, .folder-card, .stat-card, .settings-section, .create-card, .quiz-card, .quiz-question-card, .completion-card) {
   background: var(--glass-inner) !important;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   box-shadow: var(--glass-inner-shadow) !important;
 }
-:is(.c-card, .c-glass, .c-side, .c-sheet, .tutor-drawer, .card) :is(.c-card, .c-glass, .card, .folder-card, .stat-card, .settings-section, .create-card, .quiz-card, .quiz-question-card, .completion-card)::before { content: none; }
+:is(.c-card, .c-glass, .c-side, .c-sheet, .cordia-prompt, .card) :is(.c-card, .c-glass, .card, .folder-card, .stat-card, .settings-section, .create-card, .quiz-card, .quiz-question-card, .completion-card)::before { content: none; }
 
 /* ---------- Glass controls ----------
    Secondary buttons, chips' kin, pills, the segmented track, avatars and pickers: the brighter
@@ -228,7 +228,7 @@
    same (the pane under it is already blurred), and a list of rows with a blurred star, menu and
    icon each made Chrome paint flat blocks for a moment while loading or scrolling. Popovers that
    float over other content keep theirs. */
-:is(.c-card, .c-glass, .c-side, .c-sheet, .c-topbar, .c-tabbar) :not(.c-menu, .c-sheet, .c-toast, .c-tip, .c-tutor-bubble, .c-drop-hint) {
+:is(.c-card, .c-glass, .c-side, .c-sheet, .c-topbar, .c-tabbar) :not(.c-menu, .c-sheet, .c-toast, .c-tip, .c-cordia-btn, .c-drop-hint) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -323,23 +323,7 @@ select.c-select.c-select {
 }
 @media (prefers-reduced-motion: reduce) { .c-toast { animation: none; } }
 
-/* The Tutor bubble: a round pane in the bottom-right corner, label on hover. */
-.c-tutor-bubble {
-  position: fixed; right: 24px; bottom: 24px; z-index: 95;
-  display: inline-flex; align-items: center; gap: 10px; height: 56px; min-width: 56px; padding: 0 16px;
-  border-radius: var(--r-pill); color: var(--ink); cursor: pointer;
-  font: 600 var(--fs-15)/1 var(--font-sans);
-  transition: transform var(--dur) var(--ease);
-}
-.c-tutor-bubble .lucide { color: var(--olive-ink); flex: 0 0 auto; }
-@media (hover: hover) { .c-tutor-bubble:hover { transform: var(--lift); box-shadow: var(--glass-shadow-lift) !important; } }
-.c-tutor-bubble:active { transform: var(--press); }
-@media (max-width: 767px) {
-  .c-tutor-bubble { right: 12px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px); width: 48px; height: 48px; min-width: 48px; padding: 0; justify-content: center; }
-  .c-tutor-bubble-label { display: none; }
-}
-.app-shell.is-focus .c-tutor-bubble { bottom: 24px; }
-/* Room under every page so its last row scrolls clear of the bubble (56px tall, 24px up); the
+/* Room under every page so its last row scrolls clear of Cordia's button (44px tall, 24px up); the
    phone layout already leaves room above the tab bar. */
 @media (min-width: 768px) {
   .app-shell .main-content { padding-bottom: 112px; }
@@ -372,11 +356,6 @@ select.c-select.c-select {
    the next card. Lift whichever card holds the open menu. */
 :is(.c-card, .c-glass, .c-list-row):has(.c-menu) { position: relative; z-index: 30; }
 
-/* Tutor panel: the expand and close buttons sit together, clear of the title. */
-.tutor-drawer .tutor-expand { top: 10px; right: 54px; width: 40px; height: 40px; background: transparent; }
-/* The title row is as tall as the expand and close buttons beside it, so the material picker
-   below starts under them instead of running beneath them. */
-.tutor-drawer .cordia-tutor-title-row { padding-right: 104px; min-height: 46px; }
 /* The Tutor's message box: one frosted field. Like the composer (system.css), neither it nor the
    textarea inside draws an outline, ring or edge change on focus (feedback V4): the caret shows it. */
 .cordia-tutor-input {
@@ -391,10 +370,6 @@ select.c-select.c-select {
 .cordia-tutor-input textarea:is(:focus, :focus-visible) { outline: none !important; }
 .cordia-tutor-input textarea { min-width: 0; }
 .cordia-tutor-input button { min-height: 38px; align-self: end; }
-@media (max-width: 767px) {
-  /* Full-screen on phones, so it needs a solid page behind it rather than glass. */
-  .tutor-drawer, .tutor-drawer.c-glass, :root:not([data-theme='dark']) .tutor-drawer.c-glass { background: var(--canvas); -webkit-backdrop-filter: none; backdrop-filter: none; }
-}
 
 /* Note headings (lecture outlines included) are note-sized, not page titles. */
 main .sn-paper :is(h1, h2, h3, h4), .sn-paper :is(h1, h2, h3, h4) { font-family: var(--font-sans) !important; letter-spacing: -0.01em !important; line-height: 1.25 !important; }
@@ -588,21 +563,21 @@ body { touch-action: manipulation; }
 
 /* Scrollbars in rounded panels (sheets, menus, the sidebar, the Tutor): a thin rounded thumb on a
    clear track, kept clear of the rounded corners, instead of the square system bar that ran into them. */
-:is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .tutor-drawer, .tutor-select-options),
-:is(.c-sheet, .c-menu, .tutor-drawer) * { scrollbar-gutter: auto; }
-:is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .tutor-drawer, .tutor-select-options)::-webkit-scrollbar,
-:is(.c-sheet, .c-menu, .tutor-drawer) *::-webkit-scrollbar { width: 12px; height: 12px; }
-:is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .tutor-drawer, .tutor-select-options)::-webkit-scrollbar-track,
-:is(.c-sheet, .c-menu, .tutor-drawer) *::-webkit-scrollbar-track { background: transparent; margin: 18px 0; }
-:is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .tutor-drawer, .tutor-select-options)::-webkit-scrollbar-thumb,
-:is(.c-sheet, .c-menu, .tutor-drawer) *::-webkit-scrollbar-thumb { background: var(--scroll-thumb); background-clip: padding-box; border: 4px solid transparent; border-radius: 999px; min-height: 40px; }
-@media (hover: hover) { :is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .tutor-drawer, .tutor-select-options)::-webkit-scrollbar-thumb:hover,
-:is(.c-sheet, .c-menu, .tutor-drawer) *::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; } }
-:is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .tutor-drawer, .tutor-select-options)::-webkit-scrollbar-corner { background: transparent; }
+:is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .cordia-prompt, .tutor-select-options),
+:is(.c-sheet, .c-menu, .cordia-prompt) * { scrollbar-gutter: auto; }
+:is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .cordia-prompt, .tutor-select-options)::-webkit-scrollbar,
+:is(.c-sheet, .c-menu, .cordia-prompt) *::-webkit-scrollbar { width: 12px; height: 12px; }
+:is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .cordia-prompt, .tutor-select-options)::-webkit-scrollbar-track,
+:is(.c-sheet, .c-menu, .cordia-prompt) *::-webkit-scrollbar-track { background: transparent; margin: 18px 0; }
+:is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .cordia-prompt, .tutor-select-options)::-webkit-scrollbar-thumb,
+:is(.c-sheet, .c-menu, .cordia-prompt) *::-webkit-scrollbar-thumb { background: var(--scroll-thumb); background-clip: padding-box; border: 4px solid transparent; border-radius: 999px; min-height: 40px; }
+@media (hover: hover) { :is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .cordia-prompt, .tutor-select-options)::-webkit-scrollbar-thumb:hover,
+:is(.c-sheet, .c-menu, .cordia-prompt) *::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; } }
+:is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .cordia-prompt, .tutor-select-options)::-webkit-scrollbar-corner { background: transparent; }
 /* Firefox has no track margin; a thin bar in the same colors. */
 @supports (-moz-appearance: none) {
-  :is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .tutor-drawer, .tutor-select-options),
-  :is(.c-sheet, .c-menu, .tutor-drawer) * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+  :is(.c-sheet, .c-menu, .c-search-results, .c-side-nav, .c-side-chat-list, .cordia-prompt, .tutor-select-options),
+  :is(.c-sheet, .c-menu, .cordia-prompt) * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
 }
 
 /* ---------- Glass audit (every page, both themes): surfaces that were drawn flat ----------
@@ -675,7 +650,7 @@ textarea:not(.c-input) {
    The shared rules are in system.css; these cover what this file styles. Tiles rise 1px with the
    deeper control shadow; olive buttons rise with their 4px halo and press darker. Nothing changes
    colour on hover. */
-:is(.learn-way, .new-option, .new-make-btn, .new-sample, .tutor-past-chats, .cordia-tutor-send, .c-tutor-bubble):not(:disabled) {
+:is(.learn-way, .new-option, .new-make-btn, .new-sample, .tutor-past-chats, .cordia-tutor-send, .c-cordia-btn):not(:disabled) {
   transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 @media (hover: hover) {
@@ -705,7 +680,7 @@ textarea:not(.c-input) {
     .sn-card, .calendar-item, .item-grid > *, .fc-hub-card, .fc-btn, .fc-btn-know, .fc-btn-again, .quiz-option, .quiz-explanation-btn,
     .sn-save-btn, .sn-open-btn, .cordia-tutor-attach, .cordia-tutor-evidence, .cordia-tutor-send, .tutor-dock-toggle, .account-avatar,
     .account-menu-panel > button, .scene-tools button, .tutor-starter-actions button, .learning-style-option,
-    .workspace-shortcuts button, .rail-create, .overview-secondary, .cn-tile, .c-tutor-bubble, .new-option, .new-make-btn, .new-sample,
+    .workspace-shortcuts button, .rail-create, .overview-secondary, .cn-tile, .c-cordia-btn, .new-option, .new-make-btn, .new-sample,
     .new-drop, .learn-way, .tutor-past-chats, .tutor-chat-row, .asst-option, .class-add-trigger, .card-photo-add, .auth-google,
     .rec-start, .pricing-btn, .upgrade-intervals button, .upgrade-later, .study-aid-tab, .c-picker):is(:hover, :active, :focus-visible, :focus-within) {
     transform: none !important;
@@ -778,7 +753,7 @@ textarea:not(.c-input) {
    nothing between the band and the page holds the backdrop back (a frosted parent would hide it from the band). The
    band appears at the Clear end of the slider; the levels before it thin the fill and the frost. Long lists skip it,
    as they skip the frost. */
-:root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+:root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .cordia-prompt, .c-toast, .c-tip, .c-cordia-btn,
   .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
   .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,
@@ -787,7 +762,7 @@ textarea:not(.c-input) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-:root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .tutor-drawer, .c-toast, .c-tip, .c-tutor-bubble,
+:root[data-glass='clear'] :is(.c-card, .c-glass, .c-side, .c-topbar, .c-tabbar, .cordia-prompt, .c-toast, .c-tip, .c-cordia-btn,
   .card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar,
   .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card,
   .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card,

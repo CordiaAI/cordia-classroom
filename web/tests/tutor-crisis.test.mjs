@@ -315,7 +315,7 @@ test('the Tutor hook sends the next message to a new chat after a crisis reply i
   const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
   const hook = read('../lib/useTutorChat.js');
   assert.match(hook, /const carryOn = continuesInNewChat\(remaining, crisisTurns\.filter\(turn => turnFits\(counted, turn\)\), counted\.length\);/);
-  assert.match(hook, /if \(remaining <= 0 && !carryOn\) \{/);
+  assert.match(hook, /const answering = button && pendingAnswer\.current === question;\n    pendingAnswer\.current = '';\n    if \(remaining <= 0 && !carryOn && !answering\) \{/); // the press that answers "Rename it?" still goes, and the server screens it
   assert.match(hook, /const starter = carryOn \? startNewChat \|\| startOwnChat : startWith;/);
   assert.match(hook, /continuesInNewChat: carryOn/);
   for (const file of ['../pages/home.js', '../components/ClassProject.js']) assert.match(read(file), /startNewChat: startNew,/, `${file} starts its own kind of new chat`);
@@ -441,7 +441,7 @@ test('spoken and typed messages all go through the screened send; a queued one w
   const code = hook.replace(/^\s*\/\/.*$/gm, '');
   // send() itself is called by the screened send and the queue only.
   assert.deepEqual([...code.matchAll(/await send\(([^)]*)\)|return send\(/g)].map(found => found[1]), ['question, options', 'item.question, { fromQueue: item }']);
-  assert.equal(code.match(/return sendScreened\(|await sendScreened\(/g).length, 3, 'the box, a button or an edit, and voice');
+  assert.equal(code.match(/return sendScreened\(|await sendScreened\(/g).length, 4, 'the box (ready, or not able to go out), a button or an edit, and voice');
   assert.match(code, /return needsScreen\(question, result\) && getUserId\(\) === user \? screenUnsent\(question, result, \{ \.\.\.options, light: !press \}\) : result;/);
   assert.match(code, /screenWhileBusy\(apiFetch, question, attachments, material\?\.kind === 'attachment', \{ light: true \}\)/);
   // Typed while busy: over the limit is the one way out before the queue's screen.

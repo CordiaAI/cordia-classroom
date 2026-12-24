@@ -24,7 +24,7 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **Tutor brain** (TB1 · #439 · old draft #336): Sees the entire library, picks the right guide itself, never deflects, and answers or quizzes in chat when no guide fits. Shows a "Using Music 101" chip. Knows Cordia's own features, uses recent chats, and answers everyday questions as well as ChatGPT or Claude. No false "cut off" replies, no odd openers like "Friend." Also reword the Features page, which says Cordia uses only the material you captured. Graded by a replay of real messages.
 - **Honest source labels** (TU-SRC · CHIP-RULE · GREY-LABEL · #439): A source pill only when a guide, lecture or note was really used. No "General knowledge" pill, no grey label on greetings. Built with Tutor brain.
 - **Voice mode upgrades** (VOICE-UI · VOICE): The new look and the mute button are merged. Next, the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.
-- **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely.
+- **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER): Built, in review. ⌘/ (Ctrl+/ on Windows) or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely. Rename, move, create and outline edits now ask with one button first. Desktop and tablet only for now; phones, the extension's cursor (AC4, AC5) and Peer review's editor come later.
 - **Practice, print and feedback fixes** (FB2-6, 8–11): built, in one PR. Feedback screenshots show the page (FB2-6); printed short answers also use the questions Quiz asks in Written, still only the guide's own (FB2-8); a Practice answer written the same way as the key is marked right without AI (FB2-9); Outline Tab and dictation (FB2-10); headings, tables, checklists and deeper lists in Tutor answers, web and side panel (FB2-11).
 - **3D: parts a detailed model left out** (VISUALS · #451): Detailed Moon and Earth models still come out thin. This adds the planned parts the build skipped.
 - **Buttons, fields, menus and glass finish** (GLASS-FINISH · P1-B · P1-C): One button, icon button and field; 44 px targets; one main action per screen; One dropdown, dialog, toast, empty state and page header; class picker matches guide picker; Glass circles on arrow buttons, no ring on click (FB2-3, FB2-4); "Study now" and "+ New" in accent-tinted glass; Subtle raised 3D icons and text on buttons; Dark "Clouds" tile shows plain charcoal: fix or rename; Search box draws a second box inside itself.
@@ -276,7 +276,7 @@ Design B from 2026-11-18, "chat first": the desktop sidebar becomes a slide-in m
 Then the backlog below, in its current order.
 
 ### Not started (after the docket)
-- **AC1 to AC3:** the Tutor drawer becomes ⌘/ plus the cursor on every page (also GLASS G4).
+- **AC1 to AC3:** the Tutor drawer becomes ⌘/ plus the cursor on every page (also GLASS G4). Built, in review.
 - **Extension cursor:** CORE1, then AC4, then AC5 (Jude approves the never-list first), then TU8, then extension 2.2.0.
 - **TU4c** (cursor on phones: a touch dot), **TU4d** (demo mode), **TU3-syllabus** (a class is a project, syllabus pull), **TU5** (make your own tools), **TU6** (memory, Teach me, Think harder), **TU7** (cards and math).
 - **RV1 to RV5** (peer review), **GP1** (GPA calculator), **VOICE** (voice mode improvements, decisions recorded below under "Decided 2026-12-18"; F11 is live).

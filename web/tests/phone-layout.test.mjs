@@ -33,7 +33,7 @@ test('the chat page serves phones: only the switch turned off sends a chat to th
 });
 
 test('every way to the full Tutor on a phone goes to the chat page, not /tutor', () => {
-  for (const file of ['components/TutorBubble.js', 'components/TutorDrawer.js', 'pages/learn/[guideId].js']) {
+  for (const file of ['components/CursorPrompt.js', 'pages/learn/[guideId].js']) {
     assert.match(read(file), /shellOnPhone\(\)/, file);
     assert.match(read(file), /phoneTutorHref\(/, file);
   }

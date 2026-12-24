@@ -126,7 +126,7 @@ export const AGENT_TARGETS = [
   // TU4a: the shell's own places, so the cursor can walk to the opens the Tutor does today (lib/agentPaths.mjs).
   { id: 'composer.input', file: 'components/Composer.js', what: 'The message box (where the cursor starts and ends)' },
   { id: 'chat.back', file: 'pages/home.js', what: 'Phones: Back to the home from a full-screen chat (the cursor leaves the chat before it walks)' },
-  { id: 'tutor.close', file: 'components/TutorDrawer.js', what: "The Tutor drawer's own Close (phones: the cursor closes the full-screen Tutor before it walks)" },
+  { id: 'tutor.close', file: 'components/CursorPrompt.js', what: "The Tutor prompt's own Close (phones: the cursor closes the full-screen Tutor before it walks)" },
   { id: 'nav.new', file: 'components/LegacySidebar.js', what: "Today's navigation, wide windows: New" },
   { id: 'tabbar.new', file: 'components/LegacySidebar.js', what: 'Phone tab bar: New' },
   { id: 'calendar.week', file: 'components/calendar/CalendarViews.js', what: 'Calendar: Plan my week' },

@@ -117,7 +117,7 @@ test('a plan button ignores clicks while its working mark is still showing', () 
 
 test('a choice the Tutor asks (TU2) is plain buttons that send their label, and only from the latest reply', () => {
   assert.match(actions, /choice: MessageCircle/);
-  assert.match(actions, /if \(action\.kind === 'choice'\) window\.dispatchEvent\(new CustomEvent\('cordia:tutor-prompt', \{ detail: \{ prompt: action\.prompt, send: true \} \}\)\);/);
+  assert.match(actions, /if \(action\.kind === 'choice'\) window\.dispatchEvent\(new CustomEvent\('cordia:tutor-prompt', \{ detail: \{ prompt: action\.prompt, send: true, button: true \} \}\)\);/);
   assert.match(actions, /!latest && action\.kind !== 'canvas_review'/);
 });
 

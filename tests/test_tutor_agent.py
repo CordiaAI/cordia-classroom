@@ -116,6 +116,11 @@ class DBTest(unittest.TestCase):
         """A tool as the loop runs it (TurnTools.execute): arguments checked, the match check, errors handled."""
         return (tools or self.tools()).execute(ToolCall(f"c-{name}", name, args), text_)
 
+    def pressed(self, asked):
+        """The reply to the one named button a change ends in (TurnTools.asks_first)."""
+        self.assertEqual(asked.action, "confirm_action")
+        return self.tools().run_named(asked.study_plan["actions"][0])
+
     def selected(self, guide_id):
         return chat._load_material(chat.ChatRequest(question="q", content="", guide_id=guide_id), ME)
 
@@ -368,9 +373,9 @@ class ActionToolTests(DBTest):
             create.assert_not_called()
             save.assert_not_called()
             with patch("services.tutor_agent.match_check", return_value={"match": True, "covers": "yes", "options": []}):
-                self.assertEqual(self.run_tool("create_class", {"name": "Art History"}).action, "created_class")
+                self.assertEqual(self.pressed(self.run_tool("create_class", {"name": "Art History"})).action, "created_class")
                 self.assertEqual(self.run_tool("new_note", {"title": "Week 3", "class_name": "LAW 300"}).action, "not_found")
-                self.assertEqual(self.run_tool("new_note", {"title": "Week 3", "class_name": "BIO 201"}).link["href"], "/guide/n1")
+                self.assertEqual(self.pressed(self.run_tool("new_note", {"title": "Week 3", "class_name": "BIO 201"})).link["href"], "/guide/n1")
                 self.assertIsNone(self.run_tool("create_class", {"name": ""}).action)
                 self.assertEqual(self.run_tool("rename_class", {"class_name": "LAW 300", "name": "Mine"}).action, "not_found")
             self.assertEqual(save.call_args.args[0].folder_id, BIO)
