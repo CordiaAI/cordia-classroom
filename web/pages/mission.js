@@ -24,7 +24,7 @@ export default function MissionPage() {
       description: 'When you ask a general AI chatbot for a study guide, its questions and answers often come from somewhere other than your class. Cordia Classroom never searches the web. Study guides are written from the material you add. The Tutor also looks to your material first, and is told to say when it goes beyond it.',
     },
     {
-      title: 'The Tutor in two places',
+      title: 'One Cordia Tutor, in two places',
       description: 'Ask the Tutor on the Cordia website or in the Chrome side panel. On the website it can use your guides, lectures and notes. In the side panel it answers from one course page at a time. Each keeps its own conversation.',
     },
     {

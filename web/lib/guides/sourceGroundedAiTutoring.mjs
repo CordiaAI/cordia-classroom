@@ -64,7 +64,7 @@ Test it the way you would test a classmate who says they did the reading.
 - **Give it a wrong premise.** Ask "why does X cause Y?" when your notes say it doesn't. A grounded tool should correct you from the source rather than invent a reason.
 - **Read its documentation.** Look for plain statements about whether it searches the web, which material it reads, and how much of a long document it can take in.
 
-I threw a lot at Cordia's Tutor while building it. I asked it questions that were answered in the guide, questions that weren't in the guide at all, and trick questions with a wrong premise to see if it would just go along. The biggest catch was that when an answer wasn't in the material, it would sometimes answer from general knowledge without saying so. A student couldn't tell what came from their class and what didn't, so we fixed that.
+I threw a lot at Cordia's Tutor while building it. I asked it questions that were answered in the guide, questions that weren't in the guide at all, and trick questions with a wrong premise to see if it would just go along. The biggest catch was that when an answer wasn't in the material, it would sometimes answer from general knowledge without saying so. A student couldn't tell what came from their class and what didn't, so now the Tutor is told to say when it goes beyond the material, and the website labels replies that used yours.
 
 ## What are the limits of source-grounded tutoring?
 
@@ -84,14 +84,14 @@ You don't have to pick anything first. On the Cordia website, the Tutor can look
 
 Its instructions treat that material as the authority for what the course teaches. It can add general knowledge to make something clearer, but it is told not to contradict your material and to say so when it goes beyond it. On the website, when a reply uses your material, a label names what it used, such as "Using Week 6 notes". If the label names a guide, a lecture, a note or a class, choose it to open that material and check the answer. The extension doesn't show this label.
 
-A few more details, as the Tutor works today:
+More details:
 
-- **It doesn't search the web.** Cordia uses the material you added, not search results.
+- **It doesn't search the web.**
 - **On the website, long guides, lectures and notes are read in parts.** The Tutor can go to a later part when your question is about it. Attached files are different: it reads up to 25,000 characters in total, shared between them, so part of a long file may be left out. In the extension, the limit is 25,000 characters of the page.
 - **When nothing you've added fits**, it still answers from general knowledge. On the website, that reply has no "Using" label. The Tutor there is told not to state a name, number or date as settled when it is unsure.
 - **On a guide someone shared with you**, the Tutor answers only from that guide and says "This guide doesn't cover that." when the answer isn't there.
 
-Refusing felt like the wrong way to help a student. If you're stuck at midnight and the tool just says "that's not in your guide," you leave and go ask something that won't tell you where its answer came from. Labeling it gets you the help and still tells you clearly which part goes beyond your course material, so you know what to double-check with your class. You get the help and you know exactly what to trust.
+Refusing felt like the wrong way to help a student. If you're stuck at midnight and the tool just says "that's not in your guide," you leave and go ask something that won't tell you where its answer came from. So the Tutor still helps, and it is told to say when it goes beyond your course material. It can miss that, so check anything important against your notes or with your class.
 
 If you're deciding whether any AI study tool is safe to use with your class materials, the [guide to AI tutor safety](/guides/are-ai-tutors-safe-for-students) covers privacy, accuracy and academic integrity, with a checklist you can use on any tool.
 
