@@ -193,6 +193,7 @@ function measureWall(settings) {
       const now = lookSettings();
       if (!stats || !key || now.wallpaper?.path !== path) return;
       deviceSet('local', key, JSON.stringify({ ...(rawCache() || {}), m: { p: path, ...stats } }));
+      holdTransitions(); // every pane changes strength together, none fading behind the rest
       cache(now);
       applyTheme(lastPath);
     })
