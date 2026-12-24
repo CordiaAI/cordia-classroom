@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CHAT_AND_PANE_IDS, pageForPane, arrivalTargets, stopNote, caption, destinationFromHref, destinationFromReply, resolvePath, alreadyThere, RECORD_DESTINATION, MAX_CAPTION, TURN_CAPTIONS } from '../lib/agentPaths.mjs';
 import { AGENT_TARGETS, AGENT_TARGET_PATTERNS, isAgentTarget, isWaitTarget } from '../lib/agentTargets.mjs';
+import { navLayout } from '../lib/navItems.mjs';
 import { paneFromMessage } from '../lib/toolPane.mjs';
 
 const G = 'a0000000-0000-4000-8000-000000000001';
@@ -262,7 +263,26 @@ test('L2/M4: the ring lands on the destination\'s own registered element (a tool
   }
   assert.deepEqual(arrivalTargets({ kind: 'page', page: 'canvas', href: '/canvas' }, 'shell'), [], 'Canvas has nothing to ring yet (Settings copy says "most")');
   assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'phone'), []);
-  assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'shell'), ['sidebar.progress']);
+  assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'shell'), ['sidebar.progress', 'sidebar.more'], 'in the sidebar, else in More, which is lit');
+});
+
+test('Edit sidebar: an item the student took out of the sidebar is pressed in More, and one they put in is one press', () => {
+  const place = { ...HOME, sidebarItems: ['make', 'assistant', 'record', 'library'] };
+  const walk = (destination, state = place) => resolvePath(destination, state).steps.map(item => item.target);
+  assert.deepEqual(walk({ kind: 'page', page: 'calendar', href: '/calendar' }), ['sidebar.more', 'sidebar.calendar']);
+  assert.deepEqual(walk({ kind: 'page', page: 'assistant', href: '/assistant' }), ['sidebar.assistant']);
+  assert.deepEqual(walk({ kind: 'record' }), ['sidebar.record', 'record.start']);
+  assert.deepEqual(walk({ kind: 'guide', guideId: 'g1', classId: '' }, { ...HOME, sidebarItems: [] }).slice(0, 2), ['sidebar.more', 'sidebar.library'], 'a guide in no class goes through the Library, wherever that is');
+});
+
+test('Edit sidebar on a phone: the walk presses the tile, or opens More in the menu for an item the student took out', () => {
+  const phone = { ...PHONE_MENU, sidebarItems: ['library', 'assistant', 'record'] };
+  const walk = destination => resolvePath(destination, phone).steps.map(item => item.target);
+  assert.deepEqual(walk({ kind: 'page', page: 'calendar', href: '/calendar' }), ['phone.menu', 'menu.more', 'menu.calendar']);
+  assert.deepEqual(walk({ kind: 'page', page: 'assistant', href: '/assistant' }), ['phone.menu', 'menu.assistant']);
+  assert.deepEqual(walk({ kind: 'record' }), ['phone.menu', 'menu.record', 'record.start']);
+  assert.deepEqual(walk({ kind: 'class', classId: 'c1' }), ['phone.menu', 'menu.class:c1'], 'classes are never in More');
+  for (const { key } of navLayout(null, { discover: true, nursing: true, phone: true }).all) assert.ok(isAgentTarget('menu.' + key), key);
 });
 
 test('the stop note: every stop by the student; none for their own turn or a reply that took over', () => {

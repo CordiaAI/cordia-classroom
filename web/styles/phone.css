@@ -157,6 +157,7 @@
   .phone-menu .c-side-empty { margin: 0; padding: 4px 12px; color: var(--muted-strong); font: 500 0.875rem/1.4 var(--font-sans); }
   .phone-menu .c-side-retry { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--olive-ink); font: inherit; font-weight: 600; cursor: pointer; }
   .phone-menu-foot { flex: none; padding: 8px 12px; }
+  .es-grip { width: 44px; } /* Edit sidebar's handle, at a finger's size */
   .phone-menu .c-side-account { min-height: 52px; padding: 4px 6px; }
   .phone-menu .c-side-avatar { flex: none; width: 40px; height: 40px; }
   .phone-menu .c-side-who { display: grid; flex: 1 1 auto; gap: 2px; min-width: 0; }

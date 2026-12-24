@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { BookOpen, Calendar, CalendarCheck, ChartLine, ChevronDown, Compass, Ellipsis, House, Menu as MenuIcon, MessageCircle, Mic, PenLine, Plus, Stethoscope, X, Zap } from 'lucide-react';
+import { ChevronDown, Ellipsis, Menu as MenuIcon, MessageCircle, Plus, SlidersHorizontal, X } from 'lucide-react';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import AccountMenu from './AccountMenu';
 import BodyPortal from './BodyPortal';
 import BrandName from './BrandName';
 import { COVER_ICON_COMPONENTS } from './CoverArt';
+import { NAV_ICONS } from './navIcons';
 import PhoneSky from './PhoneSky';
 import SidebarChats from './SidebarChats';
 import { sidebarClasses } from './Sidebar';
@@ -14,17 +15,17 @@ import { crisisTutorHref, keepsCrisisReply, useChats } from '../lib/chats';
 import { MAX_LIMIT } from '../lib/chatStore.mjs';
 import { loadClassReadiness } from '../lib/classReadiness';
 import { latestFolders, loadFolders, onFoldersChanged } from '../lib/folders';
+import { NAV_ITEMS, navLayout, openEditSidebar } from '../lib/navItems.mjs';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
 import { openNewSheet } from '../lib/newSheet';
 import { closePhoneMenu, openPhoneMenu, phoneMenuOpen, watchPhoneMenu } from '../lib/phoneMenu.mjs';
-import { moreHref, moreTools, recentChats, sidebarCurrent, sidebarPlaces } from '../lib/shellTools.mjs';
+import { moreHref, placeCurrent, recentChats, sidebarCurrent } from '../lib/shellTools.mjs';
+import { useProgress } from '../lib/progress';
 import { CRISIS_LINE } from '../lib/tutorCrisis.mjs';
 import useDialogFocus from '../lib/useDialogFocus';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { useWhatsNew } from '../lib/whatsNew';
 
-// The icons lib/shellTools.mjs names.
-const ICONS = { BookOpen, Calendar, CalendarCheck, ChartLine, Compass, House, MessageCircle, Mic, PenLine, Stethoscope, Zap };
 const DISCOVER = process.env.NEXT_PUBLIC_DISCOVER === '1';
 const EXIT_MS = 200; // tokens.css --dur-exit
 
@@ -63,7 +64,7 @@ export function PhoneMenuButton({ className = '' }) {
   );
 }
 
-// Phones' navigation with the new shell's switch on: the sidebar's places (lib/shellTools.mjs) as tiles, then every
+// Phones' navigation with the new shell's switch on: what the student keeps in the sidebar (lib/navItems.mjs) as tiles, the rest under More, then every
 // class, the recent chats and the account row, in a pane that slides in from the left. It reads its lists only once it
 // is open. account: { items, name, detail, avatar } from the top bar (components/LegacySidebar.js).
 export default function PhoneMenu({ account }) {
@@ -118,12 +119,27 @@ function Pane({ open, account }) {
   const saved = useChats();
   const chats = recentChats(saved.chats, MAX_LIMIT);
   const query = router.query || {};
+  // The same saved choice as the sidebar's (Edit sidebar…), so a phone and a computer show the same places.
+  const whatsNew = useWhatsNew();
+  const nav = navLayout(useProgress().nav, { discover: DISCOVER, nursing: Boolean(whatsNew.user?.nursing), phone: true });
   const current = sidebarCurrent(router.pathname, query, {
+    shown: nav.shown.map(item => item.key),
     classIds: (classes || []).map(item => String(item.id)), liveChatId: chats.find(chat => chat.live)?.id || '',
   });
-  const whatsNew = useWhatsNew();
-  const more = moreTools({ nursing: Boolean(whatsNew.user?.nursing) });
   const [moreOpen, setMoreOpen] = useState(false);
+  // The page that is open but not on a tile: More is lit, and says which one.
+  const openPlace = placeCurrent(router.pathname);
+  const openInMore = current === 'place:more' ? NAV_ITEMS.find(item => item.key === openPlace)?.label || '' : '';
+  // An item on a tile, or as a row under More with what it is for. One with no address opens the New sheet instead.
+  const navItem = (item, className) => {
+    const tile = className === 'phone-menu-place';
+    const Icon = NAV_ICONS[item.icon];
+    const href = moreHref(item.key, router.pathname, query);
+    const shared = { className, 'data-agent-target': 'menu.' + item.key };
+    const body = <><Icon size={tile ? 22 : 20} strokeWidth={1.75} aria-hidden="true" />{tile ? item.label : <span className="phone-menu-text"><span>{item.label}</span><span className="phone-menu-meta">{item.meta}</span></span>}</>;
+    if (href) return <Link {...shared} href={href} aria-current={openPlace === item.key ? 'page' : undefined}>{body}</Link>;
+    return <button {...shared} type="button" onClick={() => { closePhoneMenu(); walkthroughEvent('record-opened'); openNewSheet('record'); }}>{body}</button>;
+  };
 
   // A link to the page already open changes no route, so the menu closes itself.
   const onClick = event => { if (event.target.closest('a')) closePhoneMenu(); };
@@ -170,36 +186,23 @@ function Pane({ open, account }) {
           </Link>
           <nav aria-label="Places">
             <ul className="phone-menu-places">
-              {sidebarPlaces({ discover: DISCOVER }).map(place => {
-                const Icon = ICONS[place.icon];
-                return (
-                  <li key={place.key}>
-                    <Link className="phone-menu-place" href={place.href} aria-current={current === 'place:' + place.key ? 'page' : undefined} data-agent-target={'menu.' + place.key}>
-                      <Icon size={22} strokeWidth={1.75} aria-hidden="true" />{place.label}
-                    </Link>
-                  </li>
-                );
-              })}
+              {nav.shown.map(item => <li key={item.key}>{navItem(item, 'phone-menu-place')}</li>)}
               <li>
-                <button type="button" className="phone-menu-place" aria-expanded={moreOpen} aria-controls="phone-menu-more" data-agent-target="menu.more" onClick={() => setMoreOpen(value => !value)}>
+                <button type="button" className="phone-menu-place" aria-expanded={moreOpen} aria-controls="phone-menu-more"
+                  aria-label={openInMore ? `More, ${openInMore} is open` : undefined} aria-current={openInMore ? 'page' : undefined} data-agent-target="menu.more" onClick={() => setMoreOpen(value => !value)}>
                   {moreOpen ? <ChevronDown size={22} strokeWidth={1.75} aria-hidden="true" /> : <Ellipsis size={22} strokeWidth={1.75} aria-hidden="true" />}More
                 </button>
               </li>
             </ul>
             {moreOpen && (
               <ul id="phone-menu-more" className="c-side-list phone-menu-more">
-                {more.map(item => {
-                  const Icon = ICONS[item.icon];
-                  const href = moreHref(item.key, router.pathname, query);
-                  const body = <><Icon size={20} strokeWidth={1.75} aria-hidden="true" /><span className="phone-menu-text"><span>{item.label}</span><span className="phone-menu-meta">{item.meta}</span></span></>;
-                  return (
-                    <li key={item.key}>
-                      {href
-                        ? <Link className="c-side-item" href={href} aria-current={href === router.pathname ? 'page' : undefined} data-agent-target={'menu.' + item.key}>{body}</Link>
-                        : <button type="button" className="c-side-item" data-agent-target={'menu.' + item.key} onClick={() => { closePhoneMenu(); walkthroughEvent('record-opened'); openNewSheet('record'); }}>{body}</button>}
-                    </li>
-                  );
-                })}
+                {nav.more.map(item => <li key={item.key}>{navItem(item, 'c-side-item')}</li>)}
+                <li>
+                  <button type="button" className="c-side-item" data-agent-target="menu.edit" onClick={() => { closePhoneMenu(); openEditSidebar(); }}>
+                    <SlidersHorizontal size={20} strokeWidth={1.75} aria-hidden="true" />
+                    <span className="phone-menu-text"><span>Edit sidebar…</span><span className="phone-menu-meta">Choose what shows, and in what order</span></span>
+                  </button>
+                </li>
               </ul>
             )}
           </nav>
