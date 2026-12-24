@@ -1,4 +1,5 @@
 // Mocked Classroom API + Supabase Auth for local browser tests. Never hits production.
+const { blockLive } = require('../qa/no-live.cjs');
 const USER = '11111111-2222-4333-8444-555555555555';
 function b64(obj) { return Buffer.from(JSON.stringify(obj)).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_'); }
 const TOKEN = `${b64({ alg: 'HS256' })}.${b64({ sub: USER, email: 'test.student@example.com', exp: Math.floor(Date.now() / 1000) + 86400, user_metadata: { name: 'Test Student' } })}.sig`;
@@ -33,6 +34,7 @@ function summary(guide) {
 }
 
 async function install(context, state) {
+  await blockLive(context); // first, so the routes below win
   await context.route(/supabase\.co\/auth\/v1\//, async route => {
     const req = route.request();
     const url = req.url();

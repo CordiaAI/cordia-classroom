@@ -6,7 +6,7 @@ import { onStudentReset, studentSet } from './browserStore.mjs';
 // Walkthrough, feature-use and Grove progress, saved per student on the server in
 // their Supabase account metadata (key "cordia"), with a local copy for speed and
 // offline use. It rides in the access token, so it stays small (no logs here).
-const EMPTY = { v: 1, at: 0, theme: null, look: null, wt: null, day1Status: null, done: [], used: [], tips: [], grove: {}, rings: {}, freeze: [], first: 0, review: null, storeLine: 0, prefs: {}, avatar: null };
+const EMPTY = { v: 1, at: 0, theme: null, look: null, wt: null, day1Status: null, done: [], used: [], tips: [], grove: {}, rings: {}, freeze: [], first: 0, review: null, storeLine: 0, prefs: {} };
 const LOCAL = 'cordiaProgress';
 // When this account was created: Supabase's own `created_at`, read with the account below and kept on this device,
 // one value per account under its own key (named like the progress copy), so the look can tell an existing account
@@ -21,6 +21,10 @@ let loadedFor = '';
 // The account whose server copy has answered (or failed to) at least once on this page.
 let readFor = '';
 let saveTimer = null;
+let saving = null; // the save on its way, for a sign-out to wait on
+// The account whose server copy has been read and merged on this page (readFor is also set when the read failed).
+let mergedFor = '';
+const RETRY_MS = [5000, 20000, 60000]; // a save that couldn't reach the account
 const listeners = new Set();
 
 // Signed out, or another account: the copy in memory is nobody's (lib/browserStore.mjs). A save still waiting for
@@ -31,7 +35,13 @@ onStudentReset(() => {
   state = { ...EMPTY };
   loadedFor = '';
   readFor = '';
+  mergedFor = '';
   publish();
+});
+// Another tab of this browser changed the sidebar or the photo: this tab shows it, and won't write its old one back.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('storage', event => {
+  if (!event.newValue || event.key !== localKey() || event.key !== loadedFor) return;
+  try { takeOwn(JSON.parse(event.newValue)); } catch { /* not ours to read */ }
 });
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('cordia:auth-changed', () => { if (getUserId() && localKey() !== loadedFor) loadProgress(); });
 
@@ -47,6 +57,31 @@ function accountKey() {
 
 function publish() {
   listeners.forEach(notify => notify(state));
+}
+
+// The profile photo ({ path } in the "avatars" bucket, lib/avatar.mjs) and what the student keeps in the sidebar
+// (lib/navItems.mjs) each carry the time they were last set (`set`), so another page's unrelated save can't bring an old
+// one back: the copy set last wins, null included (a photo removed, a sidebar reset). Copies saved before `set` existed
+// go by which changed last, and a copy that never held one has no say.
+const OWN_TIME = ['avatar', 'nav'];
+function own(a, b) {
+  const out = {};
+  const set = {};
+  for (const key of OWN_TIME) {
+    const [first, second] = [a, b].map(copy => (copy && key in copy ? { value: copy[key] ?? null, set: copy.set?.[key] || 0, at: copy.at || 0 } : null));
+    if (!first && !second) continue;
+    const last = !first || (second && (second.set - first.set || second.at - first.at) >= 0) ? second : first;
+    out[key] = last.value;
+    if (last.set) set[key] = last.set;
+  }
+  return Object.keys(set).length ? { ...out, set } : out;
+}
+
+function takeOwn(copy) {
+  const next = own(state, copy);
+  const same = OWN_TIME.every(key => JSON.stringify(next[key]) === JSON.stringify(state[key]));
+  state = { ...state, ...next }; // the same choice set again later still brings its later time
+  if (!same) publish();
 }
 
 function merge(a, b) {
@@ -65,9 +100,7 @@ function merge(a, b) {
     at: Math.max(a?.at || 0, b?.at || 0),
     wt: newer?.wt ?? null,
     theme: newer?.theme ?? a?.theme ?? b?.theme ?? null,
-    // The profile photo ({ path } in the "avatars" bucket, lib/avatar.mjs), or null: from whichever copy changed last,
-    // so a photo removed on one device is gone on the others too.
-    avatar: newer && 'avatar' in newer ? newer.avatar ?? null : a?.avatar ?? b?.avatar ?? null,
+    ...own(a, b),
     // The "Make it yours" settings (lib/themeSettings.mjs): one small object, from whichever copy changed last.
     look: newer?.look ?? a?.look ?? b?.look ?? null,
     day1Status: a?.day1Status || b?.day1Status || null,
@@ -160,6 +193,7 @@ export async function loadProgress() {
   // Signed out or switched while the account answered: this answer is not the account signed in now.
   if (localKey() !== key || loadedFor !== key) return state;
   readFor = key;
+  if (user) mergedFor = key;
   const server = user?.user_metadata?.cordia;
   const id = getUserId();
   const createdKey = accountKey();
@@ -168,7 +202,10 @@ export async function loadProgress() {
     created = studentSet('local', createdKey, user.created_at);
   }
   if (server) {
+    // A choice made here that never reached the account (no connection, the page closed) is sent now.
+    const unsent = OWN_TIME.some(name => (state.set?.[name] || 0) > (server.set?.[name] || 0));
     state = merge(state, server);
+    if (unsent && !saveTimer) saveSoon(key, 1500);
     studentSet('local', key, JSON.stringify(state));
   } else if (created || !state.look) {
     state = { ...state }; // a new object, so the look re-reads the account it now knows (or knows has no saved look)
@@ -179,15 +216,57 @@ export async function loadProgress() {
 }
 
 export function updateProgress(change) {
-  state = { ...state, ...change(state), at: Date.now() };
+  const patch = change(state);
+  const at = Date.now();
+  const changed = OWN_TIME.filter(key => key in patch && patch[key] !== state[key]);
+  state = { ...state, ...patch, at };
+  // Always later than the choice it replaces, also when that one came from a device whose clock runs ahead.
+  if (changed.length) state.set = { ...state.set, ...Object.fromEntries(changed.map(key => [key, Math.max(at, (state.set?.[key] || 0) + 1)])) };
   const key = localKey();
   if (key) studentSet('local', key, JSON.stringify(state));
   publish();
+  saveSoon(key, 1500);
+}
+
+// Saved for the account it belongs to: a save still pending when the account changes is never sent with the next
+// account's token.
+function saveSoon(key, wait, tries = 0) {
   clearTimeout(saveTimer);
-  // Saved for the account it belongs to: a save still pending when the account changes is never sent with the next
-  // account's token.
-  const forKey = key;
-  saveTimer = setTimeout(() => { if (forKey && localKey() === forKey) remote('PUT', { data: { cordia: state } }); }, 1500);
+  saveTimer = setTimeout(() => { saveTimer = null; startSave(key, tries); }, wait);
+}
+
+function startSave(key, tries) {
+  const run = save(key, tries).finally(() => { if (saving === run) saving = null; });
+  saving = run;
+  return run;
+}
+
+// The account's copy is read first: until it has been, this page doesn't know what it would write over, and after that
+// another device may have changed the photo or the sidebar. If it can't be reached, the save waits and tries again.
+async function save(key, tries = 0) {
+  if (!key || localKey() !== key) return;
+  const user = await remote('GET');
+  if (localKey() !== key || loadedFor && loadedFor !== key) return;
+  const server = user?.user_metadata?.cordia;
+  if (user && server) {
+    if (mergedFor === key) takeOwn(server);
+    else { state = merge(state, server); publish(); }
+    studentSet('local', key, JSON.stringify(state));
+  }
+  if (user) mergedFor = key;
+  const saved = user && await remote('PUT', { data: { cordia: state } });
+  if (!saved && !saveTimer && localKey() === key && tries < RETRY_MS.length) saveSoon(key, RETRY_MS[tries], tries + 1);
+}
+
+// A sign-out the student clicked (lib/signOut.js): a change still waiting is sent now, and one on its way is waited for,
+// for at most `ms`.
+export async function flushProgress(ms) {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    startSave(localKey(), RETRY_MS.length);
+  }
+  if (saving) await Promise.race([saving, new Promise(resolve => setTimeout(resolve, ms))]);
 }
 
 export function useProgress() {

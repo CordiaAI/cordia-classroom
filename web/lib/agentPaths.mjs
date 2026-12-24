@@ -18,6 +18,7 @@
 // navigation on a wide window (components/LegacySidebar.js's side nav); 'phone' is under 768px (LegacySidebar's
 // bottom tab bar). T9 redoes the phone layout and updates the phone rows here.
 
+import { navLayout } from './navItems.mjs';
 import { paneFromLink, paneHref, PANE_TOOLS } from './toolPane.mjs';
 
 // Ids the cursor may never step on: a chat message's tool card and the pane's own controls. The rule above in code.
@@ -131,13 +132,17 @@ export function alreadyThere(destination, state) {
 
 const step = (target, text, extra = {}) => ({ target, caption: caption(text), ...extra });
 
+// The new shell's sidebar holds what the student keeps in it (Edit sidebar…, lib/navItems.mjs); the rest is in More, so
+// the walk opens More first and presses the item there.
+const SHELL_PAGES = ['dashboard', 'library', 'calendar', 'progress', 'week', 'assistant'];
+const DEFAULT_SHOWN = navLayout(null).shown.map(item => item.key);
+function sidebarSteps(key, text, shown = DEFAULT_SHOWN) {
+  return [...(shown.includes(key) ? [] : [step('sidebar.more', 'Opening More')]), step('sidebar.' + key, text)];
+}
+
 // Where the shell, legacy navigation and phone open their top-level places.
-function placeSteps(page, layout) {
-  if (layout === 'shell') {
-    if (['dashboard', 'library', 'calendar', 'progress', 'week'].includes(page)) return [step('sidebar.' + page, 'Opening ' + PAGE_NAMES[page])];
-    if (page === 'assistant') return [step('sidebar.more', 'Opening More'), step('sidebar.assistant', 'Opening Assistant')];
-    return null;
-  }
+function placeSteps(page, { layout, sidebarItems }) {
+  if (layout === 'shell') return SHELL_PAGES.includes(page) ? sidebarSteps(page, 'Opening ' + PAGE_NAMES[page], sidebarItems) : null;
   const bar = layout === 'phone' ? 'tabbar.' : 'nav.';
   // Phones have Dashboard, Library, Calendar and Assistant in the tab bar; the wide legacy nav has Progress too.
   const there = layout === 'phone' ? ['dashboard', 'library', 'calendar', 'assistant'] : ['dashboard', 'library', 'calendar', 'progress', 'assistant'];
@@ -151,7 +156,7 @@ function placeSteps(page, layout) {
 function classSteps(classId, state) {
   const layout = state.layout;
   if (layout === 'shell' && (state.sidebarClassIds || []).includes(classId)) return [step('sidebar.class:' + classId, 'Opening your class')];
-  const library = placeSteps('library', layout) || [];
+  const library = placeSteps('library', state) || [];
   return [...(state.pathname === '/library' ? [] : library), step('library.class:' + classId, 'Opening your class')];
 }
 
@@ -170,7 +175,7 @@ function guideSteps(destination, state) {
       step('guide.row:' + guideId, 'Opening your guide'),
     ];
   }
-  const library = placeSteps('library', state.layout) || [];
+  const library = placeSteps('library', state) || [];
   return [
     ...(state.pathname === '/library' ? [] : library),
     step(`library.row:guide:${guideId}`, 'Opening your guide', { reveal: LIBRARY_UNFILED_WAYS, revealCaption: caption('Opening Miscellaneous') }),
@@ -181,7 +186,8 @@ function guideSteps(destination, state) {
 export const LIBRARY_UNFILED_WAYS = ['library.misc', 'library.class-toggle:none'];
 
 // resolvePath(destination, state) -> { steps: [{ target, caption, turn? }], direct: bool, reason }
-// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, folded, tutorOpen, chatOpen }
+// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, sidebarItems, folded, tutorOpen, chatOpen }
+// (sidebarItems: the keys of lib/navItems.mjs that are in the sidebar now; without it, today's layout)
 // `direct` (no steps): open it without the cursor (already there, or no path through the UI yet).
 // A folded sidebar keeps its places and class icons (styles/system.css), so a fold changes no row here. An open
 // pane changes nothing either: the walk leaves the chat for the real page whatever the pane shows.
@@ -206,7 +212,8 @@ export function arrivalTargets(destination, layout = 'shell') {
   if (!destination) return [];
   // The place's own button in the navigation, where it has one (the sidebar, the wide nav, the phone tab bar).
   const navs = { shell: ['dashboard', 'library', 'calendar', 'progress', 'week'], legacy: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], phone: ['dashboard', 'library', 'calendar', 'assistant'] };
-  const nav = page => ((navs[layout] || []).includes(page) ? [(layout === 'shell' ? 'sidebar.' : layout === 'phone' ? 'tabbar.' : 'nav.') + page] : []);
+  // In the shell a page the student took out of the sidebar is in More: that is what lights, so the ring lands there.
+  const nav = page => ((navs[layout] || []).includes(page) ? [(layout === 'shell' ? 'sidebar.' : layout === 'phone' ? 'tabbar.' : 'nav.') + page, ...(layout === 'shell' ? ['sidebar.more'] : [])] : []);
   switch (destination.kind) {
     case 'tool': {
       const own = { learn: ['learn.start', 'learn.set', 'learn.overview'], quiz: ['quiz.start', 'quiz.mode.quiz'], practice: ['practice.answer', 'practice.generate', 'practice.upload'] }[destination.tool] || [];
@@ -254,12 +261,12 @@ function resolveSteps(destination, state = {}) {
       return { steps: classSteps(destination.classId, ctx), direct: false };
     }
     case 'page': {
-      const steps = placeSteps(destination.page, layout);
+      const steps = placeSteps(destination.page, ctx);
       return steps ? { steps, direct: false } : none('no path to ' + destination.page);
     }
     case 'record': {
       const start = step('record.start', 'Starting the recording', { turn: ['wait.record.consent.check', 'wait.record.consent', 'wait.record.mic', 'wait.upgrade.record'] });
-      if (layout === 'shell') return { steps: [step('sidebar.more', 'Opening More'), step('sidebar.record', 'Opening Record lecture'), start], direct: false };
+      if (layout === 'shell') return { steps: [...sidebarSteps('record', 'Opening Record lecture', ctx.sidebarItems), start], direct: false };
       const open = layout === 'phone' ? 'tabbar.new' : 'nav.new';
       return { steps: [step(open, 'Opening New'), step('newsheet.mode:record', 'Opening Record lecture'), start], direct: false };
     }

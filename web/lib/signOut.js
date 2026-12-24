@@ -1,6 +1,7 @@
 import { clearAuth, getUserId } from './api';
 import { flushLearningEvents } from './learningEvents';
 import { countUnsent, uploadUnsent } from './lectureResume';
+import { flushProgress } from './progress';
 import { endNewSheet, stopRecording } from './newSheet';
 
 // A sign-out the student clicked (the account menus, Settings). TU4a round 6, Jude:
@@ -27,7 +28,7 @@ export function signOut() {
   if (running) return running;
   running = (async () => {
     const owner = getUserId();
-    try { await flushLearningEvents(2000); } catch { /* sent or not, sign-out goes on */ }
+    await Promise.allSettled([flushLearningEvents(2000), flushProgress(2000)]); // sent or not, sign-out goes on
     let count = 0;
     try { count = owner ? await countUnsent(owner, { includeLive: true }) : 0; } catch { count = 0; }
     if (count > 0) await ask(count);

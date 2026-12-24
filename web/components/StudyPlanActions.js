@@ -3,6 +3,9 @@ import Link from 'next/link';
 import { Check, Hammer, Link2, MessageCircle, Paperclip, Play } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import CordiaLoader, { useWorkingMark } from './CordiaLoader';
+import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
+import { sayKept } from '../lib/toasts';
+import { READY_IN_LIBRARY } from '../lib/studyPlans';
 import { pressKey, stillOffered } from '../lib/tutorPress.mjs';
 
 // The buttons under a Tutor study plan (backend services/study_helper.plan_reply): start the check-in
@@ -37,9 +40,15 @@ export default function StudyPlanActions({ plan, tutor, latest }) {
   async function buildFromCanvas(action) {
     setWorking(action.kind);
     setProblem('');
+    const since = crisisMark();
     let timeZone = '';
     try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* the server's zone */ }
     const made = await apiFetch(`/plans/${encodeURIComponent(action.item_key)}/review-set`, { method: 'POST', body: JSON.stringify({ time_zone: timeZone }) });
+    if (made?.guide?.id && !(await mayLeave(since))) { // a 988 reply showed while it was building: the student stays on it
+      setWorking('');
+      sayKept(READY_IN_LIBRARY);
+      return;
+    }
     if (made?.guide?.id) {
       tutor.router.push(learnLink(made.guide.id, plan.test_date || String(made.due_at || '').slice(0, 10)));
       return;

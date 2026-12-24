@@ -794,6 +794,7 @@ test('QA: the thread scrolls to a pending or unsent message and the 988 line und
 
 test('QA: a crisis reply with messages waiting under it is scrolled to from its first line', () => {
   const hook = read('lib/useTutorChat.js');
-  assert.match(hook, /isCrisisReply\(messages\.at\(-1\)\) \? \[\.\.\.container\.querySelectorAll\('\[data-crisis="true"\]'\)\]\.at\(-1\)/);
+  assert.match(hook, /const shownReply = \[\.\.\.container\.querySelectorAll\('\[data-crisis="true"\], \.is-crisis'\)\]\.at\(-1\);/);
+  assert.match(hook, /const reply = readingCrisis\.current \|\| \(grew && isCrisisReply\(messages\.at\(-1\)\)\) \? shownReply : null;/);
   assert.match(read('components/TutorMessages.js'), /data-crisis=\{crisis \? 'true' : undefined\}/);
 });
