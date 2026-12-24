@@ -1,5 +1,6 @@
 """Practice marks a plainly matching answer right without a model (services/exact_answer.py). It may only say right."""
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -43,6 +44,18 @@ class Matching(unittest.TestCase):
     def test_left_to_the_model(self):
         for reference, answer in UNDECIDED:
             self.assertFalse(exact_answer.matches(reference, answer), (reference, answer))
+
+    def test_no_answer_is_slow_to_check(self):
+        """A regex holds up every other request on the server, a crisis message included."""
+        runs = [lead + space * size + end for lead in ("", "is", "x =", "the answer is", "$", "5", "5 /", "a", "1,000", "-", "is is is")
+                for space in (" ", "\t", " .", "is ", "1", ",000", "$", "a ") for size in (30, 90, 4000) for end in ("", ";", "5;", "=")]
+        slowest = 0
+        for text in runs:
+            for pair in ((text, "54"), ("54", text)):
+                start = time.perf_counter()
+                exact_answer.matches(*pair)
+                slowest = max(slowest, time.perf_counter() - start)
+        self.assertLess(slowest, 0.25)
 
 
 class Route(unittest.TestCase):

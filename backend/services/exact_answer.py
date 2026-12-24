@@ -12,6 +12,8 @@ _NUMBER = r"[-+]?(?:[1-9]\d{0,2}(?:,\d{3})+|\d+)?(?:\.\d+)?"  # 0,500 is a half 
 _VALUE = re.compile(
     rf"(?:(?P<lead>[^=:\d]{{0,60}}?)(?:=|:|\b(?:is|are|equals)\b))?\s*(?P<money>[$€£¥])?\s*(?P<top>{_NUMBER})(?:\s*/\s*(?P<bottom>\d+))?"
     r"\s*(?P<unit>[^\d\s,;=][^\d,;=]{0,24})?", re.IGNORECASE)
+# Longer text is never one value, and the pattern's time grows with the cube of a run of spaces, holding up every request.
+_MAX_VALUE = 100
 # "3 or more", "54 ± 2", "2^x": the number is not the whole answer.
 _NOT_A_UNIT = re.compile(r"[*^×÷+±≤≥<>-]|\b(?:or|and|to|more|less|than|at|if|not|but|because)\b", re.IGNORECASE)
 # Units a student may leave out. Any other word can change the number (5 million, 5 dozen, 500 BC), so it has to be there,
@@ -39,7 +41,7 @@ def _raised(text: str) -> bool:
 
 def _value(text: str) -> Optional[tuple]:
     """(lead-in, currency, number, the number below a slash, unit) when the whole text is one value, else None."""
-    match = _VALUE.fullmatch(text)
+    match = _VALUE.fullmatch(text) if len(text) <= _MAX_VALUE else None
     if not match or not re.search(r"\d", match["top"]):
         return None
     unit = (match["unit"] or "").strip()
