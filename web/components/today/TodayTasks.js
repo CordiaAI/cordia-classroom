@@ -10,14 +10,15 @@ const whole = meta => meta.split(' · ').map(part => part.replace(/ /g, '\u00a0'
 
 // What to study today, in one card: each row opens its own screen, and Study now opens the first that is ready.
 // A study block opens its assignment's plan (onPlan) when the deadline it is for is known, else the Calendar.
-export default function TodayTasks({ tasks, onPlan }) {
+// quiet: the planner is open under it, and its button is the main one.
+export default function TodayTasks({ tasks, onPlan, quiet = false }) {
   if (!tasks.length) return null;
   const now = studyNowHref(tasks);
   return (
     <section className="c-card tt" aria-labelledby="tt-title">
       <div className="tt-head">
         <h2 id="tt-title" className="tt-title">{tasksLine(tasks)}</h2>
-        {now && <Link href={now} className="c-btn c-btn--primary" data-agent-target="today.study">Study now</Link>}
+        {now && <Link href={now} className={'c-btn ' + (quiet ? 'c-btn--secondary' : 'c-btn--primary')} data-agent-target="today.study">Study now</Link>}
       </div>
       <ul className="tt-rows">
         {tasks.map(task => {

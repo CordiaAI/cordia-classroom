@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import * as crisisStay from '../lib/crisisStay.mjs';
 import { mountComponent, settle } from './helpers/component.mjs';
 
 async function recordingSheet({ props = {}, slow = null } = {}) {
@@ -25,6 +26,7 @@ async function recordingSheet({ props = {}, slow = null } = {}) {
       '../lib/folders': { loadFolders: async () => null },
       '../lib/sheetClass.mjs': { classLoadResult: () => ({ folders: [], folderId: '', state: 'ready' }) },
       '../lib/api': { apiFetch: () => slow || Promise.resolve(null), authHeaders: () => ({}), getUserId: () => user },
+      '../lib/crisisStay.mjs': crisisStay,
       '../lib/browserStore.mjs': { onStudentReset: fn => { resets.add(fn); return () => resets.delete(fn); } },
       '../lib/guideCreate': { MAX_SOURCE_CHARS: 1e6, newRequestId: () => 'r', fileKey: file => file.name, baseName: name => name, combinedSource: items => items.map(item => item.text).join(' '), combinedPages: () => [], extractFileText: () => slow },
       '../lib/noteMeta.mjs': { heuristicTitle: () => 'T', sensibleTitle: title => title },

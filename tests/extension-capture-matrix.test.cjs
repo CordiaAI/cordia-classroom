@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { blockLive } = require('./qa/no-live.cjs');
 
 const extensionPath = path.join(__dirname, '..', 'extension');
 const LESSON = '<h1>Mitosis</h1><p>Mitosis separates replicated chromosomes into two identical nuclei during cell division. It proceeds through prophase, metaphase, anaphase and telophase.</p><p>Cytokinesis then divides the cytoplasm between the two daughter cells.</p>';
@@ -55,6 +56,7 @@ async function main() {
     args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
   });
   try {
+    await blockLive(context);
     let [worker] = context.serviceWorkers();
     if (!worker) worker = await context.waitForEvent('serviceworker');
     await worker.evaluate(() => {

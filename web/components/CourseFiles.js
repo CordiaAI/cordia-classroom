@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Download, FileImage, FileSpreadsheet, FileText, FileVideo, Images, Presentation, Search, Sparkles } from 'lucide-react';
 import { apiErrorMessage, apiFetch, authorizedFetch } from '../lib/api';
 import { openNewSheet } from '../lib/newSheet';
-import CordiaLoader from './CordiaLoader';
+import { SectionLoader } from './CordiaLoader';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -20,17 +20,6 @@ const KINDS = [
   [/\.(png|jpe?g|gif|webp|heic|svg)$|^image\//i, 'Image', FileImage],
   [/\.(mp4|mov|m4v|webm)$|^video\//i, 'Video', FileVideo],
 ];
-// True once `waiting` has stayed true for `ms`; false again as soon as it ends.
-function useAfter(waiting, ms) {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    if (!waiting) { setLate(false); return undefined; }
-    const timer = setTimeout(() => setLate(true), ms);
-    return () => clearTimeout(timer);
-  }, [waiting, ms]);
-  return late;
-}
-
 function fileKind(file) {
   const found = KINDS.find(([pattern]) => pattern.test(file.name || '') || pattern.test(file.type || ''));
   return found ? { label: found[1], Icon: found[2] } : { label: 'File', Icon: FileText };
@@ -62,7 +51,6 @@ export function CourseFiles({ course }) {
   const [busy, setBusy] = useState('');
   const [query, setQuery] = useState('');
   const [images, setImages] = useState(false);
-  const slow = useAfter(!files, 3000);
 
   useEffect(() => {
     // A class that hides its Files page is read link by link, which can take a while.
@@ -96,20 +84,7 @@ export function CourseFiles({ course }) {
     setBusy('');
   }
 
-  if (!files) {
-    return (
-      <div className="cc-loading" aria-busy="true">
-        <CordiaLoader size={20} label="Loading course material" />
-        <span className="c-meta cc-step" aria-live="polite">{slow ? 'Reading the modules, pages and assignments for linked files…' : ''}</span>
-        <style jsx global>{`
-          .cc-loading { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 120px; padding: 12px; text-align: center; }
-          .cc-step { min-height: 1.4em; animation: cc-step-in 200ms var(--ease) both; }
-          @keyframes cc-step-in { from { opacity: 0; } to { opacity: 1; } }
-          @media (prefers-reduced-motion: reduce) { .cc-step { animation: none; } }
-        `}</style>
-      </div>
-    );
-  }
+  if (!files) return <SectionLoader height={120} label="Loading course material" step="Reading the modules, pages and assignments for linked files…" />;
   const needle = query.trim().toLowerCase();
   const hiddenCount = files.filter(file => file.hidden).length;
   const pool = images ? files : files.filter(file => !file.hidden);

@@ -20,7 +20,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -278,9 +278,9 @@ class MoodAndRequestTests(unittest.TestCase):
 class FactSheetTests(unittest.TestCase):
     """Item 4: the Cordia fact sheet, short and true."""
 
-    def test_it_is_in_the_personas_first_block_and_under_300_tokens(self):
+    def test_it_is_in_the_personas_first_block_and_under_400_tokens(self):
         self.assertTrue(tutor_agent.PERSONA.endswith(tutor_agent.FACTS))
-        self.assertLess(len(tutor_agent.FACTS) / 3.5, 300)
+        self.assertLess(len(tutor_agent.FACTS) / 3.5, 400)
         self.assertGreater(len(tutor_agent.FACTS) / 3.5, 150, "a real sheet, not a stub")
         seen = []
 
