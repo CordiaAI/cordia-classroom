@@ -32,6 +32,7 @@ import { buildBlocks, buildDeadlines, classIndex } from '../lib/calendarViews.mj
 import { cardsDueTotal } from '../lib/cardCounts.mjs';
 import { lastInputWasKey } from '../lib/lastInput';
 import { WEEK_HREF } from '../lib/moved.mjs';
+import { goTo } from '../lib/navBack.mjs';
 import { announcementOf, classUpdates, todayTasks } from '../lib/todayTasks.mjs';
 import { deadlineTitle, safeHref } from '../lib/formatters';
 import { examReadiness, learnQuestions, nearestExam } from '../lib/examCountdown.mjs';
@@ -67,7 +68,6 @@ export default function Today() {
   const legacy = LEGACY_VIEWS[router.query.view];
   const progress = useProgress();
   const weekOpen = router.query.plan === 'week';
-  const planPushed = useRef(false); // the planner was opened by the button on this visit
   const planSlides = useRef(false); // a click slides the planner in; the keyboard and a link show it at once
 
   useEffect(() => {
@@ -227,9 +227,8 @@ export default function Today() {
     planSlides.current = !lastInputWasKey();
     const go = { shallow: true, scroll: false };
     // Opening it is a step of its own, so Back closes it; closing it here takes that same step back.
-    if (!weekOpen) { planPushed.current = true; router.push(WEEK_HREF, undefined, go); }
-    else if (planPushed.current) { planPushed.current = false; router.back(); }
-    else router.replace('/dashboard', undefined, go);
+    if (weekOpen) goTo(router, '/dashboard', go);
+    else router.push(WEEK_HREF, undefined, go);
   };
   // Exam prep: gather the class's material into a review set and open Learn on it, paced to the
   // exam date (Learn makes the questions). A finished module's review set opens as a guide.

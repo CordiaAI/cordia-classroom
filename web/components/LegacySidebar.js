@@ -35,8 +35,8 @@ import AvatarPhoto from './AvatarPhoto';
 //
 // The sidebar (wide screens), top to bottom: New, Search, the main places, your classes, the
 // Assistant, then the account row with its menu. Study modes (guides, Learn, lectures, flashcards,
-// practice) are Library filters and guide tabs; Canvas is in Settings › Connectors and on the
-// Dashboard. The Tutor is the bubble in the corner (TutorBubble).
+// practice) are Library filters and guide tabs; Canvas is in Settings › Connectors and on
+// Today. The Tutor is the bubble in the corner (TutorBubble).
 const navItems = [
   { key: 'dashboard', label: 'Today', href: '/dashboard', icon: Sun, spot: 'nav-today' },
   { key: 'library', label: 'Library', href: '/library', icon: Library, spot: 'nav-library' },

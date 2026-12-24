@@ -79,6 +79,22 @@ async function check(name, fn) {
     await page.goBack();
     await page.waitForSelector('.wp-row', { state: 'detached' });
     expect(at() === '/dashboard', 'Back left Today: ' + at());
+    // Opened from another page: closing it stays on Today. Opened here, it takes its own step back, also after a reload.
+    await go('/calendar', '.app-shell');
+    await go('/dashboard?plan=week', '.wp-row');
+    await page.click(PLAN);
+    await page.waitForSelector('.wp-row', { state: 'detached' });
+    expect(at() === '/dashboard', 'closing left Today: ' + at());
+    await page.click(PLAN);
+    await page.waitForSelector('.wp-row');
+    await page.reload();
+    await page.waitForSelector('.wp-row');
+    await page.waitForTimeout(500);
+    await page.click(PLAN);
+    await page.waitForSelector('.wp-row', { state: 'detached' });
+    await page.goBack();
+    await page.waitForURL(/\/calendar/);
+    await go('/dashboard');
   });
 
   await check('old addresses: Your week, the Canvas page and its calendar', async () => {
@@ -142,6 +158,23 @@ async function check(name, fn) {
     await down.page.goto(BASE + '/canvas');
     await down.page.getByText("Canvas didn't load.").waitFor();
     await down.context.close();
+  });
+
+  await check('Disconnect Canvas in Settings reaches the server', async () => {
+    const state = createState(true);
+    state.canvas = { connected: true, status: 'connected', domain: 'school.instructure.com', last4: '1234', courses: [] };
+    const linked = await account(state);
+    await linked.context.route(api('canvas'), route => {
+      if (route.request().method() !== 'DELETE') return route.fallback();
+      state.canvas = { connected: false, courses: [] };
+      return route.fulfill({ json: state.canvas, headers: CORS });
+    });
+    await linked.page.goto(BASE + '/canvas');
+    await linked.page.getByRole('button', { name: 'Disconnect' }).click();
+    await linked.page.getByRole('button', { name: 'Disconnect' }).last().click();
+    await linked.page.getByText('Canvas disconnected').waitFor({ timeout: 5000 });
+    expect(linked.calls.includes('DELETE /canvas'), 'no DELETE /canvas');
+    await linked.context.close();
   });
 
   await check('no page errors', async () => expect(!problems.length, problems.join(' | ')));

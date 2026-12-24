@@ -288,7 +288,7 @@ export default function ConnectorsSettings() {
     else fail(data?.detail || "Canvas couldn't be reached. Try again.");
   }
 
-  async function disconnectCanvas() {
+  async function removeCanvas() {
     setCanvasRemoving(false);
     setBusy('canvas');
     const data = await disconnectCanvas();
@@ -299,12 +299,13 @@ export default function ConnectorsSettings() {
     } else fail(data?.detail || "That didn't disconnect. Try again.");
   }
 
+  function connectCanvas() { setCanvasConnecting(true); walkthroughEvent('canvas-opened'); }
   function canvasActions() {
     const { status, feed } = canvas;
     const working = busy === 'canvas';
-    if (status.status === 'needs_reconnect') return <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" onClick={() => setCanvasConnecting(true)}>Reconnect</button>;
+    if (status.status === 'needs_reconnect') return <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" data-spot="canvas-connect" onClick={connectCanvas}>Reconnect</button>;
     if (!status.connected) {
-      return <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" data-spot="canvas-connect" onClick={() => { setCanvasConnecting(true); walkthroughEvent('canvas-opened'); }}>{feed ? 'Add access token' : 'Connect'}</button>;
+      return <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.connect:canvas" data-spot="canvas-connect" onClick={connectCanvas}>{feed ? 'Add access token' : 'Connect'}</button>;
     }
     return (
       <>
@@ -628,7 +629,7 @@ export default function ConnectorsSettings() {
           onClose={() => { setCanvasConnecting(false); canvasSaid.current = false; }}
           // Stays open: the sheet's next step is choosing classes (feedback 10). It reports each
           // change to the chosen classes too, so the toast is said once.
-          onConnected={() => { loadCanvas(); if (!canvasSaid.current) { canvasSaid.current = true; say('Canvas connected'); } }}
+          onConnected={() => { loadCanvas(); if (!canvasSaid.current) { canvasSaid.current = true; say('Canvas connected'); walkthroughEvent('canvas-connected'); } }}
         />
       )}
       {canvasRemoving && (
@@ -636,7 +637,7 @@ export default function ConnectorsSettings() {
           title="Disconnect Canvas?"
           message="Your classes and guides stay. Deadlines, grades and files stop updating until you connect again."
           confirmLabel="Disconnect"
-          onConfirm={disconnectCanvas}
+          onConfirm={removeCanvas}
           onCancel={() => setCanvasRemoving(false)}
         />
       )}
