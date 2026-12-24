@@ -235,7 +235,7 @@ export default function LecturePage() {
           <div className="lecture-notes-writing">
             <SectionLoader height={96} label="Writing your notes" />
             <p className="c-meta">Writing your notes from the lecture…</p>
-            <StepLine text="Still writing, long lectures can take a minute." />
+            <StepLine text="Still writing your notes." />
           </div>
         ) : (
           <div className="lecture-notes-empty">

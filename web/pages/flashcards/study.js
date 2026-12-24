@@ -78,7 +78,7 @@ export default function FlashcardStudy() {
   if (making) return (
     <div className="cards-making" role="status">
       <CordiaLoader label="Making cards from your notes" /><p className="c-section-title">Making cards from your notes…</p>
-      <StepLine text="Still working, long notes can take a minute." />
+      <StepLine text="Still working on your cards." />
       <style jsx>{`.cards-making { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: calc(100vh - var(--bar-h) - 160px - var(--guide-strip, 0px)); } .cards-making p { margin: 0; }`}</style>
     </div>
   );

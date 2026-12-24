@@ -625,7 +625,7 @@ export default function LectureRecorder({ owner = '', folders = [], folderId, on
       <div className="rec rec-finishing">
         <CordiaLoader label={step || 'Finishing'} />
         <p className="rec-note" role="status">{problem || (left > 1 && step.startsWith('Transcrib') ? `${step} · ${left} left` : step)}</p>
-        {!problem && <StepLine text="Still working, long recordings take a while." />}
+        {!problem && <StepLine text="Still working. Long recordings take longer." />}
         <RecorderStyle />
       </div>
     );

@@ -20,8 +20,8 @@ export function DiscoverLoading({ label = 'Loading' }) {
     return () => clearTimeout(timer);
   }, []);
   return (
-    <div className="dp-loading" aria-busy="true">
-      {shown && <CordiaLoader label={label} />}
+    <div className="dp-loading">
+      <div aria-busy="true">{shown && <CordiaLoader label={label} />}</div>
       <StepLine text={`${label}…`} />
       <style jsx>{`
         .dp-loading { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 240px; }

@@ -552,7 +552,7 @@ export default function NewSheet({ inApp = true }) {
                 </li>
               ))}
             </ol>
-            <StepLine text="Still working, long material can take a few minutes." />
+            <StepLine text="Still working. Long material takes longer." />
             <p className="c-meta">You can close this. It keeps building and shows at the top right.</p>
           </div>
         ) : !mode ? (
@@ -622,7 +622,7 @@ export default function NewSheet({ inApp = true }) {
 
         {mode && mode !== 'sample' && mode !== 'record' && status !== 'building' && (
           <div className="new-foot">
-            <span className="new-reading"><StepLine active={status === 'reading'} text={mode === 'upload' ? 'Reading your files, big ones can take a minute.' : mode === 'link' ? 'Still reading the page at that link.' : 'Still reading your text.'} /></span>
+            <span className="new-reading"><StepLine active={status === 'reading'} text={mode === 'upload' ? 'Still reading your files.' : mode === 'link' ? 'Still reading the page at that link.' : 'Still reading your text.'} /></span>
             <button type="button" className="c-btn c-btn--quiet" onClick={() => { close(); router.push('/create'); }}>Write cards</button>
             <button type="button" className={'c-btn c-btn--primary' + (ready ? '' : ' is-needs')} onClick={ready ? create : needMore} aria-disabled={!ready || undefined} disabled={status !== 'idle' || classState === 'loading'}>
               {option && <option.icon size={20} strokeWidth={1.75} aria-hidden="true" />}
@@ -647,14 +647,16 @@ export default function NewSheet({ inApp = true }) {
         .new-files li span { flex: 1; min-width: 0; }
         .new-text { min-height: 200px; }
         .new-class { max-width: 280px; }
-        .new-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 28px; position: relative; }
-        .new-reading { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); display: flex; justify-content: center; pointer-events: none; }
+        .new-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; }
+        /* Its own row above the buttons, sized from the start, so a wrapped line never covers the field above. */
+        .new-reading { flex: 1 0 100%; display: flex; justify-content: center; }
         .new-needs { margin: 12px 0 0; animation: new-note 150ms var(--ease) both; color: var(--ink); font: 600 0.9375rem/1.5 var(--font-sans); }
         @keyframes new-note { from { opacity: 0; } to { opacity: 1; } }
         @media (prefers-reduced-motion: reduce) { .new-needs { animation: none; } }
         .new-foot :global(.c-btn.is-needs) { opacity: .6; }
         .new-error { margin: 16px 0 0; color: var(--error); font:600 0.9375rem/1.5 var(--font-sans); }
         .new-build { display: grid; gap: 16px; }
+        .new-build :global(.step-line) { justify-self: center; }
         .new-build-title { margin: 0; font: 600 var(--fs-20)/var(--lh-title) var(--font-sans); letter-spacing: var(--track-title); color: var(--ink); text-wrap: balance; }
         .new-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
         .new-steps li { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: var(--r-input); font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); color: var(--muted); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
