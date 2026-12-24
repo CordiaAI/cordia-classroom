@@ -689,6 +689,9 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         else return;
         event.preventDefault();
         controls.autoRotate = false;
+        moved = true; // a key turn or zoom is the student's own view, like a drag: a resize no longer moves it
+        view.moving = false;
+        limits();
         setMoved(true);
         camera.position.copy(controls.target.clone().add(new THREE.Vector3().setFromSpherical(spherical)));
         controls.update();
@@ -1045,15 +1048,18 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         camera.updateProjectionMatrix();
         // A new frame width (a phone turned, a panel resized) needs its own shift, while the student hasn't moved the view.
         if (!moved && controls) {
-          const room = columnRoom(view.distance, view.position, view.target);
+          // Narrower (a phone turned upright): the view steps back as far as a globe's names and the column need, easing
+          // there; the shift is worked out for that distance, and Reset comes back to it.
+          const room = columnRoom(globeRoom(view.distance), view.position, view.target);
           view.shift = room.shift;
-          // Narrower (a phone turned upright): the view steps back as far as the column (or a globe's names) needs, easing there.
-          const far = Math.max(room.distance, globeRoom(view.distance));
+          const far = room.distance;
           if (far > view.distance) {
             view.position.sub(view.target).setLength(far).add(view.target);
             view.distance = far;
             view.moving = true;
             limits();
+            home.position.copy(view.position);
+            home.target.copy(view.target);
           }
         }
         applyShift();

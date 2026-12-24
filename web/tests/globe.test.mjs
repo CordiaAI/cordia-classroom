@@ -117,5 +117,5 @@ test('a globe is framed with room round it for its names (it never fills the fra
   const scene = readFileSync(new URL('../components/visuals/Scene3D.js', import.meta.url), 'utf8');
   assert.match(scene, /if \(item\.surface\) globeBody = \{ mesh, radius: item\.size\[0\] \};/);
   assert.match(scene, /const framed = globeRoom\(view\.distance\);/);
-  assert.match(scene, /const far = Math\.max\(room\.distance, globeRoom\(view\.distance\)\);/); // and again on a resize
+  assert.match(scene, /const room = columnRoom\(globeRoom\(view\.distance\), view\.position, view\.target\);/); // and again on a resize
 });
