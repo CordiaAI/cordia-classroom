@@ -727,7 +727,9 @@
   --olive-glass-press: #73846A;           /* darker than olive, dark label still 4.5:1 */
   --glass-rim-border: rgba(160, 160, 160, 0.20) rgba(160, 160, 160, 0.14) rgba(160, 160, 160, 0.16) rgba(160, 160, 160, 0.18);
   --backdrop-sky-opacity: 0.18;
-  --swatch-bg-clouds: radial-gradient(70% 80% at 18% 10%, #2E2E30, transparent 80%), #161617;
+  /* The Clouds tile shows what dark Clouds draws: the same two pools over the same charcoal as --backdrop-field below
+     (written out, so another picked background never changes this tile). */
+  --swatch-bg-clouds: radial-gradient(48% 52% at 14% 8%, #2E2E30 0%, #232325 40%, transparent 78%), radial-gradient(42% 46% at 92% 96%, #222224 0%, transparent 74%), #131314;
   --swatch-bg-dusk: linear-gradient(170deg, #2E2A3D 0%, #2A2530 55%, #2F2927 100%);
   --swatch-bg-paper: #1E1D1A;
   --swatch-bg-meadow: linear-gradient(170deg, #25332B, #1F2A23 55%, #28332A);

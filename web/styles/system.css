@@ -296,6 +296,12 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 .c-section { display: grid; gap: 12px; }
 .c-empty { display: grid; justify-items: center; gap: 16px; padding: 48px 16px; text-align: center; }
 .c-empty .lucide { color: var(--olive-ink); }
+/* components/EmptyState.js: the title and help are paragraphs; a button's icon keeps the button's own colour. */
+.c-empty p { margin: 0; }
+.c-empty .c-meta { max-width: 44ch; text-wrap: balance; }
+.c-empty .c-btn .lucide { color: inherit; }
+.c-empty--compact { gap: var(--space-2); padding: var(--space-5) var(--space-4); }
+.c-empty--compact .c-section-title { color: var(--muted); }
 
 /* Pills (feature row) */
 /* A scrolling row clips whatever hangs outside it, so the pills' shadows were cut off in one

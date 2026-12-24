@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { ArrowLeft, ArrowRight, CalendarCheck, GraduationCap } from 'lucide-react';
-import { agendaDays, clock, dueBy, dueSoon, dueWhen, monthGrid, nextExam, rowAction, sameDay, span, startOfWeek } from '../../lib/calendarViews.mjs';
+import { CalendarCheck, GraduationCap } from 'lucide-react';
+import { agendaDays, clock, dueBy, dueSoon, dueWhen, nextExam, rowAction, sameDay, span, startOfWeek } from '../../lib/calendarViews.mjs';
 import { dayKey } from '../../lib/learnEngine.mjs';
 import { ClassTag, DueIcon, EmptyRing, ICON, ReadyRing, SMALL_ICON, StudyIcon, toneStyle } from './parts';
+import EmptyState from '../EmptyState';
+import MonthGrid from './MonthGrid';
 
 const longDate = day => day.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 
@@ -49,10 +50,7 @@ export default function AgendaView({ deadlines, blocks, needs, readiness, readin
     <div className={`ag${wide ? ' ag--wide' : ''}`}>
       <section className="c-card ag-list" aria-label="Agenda">
         {empty && (
-          <div className="ag-none">
-            <p className="ag-none-text">Nothing due or planned this week.</p>
-            <Link href="/week" className="c-btn c-btn--secondary ag-none-plan"><CalendarCheck {...SMALL_ICON} />Plan my week</Link>
-          </div>
+          <EmptyState icon={CalendarCheck} title="Nothing due or planned this week" action={{ label: 'Plan my week', href: '/week' }} />
         )}
         {!empty && days.map(({ day, entries }) => (
           <section key={dayKey(day)} className="ag-day" aria-labelledby={`ag-${dayKey(day)}`}>
@@ -167,9 +165,6 @@ export default function AgendaView({ deadlines, blocks, needs, readiness, readin
         .ag-row.is-done :global(.ag-title) { text-decoration: line-through; color: var(--muted); }
         .ag-row.is-past :global(.ag-title) { color: var(--muted); }
         .ag-empty { margin: 0; padding: 0.5rem 0; color: var(--muted); font: 500 0.9375rem/1.4 var(--font-sans); }
-        .ag-none { display: grid; justify-items: start; gap: 0.75rem; padding: 0.5rem 0; }
-        .ag-none-text { margin: 0; color: var(--ink); font: 600 1.0625rem/1.4 var(--font-sans); }
-        .ag-none :global(.ag-none-plan) { min-height: 2.75rem; }
 
         .ag-side { display: grid; gap: 1rem; min-width: 0; }
         .ag-exam { display: flex; align-items: center; gap: 1.125rem; padding: 1.25rem; }
@@ -220,8 +215,6 @@ function relative(day, now) {
 function MiniMonth({ weekStart, deadlines, now, onJump }) {
   const [month, setMonth] = useState(() => new Date(weekStart.getFullYear(), weekStart.getMonth(), 1));
   useEffect(() => { setMonth(new Date(weekStart.getFullYear(), weekStart.getMonth(), 1)); }, [weekStart.getFullYear(), weekStart.getMonth()]); // eslint-disable-line react-hooks/exhaustive-deps
-  const cells = monthGrid(month);
-  const rows = cells.length / 7;
   const shown = dayKey(weekStart);
   const label = month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const dotsFor = day => {
@@ -230,61 +223,17 @@ function MiniMonth({ weekStart, deadlines, now, onJump }) {
   };
   return (
     <section className="c-card mm" aria-label={`${label}, pick a day to show its week`}>
-      <header className="mm-head">
-        <h2 className="mm-title">{label}</h2>
-        <span className="mm-nav">
-          <button type="button" className="c-icon-btn" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="Previous month"><ArrowLeft {...SMALL_ICON} /></button>
-          <button type="button" className="c-icon-btn" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} aria-label="Next month"><ArrowRight {...SMALL_ICON} /></button>
-        </span>
-      </header>
-      <div className="mm-grid" role="grid" aria-label={label}>
-        <div className="mm-row" role="row">
-          {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((name, i) => <span key={i} className="mm-dow" role="columnheader" aria-label={['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][i]}>{name}</span>)}
-        </div>
-        {Array.from({ length: rows }, (_, row) => {
-          const week = cells.slice(row * 7, row * 7 + 7);
-          const current = dayKey(startOfWeek(week[0])) === shown;
-          return (
-            <div key={row} className={`mm-row${current ? ' is-week' : ''}`} role="row">
-              {week.map(day => {
-                const inMonth = day.getMonth() === month.getMonth();
-                const today = sameDay(day, now);
-                const dots = inMonth ? dotsFor(day) : [];
-                return (
-                  <span key={dayKey(day)} role="gridcell" className="mm-cell">
-                    {inMonth && (
-                      <button type="button" className={`mm-day${today ? ' is-today' : ''}`} onClick={() => onJump(day)} aria-current={today ? 'date' : undefined}
-                        aria-label={`${day.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}${dots.length ? `, ${dots.length} due` : ''}`}>
-                        <span>{day.getDate()}</span>
-                        <span className="mm-dots" aria-hidden="true">{dots.map(entry => <i key={entry.key} style={toneStyle(entry.cls)} />)}</span>
-                      </button>
-                    )}
-                  </span>
-                );
-              })}
-            </div>
-          );
-        })}
-      </div>
-      <style jsx>{`
+      <MonthGrid month={month} onMonth={setMonth} now={now}
+        weekClass={week => (dayKey(startOfWeek(week[0])) === shown ? 'is-week' : '')}
+        dayProps={day => {
+          const due = dotsFor(day).length;
+          return { onClick: () => onJump(day), 'aria-label': `${day.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}${due ? `, ${due} due` : ''}` };
+        }}
+        mark={day => <span className="mm-dots" aria-hidden="true">{dotsFor(day).map(entry => <i key={entry.key} style={toneStyle(entry.cls)} />)}</span>} />
+      <style jsx global>{`
         .mm { display: grid; gap: 0.625rem; padding: 1.125rem 1.125rem 1.25rem; }
-        .mm-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-        .mm-title { margin: 0; color: var(--ink); font: 600 1.1875rem/1.3 var(--font-sans); }
-        .mm-nav { display: flex; gap: 0.125rem; }
-        .mm-nav :global(.c-icon-btn) { color: var(--ink); }
-        .mm-grid { display: grid; gap: 0.25rem; }
-        .mm-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.25rem; border-radius: var(--r-input); }
-        .mm-row.is-week { background: var(--glass-inner); box-shadow: inset 0 0 0 0.0625rem var(--hairline); }
-        .mm-dow { display: grid; place-items: center; height: 1.75rem; color: var(--muted); font: 600 0.8125rem/1 var(--font-sans); }
-        .mm-cell { display: grid; min-width: 0; }
-        .mm-day { display: grid; justify-items: center; align-content: center; gap: 0.125rem; width: 100%; min-height: 2.75rem; padding: 0; border: 0; border-radius: var(--r-input); background: transparent; color: var(--ink); font: 600 0.9375rem/1 var(--font-sans); font-variant-numeric: tabular-nums; cursor: pointer; transition: transform 180ms var(--ease), background-color 180ms var(--ease); }
-        @media (hover: hover) { .mm-day:hover { background: var(--glass-inner); } }
-        .mm-day:active { transform: scale(0.97); }
-        .mm-day.is-today { background: var(--olive); color: var(--on-olive); }
-        .mm-dots { display: flex; gap: 0.1875rem; height: 0.3125rem; }
-        .mm-dots i { width: 0.3125rem; height: 0.3125rem; border-radius: 50%; background: var(--tone-ink, var(--muted)); }
-        .mm-day.is-today .mm-dots i { background: var(--on-olive); }
-        @media (prefers-reduced-motion: reduce) { .mm-day { transition: none; } }
+        .mm .mm-day.is-today { background: var(--olive); color: var(--on-olive); }
+        .mm .mm-day.is-today .mm-dots i { background: var(--on-olive); }
       `}</style>
     </section>
   );

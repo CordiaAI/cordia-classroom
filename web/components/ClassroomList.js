@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { Plus, UsersRound } from 'lucide-react';
+import EmptyState from './EmptyState';
 import BodyPortal from './BodyPortal';
 import { SectionLoader } from './CordiaLoader';
 import { KIND_LABELS, ROLE_LABELS, VISIBILITY_HELP, createClassroom, listClassrooms } from '../lib/classrooms';
@@ -30,10 +31,8 @@ export default function ClassroomList({ showHeading = false }) {
       </div>
       {list === null && <SectionLoader label="Loading classrooms" />}
       {list && !list.length && (
-        <div className="c-card crl-empty">
-          <UsersRound {...ICON} />
-          <p>No classrooms yet. Make one for a study group, or join one with a link or code.</p>
-        </div>
+        <EmptyState card icon={UsersRound} title="No classrooms yet" help="Make one for a study group, or join one with a link or code."
+          action={{ label: 'New classroom', icon: Plus, onClick: () => setCreating(true) }} />
       )}
       {list && list.length > 0 && (
         <ul className="crl-list">
@@ -57,8 +56,6 @@ export default function ClassroomList({ showHeading = false }) {
         .crl-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
         .crl-head :global(.c-section-title) { margin: 0; }
         .crl-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; }
-        .crl-empty { display: flex; gap: 12px; align-items: center; padding: 16px; color: var(--muted-ink); }
-        .crl-empty p { margin: 0; }
         .crl-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
         .crl-list :global(.crl-row) { display: grid; gap: 4px; padding: 14px 16px; color: var(--ink); text-decoration: none; min-width: 0; }
         .crl-name { font: 600 1rem/1.3 var(--font-sans); overflow-wrap: anywhere; }

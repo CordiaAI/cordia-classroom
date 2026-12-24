@@ -6,6 +6,8 @@ import { SectionLoader } from './CordiaLoader';
 import { listLectures, localDate, saveLecture } from '../lib/lectures';
 import { openNewSheet } from '../lib/newSheet';
 import { walkthroughEvent } from '../lib/walkthrough';
+import EmptyState from './EmptyState';
+import DateField from './DateField';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -55,7 +57,7 @@ export default function LectureList({ folders = [], adding, onAddingChange, show
             <textarea className="c-input lecture-add-text" value={form.text} onChange={event => setForm(current => ({ ...current, text: event.target.value }))} placeholder="Paste or type what was said in the lecture" autoFocus />
           </label>
           <div className="c-row c-row--wrap">
-            <label className="c-field lecture-add-small"><span>Date</span><input className="c-input" type="date" value={form.date} onChange={event => setForm(current => ({ ...current, date: event.target.value }))} /></label>
+            <label className="c-field lecture-add-small"><span>Date</span><DateField label="Date" value={form.date} onChange={date => setForm(current => ({ ...current, date }))} /></label>
             {folders.length > 0 && (
               <label className="c-field lecture-add-small">
                 <span>Class</span>
@@ -75,21 +77,15 @@ export default function LectureList({ folders = [], adding, onAddingChange, show
       {!showList ? null : !data ? (
         <SectionLoader height={180} label="Loading lectures" />
       ) : data.enabled === false ? (
-        <div className="c-empty">
-          <AudioLines size={32} strokeWidth={1.75} aria-hidden="true" />
-          <span className="c-section-title">Lectures are almost ready</span>
-          <p className="c-meta">Saving lectures needs one setup step on this site. Recordings still become study guides until then.</p>
-        </div>
+        <EmptyState icon={AudioLines} title="Lectures are almost ready" help="Saving lectures needs one setup step on this site. Recordings still become study guides until then." />
       ) : !lectures.length ? (
         !adding && (
-          <div className="c-empty">
-            <AudioLines size={32} strokeWidth={1.75} aria-hidden="true" />
-            <span className="c-section-title">No lectures yet</span>
+          <EmptyState icon={AudioLines} title="No lectures yet">
             <div className="c-row c-row--wrap">
               <button type="button" className="c-btn c-btn--primary" data-spot="record-lecture" onClick={() => { walkthroughEvent('record-opened'); openNewSheet('record'); }}><Mic {...ICON} />Record lecture</button>
               <button type="button" className="c-btn c-btn--secondary" onClick={() => onAddingChange(true)}><NotebookPen {...ICON} />Add notes or transcript</button>
             </div>
-          </div>
+          </EmptyState>
         )
       ) : (
         <div className="c-card c-list">

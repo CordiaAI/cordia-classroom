@@ -27,6 +27,7 @@ import { CLASSROOMS_ON } from '../lib/featureFlags';
 import CourseClassrooms from './CourseClassrooms';
 import AddToClassroom from './AddToClassroom';
 import SegmentedControl from './SegmentedControl';
+import EmptyState from './EmptyState';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
@@ -240,7 +241,7 @@ export default function ClassPageLegacy() {
 
       {tab === 'material' ? (
         items.length === 0 ? (
-          <div className="c-empty"><BookOpen size={32} strokeWidth={1.75} aria-hidden="true" /><span className="c-section-title">Nothing here yet</span></div>
+          <EmptyState icon={BookOpen} title="Nothing here yet" />
         ) : (
           <div className={view === 'cards' ? 'item-grid' : 'c-card c-list'}>
             {items.map(item => (

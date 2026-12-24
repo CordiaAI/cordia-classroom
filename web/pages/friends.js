@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
+import { Search, UserPlus, Users } from 'lucide-react';
 import { useRequireAuth } from '../lib/auth';
 import { SectionLoader } from '../components/CordiaLoader';
 import UserChip from '../components/UserChip';
 import {
   acceptFriend, approveFollow, declineFollow, declineFriend, loadPeople, removeFollower, removeFriend, unfollow,
 } from '../lib/social';
+import EmptyState from '../components/EmptyState';
 import SegmentedControl from '../components/SegmentedControl';
 import ActivityFeed from '../components/ActivityFeed';
 import { toasts } from '../lib/toasts';
@@ -20,16 +22,19 @@ const TABS = [
 
 // The lists each tab shows. Requests has four: what's waiting on you, then what you sent.
 const LISTS = {
-  friends: [{ id: 'friends', list: 'friends', empty: "No friends yet. Add friends from their profile." }],
-  following: [{ id: 'following', list: 'following', empty: "You aren't following anyone yet." }],
-  followers: [{ id: 'followers', list: 'followers', empty: 'No followers yet.' }],
+  friends: [{ id: 'friends', list: 'friends', icon: Users, empty: 'No friends yet', help: 'Add friends from their profile.', find: true }],
+  following: [{ id: 'following', list: 'following', icon: UserPlus, empty: "You aren't following anyone yet", find: true }],
+  followers: [{ id: 'followers', list: 'followers', icon: Users, empty: 'No followers yet' }],
   requests: [
-    { id: 'friend-in', list: 'requests', params: { kind: 'friend', direction: 'incoming' }, title: 'Friend requests', empty: 'No friend requests.' },
-    { id: 'follow-in', list: 'requests', params: { kind: 'follow', direction: 'incoming' }, title: 'Follow requests', empty: 'No follow requests.' },
-    { id: 'friend-out', list: 'requests', params: { kind: 'friend', direction: 'outgoing' }, title: 'Friend requests you sent', empty: 'Nothing waiting.' },
-    { id: 'follow-out', list: 'requests', params: { kind: 'follow', direction: 'outgoing' }, title: 'Follow requests you sent', empty: 'Nothing waiting.' },
+    { id: 'friend-in', list: 'requests', params: { kind: 'friend', direction: 'incoming' }, title: 'Friend requests', empty: 'No friend requests' },
+    { id: 'follow-in', list: 'requests', params: { kind: 'follow', direction: 'incoming' }, title: 'Follow requests', empty: 'No follow requests' },
+    { id: 'friend-out', list: 'requests', params: { kind: 'friend', direction: 'outgoing' }, title: 'Friend requests you sent', empty: 'Nothing waiting' },
+    { id: 'follow-out', list: 'requests', params: { kind: 'follow', direction: 'outgoing' }, title: 'Follow requests you sent', empty: 'Nothing waiting' },
   ],
 };
+
+// Where people are searched for by name (pages/explore.js).
+const FIND_PEOPLE = { label: 'Find people', icon: Search, href: '/explore?tab=people' };
 
 // What you can do with each person, per list. Each action removes them from the list when done.
 const ACTIONS = {
@@ -127,7 +132,9 @@ export default function FriendsPage() {
             <section key={section.id} className="fr-section" aria-labelledby={section.title ? `fs-${section.id}` : undefined}>
               {section.title && <h2 id={`fs-${section.id}`} className="c-section-title">{section.title}</h2>}
               {data.failed && <p className="c-card fr-empty" role="alert">Couldn't load this list. Try again in a moment.</p>}
-              {!data.failed && data.items.length === 0 && <p className="c-card fr-empty">{section.empty}</p>}
+              {!data.failed && data.items.length === 0 && (
+                <EmptyState card compact={tab === 'requests'} icon={section.icon} title={section.empty} help={section.help} action={section.find ? FIND_PEOPLE : null} />
+              )}
               {data.items.length > 0 && (
                 <ul className="c-card fr-list">
                   {data.items.map(person => (

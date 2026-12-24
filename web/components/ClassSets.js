@@ -7,6 +7,7 @@ import DoneCheck from './DoneCheck';
 import { SectionLoader } from './CordiaLoader';
 import Menu from './Menu';
 import { reasonsFor } from '../lib/reportReasons.mjs';
+import EmptyState from './EmptyState';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const REASONS = reasonsFor('guide').map(reason => [reason.key, reason.label]);
@@ -79,7 +80,7 @@ export function ClassSets({ classId, onToast, initial }) {
   if (!data) return <SectionLoader height={120} label="Loading class sets" />;
   if (data.error) return <p className="cp-line" role="alert">{data.error}</p>;
   if (data.class.sharing_blocked) return <p className="cp-line">Sharing is off for this class</p>;
-  if (!data.sets.length) return <div className="c-empty"><Layers size={32} strokeWidth={1.75} aria-hidden="true" /><span className="c-section-title">No shared sets yet</span></div>;
+  if (!data.sets.length) return <EmptyState icon={Layers} title="No shared sets yet" />;
   return (
     <ul className="c-card cp-list">
       {data.sets.map(entry => (

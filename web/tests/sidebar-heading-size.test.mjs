@@ -17,3 +17,8 @@ test('the sidebar heading uses it', () => {
   assert.match(rule, /font: 600 var\(--fs-12\)\/1 var\(--font-sans\)/);
   assert.doesNotMatch(rule, /0\.8125rem|700/);
 });
+
+test('the legacy sidebar heading is the same size', () => {
+  const rule = read('legacy-shell.css').match(/\.c-side-heading \{([^}]*)\}/)[1];
+  assert.match(rule, /font: 600 var\(--fs-12\)\/1\.6 var\(--font-sans\)/);
+});
