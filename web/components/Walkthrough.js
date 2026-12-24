@@ -77,8 +77,12 @@ export default function Walkthrough() {
   // questions were up, open it.
   const jobs = useGuideJobs();
   const built = jobs.find(job => job.status === 'done' && job.guideId && !job.serverId);
-  const buildSince = useRef(0);
-  useEffect(() => { if (step?.id === 'build') buildSince.current = crisisMark(); }, [step?.id]);
+  const buildSince = useRef(null); // taken when the build starts, which is when the profile questions come up
+  useEffect(() => {
+    if (step?.id === 'about') buildSince.current = crisisMark();
+    else if (step?.id !== 'build') buildSince.current = null;
+    else buildSince.current ??= crisisMark();
+  }, [step?.id]);
   useEffect(() => {
     if (step?.id !== 'build') return undefined;
     if (router.pathname === '/guide/[id]') { advance(wtRef.current); return undefined; }
