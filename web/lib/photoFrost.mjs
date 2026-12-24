@@ -1,10 +1,10 @@
-// How much frost the panes over "Your own" photo need. The photo is measured once on the device (two numbers: the
-// relative luminance of its darkest and brightest places a word could sit on) and the frost follows from them, so a
+// How much frost the panes over "Your own" photo need. The photo is measured once on the device (two numbers: how
+// dark and how bright the places a word could sit on get, each as the relative luminance of a grey) and the frost follows from them, so a
 // calm photo shows through and a busy one keeps the full frost. No numbers (not measured, or unmeasurable) means the
 // stylesheet's own fallbacks, which are the busy strengths. Plain JS; only measurePhoto needs a browser.
 
 // The strengths for a photo that runs from black to white: the ceiling here and the CSS fallbacks.
-export const BUSY = { light: 0.70, dark: 0.84, cardLight: 0.60, cardDark: 0.78, titleLight: 0.70, titleDark: 0.84 };
+export const BUSY = { light: 0.70, dark: 0.84, cardLight: 0.68, cardDark: 0.78, titleLight: 0.70, titleDark: 0.84 };
 const FLOOR = { light: 0.30, dark: 0.45, cardLight: 0.28, cardDark: 0.40, titleLight: 0.20, titleDark: 0.30 };
 // The fills (styles/glass.css) and the weakest words on them (styles/tokens.css, the card-muted colours).
 const INK = [23, 27, 24];
@@ -88,14 +88,21 @@ export function photoAttributes(stats) {
   return out;
 }
 
-// RGBA pixels of the shrunk photo -> { lo, hi }: the 1st and 99th percentile of relative luminance.
+// RGBA pixels of the shrunk photo -> { lo, hi }: the 1st percentile of the darkest, and the 99th of the brightest, a
+// grey standing in for each pixel may be. The pane is blended over the photo in sRGB, where a saturated colour can
+// end up darker than the grey of its luminance but never brighter. So `hi` is the luminance itself, and `lo` is that
+// of the grey with the pixel's weighted sRGB value (red 255 counts as grey 54, not the 127 of its luminance).
 export function statsFromPixels(data) {
-  const all = [];
-  for (let i = 0; i < data.length; i += 4) all.push(luminance(data[i], data[i + 1], data[i + 2]));
-  if (!all.length) return null;
-  all.sort((a, b) => a - b);
-  const at = q => Math.round(all[Math.round(q * (all.length - 1))] * 1000) / 1000;
-  return { lo: at(0.01), hi: at(0.99) };
+  const low = [];
+  const high = [];
+  for (let i = 0; i < data.length; i += 4) {
+    const y = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    low.push(luminance(y, y, y));
+    high.push(luminance(data[i], data[i + 1], data[i + 2]));
+  }
+  if (!low.length) return null;
+  const at = (all, q) => Math.round(all.sort((a, b) => a - b)[Math.round(q * (all.length - 1))] * 1000) / 1000;
+  return { lo: at(low, 0.01), hi: at(high, 0.99) };
 }
 
 // Measures a photo (a Blob) in the browser. The panes blur what is behind them by 20px or more, so the photo is shrunk

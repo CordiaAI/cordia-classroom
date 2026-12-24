@@ -27,9 +27,9 @@ test('one frost per spot: a card in a sheet, the sidebar or another card is left
   assert.ok(floor.selector.includes(':not(.c-sheet *)'));
 });
 
-test('the card frost: 60% in light, 78% charcoal in dark, solid below Frosted and with less transparency', () => {
+test('the card frost: 68% in light, 78% charcoal in dark, solid below Frosted and with less transparency', () => {
   const light = vars(':root');
-  assert.match(light, /--card-frost: calc\(var\(--photo-frost-card-light, 0\.60\) \* 100%\);/);
+  assert.match(light, /--card-frost: calc\(var\(--photo-frost-card-light, 0\.68\) \* 100%\);/);
   assert.match(light, /--card-frost-blur: blur\(44px\) saturate\(180%\);/);
   assert.match(light, /--card-fill: color-mix\(in srgb, var\(--glass-solid\) var\(--gl-solid, 0%\), color-mix\(in srgb, var\(--lg-fill-menu\) var\(--card-frost\), transparent\)\);/);
   const dark = vars(":root[data-theme='dark']");

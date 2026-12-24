@@ -894,7 +894,7 @@ textarea:not(.c-input) {
    fill holds the words without it. In dark the same rules use charcoal (the page canvas), a little denser: the dark floor
    (tokens.css) left the quieter words at 3.5:1 to 4.5:1 over a bright patch. */
 :root {
-  --card-frost: calc(var(--photo-frost-card-light, 0.60) * 100%); /* lib/photoFrost.mjs: 60% over a busy photo */
+  --card-frost: calc(var(--photo-frost-card-light, 0.68) * 100%); /* lib/photoFrost.mjs: 68% over a busy photo */
   --card-frost-blur: blur(44px) saturate(180%);
   --card-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), color-mix(in srgb, var(--lg-fill-menu) var(--card-frost), transparent));
   --card-muted: color-mix(in srgb, var(--ink) 84%, transparent);

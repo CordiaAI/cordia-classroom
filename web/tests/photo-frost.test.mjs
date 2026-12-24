@@ -32,6 +32,47 @@ test('a calm photo takes clearly less, and a plain mid grey one very little', ()
   assert.ok(g.light <= 0.45 && g.dark <= 0.6 && g.cardLight <= 0.40 && g.cardDark <= 0.55, JSON.stringify(g));
 });
 
+// What a student would see: the fill at the returned alpha over the photo's own colour, blended in sRGB, with each
+// text colour (styles/tokens.css) on it.
+const luminance = c => c.map(v => v / 255).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+const over = (top, alpha, under) => top.map((v, i) => v * alpha + under[i] * (1 - alpha));
+const ratio = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+const INK = [23, 27, 24];
+const PALE = [240, 240, 238];
+const WORDS = {
+  light: [[248, 250, 247], [[INK, 1], [INK, 0.74], [INK, 0.82]]], // ink, muted, muted strong
+  cardLight: [[250, 251, 249], [[INK, 1], [INK, 0.84], [[52, 61, 47], 1]]], // ink, card muted, accent words
+  dark: [[34, 34, 36], [[PALE, 1], [[255, 255, 255], 0.78]]],
+  cardDark: [[20, 20, 21], [[PALE, 1], [PALE, 0.84]]],
+  titleLight: [[248, 250, 247], [[INK, 1]]],
+  titleDark: [[34, 34, 36], [[PALE, 1]]],
+};
+
+const SAMPLES = {
+  'black and white': [[0, 0, 0], [255, 255, 255]],
+  calm: [[125, 125, 125], [234, 234, 234]],
+  'mid grey': [[128, 128, 128]],
+  red: [[255, 0, 0]], 'rose red': [[255, 0, 30]], blue: [[0, 0, 255]], yellow: [[255, 255, 0]], green: [[0, 255, 0]],
+  magenta: [[255, 0, 255]], cyan: [[0, 255, 255]], 'red and blue': [[255, 0, 0], [0, 0, 255]],
+};
+
+test('every word reaches its contrast over calm, grey and saturated photos', () => {
+  for (const [sample, colours] of Object.entries(SAMPLES)) {
+    const f = photoFrosts(statsFromPixels(Uint8ClampedArray.from(colours.flatMap(c => [...c, 255]))));
+    for (const [surface, [fill, words]] of Object.entries(WORDS)) {
+      const least = surface.startsWith('title') ? 3 : 4.5;
+      for (const colour of colours) {
+        const pane = over(fill, f[surface], colour);
+        for (const [text, alpha] of words) {
+          const got = ratio(over(text, alpha, pane), pane);
+          assert.ok(got >= least, `${sample} ${surface} ${text}@${alpha} on ${colour}: ${got.toFixed(2)} at ${f[surface]}`);
+        }
+      }
+    }
+  }
+});
+
 test('no numbers, no variables', () => {
   for (const bad of [null, {}, { lo: 0.5 }, { lo: 0.9, hi: 0.1 }, { lo: -1, hi: 2 }, { lo: '0', hi: 1 }]) {
     assert.equal(photoFrosts(bad), null);
