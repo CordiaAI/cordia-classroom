@@ -921,10 +921,11 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       messages: [...(carryOn ? [] : starting ? startMessages || [] : current?.messages || []), asked],
     }));
     let current = session;
+    const fromNoChat = !carryOn && latest.current.noChat; // read before the new chat opens
     if (starting) {
       // No chat is open, so what is kept under the shared session id belongs to an earlier one (a first message that failed): the new
       // chat doesn't open with it. A reply that waits for the next chat (END) stays, and so does the standing one.
-      if (!carryOn && latest.current.noChat) {
+      if (fromNoChat) {
         dropTurns(window.sessionStorage, sender, session?.id);
         setCrisisTurns(turns => turns.filter(turn => turn.at === END));
       }
@@ -953,7 +954,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       // Written before the new chat becomes the open one, so it loads with the reply already in it.
       if (lastCrisis) keepCrisisTurn(current.id, 0, lastCrisis.question, lastCrisis.answer, { show: false, anchor: { first: question, after: '' } });
       // A saved chat that is carried on becomes the live conversation, read by the session's id: its crisis replies go with it.
-      const carried = carryOn ? [] : crisisTurns.filter(turn => turn.at !== END && turnFits(counted, turn)).map(bare);
+      const carried = carryOn || fromNoChat ? [] : crisisTurns.filter(turn => turn.at !== END && turnFits(counted, turn)).map(bare);
       if (carried.length) saveSettled(window.sessionStorage, getUserId(), [], [], carried, current.id);
       setSession({ ...current, status: 'running', messages: [...(current.messages || []), asked] });
     }

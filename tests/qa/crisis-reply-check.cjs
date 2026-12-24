@@ -602,8 +602,15 @@ async function assertNotMarked(page) {
     await composer.press('Enter');
     await page.waitForFunction(() => /chat/.test(location.href), null, { timeout: 10000 });
     await page.waitForTimeout(2500);
-    const words = await page.evaluate(text => [...document.querySelectorAll('.cordia-tutor-message.user')].filter(node => node.getClientRects().length && node.textContent.includes(text)).length, MESSAGE);
-    expect(words === 0, `the next chat shows the earlier crisis words: ${words}`);
+    const words = () => page.evaluate(text => [...document.querySelectorAll('.cordia-tutor-message.user')].filter(node => node.getClientRects().length && node.textContent.includes(text)).length, MESSAGE);
+    expect(await words() === 0, 'the next chat shows the earlier crisis words');
+    const kept = await page.evaluate(() => Object.entries(sessionStorage).filter(([key]) => key.startsWith('cordiaCrisisTurns:')).flatMap(([, value]) => JSON.parse(value)).filter(turn => turn.first !== 'what is osmosis').length);
+    expect(kept === 0, 'the earlier crisis words are still kept where the next chat reads them');
+    await context.route(/localhost:8000\/chats?\//, async route => { await new Promise(resolve => setTimeout(resolve, 1200)); return route.fallback(); }); // the chat loads after the session
+    await page.reload();
+    await page.getByText('Explain supply and demand').filter({ visible: true }).first().waitFor({ timeout: 15000 });
+    await page.waitForTimeout(1500);
+    expect(await words() === 0, 'the next chat shows the earlier crisis words after a reload');
     await context.close();
   });
 
