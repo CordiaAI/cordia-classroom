@@ -1,5 +1,5 @@
-// The Cordia mark's infinity shape (not the small book), measured from the logo's own path (cordia-classroom-logo.svg, 2048 units
-// wide), so it can move and still come back to the exact mark.
+// The Cordia mark's infinity shape (not the small book), measured from the logo's own path (the brand's master SVG, 2048 units
+// wide, which is not in this repo), so it can move and still come back to the exact mark.
 // LINE: the band's centre line from its thick open end, over the left loop, across, round the right loop and back to the other
 // open end: [x, y, distance to the edge on one side, on the other]. START and END: the two rounded ends' own outlines, as
 // offsets from the first and last centre point.
@@ -92,3 +92,20 @@ export const markLine = side => pathOf(POINTS.slice(6, -6).map(point => {
   const out = side < 0 ? point.right : point.left;
   return [point.x + point.acrossX * out * side, point.y + point.acrossY * out * side];
 }));
+
+const FULL = Math.PI * 2;
+const THINK_SECONDS = 2.6; // one swell, end to end
+// How thick the ribbon is at one place and moment, 1 = as in the logo: `talk` is how loud (0 to 1), `travel` how much of the
+// thinking swell shows. The open ends move least, so the gap between them always stays open; where the strands cross they keep
+// the logo's width, so their edges run straight through and it still reads as one strand over the other.
+const calmAtCrossing = place => CROSSINGS.reduce((calm, at) => calm * (1 - Math.exp(-(((place - at) / 0.085) ** 2))), 1);
+export const widthFor = (seconds, talk, travel) => {
+  const swell = ((seconds / THINK_SECONDS) % 1) * 1.6 - 0.3; // starts and ends past the ends, so it never jumps
+  return place => {
+    const angle = place * FULL;
+    const wave = (0.5 + 0.5 * Math.sin(angle * 4 + seconds * 3.2)) * (0.6 + 0.4 * Math.sin(angle * 2 - seconds * 1.9));
+    const from = (place - swell) / 0.11;
+    const inner = Math.min(1, Math.min(place, 1 - place) / 0.14);
+    return 1 + (0.3 + 0.7 * inner) * calmAtCrossing(place) * (talk * (wave * 0.95 - 0.36) + travel * (0.8 * Math.exp(-from * from) - 0.32));
+  };
+};
