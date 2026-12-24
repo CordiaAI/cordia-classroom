@@ -28,7 +28,23 @@ const DISCOVER = process.env.NEXT_PUBLIC_DISCOVER === '1';
 const EXIT_MS = 200; // tokens.css --dur-exit
 
 // The closed Tutor drawer stays mounted, inert, with the last messages in it.
-const onScreen = selector => [...document.querySelectorAll(selector)].some(node => !node.closest('[inert]'));
+const shownNodes = selector => [...document.querySelectorAll(selector)].filter(node => !node.closest('[inert]'));
+const onScreen = selector => shownNodes(selector).length > 0;
+
+// A crisis reply that is not saved: kept in this tab, or shown for a message that never went out.
+const UNSAVED_REPLY = '.cordia-tutor-message:is(.is-crisis, [data-unsaved])';
+// Scrolled to its first line, as when it arrives (lib/useTutorChat.js), wherever the thread stood. A moment later: the
+// thread scrolls to its end when Past chats closes over it.
+function scrollToReply() {
+  setTimeout(() => {
+    const reply = shownNodes(UNSAVED_REPLY).at(-1);
+    const thread = reply?.closest('.cordia-tutor-messages');
+    if (!thread) return;
+    const top = thread.scrollTop + reply.getBoundingClientRect().top - thread.getBoundingClientRect().top - 24;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    thread.scrollTo({ top: Math.max(0, top), behavior: still ? 'auto' : 'smooth' });
+  }, 60);
+}
 
 const useOpen = () => useSyncExternalStore(watchPhoneMenu, phoneMenuOpen, () => false);
 
@@ -116,10 +132,11 @@ function Pane({ open, account }) {
     if (router.pathname === '/tutor' && onScreen('.tutor-chats')) {
       event.preventDefault();
       window.dispatchEvent(new Event('cordia:tutor-show-chat'));
+      scrollToReply();
       return;
     }
-    // On screen and not saved: it stays, whatever chat or page this is.
-    if (onScreen('.cordia-tutor-message:is(.is-crisis, [data-unsaved])')) { event.preventDefault(); return; }
+    // Not saved, and in the open conversation: it stays, whatever chat or page this is, and scrolls into view.
+    if (onScreen(UNSAVED_REPLY)) { event.preventDefault(); scrollToReply(); return; }
     // On the Tutor page the kept reply may belong to an older chat: a chat that doesn't show it makes way for a new one.
     // With no message on screen (an error line is none) the chat is still loading, or is new already.
     const loading = onTutor && !onScreen('.cordia-tutor-message:not(.error)');
