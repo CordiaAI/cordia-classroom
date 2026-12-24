@@ -231,6 +231,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // A button that names a Tutor tool (a study plan's "Build the Learn set"): sent with its prompt, so it runs
   // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, open, material } or null.
   const pendingTool = useRef(null);
+  const pendingAnswer = useRef(''); // the words of a pressed answer to the Tutor's own question ("Yes, rename it", "No")
   const pendingConfirm = useRef(null); // a named action's token (TU2 round 2), sent only with its own prompt
 
   // The Tutor stays mounted across pages, so guides and notes made elsewhere (Create,
@@ -424,6 +425,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       if (detail.retainContext) setRetainContext(detail.retainContext);
       // A Yes, No or "Which one?" button: sent as itself, so a message the student is part way through stays in the box.
       if (detail.button && detail.prompt) {
+        pendingAnswer.current = detail.prompt;
         pendingConfirm.current = detail.confirm ? { prompt: detail.prompt, token: String(detail.confirm) } : null;
         askRef.current?.(detail.prompt);
         return;
@@ -880,10 +882,11 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // A message that did not go out goes back in the box. A queued one is the queue's to keep (it tries again, then shows it
     // as "Didn't send"): it is never put in a box that may hold something newer.
     const giveBack = () => { if (!fromQueue && !voice && !button) setInput(question); };
-    // The press that answers "Rename it?" goes through in a full chat: the question was the chat's last reply. The server screens
-    // its words like any message.
-    const confirming = button && pendingConfirm.current?.prompt === question;
-    if (remaining <= 0 && !carryOn && !confirming) {
+    // The press that answers "Rename it?" (yes or no) goes through in a full chat: the question was the chat's last reply. The
+    // server screens its words like any message.
+    const answering = button && pendingAnswer.current === question;
+    pendingAnswer.current = '';
+    if (remaining <= 0 && !carryOn && !answering) {
       // A full chat still screens the message (POST /tutor/crisis-screen: nothing is saved, no model is called): a
       // crisis gets the supportive reply as a normal Tutor message; anything else is "This chat is full".
       const user = getUserId();

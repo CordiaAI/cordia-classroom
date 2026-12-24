@@ -13,9 +13,10 @@ import { MAX_ATTACHMENTS, useTutorChat } from '../lib/useTutorChat';
 // requests it makes, live in lib/useTutorChat.js, which the chat home's composer shares.
 // prompt: the small glass prompt (one header row with `bar`, its own buttons; suggestions only; it grows with its chat).
 // focusBox: a count that goes up each time the message box should take focus.
+// onExpecting(yes): a message sent here still has its answer on the way, or is waiting its turn.
 // freshOnMount: the full Tutor page opens on a new chat; the prompt starts one each time it opens.
 // resumeChatId: the full Tutor page opens that saved chat instead (the sidebar's Recent chats).
-export default function AIChatWidget({ prompt = false, bar = null, focusBox = 0, ...props }) {
+export default function AIChatWidget({ prompt = false, bar = null, focusBox = 0, onExpecting = null, ...props }) {
   const tutor = useTutorChat(props);
   const boxRef = useRef(null);
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
@@ -23,7 +24,7 @@ export default function AIChatWidget({ prompt = false, bar = null, focusBox = 0,
     rootRef, endRef, fileRef, working, setWorking, guides, notes, classes, material, general,
     contextKey, setContextKey, attachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
     browserMaterial, session, connecting, messages, input, setInput, sendMessage, setSkillOverride, selectedSkillId,
-    needsTargetClass, targetClassId, setTargetClassId, hasRequiredContext, canSubmit, held, remaining, continuesInNewChat, busy,
+    needsTargetClass, targetClassId, setTargetClassId, hasRequiredContext, canSubmit, held, remaining, continuesInNewChat, busy, queued,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
     Recognition, listening, interim, dictationError, toggleMic,
   } = tutor;
@@ -35,6 +36,9 @@ export default function AIChatWidget({ prompt = false, bar = null, focusBox = 0,
     focusedRef.current = focusBox;
     boxRef.current?.focus({ preventScroll: true });
   }, [focusBox, boxOff]);
+
+  const expecting = Boolean(busy || held || queued?.length);
+  useEffect(() => { onExpecting?.(expecting); }, [expecting]);
 
   return (
     <section ref={rootRef} className="cordia-tutor" aria-label="Cordia tutor">

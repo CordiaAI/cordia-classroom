@@ -26,6 +26,8 @@ test('it closes after a walk, and stays when the student stopped the walk or is 
   assert.ok(closesAfterWalk({ kind: 'done' }));
   assert.ok(!closesAfterWalk({ kind: 'stopped' }));
   assert.ok(!closesAfterWalk(null, 'and then quiz me'), 'or has started the next message');
+  assert.ok(!closesAfterWalk(null, '', { expecting: true }), 'or is waiting for an answer');
+  assert.ok(!closesAfterWalk(null, '', { crisis: true }), 'and never over a 988 reply');
 });
 
 test('the drawer and the bubble are gone, and nothing still refers to them', () => {

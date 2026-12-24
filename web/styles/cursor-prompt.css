@@ -52,6 +52,7 @@
 .cordia-prompt .tutor-select { margin: 0; }
 .cordia-prompt-bar { display: flex; flex: none; gap: 0; }
 .cordia-prompt-bar .c-icon-btn { width: 40px; height: 40px; }
+@media (pointer: coarse) { .cordia-prompt-bar .c-icon-btn { width: 44px; height: 44px; } }
 /* Quiet: no surface until hover, so the row reads as one line of glass and not three more buttons. */
 :root .cordia-prompt .cordia-prompt-bar .c-icon-btn.c-icon-btn:not([aria-pressed='true'], :hover) { background: transparent !important; box-shadow: none !important; }
 .cordia-prompt :is(.cordia-tutor-header > .tutor-select, .cordia-browser-fallback) { flex: 1 0 100%; }

@@ -6,6 +6,7 @@ import AIChatWidget from './AIChatWidget';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { cursorRunning, useCursorState } from '../lib/agentCursor';
 import { closesAfterWalk, isSummonKey, summonLabel } from '../lib/cursorPrompt.mjs';
+import { crisisMark } from '../lib/crisisStay.mjs';
 import { hasOpenDialog } from '../lib/dialogFocus.mjs';
 import { deviceSet, onStudentReset } from '../lib/browserStore.mjs';
 import { dropKeptTutorChat, keepTutorChat } from '../lib/tutorKept.mjs';
@@ -46,7 +47,8 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
   const openerRef = useRef(null);
   const keptRef = useRef(false);
   const shellRef = useRef(null);
-  const walkedRef = useRef(false);
+  const walkedRef = useRef(null); // crisisMark() when the walk began with the prompt open; null when there was none
+  const expectingRef = useRef(false);
 
   useEffect(() => {
     const saved = Number(localStorage.getItem('cordiaTutorWidth'));
@@ -129,12 +131,15 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
   }, [open]);
 
   // While the cursor walks, the prompt is out of its way (is-walking: unseen and takes no clicks, so it can never cover
-  // the control the cursor is about to press). Then it closes, keeping the chat, or comes back if the student stopped it or is writing in it.
+  // the control the cursor is about to press). Then it closes, keeping the chat, or comes back if the student stopped it, is writing in it,
+  // or has an answer to read there: one still on its way, or the 988 reply that ended the walk.
   useEffect(() => {
-    if (running) { walkedRef.current = open && !isPhone(); return; }
-    if (!walkedRef.current) return;
-    walkedRef.current = false;
-    if (open && closesAfterWalk(note, shellRef.current?.querySelector('textarea')?.value)) changeOpen(false, { byCursor: true });
+    if (running) { walkedRef.current = open && !isPhone() ? crisisMark() : null; return; }
+    const began = walkedRef.current;
+    walkedRef.current = null;
+    if (began === null || !open) return;
+    const reading = { expecting: expectingRef.current, crisis: crisisMark() !== began };
+    if (closesAfterWalk(note, shellRef.current?.querySelector('textarea')?.value, reading)) changeOpen(false, { byCursor: true });
   }, [running]);
 
   // byCursor: the cursor closed it to show the page (after a walk, or a phone's full-screen panel before one). That is not
@@ -214,7 +219,7 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
       </button>
       <div ref={shellRef} className={`cordia-prompt-shell${open ? ' is-open' : ''}${open && running ? ' is-walking' : ''}${instant ? ' is-instant' : ''}`} style={{ '--prompt-width': `${width}px` }}>
         <aside id="cordia-prompt" className="cordia-prompt c-glass" aria-label="Tutor" aria-hidden={!open} inert={!open}>
-          <AIChatWidget preferredGuideId={preferredGuideId} preferredNoteId={preferredNoteId} initialPrompt={draft} prompt focusBox={focusBox}
+          <AIChatWidget preferredGuideId={preferredGuideId} preferredNoteId={preferredNoteId} initialPrompt={draft} prompt focusBox={focusBox} onExpecting={yes => { expectingRef.current = yes; }}
             bar={<>
               <Link href="/tutor" className="c-icon-btn" aria-label="Open full page" title="Open full page" onClick={openFull}>
                 <Maximize2 size={18} strokeWidth={1.75} aria-hidden="true" />

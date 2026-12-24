@@ -154,7 +154,7 @@ check('a rename asks with one button; the press sends its token once and the cha
   expect(await box(page).inputValue() === 'and then quiz me on', 'the press lost the message in the box: ' + await box(page).inputValue());
   await context.close();
 });
-check('a rename asked for with a chat\'s last message can still be confirmed', async browser => {
+for (const answer of ['Yes, rename it', 'No']) check(`a rename asked for with a chat's last message can still be answered: ${answer}`, async browser => {
   const { context, page, state } = await open(browser, `/guide/${G}`);
   await summon(page);
   await say(page, 'what is this about?');
@@ -164,8 +164,9 @@ check('a rename asked for with a chat\'s last message can still be confirmed', a
   await say(page, 'rename this to Unit 3');
   await page.locator('#cordia-prompt button', { hasText: 'Yes, rename it' }).waitFor();
   await until(page, () => page.evaluate(() => /0 left|This chat is full/.test(document.querySelector('#cordia-prompt').innerText)), 'the chat is not full');
-  await page.locator('#cordia-prompt button', { hasText: 'Yes, rename it' }).click();
-  await until(page, async () => (await messages(page)).some(text => /Renamed/.test(text)), 'not done: ' + JSON.stringify((await messages(page)).slice(-3)));
+  const before = state.chatBodies.length;
+  await page.locator('#cordia-prompt button', { hasText: answer }).last().click();
+  await until(page, async () => state.chatBodies.length === before + 1 && (answer === 'No' || (await messages(page)).some(text => /Renamed/.test(text))), 'not done: ' + JSON.stringify((await messages(page)).slice(-3)));
   const sent = state.chatBodies.length;
   await say(page, 'one more');
   await page.waitForTimeout(1500);
@@ -198,6 +199,28 @@ check('"open my calendar": the cursor walks there, never with the prompt in its 
   await until(page, async () => (await messages(page)).some(text => /open my calendar/.test(text)), 'the chat is gone: ' + JSON.stringify(await messages(page)));
   await page.keyboard.press('Escape'); await page.waitForTimeout(200); await summon(page); await page.waitForTimeout(500);
   expect((await messages(page)).length === 0, 'a student\'s own close did not start fresh');
+  await context.close();
+});
+// The 988 reply comes from the Tutor itself here (the first screen says clear), to a second message sent while the first is answered.
+for (const [when, wait] of [['while the cursor walks', 250], ['after the walk', 4000]]) check(`a 988 reply that arrives ${when} stays on screen in the open prompt`, async browser => {
+  const { context, page } = await open(browser, '/progress');
+  await page.route(/\/tutor\/crisis-screen$/, route => (route.request().method() === 'POST'
+    ? route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: { crisis: false } }) : route.fallback()));
+  await page.route(/\/chat$/, async route => {
+    await new Promise(done => setTimeout(done, /not safe/.test(route.request().postData() || '') ? wait : 1200));
+    await route.fallback();
+  });
+  await summon(page);
+  await say(page, 'open my calendar');
+  await page.waitForTimeout(300);
+  await say(page, 'i am not safe');
+  const start = CRISIS_TEXT.slice(0, 30);
+  await until(page, async () => (await messages(page)).some(text => text.includes(start)), 'no 988 reply', 20000);
+  for (let look = 0; look < 12; look += 1) { // and it is still there, seen, long after any walk would have ended
+    await page.waitForTimeout(250);
+    expect(await page.evaluate(() => { const shell = document.querySelector('.cordia-prompt-shell'); return Boolean(shell?.classList.contains('is-open')); }), `closed over the 988 reply (${(look + 1) * 250} ms)`);
+  }
+  expect(await page.locator('.cordia-prompt-shell').evaluate(el => getComputedStyle(el).opacity === '1' && getComputedStyle(el).visibility === 'visible'), 'not seen');
   await context.close();
 });
 check('a dialog over the prompt has Esc and the clicks: closing it leaves the prompt and its chat', async browser => {
