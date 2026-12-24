@@ -860,7 +860,7 @@ textarea:not(.c-input) {
   /* Buttons and tab tracks out on the background keep their tint; only the glass under it stops thinning. */
   :root[data-bg='own'] .main-content .c-btn:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { --glass-control: var(--overlay-fill); }
   :root[data-bg='own'] .main-content .c-seg:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { --seg-track: var(--overlay-fill); }
-  :root[data-theme='dark'][data-bg='own'] .main-content .c-seg:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *) { --glass-control-raised: var(--surface-raised); } /* a paler thumb left its white word at 4.4:1 */
+  :root[data-theme='dark'][data-bg='own'] .main-content .c-seg:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { --glass-control-raised: var(--surface-raised); } /* a paler thumb left its white word at 4.4:1 */
   /* The Board's day columns are too thin to hold their day names; the today ring and drop edges stay. */
   :root[data-bg='own'] .main-content .bd-col { background: var(--glass-sheen), var(--overlay-fill); }
   /* Frosted too, where no menu opens from inside (a frost on a parent would take the menu's own away). */
@@ -881,7 +881,7 @@ textarea:not(.c-input) {
   :root[data-bg='own'] .chat-home .chat-home-missing { padding: 16px 24px; border-radius: 24px; }
   :root[data-bg='own'] .chat-home .chat-home-note { align-self: center; max-width: calc(100% - 32px); padding: 6px 14px; border-radius: var(--r-pill); }
   :root[data-bg='own'] .main-content :is(.c-section-title, h1.c-title:not(.guide-title), .cal-range, .cal-tools-note, .c-toggle, .week-hint, .week-actions > .c-meta, .settings-links > a, .lib-empty-group, .bd-summary):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { width: fit-content; max-width: 100%; padding: 4px 16px; border-radius: 22px; }
-  :root[data-bg='own'] .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .card *, .c-empty *, .cls-pane, .cls-pane *) { padding: 4px 20px; border-radius: var(--r-pill); }
+  :root[data-bg='own'] .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { padding: 4px 20px; border-radius: var(--r-pill); }
   :root[data-bg='own'] .guide-title-btn { padding: 2px 18px; border-radius: 24px; }
   :root[data-bg='own'] .guide-meta { width: fit-content; max-width: calc(100% - 48px); padding: 4px 8px 4px 16px; border-radius: var(--r-pill); }
 }

@@ -47,27 +47,39 @@ test('the fill holds muted words at 4.5:1, light over black and dark over white'
   assert.ok(ratio(L(darkMuted), L(darkPane)) >= 4.5, `dark ${ratio(L(darkMuted), L(darkPane)).toFixed(2)}`);
 });
 
-// The block that holds these rules, by brace depth: every own-photo pane rule stays on desktop, so phones keep their own.
-function desktopBlock() {
-  const open = glass.indexOf('@media (min-width: 768px) {', glass.indexOf("/* ---------- Desktop, the student's own photo"));
-  for (let i = glass.indexOf('{', open), depth = 0; i < glass.length; i += 1) {
-    if (glass[i] === '{') depth += 1;
-    else if (glass[i] === '}' && (depth -= 1) === 0) return [open, i];
+// Every rule in glass.css as selector, body and the @media blocks around it (comments taken out first).
+function rules(css) {
+  const out = []; const stack = []; let start = 0;
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, (c) => ' '.repeat(c.length));
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '{') { stack.push(text.slice(start, i).trim()); start = i + 1; }
+    else if (text[i] === '}') {
+      const prelude = stack.pop();
+      if (prelude !== undefined && !prelude.startsWith('@')) out.push({ selector: prelude, body: text.slice(start, i), media: [...stack] });
+      start = i + 1;
+    } else if (text[i] === ';' && !stack.length) start = i + 1;
   }
-  return [-1, -1];
+  return out;
 }
 
-test('the pane rules live only inside the desktop block, and no pane sits inside another', () => {
-  const [open, close] = desktopBlock();
-  assert.ok(open > 0 && close > open);
-  for (const name of ['.chat-home-copy-stack', '.chat-home-note', '.cal-range', '.week-hint', '.bd-summary', '.lib-empty-group']) {
-    for (let at = glass.indexOf(name); at >= 0; at = glass.indexOf(name, at + 1)) {
-      const line = glass.slice(glass.lastIndexOf('\n', at), glass.indexOf('\n', at));
-      if (line.includes("data-bg='own'") && line.includes('--overlay-fill')) assert.ok(at > open && at < close, `${name} pane outside the desktop block`);
-    }
+// A selector list split at its top-level commas (not those inside :is() or :not()).
+function topLevel(list) {
+  const parts = []; let depth = 0; let from = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    if (list[i] === '(') depth += 1;
+    else if (list[i] === ')') depth -= 1;
+    else if (list[i] === ',' && depth === 0) { parts.push(list.slice(from, i)); from = i + 1; }
   }
-  const inner = glass.slice(open, close);
-  for (const line of inner.split('\n').filter((l) => l.includes('.main-content') && l.includes('.c-empty') && l.includes('--overlay-fill'))) {
-    assert.ok(line.includes('.c-empty *') && line.includes('.cls-pane *'), 'an empty state or the class pane would hold a second pane');
+  return [...parts, list.slice(from)];
+}
+
+test('the own-photo pane rules live only on desktop, and none puts a pane inside a card, an empty state or the class pane', () => {
+  const panes = rules(glass).filter((r) => r.selector.includes("data-bg='own'") && /--overlay-fill/.test(r.body) && /\.main-content|\.chat-home/.test(r.selector));
+  assert.ok(panes.length >= 5, `found ${panes.length} pane rules`);
+  for (const r of panes) {
+    assert.ok(r.media.some((m) => m.startsWith('@media (min-width: 768px)')), `outside the desktop block: ${r.selector.slice(0, 80)}`);
+    for (const part of topLevel(r.selector).filter((p) => p.includes('.main-content') && p.includes(':not('))) {
+      for (const skip of ['.c-card *', '.c-glass *', '.card *', '.c-empty *', '.cls-pane *']) assert.ok(part.includes(skip), `${skip} not excluded in ${part.slice(0, 90)}`);
+    }
   }
 });
