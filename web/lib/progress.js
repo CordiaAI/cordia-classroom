@@ -6,7 +6,7 @@ import { onStudentReset, studentSet } from './browserStore.mjs';
 // Walkthrough, feature-use and Grove progress, saved per student on the server in
 // their Supabase account metadata (key "cordia"), with a local copy for speed and
 // offline use. It rides in the access token, so it stays small (no logs here).
-const EMPTY = { v: 1, at: 0, theme: null, look: null, wt: null, day1Status: null, done: [], used: [], tips: [], grove: {}, rings: {}, freeze: [], first: 0, review: null, storeLine: 0, prefs: {}, avatar: null };
+const EMPTY = { v: 1, at: 0, theme: null, look: null, wt: null, day1Status: null, done: [], used: [], tips: [], grove: {}, rings: {}, freeze: [], first: 0, review: null, storeLine: 0, prefs: {}, avatar: null, nav: null };
 const LOCAL = 'cordiaProgress';
 // When this account was created: Supabase's own `created_at`, read with the account below and kept on this device,
 // one value per account under its own key (named like the progress copy), so the look can tell an existing account
@@ -68,6 +68,9 @@ function merge(a, b) {
     // The profile photo ({ path } in the "avatars" bucket, lib/avatar.mjs), or null: from whichever copy changed last,
     // so a photo removed on one device is gone on the others too.
     avatar: newer && 'avatar' in newer ? newer.avatar ?? null : a?.avatar ?? b?.avatar ?? null,
+    // What the student keeps in the sidebar (lib/navItems.mjs), or null for today's layout: from whichever copy changed
+    // last, so Reset on one device resets the others too.
+    nav: newer && 'nav' in newer ? newer.nav ?? null : a?.nav ?? b?.nav ?? null,
     // The "Make it yours" settings (lib/themeSettings.mjs): one small object, from whichever copy changed last.
     look: newer?.look ?? a?.look ?? b?.look ?? null,
     day1Status: a?.day1Status || b?.day1Status || null,

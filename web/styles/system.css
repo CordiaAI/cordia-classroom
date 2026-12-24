@@ -931,6 +931,8 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
     .c-side-item .lucide { flex: none; }
         /* The ⌘K keycap: 12px/600 muted on a 1px hairline ring, no fill. */
     .c-side-kbd { margin-left: auto; padding: 4px 7px; border-radius: var(--r-pill); background: transparent; box-shadow: 0 0 0 1px var(--hairline); color: var(--muted); font: 600 0.75rem/1 var(--font-sans); }
+    /* More, lit for a page that is not in the sidebar: which page, at the row's end. */
+    .c-side-open { margin-left: auto; color: var(--muted); font-weight: 500; font-size: 0.8125rem; }
     /* Line height above 1, so the ellipsis clip never cuts off descenders (y, g, p). */
     .c-side-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; padding-block: 1px; }
 
@@ -1064,18 +1066,18 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
       & .c-side-chats-icon { display: flex; }
       /* The icon buttons: a bare muted icon at rest, the inner pane and an ink icon on
          hover and while open, selected glass and an olive icon when current, --press when pressed. */
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account) {
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account) {
         flex: none; justify-content: center; width: var(--side-btn); height: var(--side-btn); min-height: var(--side-btn); margin: 0; padding: 0;
         border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted);
         transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease), transform var(--dur) var(--ease);
       }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-chats-icon) .lucide { width: var(--side-icon); height: var(--side-icon); stroke-width: var(--side-icon-stroke); }
+      & :is(.c-side-icon, .c-side-link, .c-side-chats-icon) .lucide { width: var(--side-icon); height: var(--side-icon); stroke-width: var(--side-icon-stroke); }
       @media (hover: hover) {
-        & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not([aria-current='page']):hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
+        & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not([aria-current='page']):hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
       }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
       /* A class's initials fill its round button; hovered, a 2px hover-edge ring with the glass controls' hover depth;
          current, a 2px ring of the accent's ink. */
       & .c-side-dot { width: var(--side-btn); height: var(--side-btn); margin: 0; box-shadow: none; transition: box-shadow var(--dur) var(--ease); }
@@ -1103,18 +1105,18 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
       & .c-side-chats-icon { display: flex; }
       /* The icon buttons: a bare muted icon at rest, the inner pane and an ink icon on
          hover and while open, selected glass and an olive icon when current, --press when pressed. */
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account) {
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account) {
         flex: none; justify-content: center; width: var(--side-btn); height: var(--side-btn); min-height: var(--side-btn); margin: 0; padding: 0;
         border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted);
         transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease), transform var(--dur) var(--ease);
       }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-chats-icon) .lucide { width: var(--side-icon); height: var(--side-icon); stroke-width: var(--side-icon-stroke); }
+      & :is(.c-side-icon, .c-side-link, .c-side-chats-icon) .lucide { width: var(--side-icon); height: var(--side-icon); stroke-width: var(--side-icon-stroke); }
       @media (hover: hover) {
-        & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not([aria-current='page']):hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
+        & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not([aria-current='page']):hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
       }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
       /* A class's initials fill its round button; hovered, a 2px hover-edge ring with the glass controls' hover depth;
          current, a 2px ring of the accent's ink. */
       & .c-side-dot { width: var(--side-btn); height: var(--side-btn); margin: 0; box-shadow: none; transition: box-shadow var(--dur) var(--ease); }
@@ -1180,6 +1182,28 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
 .c-shell-menu [role='menuitem'] .lucide { color: var(--muted); }
 .c-shell-menu [role='menuitem'][aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); }
 .c-shell-menu [role='menuitem'][aria-current='page'] .lucide { color: var(--olive-ink); }
+/* Edit sidebar (components/EditSidebar.js): beside the sidebar, which shows each change as it is made, so nothing dims
+   it. Phones get the usual sheet from the bottom. */
+.es-panel { padding: 16px 12px calc(12px + env(safe-area-inset-bottom)); }
+.es-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 0 0 12px; }
+.es-note { margin: 0 12px 8px; }
+.es-list { list-style: none; margin: 0; padding: 0; }
+.es-row { position: relative; display: flex; align-items: center; height: 44px; padding-right: 12px; border-radius: var(--r-input); }
+.es-list.is-sorting .es-row:not(.is-held) { transition: transform var(--dur) var(--ease); }
+.es-row.is-held { z-index: 1; background: var(--lift-pane); box-shadow: var(--glass-inner-shadow); }
+.es-grip { flex: none; display: grid; place-items: center; width: 40px; height: 44px; padding: 0; border: 0; border-radius: var(--r-input); background: none; color: var(--muted); cursor: grab; touch-action: none; }
+.es-row.is-held .es-grip { cursor: grabbing; }
+.es-grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -4px; }
+.es-row .c-toggle { flex: 1 1 auto; justify-content: space-between; }
+.es-label { display: flex; align-items: center; gap: 12px; }
+.es-label .lucide { flex: none; color: var(--muted); }
+.es-foot { display: flex; padding: 8px 12px 0; }
+@media (min-width: 768px) {
+  .es-panel { width: 360px; padding-bottom: 12px; }
+  .es-scrim { background: none; place-items: center start; padding-left: calc(var(--side-w) + var(--side-gap) * 2); }
+}
+@media (prefers-reduced-motion: reduce) { .es-list.is-sorting .es-row { transition: none; } }
+
 @keyframes c-shell-in-left { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: none; } }
 @keyframes c-shell-in-right { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
 @keyframes c-fade-out { from { opacity: 1; } to { opacity: 0; } }

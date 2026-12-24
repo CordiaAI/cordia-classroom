@@ -134,6 +134,7 @@ function readState() {
     pathname: Router.pathname, query: Router.query || {},
     layout: touchLayout() ? 'phone' : shell ? 'shell' : 'legacy',
     sidebarClassIds,
+    sidebarItems: [...document.querySelectorAll('.c-side [data-nav-item]')].map(element => element.getAttribute('data-nav-item')),
     folded: document.documentElement.dataset.side === 'collapsed',
     // The Tutor drawer is open when its own registered Close shows (findRegistered skips an inert, hidden drawer).
     tutorOpen: Boolean(findRegistered('tutor.close')),

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import BodyPortal from './BodyPortal';
 
@@ -10,7 +10,7 @@ const EXIT_MS = 100;
 // to its right. Its bottom lines up with its button and it never covers the pane it came
 // from. Opens with a 150ms fade from 6px out (none when opened from the keyboard, DESIGN-SPEC 6.1),
 // closes with a 100ms fade. Arrow keys, Home and End move, Escape closes and returns focus.
-// items: [{ key, label, meta, icon, href, onSelect, current }]
+// items: [{ key, label, meta, icon, href, onSelect, current, separated }] (separated: a line above it)
 export default function ShellMenu({ open, onClose, anchorRef, side = 'right', label, items, instant = false }) {
   const [phase, setPhase] = useState(open ? 'open' : 'closed'); // open | closing | closed
   const [place, setPlace] = useState(null);
@@ -90,13 +90,14 @@ export default function ShellMenu({ open, onClose, anchorRef, side = 'right', la
           );
           const className = item.meta ? 'has-meta' : undefined;
           const current = item.current ? 'page' : undefined;
-          return item.href ? (
-            <Link key={item.key} href={item.href} role="menuitem" tabIndex={-1} className={className} aria-current={current} data-agent-target={item.target}
+          const row = item.href ? (
+            <Link href={item.href} role="menuitem" tabIndex={-1} className={className} aria-current={current} data-agent-target={item.target}
               onClick={() => { onClose(false); item.onSelect?.(); }}>{body}</Link>
           ) : (
-            <button key={item.key} type="button" role="menuitem" tabIndex={-1} className={className} aria-current={current} data-agent-target={item.target}
+            <button type="button" role="menuitem" tabIndex={-1} className={className} aria-current={current} data-agent-target={item.target}
               onClick={() => { onClose(true); item.onSelect?.(); }}>{body}</button>
           );
+          return <Fragment key={item.key}>{item.separated && <hr />}{row}</Fragment>;
         })}
       </div>
     </BodyPortal>
