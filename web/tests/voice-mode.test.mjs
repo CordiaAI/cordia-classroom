@@ -422,7 +422,7 @@ test('a crisis reply asks for the cloud voice again after an earlier reply lost 
   assert.match(mode, /if \(isCrisisSpoken\(result\.answer, result\.crisis\)\) \{ giveCrisis\(result\.answer, turn\); return; \}/);
   assert.match(mode, /speak\(text, turn, \{ crisisReply: true \}\)/);
   const chat = read('../lib/useTutorChat.js');
-  assert.equal(chat.match(/ok: true, answer: [^}]*crisis: /g).length, 5, 'every answered send says whether it is a crisis reply');
+  assert.equal(chat.match(/ok: true, answer: [^}]*crisis: /g).length, 6, 'every answered send says whether it is a crisis reply');
 });
 
 // ---- The page never reads through the view, and End is never pushed off a short window (VOICE-UI) ----
@@ -488,4 +488,25 @@ test('crisis: the microphone button is not there, does nothing, and nothing but 
   assert.match(engine, /else if \(s\.crisisRest && s\.phase === 'resting'\) s\.resume\?\.\(\);/);
   assert.match(controls, /const noButton = Boolean\(crisis\) \|\| phase === 'resting' \|\| phase === 'blocked';/);
   assert.match(controls, /\{noButton\s*\? <span className="voice-mic is-off" aria-hidden="true">/);
+});
+
+test('crisis: no note about the microphone or writing words down stays beside the card', async () => {
+  const { MIC_AGAIN_NOTE, fallbackNote, isListeningNote, listenFallback } = await import('../lib/voiceMode.mjs');
+  for (const note of [MIC_AGAIN_NOTE, listenFallback('limit', true).note, listenFallback('rate', true).note]) assert.equal(isListeningNote(note), true, note);
+  for (const note of ['', undefined, fallbackNote('limit'), fallbackNote('paused'), fallbackNote('unavailable')]) assert.equal(isListeningNote(note), false, String(note));
+  const give = body('const giveCrisis = useCallback', '// ---- The spoken quiz ----');
+  const clears = give.indexOf("setNote(line => (isListeningNote(line) ? '' : line));");
+  assert.ok(clears > 0 && clears < give.indexOf('speak('));
+});
+
+test('crisis: words are screened when voice mode closes on a limit, or was closed while a quiz answer was out', () => {
+  const finish = body('const finishTurn = useCallback', 'const interrupt = useCallback');
+  const limit = finish.slice(finish.indexOf('if (written?.limit)'), finish.indexOf("new CustomEvent(LIMIT_EVENT"));
+  assert.match(limit, /recognized \? await tutorRef\.current\.screenSpoken\(recognized, user\) : null/);
+  assert.match(limit, /if \(checked\?\.crisis\) \{[^}]*giveCrisis\(checked\.answer, turn\); return; \}/);
+  const quiz = body('const quizTurn = useCallback', 'const finishTurn = useCallback');
+  assert.match(finish, /if \(s\.turn !== turn\) \{ dropped\(recognized\); return; \}/);
+  assert.match(finish, /dropped\(\(typeof written === 'string' && written\) \|\| recognized\); return;/);
+  assert.match(quiz, /if \(data\?\.crisis && data\.say && !data\.saved\) tutorRef\.current\.keepSpokenCrisis\(text, data\.say, user\);\s*else if \(!data\?\.say\) tutorRef\.current\.screenSpoken\(text, user\);/);
+  assert.match(quiz, /if \(after\.next === 'crisis'\) tutorRef\.current\.keepSpokenCrisis\(text, after\.reply, user\);\s*else tutorRef\.current\.screenSpoken\(text, user\);/);
 });

@@ -93,8 +93,9 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   useLayoutEffect(() => { if (autoFocus) boxRef.current?.focus({ preventScroll: true }); }, [autoFocus]);
 
   function submit() {
-    if (!hasSomething || cannotSend) return;
+    if (!hasSomething || extracting) return;
     const action = composerAction(input, attachments.length);
+    if (!session && action.kind !== 'ask') return; // a question goes on: it can't be sent yet, but it is screened (sendScreened)
     if (busy && action.kind !== 'ask') return; // a new guide or sheet waits for the Tutor; a message queues
     // A full chat takes only a typed question (it is screened, then says it is full): links, files and new sheets stay blocked as before.
     // After a crisis reply there, the next message starts a new chat, so it takes everything a new chat does.

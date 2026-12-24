@@ -40,10 +40,12 @@ export const forScreen = text => {
 };
 
 // `pasted`: the student's own "Pasted text" chips (the same pastedTextField source /chat uses), screened whole there.
-export async function screenTyped(call, text, pasted = {}) {
+// `light`: the full screen POST /chat runs on typed text (the soft phrases and their one light check too), for words that
+// may never reach /chat.
+export async function screenTyped(call, text, pasted = {}, { light = false } = {}) {
   try {
     const chips = Array.isArray(pasted?.pasted_text) ? { pasted_text: pasted.pasted_text } : {};
-    const data = await call('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text), ...chips }) });
+    const data = await call('/tutor/crisis-screen', { method: 'POST', quiet: true, quietLimit: true, timeoutMs: 15000, body: JSON.stringify({ question: forScreen(text), ...chips, ...(light ? { light: true } : {}) }) });
     return crisisReply(data);
   } catch {
     return '';
@@ -51,17 +53,46 @@ export async function screenTyped(call, text, pasted = {}) {
 }
 
 // A message from a full chat (30 questions).
-export function screenFullChat(call, question, pasted = {}) {
-  return screenTyped(call, question, pasted);
+export function screenFullChat(call, question, pasted = {}, options = {}) {
+  return screenTyped(call, question, pasted, options);
+}
+
+// The line shown with the error when a message did not get through and the screen could not be reached either.
+export const CRISIS_LINE = "If you're in crisis, call or text 988.";
+export const withCrisisLine = message => `${message || "That didn't send."} ${CRISIS_LINE}`;
+export const crisisLineIf = (failed, message) => (failed ? withCrisisLine(message) : message);
+
+// POST /chat refuses with these only after its crisis screen has read the message (backend routers/chat.py _chat): a plan
+// limit, or a chat that is busy or moved on. Any other failure may have come first (the rate limit, a lost connection).
+const serverScreened = status => status === 402 || status === 409;
+
+// Whether a message (typed or spoken) that got no answer still has to be screened by the web app. `result` is what
+// useTutorChat's send() resolved to; `screened` marks one this app has screened already.
+export const needsScreen = (question, result) => Boolean(question) && !result?.ok && !result?.screened && !serverScreened(result?.status);
+
+// A typed answer sent to be marked, checked or answered. Those endpoints screen first and answer { crisis, reply }; an answer that
+// came back with no mark (a limit, an error, no connection) may never have been read, so it is screened here, by the same free
+// screen they use. Resolves to { reply, failed }: the supportive reply or '', and whether the screen could not be reached.
+// `light`: the guide's Ask box, whose endpoint runs the full screen. `texts`: the typed text, or several (an answer and its work), each screened on its own as the server does.
+export async function screenMarked(call, data, texts, { light = false } = {}) {
+  const marked = typeof data?.credit === 'number' || typeof data?.correct === 'boolean' || Boolean(data?.verdict) || typeof data?.answer === 'string';
+  if (marked || crisisReply(data)) return { reply: crisisReply(data), failed: false };
+  const screened = await Promise.all([].concat(texts).filter(text => String(text || '').trim()).map(async text => {
+    let verdict = null;
+    const reply = await screenTyped(async (...args) => { verdict = await call(...args); return verdict; }, text, {}, { light });
+    return { reply, failed: typeof verdict?.crisis !== 'boolean' };
+  }));
+  const reply = screened.find(item => item.reply)?.reply || '';
+  return { reply, failed: !reply && screened.some(item => item.failed) };
 }
 
 // A full chat's send: screens the typed message and the student's pasted chips (only while attachments are the material),
 // and says which chips to clear: exactly the ones sent, and only when the screen answered with the crisis reply (L1b: a
 // crisis paste never makes the next message get a second reply). With no reply (not a crisis, or the screen failed) the
 // chips stay, like the typed text, for the next try.
-export async function screenFullChatSend(call, question, files, usesAttachments) {
+export async function screenFullChatSend(call, question, files, usesAttachments, options = {}) {
   const sent = usesAttachments ? files : [];
-  const reply = await screenFullChat(call, question, pastedTextField(sent));
+  const reply = await screenFullChat(call, question, pastedTextField(sent), options);
   return { reply, clearIds: reply ? sentPasteIds(sent) : [] };
 }
 
@@ -88,6 +119,8 @@ const turnsKey = (userId, chatId) => `${TURNS_PREFIX}${userId}:${chatId}`;
 // `at` = END (the page that sent it was gone before the reply came) shows last, only for END_MS after it was written.
 export const END = Number.MAX_SAFE_INTEGER;
 export const END_MS = 10 * 60 * 1000;
+// Where a turn at END waits: apart from every chat, so leaving or opening a chat never drops it before it has been shown.
+export const NEXT_CHAT = 'next';
 const textOf = message => String(message?.text ?? message?.content ?? '');
 export function anchorFor(messages, at, now = Date.now()) {
   const list = Array.isArray(messages) ? messages : [];
@@ -156,6 +189,15 @@ export function settleTurns(messages, turns, now = Date.now(), { justStarted = f
   return { turns: next, changed };
 }
 
+// A reply that waited for the student's next chat (NEXT_CHAT) has been shown: it now belongs to that chat alone (saveSettled).
+export function takeNextTurns(storage, userId, shown) {
+  const waiting = loadTurns(storage, userId, NEXT_CHAT);
+  const left = waiting.filter(turn => !shown.some(old => sameTurn(old, turn)));
+  if (left.length === waiting.length) return;
+  if (left.length) writeTurns(storage, userId, NEXT_CHAT, left);
+  else dropTurns(storage, userId, NEXT_CHAT);
+}
+
 // The settled turns replace the ones they came from under each key (other turns kept there stay as they are). Under `home`, the
 // key of the chat it is shown in, a settled turn that is not there yet is added, so that chat keeps it after a reload.
 export function saveSettled(storage, userId, chatIds, before, after, home = '') {
@@ -170,7 +212,7 @@ export function saveSettled(storage, userId, chatIds, before, after, home = '') 
     });
     if (chatId === home) {
       after.forEach((turn, index) => {
-        if (!sameTurn(before[index], turn) && !next.some(kept => sameTurn(kept, turn))) { next.push(turn); touched = true; }
+        if (!(before[index] && sameTurn(before[index], turn)) && !next.some(kept => sameTurn(kept, turn))) { next.push(turn); touched = true; }
       });
     }
     if (touched) writeTurns(storage, userId, chatId, next.slice(-MAX_TURNS));
