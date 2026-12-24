@@ -6,12 +6,13 @@ import { parseTutorAnswer } from './tutorFormat.mjs';
 
 const words = text => (String(text || '').match(/\S+/g) || []).length;
 
-// The answer's shape: its words and the parts it is built from (points, list items, steps, code).
+// The answer's shape: its words and the parts it is built from (points, list items, table rows, steps, code).
 export function answerShape(text) {
   const prose = String(text || '').replace(/```mermaid\s*\n[\s\S]*?```/g, ' ');
   const blocks = parseTutorAnswer(prose);
   const count = type => blocks.filter(block => block.type === type).length;
-  const items = count('bullet') + count('numbered');
+  const rows = blocks.filter(block => block.type === 'table').reduce((sum, block) => sum + block.rows.length, 0);
+  const items = count('bullet') + count('numbered') + rows;
   const steps = count('step');
   const paragraphs = count('paragraph');
   const code = count('code');
