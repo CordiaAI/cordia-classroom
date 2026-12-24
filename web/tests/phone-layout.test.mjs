@@ -67,8 +67,11 @@ test('the phone menu never drops a crisis reply the server could not save', () =
   const ask = menu.slice(menu.indexOf('async function askTutor'), menu.indexOf('return (', menu.indexOf('async function askTutor')));
   const kept = ask.slice(ask.indexOf('if (keepsCrisisReply()'), ask.indexOf('} else if'));
   assert.ok(kept.includes('crisisTutorHref()'), 'a kept reply opens where it shows');
-  assert.ok(kept.includes('if (stays) return;'), 'on the Tutor page it stays on screen');
-  assert.ok(ask.indexOf(".cordia-tutor-message.is-crisis") > 0 && ask.indexOf(".cordia-tutor-message.is-crisis") < ask.indexOf('if (keepsCrisisReply()'), 'a reply kept nowhere stays wherever it is on screen');
+  assert.ok(kept.includes('if (loading) return;'), 'a Tutor page still loading keeps it');
+  const shown = ask.indexOf("onScreen('.cordia-tutor-message:is(.is-crisis, [data-unsaved])')");
+  assert.ok(shown > 0 && shown < ask.indexOf('if (keepsCrisisReply()'), 'an unsaved reply on screen always stays');
+  assert.match(menu, /closest\('\[inert\]'\)/, 'the closed Tutor drawer is not on screen');
+  assert.match(read('components/TutorMessages.js'), /data-unsaved=\{crisis && message\.local/);
   assert.ok(ask.indexOf('cordia:tutor-new') > ask.indexOf('} else if'), 'a new chat starts only after that check');
   assert.match(menu, /onClick=\{askTutor\}/);
 });

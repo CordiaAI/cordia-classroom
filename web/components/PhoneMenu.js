@@ -27,6 +27,9 @@ const ICONS = { BookOpen, Calendar, CalendarCheck, ChartLine, Compass, House, Me
 const DISCOVER = process.env.NEXT_PUBLIC_DISCOVER === '1';
 const EXIT_MS = 200; // tokens.css --dur-exit
 
+// The closed Tutor drawer stays mounted, inert, with the last messages in it.
+const onScreen = selector => [...document.querySelectorAll(selector)].some(node => !node.closest('[inert]'));
+
 const useOpen = () => useSyncExternalStore(watchPhoneMenu, phoneMenuOpen, () => false);
 
 // The button that opens the menu: in the phone top bar, and in a chat's own header (a chat hides the top bar).
@@ -109,14 +112,14 @@ function Pane({ open, account }) {
   async function askTutor(event) {
     const onTutor = router.pathname === '/tutor' && !router.query.chat;
     const onHome = router.pathname === HOME_ROUTE;
-    // Shown for a message that never went out, and kept nowhere else.
-    if (document.querySelector('.cordia-tutor-message.is-crisis')) { event.preventDefault(); return; }
-    // On the Tutor page the kept reply may belong to an older chat: a chat that shows no crisis reply makes way for a
-    // new one. With no message on screen the chat is still loading, or is new already.
-    const stays = onTutor && (document.querySelector('.cordia-tutor-message[data-crisis]') || !document.querySelector('.cordia-tutor-message'));
-    if (keepsCrisisReply() && (!onTutor || stays)) {
+    // On screen and not saved: it stays, whatever chat or page this is.
+    if (onScreen('.cordia-tutor-message:is(.is-crisis, [data-unsaved])')) { event.preventDefault(); return; }
+    // On the Tutor page the kept reply may belong to an older chat: a chat that doesn't show it makes way for a new one.
+    // With no message on screen the chat is still loading, or is new already.
+    const loading = onTutor && !onScreen('.cordia-tutor-message');
+    if (keepsCrisisReply() && (!onTutor || loading)) {
       event.preventDefault();
-      if (stays) return;
+      if (loading) return;
       const href = await crisisTutorHref();
       if (href || !onHome) { router.push(href || HOME_ROUTE); return; }
     } else if (!onHome && !onTutor) return;
