@@ -22,7 +22,6 @@ _UNITS = frozenset("""% percent \u00b0 \u00b0C \u00b0F \u00b0c \u00b0f degree de
     \u03bcL mL dL liter liters litre litres cup cups gal gallon gallons
     ms sec min hr hrs second seconds minute minutes hour hours day days week weeks month months year years
     kJ cal kcal Pa kPa atm mmHg mV mA kW Hz kHz MHz mol mmol bpm mph units dollars cents euros""".split())
-_NEGATED = re.compile(r"\b(?:not|never|no|cannot|except|\w+n't)\b", re.IGNORECASE)
 _SAYS_NOTHING = {"", "answer", "the answer", "final answer", "the final answer", "it"}
 _RAISED = ("<super>", "<sub>", "<fraction>", "<circle>")  # 10\u00b3 is not 103, and 5\u00bd is not 51/2
 
@@ -30,7 +29,8 @@ _RAISED = ("<super>", "<sub>", "<fraction>", "<circle>")  # 10\u00b3 is not 103,
 def _plain(text: str) -> str:
     # No NFKC: it turns \u211d into R. Spacing stays, since it counts inside code.
     text = unicodedata.normalize("NFC", str(text or "")).replace("\u00a0", " ").replace("\u2212", "-").replace("\u2019", "'").strip()
-    return re.sub(r"^\$(.+)\$$", r"\1", text).strip().rstrip(".").strip()
+    text = re.sub(r"^\$(.+)\$$", r"\1", text).strip()
+    return re.sub(r"(?<=[^\W_])\.$", "", text)  # a sentence's period, not the dot of "cd .." or "0.333..."
 
 
 def _raised(text: str) -> bool:
@@ -40,15 +40,15 @@ def _raised(text: str) -> bool:
 def _value(text: str) -> Optional[tuple]:
     """(lead-in, currency, number, the number below a slash, unit) when the whole text is one value, else None."""
     match = _VALUE.fullmatch(text)
-    if not match or not re.search(r"\d", match["top"]) or _NEGATED.search(match["lead"] or ""):
+    if not match or not re.search(r"\d", match["top"]):
         return None
     unit = (match["unit"] or "").strip()
     if len(unit.split()) > 3 or _NOT_A_UNIT.search(unit):
         return None
     lead = (match["lead"] or "").strip()
-    if not re.fullmatch(r"[^\W\d_]*(?:[ '-][^\W\d_]+)*", lead):  # "x >=", "x +=", "f(2)": more than a name for the number
-        return None
     lead = "" if lead.casefold() in _SAYS_NOTHING else lead
+    if lead and not re.fullmatch(r"[^\W\d_]", lead):  # only "x =": "x >=", "f(2) =" and "at least:" say more than a name
+        return None
     number = re.sub(r"^([-+]?)\.", r"\g<1>0.", match["top"].replace(",", ""))
     return lead, match["money"] or "", number, match["bottom"] or "", unit
 

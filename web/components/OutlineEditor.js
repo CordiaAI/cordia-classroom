@@ -163,11 +163,12 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
     return [...pageRef.current.querySelectorAll('li')].filter(point => ends.includes(point) || (range.intersectsNode(point) && !ends.some(end => end && point.contains(end))));
   }
 
-  // Moving a line's element drops the selection, so it is put back.
+  // Moving a line's element drops the selection, so it is put back (a line that lost its details holds fewer places).
   function nest(points, out = false) {
     const { anchorNode, anchorOffset, focusNode, focusOffset } = getSelection();
     if (!(out ? unnestPoints(points) : nestPoints(points))) return;
-    getSelection().setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+    const place = (node, offset) => [node, Math.min(offset, node.nodeType === 1 ? node.childNodes.length : node.length)];
+    getSelection().setBaseAndExtent(...place(anchorNode, anchorOffset), ...place(focusNode, focusOffset));
     onInput();
   }
 

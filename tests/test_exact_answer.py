@@ -13,7 +13,7 @@ import rate_limit  # noqa: E402
 from routers import practice  # noqa: E402
 from services import exact_answer  # noqa: E402
 
-RIGHT = [("54", "54"), ("54", " 54. "), ("54 mL/hr", "54"), ("54 mL/hr", "54 mL/hr."), ("x\u00b2", "x\u00b2"), ("for x in y:\n    f(x)", "for x in y:\r\n    f(x) "), ("The maximum is 5", "5"), ("5 cm", "5"), ("3/2", "3/2"), ("120/80", "120/80"), ("x = 54", "54"), ("Photosynthesis", "Photosynthesis."),
+RIGHT = [("54", "54"), ("54", " 54. "), ("54 mL/hr", "54"), ("54 mL/hr", "54 mL/hr."), ("x\u00b2", "x\u00b2"), ("for x in y:\n    f(x)", "for x in y:\r\n    f(x) "), ("y: 5", "5"), ("5 cm", "5"), ("3/2", "3/2"), ("120/80", "120/80"), ("x = 54", "54"), ("Photosynthesis", "Photosynthesis."),
          ("The answer is 54.", "54"), ("$1,200", "1200"), ("1,200.50", "1200.50"), ("x = 3/4", "3/4"), ("0.5", ".5"), ("-3", "\u22123"), ("54%", "54"),
          ("print(x)", "print(x)"), ("$54$", "54")]
 UNDECIDED = [("54", "55"), ("54", "-54"), ("54 mL", "54 L"), ("54%", "0.54"), ("5.4", "54"), ("The answer is not 54", "54"), ("Chapter 3 covers osmosis and diffusion in cells", "3"),
@@ -29,7 +29,9 @@ UNDECIDED = [("54", "55"), ("54", "-54"), ("54 mL", "54 L"), ("54%", "0.54"), ("
              ("2m", "2"), ("2m", "x = 2"), ("6V", "6"), ("1920s", "1920"), ("    return 1\nx", "return 1\nx"),
              ("54", "54.0"), ("2.50", "2.5"), ("1.000", "1"), ("3/4", "0.75"), ("0.75", "3/4"), ("4/4", "1"), ("0,500", "500"), ("-0,500", "-500"), ("0010", "10"),
              ("54", "x = 54"), ("Photosynthesis", "photosynthesis"), ("Sie sind hier", "sie sind hier"), ("Catholic church", "catholic church"),
-             ("return True", "return true"), ('print("a  b")', 'print("a b")'), ("\u211d", "R"), ("\u2124", "Z")]
+             ("return True", "return true"), ('print("a  b")', 'print("a b")'), ("\u211d", "R"), ("\u2124", "Z"),
+             ("git add .", "git add"), ("cd ..", "cd"), ("cd ..", "cd ."), ("cp a.txt .", "cp a.txt"), ("0.333...", "0.333"), ("1, 2, 4, 8...", "1, 2, 4, 8"), ("-...", "-"),
+             ("The maximum is 5", "5"), ("x is greater than or equals 5", "5"), ("x is at least: 5", "5"), ("about: 5", "5")]
 
 
 class Matching(unittest.TestCase):
