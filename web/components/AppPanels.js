@@ -116,7 +116,7 @@ export function SlackPanel() {
     setBusy('');
     if (typeof data?.checked !== 'number') { setError(apiErrorMessage(data?.detail, "Slack couldn't be reached. Try again.")); return; }
     const found = (data.found || 0) + (data.posted || 0);
-    setNotice(found ? `${found} new thing${found === 1 ? '' : 's'} on your Dashboard.` : `Read ${data.checked} new message${data.checked === 1 ? '' : 's'}. Nothing about classwork.`);
+    setNotice(found ? `${found} new thing${found === 1 ? '' : 's'} on Today.` : `Read ${data.checked} new message${data.checked === 1 ? '' : 's'}. Nothing about classwork.`);
   }
 
   function openSession() {
@@ -146,7 +146,7 @@ export function SlackPanel() {
   return (
     <div className="ap">
       <h3 className="ap-title">Class channels</h3>
-      <p className="c-meta">Pick your class and study-group channels. When someone posts that an exam moved, it shows on your Dashboard to confirm; class announcements show there too.</p>
+      <p className="c-meta">Pick your class and study-group channels. When someone posts that an exam moved, it shows on Today to confirm; class announcements show there too.</p>
       {watched.length > 0 && (
         <ul className="ap-list">
           {watched.map(channel => (

@@ -141,10 +141,10 @@ test('Layout renders the new shell or today\'s navigation, and only the new shel
   assert.match(layout, /<LegacySidebar /);
   assert.match(layout, /\{shell && focus && <StudyTabs \/>\}/);
   assert.match(layout, /OWNS_TUTOR = \['\/tutor', '\/home'\]/);
-  // Today's navigation is main's sidebar, unchanged: Dashboard, Library, Calendar, Progress, the
+  // Today's navigation is main's sidebar, unchanged: Today, Library, Calendar, Progress, the
   // Assistant, and New opening the New sheet.
   const legacy = read('components/LegacySidebar.js');
-  assert.match(legacy, /label: 'Dashboard', href: '\/dashboard'/);
+  assert.match(legacy, /label: 'Today', href: '\/dashboard'/);
   assert.match(legacy, /className="c-btn c-btn--primary c-side-new" data-spot="new" onClick=\{\(\) => openNewSheet\(\)\}/);
   assert.match(legacy, /<nav className="c-tabbar" aria-label="Primary">/);
   // Its wide-screen styles apply only with the switch off; the new shell's only with it on.

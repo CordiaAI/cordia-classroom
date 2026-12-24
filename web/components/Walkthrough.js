@@ -102,7 +102,6 @@ export default function Walkthrough() {
         : step.where('/quiz/[guideId]') && guide ? `/quiz/${guideId}`
           : step.where('/library') ? '/library'
             : step.where('/calendar') ? '/calendar'
-            : step.where('/canvas') ? '/canvas'
               : step.where('/smartnotes') ? '/smartnotes'
                 : guide ? `/guide/${guideId}` : homeRoute();
     return (

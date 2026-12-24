@@ -9,7 +9,7 @@ let passed = 0, failed = 0;
 const same = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} is not ${JSON.stringify(b)}`); };
 const ok = (value, what) => { if (!value) throw new Error(what); };
 
-const TODAY = ['make', 'search', 'dashboard', 'library', 'calendar', 'week', 'progress'];
+const TODAY = ['make', 'search', 'dashboard', 'library', 'calendar', 'progress'];
 const TOOLS = ['write', 'record', 'nclex', 'study', 'assistant'];
 const items = page => page.$$eval('.c-side [data-nav-item]', list => list.filter(el => el.getClientRects().length).map(el => el.dataset.navItem));
 const more = page => page.$$eval('.c-shell-menu [role="menuitem"]', list => list.map(el => el.dataset.agentTarget.replace('sidebar.', '')));
@@ -51,11 +51,11 @@ const CASES = {
     const { page, context, state } = await open(browser);
     await openPanel(page);
     await flip(page, 'calendar'); await flip(page, 'assistant');
-    same(await items(page), ['make', 'search', 'dashboard', 'library', 'week', 'progress', 'assistant'], 'sidebar');
+    same(await items(page), ['make', 'search', 'dashboard', 'library', 'progress', 'assistant'], 'sidebar');
     await page.waitForTimeout(1900);
     same(state.meta.cordia.nav, { show: { calendar: false, assistant: true } }, 'saved to the account');
     await page.reload(); await page.waitForSelector('[data-agent-target="sidebar.more"]'); await page.waitForTimeout(800);
-    same(await items(page), ['make', 'search', 'dashboard', 'library', 'week', 'progress', 'assistant'], 'after a reload');
+    same(await items(page), ['make', 'search', 'dashboard', 'library', 'progress', 'assistant'], 'after a reload');
     await openMore(page);
     same(await more(page), ['calendar', 'write', 'record', 'nclex', 'study', 'edit'], 'More');
     await page.click('[data-agent-target="sidebar.calendar"]');
@@ -81,7 +81,7 @@ const CASES = {
     same((await rows(page)).slice(0, 5), ['make', 'search', 'library', 'calendar', 'dashboard'], 'panel');
     same(await page.evaluate(() => document.activeElement.closest('.es-row')?.dataset.key), 'dashboard', 'focus');
     same((await items(page)).slice(2, 5), ['library', 'calendar', 'dashboard'], 'sidebar');
-    same(await page.textContent('.es-panel [role="status"]'), 'Dashboard, 5 of 12', 'read out');
+    same(await page.textContent('.es-panel [role="status"]'), 'Today, 5 of 11', 'read out');
     await page.keyboard.press('Escape');
     ok(!(await page.$('.es-scrim:not([inert])')), 'Escape closes it');
     same(await page.evaluate(() => document.activeElement.dataset.agentTarget), 'sidebar.more', 'focus goes back to More');
@@ -92,7 +92,7 @@ const CASES = {
     await openPanel(page);
     const from = await (await page.$('.es-row[data-key="progress"] .es-grip')).boundingBox();
     await page.mouse.move(from.x + 20, from.y + 22); await page.mouse.down();
-    await page.mouse.move(from.x + 20, from.y - 60, { steps: 4 }); await page.mouse.move(from.x + 20, from.y + 22 - 44 * 4, { steps: 4 });
+    await page.mouse.move(from.x + 20, from.y - 60, { steps: 4 }); await page.mouse.move(from.x + 20, from.y + 22 - 44 * 3, { steps: 4 });
     await page.mouse.up(); await page.waitForTimeout(400);
     same((await rows(page)).slice(1, 5), ['search', 'progress', 'dashboard', 'library'], 'panel');
     same((await items(page)).slice(1, 5), ['search', 'progress', 'dashboard', 'library'], 'sidebar');

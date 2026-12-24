@@ -54,7 +54,7 @@ test('the shared loaders carry the line, and the course file list uses them', ()
   const loader = read('components/CordiaLoader.js');
   assert.match(loader, /step = `\$\{label\}…` \}/);
   assert.match(loader, /<StepLine text=\{step\} \/>/);
-  const canvas = read('components/CanvasClasses.js');
+  const canvas = read('components/CourseFiles.js');
   assert.match(canvas, /<SectionLoader height=\{120\}[^>]*step="/);
   assert.doesNotMatch(canvas, /function useAfter/);
 });

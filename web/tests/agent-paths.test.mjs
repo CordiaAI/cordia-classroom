@@ -71,11 +71,11 @@ test('round 5: a reply that would open a pane is walked to the tool\'s real page
     // From the chat: sidebar class -> Guides -> the guide -> the tool's tab (Quiz too).
     assert.deepEqual(ids(resolvePath(dest, PANE)), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.' + tool], tool);
   }
-  // Outline is the guide's own page; Plan my week is its page.
+  // Outline is the guide's own page; Plan my week is on Today.
   assert.deepEqual(destinationFromReply({}, { tool: 'outline', guideId: G, classId: C }), { kind: 'guide', guideId: G, classId: C, href: `/guide/${G}` });
-  assert.deepEqual(destinationFromReply({}, { tool: 'week', guideId: '' }), { kind: 'page', page: 'week', href: '/week' });
+  assert.deepEqual(destinationFromReply({}, { tool: 'week', guideId: '' }), { kind: 'page', page: 'week', href: '/dashboard?plan=week' });
   assert.deepEqual(ids(resolvePath({ kind: 'guide', guideId: G, classId: C }, PANE)), [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`]);
-  assert.deepEqual(ids(resolvePath({ kind: 'page', page: 'week' }, PANE)), ['sidebar.week']);
+  assert.deepEqual(ids(resolvePath({ kind: 'page', page: 'week' }, PANE)), ['sidebar.dashboard', 'today.plan']);
   // The learn query (test date, check-in) rides along to the page.
   assert.equal(pageForPane({ tool: 'learn', guideId: G, query: { checkin: '1' } }), `/learn/${G}?checkin=1`);
   // On another tool's page of the same guide the strip's link is a real page change: it is the step.
@@ -87,7 +87,7 @@ const EVERY_DEST = [
   ...['learn', 'flashcards', 'quiz', 'practice'].flatMap(tool => [{ kind: 'tool', tool, guideId: G, classId: C }, { kind: 'tool', tool, guideId: G, classId: OTHER_C }, { kind: 'tool', tool, guideId: G, classId: '' }]),
   { kind: 'guide', guideId: G, classId: C }, { kind: 'guide', guideId: G, classId: '' },
   { kind: 'class', classId: C }, { kind: 'class', classId: OTHER_C },
-  ...['library', 'calendar', 'progress', 'dashboard', 'assistant', 'week', 'settings', 'canvas'].map(page => ({ kind: 'page', page })),
+  ...['library', 'calendar', 'progress', 'dashboard', 'assistant', 'week', 'settings'].map(page => ({ kind: 'page', page })),
   RECORD_DESTINATION,
   // What the panes would have held, as the replies now resolve them.
   ...['learn', 'flashcards', 'quiz', 'practice', 'outline', 'week'].map(tool => destinationFromReply({}, { tool, guideId: tool === 'week' ? '' : G, classId: C, query: {} })),
@@ -111,7 +111,7 @@ test('round 5: every destination from every starting place resolves to real-navi
 
 test('round 5: the guard fails on a chat card or pane id, and nothing in the chat\'s cards or the pane is registered', () => {
   for (const id of ['pane.card:learn:g1', 'pane.close', 'pane.full', 'tool-card', 'chat.card:quiz']) assert.ok(CHAT_AND_PANE_IDS.test(id), id);
-  for (const id of ['sidebar.class:c1', 'class.tab.guides', 'guide.row:g1', 'guide.tab.learn', 'sidebar.week', 'tabbar.library']) assert.ok(!CHAT_AND_PANE_IDS.test(id), id);
+  for (const id of ['sidebar.class:c1', 'class.tab.guides', 'guide.row:g1', 'guide.tab.learn', 'today.plan', 'tabbar.library']) assert.ok(!CHAT_AND_PANE_IDS.test(id), id);
   for (const entry of [...AGENT_TARGETS, ...AGENT_TARGET_PATTERNS]) {
     const id = entry.id || entry.pattern;
     assert.ok(!CHAT_AND_PANE_IDS.test(id), `${id} may not be registered`);
@@ -141,20 +141,20 @@ test('agent paths: a guide, a class and the pages', () => {
   assert.deepEqual(ids(resolvePath(page('dashboard'), PANE)), ['sidebar.dashboard']);
   assert.deepEqual(ids(resolvePath(page('assistant'), GUIDE)), ['sidebar.more', 'sidebar.assistant']);
   assert.deepEqual(ids(resolvePath(page('library'), PHONE)), ['tabbar.library']);
-  assert.equal(resolvePath(page('dashboard'), PHONE).direct, true, 'already on the Dashboard');
+  assert.equal(resolvePath(page('dashboard'), PHONE).direct, true, 'already on Today');
   assert.deepEqual(ids(resolvePath(page('calendar'), PHONE)), ['tabbar.calendar']);
   assert.deepEqual(ids(resolvePath(page('progress'), LEGACY)), ['nav.progress']);
   // No path through the UI yet (Settings and Canvas have no registered route): opened as today, without the cursor.
-  for (const place of [HOME, PHONE]) for (const name of ['settings', 'canvas']) assert.equal(resolvePath(page(name), place).direct, true);
+  for (const place of [HOME, PHONE]) for (const name of ['settings']) assert.equal(resolvePath(page(name), place).direct, true);
   assert.equal(resolvePath(page('progress'), PHONE).direct, true);
 });
 
 test('agent paths: Plan my week and Record lecture', () => {
   const week = { kind: 'page', page: 'week' };
-  for (const place of [HOME, CLASS, GUIDE, LEARN, FOLDED, PANE]) assert.deepEqual(ids(resolvePath(week, place)), ['sidebar.week']);
-  assert.deepEqual(ids(resolvePath(week, PHONE)), ['tabbar.calendar', 'calendar.week']);
-  assert.deepEqual(ids(resolvePath(week, LEGACY)), ['nav.calendar', 'calendar.week']);
-  assert.equal(resolvePath(week, { ...HOME, pathname: '/week' }).direct, true);
+  for (const place of [HOME, CLASS, GUIDE, LEARN, FOLDED, PANE]) assert.deepEqual(ids(resolvePath(week, place)), ['sidebar.dashboard', 'today.plan']);
+  for (const place of [PHONE, LEGACY]) assert.deepEqual(ids(resolvePath(week, place)), ['today.plan'], 'on Today already: only its button');
+  assert.deepEqual(ids(resolvePath(week, { ...PHONE, pathname: '/library' })), ['tabbar.dashboard', 'today.plan']);
+  assert.equal(resolvePath(week, { ...HOME, pathname: '/dashboard', query: { plan: 'week' } }).direct, true, 'the planner is open');
 
   for (const place of [HOME, CLASS, GUIDE, LEARN, FOLDED, PANE]) {
     const path = resolvePath(RECORD_DESTINATION, place);
@@ -188,8 +188,10 @@ test('agent paths: destinations from the replies the Tutor sends today', () => {
   assert.equal(destinationFromHref(`/flashcards/study?guideId=${G}`).tool, 'flashcards');
   assert.equal(destinationFromHref(`/guide/${G}`, C).kind, 'guide');
   assert.deepEqual(destinationFromHref(`/folder/${C}`), { kind: 'class', classId: C, href: `/folder/${C}` });
-  assert.deepEqual(destinationFromHref('/week'), { kind: 'page', page: 'week', href: '/week' });
-  for (const page of ['dashboard', 'library', 'calendar', 'progress', 'settings', 'canvas', 'assistant']) assert.equal(destinationFromHref('/' + page).page, page);
+  assert.deepEqual(destinationFromHref('/week'), { kind: 'page', page: 'week', href: '/dashboard?plan=week' });
+  for (const page of ['dashboard', 'library', 'calendar', 'progress', 'settings', 'assistant']) assert.equal(destinationFromHref('/' + page).page, page);
+  // The Canvas page is gone: a reply that links it opens Canvas in Settings.
+  assert.deepEqual(destinationFromHref('/canvas'), { kind: 'page', page: 'settings', href: '/settings?section=connectors&open=canvas' });
   assert.equal(destinationFromHref('https://evil.example/x'), null);
   assert.equal(destinationFromHref('//evil.example'), null);
   assert.equal(destinationFromHref('/somewhere-else'), null);
@@ -260,11 +262,10 @@ test('L2/M4: the ring lands on the destination\'s own registered element (a tool
     assert.equal(arrivalTargets({ kind: 'class', classId: 'c1' }, layout)[0], layout === 'shell' ? 'class.tab.chats' : 'class.tab.guides');
     assert.deepEqual(arrivalTargets({ kind: 'page', page: 'settings', href: '/settings' }, layout), ['settings.tab.account']);
     assert.deepEqual(arrivalTargets({ kind: 'page', page: 'settings', href: '/settings?section=tutor' }, layout), ['settings.tab.tutor']);
-    for (const page of ['library', 'calendar', 'progress', 'dashboard', 'assistant', 'week', 'settings', 'canvas']) {
+    for (const page of ['library', 'calendar', 'progress', 'dashboard', 'assistant', 'week', 'settings']) {
       for (const id of arrivalTargets({ kind: 'page', page, href: '/' + page }, layout)) assert.ok(isAgentTarget(id), `${layout} ${page}: ${id}`);
     }
   }
-  assert.deepEqual(arrivalTargets({ kind: 'page', page: 'canvas', href: '/canvas' }, 'shell'), [], 'Canvas has nothing to ring yet (Settings copy says "most")');
   assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'phone'), []);
   assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'shell'), ['sidebar.progress', 'sidebar.more'], 'in the sidebar, else in More, which is lit');
 });

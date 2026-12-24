@@ -94,15 +94,16 @@ export function installNavTrail(router) {
   router.events.on('routeChangeComplete', note);
 }
 
-export function goBack(router, fallback, skip) {
+// options: Next's own (shallow, scroll), for opening the fallback.
+export function goBack(router, fallback, skip, options) {
   const choice = decideBack(trail ? trail.previous() : null, fallback, skip);
   if (choice.kind === 'back') router.back();
-  else router.replace(choice.href);
+  else router.replace(choice.href, undefined, options);
 }
 
 // Go to a page the student may have just come from (a tool's "Done" or "Skip to reading" going to its guide):
 // step back when it is the page before, otherwise open it in place of this one.
-export function goTo(router, href) {
+export function goTo(router, href, options) {
   const previous = trail ? trail.previous() : null;
-  goBack(router, href, () => !previous || previous.split('#')[0] !== href);
+  goBack(router, href, () => !previous || previous.split('#')[0] !== href, options);
 }

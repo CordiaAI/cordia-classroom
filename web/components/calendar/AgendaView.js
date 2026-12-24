@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, CalendarCheck, GraduationCap } from 'lucide-react';
 import { agendaDays, clock, dueBy, dueSoon, dueWhen, monthGrid, nextExam, rowAction, sameDay, span, startOfWeek } from '../../lib/calendarViews.mjs';
+import { WEEK_HREF } from '../../lib/moved.mjs';
 import { dayKey } from '../../lib/learnEngine.mjs';
 import { ClassTag, DueIcon, EmptyRing, ICON, ReadyRing, SMALL_ICON, StudyIcon, toneStyle } from './parts';
 
@@ -51,7 +52,7 @@ export default function AgendaView({ deadlines, blocks, needs, readiness, readin
         {empty && (
           <div className="ag-none">
             <p className="ag-none-text">Nothing due or planned this week.</p>
-            <Link href="/week" className="c-btn c-btn--secondary ag-none-plan"><CalendarCheck {...SMALL_ICON} />Plan my week</Link>
+            <Link href={WEEK_HREF} className="c-btn c-btn--secondary ag-none-plan"><CalendarCheck {...SMALL_ICON} />Plan my week</Link>
           </div>
         )}
         {!empty && days.map(({ day, entries }) => (

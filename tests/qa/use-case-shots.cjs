@@ -92,9 +92,8 @@ async function sampleGuide() {
   await shoot('quiz-setup', `/quiz/${G}`, null, { selector: 'main', maxHeight: 700 });
   // 8. The Canvas connect sheet: the token steps (Canvas is available, nothing connected yet).
   state.canvas = { connected: false };
-  await shootElement('canvas-connect', '/canvas', async () => {
-    const connect = page.getByRole('button', { name: /^Connect Canvas$/ }).first();
-    if (await connect.count()) await connect.click();
+  await shootElement('canvas-connect', '/settings?section=connectors&open=canvas', async () => {
+    await page.waitForTimeout(500); // the address itself opens the sheet
   }, '[role="dialog"]');
 
   fs.writeFileSync(path.join(out, 'shots.json'), JSON.stringify(shots, null, 1));

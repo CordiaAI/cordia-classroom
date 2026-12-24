@@ -30,7 +30,7 @@ export default {
       question: 'What does Cordia do with Canvas?',
       answer: 'It reads your active courses and, for the classes you bring in, their assignments with due dates and what you turned in, your grades, the last two weeks of announcements, and course files.',
       bullets: [
-        'Deadlines fill your Cordia calendar, and the Dashboard lists your Upcoming, Missing and Completed work.',
+        'Deadlines fill your Cordia calendar, and Today lists your Upcoming, Missing and Completed work.',
         'Each class gets a Grades tab with your current grade in Canvas and what upcoming work would take to move it. A drop of 2 or more points becomes an alert.',
         'New announcements get a short summary, and one that moves a due date becomes a change you confirm.',
         'Exams are the assignments whose titles say exam, midterm, final or test; Cordia doesn\'t read Canvas quizzes separately.',

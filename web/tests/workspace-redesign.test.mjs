@@ -4,12 +4,12 @@ import { readFile } from 'node:fs/promises';
 
 const source = relativePath => readFile(new URL(`../${relativePath}`, import.meta.url), 'utf8');
 
-test('one navigation: Dashboard, Library, Calendar, Progress, then classes and Assistant; Tutor is a bubble; Library owns study screens, notes and lectures', async () => {
+test('one navigation: Today, Library, Calendar, Progress, then classes and Assistant; Tutor is a bubble; Library owns study screens, notes and lectures', async () => {
   const sidebar = await source('components/Sidebar.js');
   const navigation = sidebar.split('const navItems = [')[1].split('];')[0];
   const labels = [...navigation.matchAll(/label: '([^']+)'/g)].map(match => match[1]);
 
-  assert.deepEqual(labels, ['Dashboard', 'Library', 'Calendar', 'Progress']);
+  assert.deepEqual(labels, ['Today', 'Library', 'Calendar', 'Progress']);
   assert.doesNotMatch(sidebar, /studyItems|label: 'Canvas'/);
   assert.match(sidebar, /'\/smartnotes', '\/lecture'\]/);
   assert.match(sidebar, /<TutorBubble \/>/);
@@ -41,15 +41,17 @@ test('old dashboard views redirect to their own routes', async () => {
   assert.doesNotMatch(dashboard, /Study smarter/);
 });
 
-test('Dashboard: Continue, Due soon (Canvas when empty), progress strip; tools live under New', async () => {
+test('Today: one study list, Due soon (Canvas when empty), the week in numbers; tools live under New', async () => {
   const dashboard = await source('pages/dashboard.js');
   const newSheet = await source('components/NewSheet.js');
 
-  assert.match(dashboard, /<h1 className="c-title">Dashboard<\/h1>/);
+  assert.match(dashboard, /<h1 className="c-title">Today<\/h1>/);
   assert.doesNotMatch(dashboard, /Daily review|today-review/);
   assert.match(dashboard, /<CanvasConnectButton card [^>]*spot="canvas-connect"/);
-  assert.match(dashboard, /href="\/progress"/);
-  assert.match(dashboard, /<Flame /);
+  assert.match(dashboard, /<TodayTasks tasks=/);
+  const glance = await source('components/today/WeekGlance.js');
+  assert.match(glance, /href="\/progress"/);
+  assert.match(glance, /<Flame /);
   assert.doesNotMatch(dashboard, /today-tools/);
   for (const tool of ['Quiz', 'Flashcards', 'Practice', 'Note']) assert.match(newSheet, new RegExp(`label: '${tool}'`));
 });

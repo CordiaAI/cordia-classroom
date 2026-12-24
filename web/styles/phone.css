@@ -52,7 +52,6 @@
   .vis.vis .c-icon-btn { height: 44px; min-height: 44px; }
   nav.settings-links a { display: inline-flex; align-items: center; min-height: 44px; }
   .library .lib-group-name, .today-due .today-due-link { padding-block: 11px; margin-block: -11px; }
-  .today-continue-main { min-height: 44px; }
 }
 
 /* ---------- Chat ---------- */

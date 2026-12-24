@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { ChevronRight, Flame, GraduationCap, Layers, ListChecks, Snowflake, Timer, X } from 'lucide-react';
+import { CalendarCheck, ListChecks } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
 import { createDashboardOverview } from '../lib/dashboardOrganization';
@@ -11,7 +11,10 @@ import { dayOneFinished, startWalkthrough, walkthroughEvent } from '../lib/walkt
 import { readActivity, dayKey, streakWithFreeze } from '../lib/activity';
 import { loadOnboarding, saveOnboardingStep } from '../lib/onboarding';
 import { requestTip } from '../lib/tips';
-import ProgressRing from '../components/ProgressRing';
+import ClassUpdates from '../components/today/ClassUpdates';
+import TodayTasks from '../components/today/TodayTasks';
+import WeekGlance from '../components/today/WeekGlance';
+import WeekPlan from '../components/today/WeekPlan';
 import LearnCordia from '../components/LearnCordia';
 import AppSetup from '../components/AppSetup';
 import CanvasConnectButton from '../components/CanvasConnectButton';
@@ -19,11 +22,18 @@ import DoneCheck from '../components/DoneCheck';
 import AssignmentSheet from '../components/AssignmentSheet';
 import CourseWork from '../components/CourseWork';
 import { canvasStatus } from '../lib/canvas';
-import { READY_IN_LIBRARY, acceptChange, buildExamReview, buildReview, dismissAlert, getAlerts, minutesLabel } from '../lib/studyPlans';
+import { READY_IN_LIBRARY, acceptChange, buildExamReview, buildReview, dismissAlert, getAlerts, getAnnouncements, getWeek } from '../lib/studyPlans';
 import { LoadGate, SectionLoader } from '../components/CordiaLoader';
 import { useCachedPage } from '../lib/pageCache';
 import { readCalendarCache, rememberCalendar } from '../lib/calendarCache';
 import { confirmedTodos, lectureCalendarItems, mergeCalendarItems } from '../lib/lectures';
+import { loadBlocks } from '../lib/calendarData';
+import { buildBlocks, buildDeadlines, classIndex } from '../lib/calendarViews.mjs';
+import { cardsDueTotal } from '../lib/cardCounts.mjs';
+import { lastInputWasKey } from '../lib/lastInput';
+import { WEEK_HREF } from '../lib/moved.mjs';
+import { goTo } from '../lib/navBack.mjs';
+import { announcementOf, classUpdates, todayTasks } from '../lib/todayTasks.mjs';
 import { deadlineTitle, safeHref } from '../lib/formatters';
 import { examReadiness, learnQuestions, nearestExam } from '../lib/examCountdown.mjs';
 import FirstGuide from '../components/FirstGuide';
@@ -45,35 +55,8 @@ function shortDate(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
-// What each Dashboard alert says (from GET /alerts).
-const ALERT_TEXT = {
-  grade_drop: alert => `Grade dropped: ${alert.from}% → ${alert.to}%`,
-  missing: alert => `Missing: ${alert.title}`,
-  deadline: alert => `Date change: ${alert.title}`,
-  new_work: alert => `New work: ${alert.title}`,
-  exam_prep: alert => `${alert.title} in ${alert.days} day${alert.days === 1 ? '' : 's'}`,
-  module_done: alert => `Finished: ${alert.module}`,
-  draft_stalled: alert => `${alert.title}: draft hasn't grown in 2 days`,
-  repo_quiet: alert => `${alert.title}: no commits in 2 days`,
-  slack_post: alert => `#${alert.channel}: ${alert.title}`,
-  date_change: alert => (alert.change === 'cancelled'
-    ? `Cancelled: ${alert.title}`
-    : `${alert.title}: ${shortDate(alert.old_due)} → ${shortDate(alert.new_due)}`),
-};
-
-// "Prof. Lee" from "Prof. Lee <lee@school.edu>"; the address when there's no name.
-function senderName(sender) {
-  const text = String(sender || '');
-  const open = text.indexOf('<');
-  if (open < 0) return text.trim();
-  const close = text.indexOf('>', open);
-  return text.slice(0, open).trim() || text.slice(open + 1, close < 0 ? undefined : close).trim();
-}
-
-function plural(count, word) {
-  return `${count} ${word}${count === 1 ? '' : 's'}`;
-}
-
+// Today (/dashboard): what to study now, what is due, what changed in your classes and how the week is going. It took in
+// the old Your week page: ?plan=week opens its planner in place of the course work.
 export default function Today() {
   const router = useRouter();
   const { ready } = useRequireAuth();
@@ -85,6 +68,8 @@ export default function Today() {
   const [firstGuideHidden, setFirstGuideHidden] = useState(() => Boolean(readUserValue(FIRST_GUIDE_KEY, false)));
   const legacy = LEGACY_VIEWS[router.query.view];
   const progress = useProgress();
+  const weekOpen = router.query.plan === 'week';
+  const planSlides = useRef(false); // a click slides the planner in; the keyboard and a link show it at once
 
   useEffect(() => {
     if (ready && legacy) router.replace(legacy);
@@ -95,12 +80,15 @@ export default function Today() {
   const { data, ready: loaded, update, refresh } = useCachedPage('today', async () => {
     const tz = -new Date().getTimezoneOffset();
     const safe = promise => promise.catch(() => null);
-    const calendarRequest = safe(apiFetch('/calendar/connection'));
     const orSlow = request => Promise.race([request, new Promise(resolve => setTimeout(() => resolve(SLOW), SLOW_MS))]);
-    const calendarOrSlow = orSlow(calendarRequest);
+    const orNow = request => Promise.race([request, Promise.resolve(SLOW)]);
+    const calendarRequest = safe(apiFetch('/calendar/connection'));
     // Course work (upcoming / missing / completed) is part of the first view, not a card that pops in.
     const courseworkRequest = safe(apiFetch('/calendar/coursework'));
-    const [foldersData, guidesData, statsData, streakData, onboardingData, insightsData, notesData, checklistData, calendarData, lectureTodos, alertsData, studyWeek, courseworkData, appsData, canvasData] = await Promise.all([
+    // What Your week showed: the next 7 days with their study time, last week's, and grades. It reads the same feed.
+    const weekRequest = safe(getWeek());
+    const usableWeek = result => (Array.isArray(result?.due) ? result : null);
+    const [foldersData, guidesData, statsData, streakData, onboardingData, insightsData, notesData, checklistData, , lectureTodos, alertsData, studyWeek, , appsData, canvasData, blocksData, newsData] = await Promise.all([
       safe(apiFetch('/folders')),
       safe(apiFetch('/guides?fields=summary&limit=500')),
       safe(apiFetch('/stats/overview')),
@@ -109,16 +97,24 @@ export default function Today() {
       safe(apiFetch('/stats/insights')),
       safe(apiFetch('/smart_notes')),
       safe(apiFetch('/onboarding/checklist')),
-      calendarOrSlow,
+      orSlow(calendarRequest),
       safe(confirmedTodos()),
       safe(getAlerts()),
       safe(apiFetch('/stats/week?tz_offset=' + tz)),
       orSlow(courseworkRequest),
       safe(apiFetch('/connectors')),
       safe(canvasStatus()),
+      safe(loadBlocks()),
+      safe(getAnnouncements()),
+      orSlow(weekRequest),
     ]);
+    // Asked again now: one that passed 8 s may have answered while something else was still loading.
+    const [calendarData, courseworkData, weekData] = await Promise.all([calendarRequest, courseworkRequest, weekRequest].map(orNow));
+    // Still out: its answer goes in after this load's own data is on the page (the timeout keeps that order).
+    const whenLate = (data, request, change) => { if (data === SLOW) request.then(result => setTimeout(() => update(current => ({ ...current, ...change(result, current) })))); };
     const usableCoursework = result => (result && result !== SLOW && !result.detail ? result : null);
-    if (courseworkData === SLOW) courseworkRequest.then(result => update(current => ({ ...current, coursework: usableCoursework(result) })));
+    whenLate(courseworkData, courseworkRequest, result => ({ coursework: usableCoursework(result) }));
+    whenLate(weekData, weekRequest, result => ({ week: usableWeek(result) }));
     const failure = [foldersData, guidesData, statsData].find(item => !item || item.detail);
     const guideList = Array.isArray(guidesData?.guides) ? guidesData.guides : [];
     // New account, nothing made yet: the day-one walkthrough starts with "About you".
@@ -135,8 +131,12 @@ export default function Today() {
       if (calendar?.connected) markUsed('calendar');
       else if (calendar && !calendar.detail && calendar.connected === false) unmarkUsed('calendar');
     };
-    if (calendarData === SLOW) calendarRequest.then(calendar => { applyCalendar(calendar); update(current => ({ ...current, calendar, calendarSlow: false })); });
-    else applyCalendar(calendarData);
+    if (calendarData !== SLOW) applyCalendar(calendarData);
+    // A late failure keeps the deadlines this device last saw.
+    whenLate(calendarData, calendarRequest, (calendar, current) => {
+      applyCalendar(calendar);
+      return { calendar: calendar && !calendar.detail ? calendar : current.calendar, calendarSlow: false };
+    });
     return {
       loadError: failure ? apiErrorMessage(failure?.detail, 'Some Classroom data could not be refreshed. Your saved work is unchanged.') : '',
       folders: Array.isArray(foldersData?.folders) ? foldersData.folders : [],
@@ -154,6 +154,9 @@ export default function Today() {
       coursework: usableCoursework(courseworkData),
       apps: appsData || null,
       canvas: canvasData || null,
+      blocks: Array.isArray(blocksData?.blocks) ? blocksData.blocks : [],
+      news: Array.isArray(newsData?.announcements) ? newsData.announcements : [],
+      week: weekData === SLOW ? undefined : usableWeek(weekData),
     };
   }, { enabled: ready && !legacy });
   const loadError = data?.loadError || '';
@@ -195,21 +198,40 @@ export default function Today() {
   const overview = createDashboardOverview(folders, guides);
   const remembered = lastGuide();
   const continueGuide = (remembered && guides.find(guide => guide.id === remembered.id)) || overview.continueGuide;
-  const continueHref = continueGuide
-    ? `/guide/${encodeURIComponent(continueGuide.id)}`
-    : null;
   // Canvas deadlines plus to-dos confirmed from lectures, soonest first.
   const dueItems = mergeCalendarItems(calendar?.connected ? calendar.items || [] : [], data?.lectureItems || [])
     .filter(item => new Date(item.due_at).getTime() >= Date.now() - 86400000 && !item.done)
     .sort((a, b) => new Date(a.due_at) - new Date(b.due_at))
     .slice(0, 3);
+  // No answer is not "nothing due".
+  const deadlinesFailed = !calendarSlow && (!calendar || Boolean(calendar.detail));
+  // The study list: study time from the calendar carries the deadline it is for, so its row can open that plan.
+  const index = classIndex(folders);
+  const deadlines = buildDeadlines(mergeCalendarItems(calendar?.connected ? calendar.items || [] : [], data?.lectureItems || []), index);
+  const tasks = todayTasks({
+    exam, percent: exam && examReady?.guideId === exam.guideId ? examReady.percent : null, examGuide: exam && guides.find(guide => guide.id === exam.guideId),
+    blocks: buildBlocks(data?.blocks || [], deadlines, index), cardsDue: cardsDueTotal(guides), guide: continueGuide,
+  });
   // Study time over the last 7 days, counted by the server the same way as Progress (this
   // browser's own log only until the server answers).
   const activity = readActivity();
   const weekMinutes = data?.studyWeek ?? Math.round(Array.from({ length: 7 }, (_, back) => activity[dayKey(Date.now() - back * 86400000)]?.m || 0).reduce((sum, value) => sum + value, 0));
   // Missing work lives in Course work's Missing tab once Canvas is connected, so it isn't repeated here.
   const alerts = (data?.alerts || []).filter(raw => !(coursework?.connected && raw.kind === 'missing'));
-  const sunday = new Date().getDay() === 0;
+  const updates = classUpdates(alerts, data?.news);
+  // The planner's list and today's study time again, after a plan or an item's steps changed them. A failed answer keeps
+  // what is on the page.
+  async function reloadPlan() {
+    const [week, blocks] = await Promise.all([getWeek().catch(() => null), loadBlocks().catch(() => null)]);
+    update(current => ({ ...current, week: Array.isArray(week?.due) ? week : current.week ?? null, blocks: Array.isArray(blocks?.blocks) ? blocks.blocks : current.blocks }));
+  }
+  const togglePlan = () => {
+    planSlides.current = !lastInputWasKey();
+    const go = { shallow: true, scroll: false };
+    // Opening it is a step of its own, so Back closes it; closing it here takes that same step back.
+    if (weekOpen) goTo(router, '/dashboard', go);
+    else router.push(WEEK_HREF, undefined, go);
+  };
   // Exam prep: gather the class's material into a review set and open Learn on it, paced to the
   // exam date (Learn makes the questions). A finished module's review set opens as a guide.
   async function review(alert) {
@@ -231,22 +253,35 @@ export default function Today() {
     setReviewing(alert.id);
     const data = await acceptChange(alert.change_id);
     setReviewing('');
-    if (data?.ok) refresh();
+    if (data?.ok) { await readAnnouncement(alert); refresh(); }
     else update(current => ({ ...current, alerts: (current.alerts || []).map(item => (item.id === alert.id ? { ...item, summary: data?.detail || "That didn't work. Try again." } : item)) }));
   }
   async function dismiss(alert) {
-    update(current => ({ ...current, alerts: (current.alerts || []).filter(item => item.id !== alert.id) }));
-    await dismissAlert(alert.id);
+    const announcement = announcementOf(alert);
+    update(current => ({
+      ...current, alerts: (current.alerts || []).filter(item => item.id !== alert.id),
+      news: (current.news || []).map(row => (String(row.canvas_announcement_id) === announcement ? { ...row, read_at: new Date().toISOString() } : row)),
+    }));
+    await Promise.all([dismissAlert(alert.id), readAnnouncement(alert)]);
+  }
+  // A date change found in an announcement: once it is answered, the announcement behind it is read too. Left unread,
+  // the server would list it as an alert of its own on the next load.
+  async function readAnnouncement(alert) {
+    if (alert.kind === 'date_change' && announcementOf(alert)) await dismissAlert(`announcement:${announcementOf(alert)}`);
   }
   const firstWeek = !progress.first || Date.now() - progress.first < 7 * 86400000;
   // The day-one walkthrough makes a first guide its own way; the first-guide card waits for it.
   const walking = progress.wt?.status === 'active';
 
   return (
-    <LoadGate ready={loaded} label="Loading your dashboard">
+    <LoadGate ready={loaded} label="Loading Today">
     <div className="c-page today">
       <header className="c-page-head">
-        <h1 className="c-title">Dashboard</h1>
+        <div>
+          <h1 className="c-title">Today</h1>
+          <p className="c-meta today-date">{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+        </div>
+        <button type="button" className="c-btn c-btn--secondary" onClick={togglePlan} data-agent-target="today.plan"><CalendarCheck size={18} strokeWidth={1.75} aria-hidden="true" />{weekOpen ? 'Close planner' : 'Plan my week'}</button>
       </header>
 
       {!walking && <WhatsNewCard />}
@@ -262,99 +297,27 @@ export default function Today() {
         <FirstGuide canvas={data?.canvas} coursework={coursework} onDismiss={() => { setFirstGuideHidden(true); writeUserValue(FIRST_GUIDE_KEY, true); }} />
       )}
 
-      {exam && (
-        <section className="c-section" aria-labelledby="exam-title">
-          <h2 id="exam-title" className="c-section-title">Exam countdown</h2>
-          <div className="c-card today-exam">
-            <span className="today-exam-days">
-              <strong>{exam.daysLeft === 0 ? 'Today' : exam.daysLeft}</strong>
-              {exam.daysLeft > 0 && <span className="c-meta">{exam.daysLeft === 1 ? 'day left' : 'days left'}</span>}
-            </span>
-            <span className="today-exam-text">
-              <span className="today-continue-title c-truncate">{exam.title}</span>
-              <span className="c-meta">{examReady?.guideId === exam.guideId ? `${examReady.percent}% ready` : 'Readiness loading'} · {shortDate(exam.date + 'T12:00:00')}</span>
-            </span>
-            <Link href={`/learn/${exam.guideId}?test=${exam.date}`} className="c-btn c-btn--primary c-btn--sm"><GraduationCap size={18} strokeWidth={1.75} aria-hidden="true" />Study now</Link>
-          </div>
-        </section>
-      )}
+      <TodayTasks tasks={tasks} onPlan={setPlanning} quiet={weekOpen} />
 
-      {continueGuide && (
-        <section className="c-section" aria-labelledby="continue-title">
-          <h2 id="continue-title" className="c-section-title">Continue</h2>
-          <div className="c-card today-continue">
-            <Link href={continueHref} className="today-continue-main">
-              <ProgressRing value={continueGuide.read_progress} size={40} label={false} />
-              <span className="today-continue-title c-truncate">{continueGuide.title}</span>
-              <span className="c-meta">{Math.round((continueGuide.read_progress || 0) * 100)}%</span>
-              <ChevronRight size={20} strokeWidth={1.75} aria-hidden="true" />
-            </Link>
-            <span className="today-continue-study">
-              <Link href={'/learn/' + encodeURIComponent(continueGuide.id)} className="c-btn c-btn--secondary c-btn--sm"><GraduationCap size={18} strokeWidth={1.75} aria-hidden="true" />Learn</Link>
-              <Link href={'/flashcards/study?guideId=' + encodeURIComponent(continueGuide.id)} className="c-btn c-btn--secondary c-btn--sm"><Layers size={18} strokeWidth={1.75} aria-hidden="true" />Cards</Link>
-            </span>
-          </div>
-        </section>
-      )}
-
-      <ClassroomsDue />
-
-      <ClassmatesCard />
-
-      {alerts.length > 0 && (
-        <section className="c-section" aria-labelledby="updates-title">
-          <div className="c-row today-updates-head">
-            <h2 id="updates-title" className="c-section-title">Class updates</h2>
-            <span className="c-meta">Changes and new work from your classes and apps</span>
-          </div>
-          <div className="c-card c-list">
-            {alerts.slice(0, 4).map(raw => (raw.kind === 'slack_post' ? raw : { ...raw, title: deadlineTitle(raw) })).map(alert => (
-              <div key={alert.id} className={'c-list-row today-alert is-' + alert.kind}>
-                <span className="c-grow">
-                  <span className="today-alert-title">{ALERT_TEXT[alert.kind]?.(alert) || alert.title}</span>
-                  <span className="c-meta">{[alert.kind === 'date_change' ? senderName(alert.sender) : alert.course, alert.summary,
-                    (alert.kind === 'draft_stalled' || alert.kind === 'repo_quiet') && `due in ${alert.days} day${alert.days === 1 ? '' : 's'}`,
-                    alert.kind === 'slack_post' && 'Slack'].filter(Boolean).join(' · ')}</span>
-                </span>
-                {alert.url && <a className="c-btn c-btn--quiet c-btn--sm" href={safeHref(alert.url, '#')} target="_blank" rel="noreferrer">Open</a>}
-                {alert.kind === 'draft_stalled' && (
-                  <Link className="c-btn c-btn--secondary c-btn--sm" href={`/tutor?assignment=${encodeURIComponent(alert.item_key)}&title=${encodeURIComponent(alert.title || '')}&ask=${encodeURIComponent('Help me get unstuck on my draft: what should I write next, based on the rubric?')}`}>Get unstuck</Link>
-                )}
-                {alert.kind === 'repo_quiet' && (
-                  <Link className="c-btn c-btn--secondary c-btn--sm" href={`/tutor?assignment=${encodeURIComponent(alert.item_key)}&title=${encodeURIComponent(alert.title || '')}&ask=${encodeURIComponent('Read my code against the instructions and help me pick the next thing to build.')}`}>Get unstuck</Link>
-                )}
-                {alert.kind === 'date_change' && (
-                  <button type="button" className="c-btn c-btn--secondary c-btn--sm" disabled={Boolean(reviewing)} onClick={() => accept(alert)}>
-                    {reviewing === alert.id ? 'Updating…' : alert.change === 'cancelled' ? 'Remove it' : 'Update'}
-                  </button>
-                )}
-                {(alert.kind === 'exam_prep' || (alert.kind === 'module_done' && alert.folder_id)) && (
-                  <button type="button" className="c-btn c-btn--secondary c-btn--sm" disabled={Boolean(reviewing)} onClick={() => review(alert)}>
-                    {reviewing === alert.id ? 'Gathering…' : alert.kind === 'exam_prep' ? 'Build review' : 'Make review set'}
-                  </button>
-                )}
-                <button type="button" className="c-icon-btn" aria-label="Dismiss" onClick={() => dismiss(alert)}><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {coursework?.connected ? (
+      {/* The planner lists the same work, so it takes the list's place while it is open. */}
+      {weekOpen && <WeekPlan slides={planSlides.current} week={data?.week} onReload={reloadPlan} onSteps={setPlanning} />}
+      {weekOpen && (coursework?.connected || calendar?.connected) ? null : coursework?.connected ? (
         <CourseWork data={coursework} onPlan={setPlanning}
           extraUpcoming={(data?.lectureItems || []).filter(item => !item.done && new Date(item.due_at).getTime() >= Date.now() - 86400000)}
-          actions={<>
-            <Link href="/week" className={'c-btn ' + (sunday ? 'c-btn--secondary' : 'c-btn--quiet')}>Plan your week</Link>
-            <Link href="/calendar" className="c-btn c-btn--quiet today-see-calendar">See calendar</Link>
-          </>} />
+          actions={<Link href="/calendar" className="c-btn c-btn--quiet today-see-calendar">See calendar</Link>} />
       ) : (
       <section className="c-section" aria-labelledby="due-title">
         <div className="c-row">
           <h2 id="due-title" className="c-section-title">Due soon</h2>
           <span className="c-spacer" />
-          <Link href="/week" className={'c-btn ' + (sunday ? 'c-btn--secondary' : 'c-btn--quiet')}>Plan your week</Link>
           <Link href="/calendar" className="c-btn c-btn--quiet today-see-calendar">See calendar</Link>
         </div>
+        {deadlinesFailed && (
+          <div className="today-failed" role="alert">
+            <span>Your deadlines didn’t load.</span>
+            <button type="button" className="c-btn c-btn--secondary" onClick={refresh}>Retry</button>
+          </div>
+        )}
         {(dueItems.length > 0 || calendarSlow) ? (
           <div className="c-card c-list">
             {calendarSlow && <SectionLoader height={3 * 61} label="Loading deadlines" />}
@@ -371,7 +334,7 @@ export default function Today() {
               </div>
             ))}
           </div>
-        ) : calendar?.connected ? (
+        ) : deadlinesFailed ? null : calendar?.connected || data?.canvas?.connected ? (
           <p className="c-meta today-none">Nothing due in the next few days.</p>
         ) : (
           <CanvasConnectButton card className="c-btn c-btn--secondary" spot="canvas-connect" />
@@ -379,22 +342,15 @@ export default function Today() {
       </section>
       )}
 
-      <Link href="/progress" className="c-card today-progress" aria-label="Your progress" data-tip="insights" data-spot="insights" onClick={() => walkthroughEvent('insights-opened')}>
-        {streakInfo && (
-          <span className="today-stat">
-            {/* The flame flickers once today's study keeps the streak going, and grows at 7 and 30 days. */}
-            <span className={'today-flame' + (streakInfo.today ? ' is-lit' : '') + (streakInfo.days >= 30 ? ' is-blaze' : streakInfo.days >= 7 ? ' is-big' : '')} aria-hidden="true"><Flame size={20} strokeWidth={1.75} /></span>
-            <strong>{plural(streakInfo.days, 'day')}</strong>
-            {streakInfo.frozenThisWeek && <Snowflake size={16} strokeWidth={1.75} aria-label="Freeze used this week" className="today-freeze" />}
-          </span>
-        )}
-        <span className="today-stat"><Timer size={20} strokeWidth={1.75} aria-hidden="true" /><strong>{minutesLabel(weekMinutes)}</strong><span className="c-meta">last 7 days</span></span>
-        <span className="c-spacer" />
-        <span className="c-meta today-progress-more">Progress</span>
-        <ChevronRight size={20} strokeWidth={1.75} aria-hidden="true" />
-      </Link>
+      <ClassroomsDue />
 
-      {planning && <AssignmentSheet item={planning} onClose={() => setPlanning(null)} />}
+      <ClassmatesCard />
+
+      <ClassUpdates updates={updates} busy={reviewing} onAccept={accept} onReview={review} onDismiss={dismiss} />
+
+      <WeekGlance streak={streakInfo} minutes={weekMinutes} week={data?.week} onOpen={() => walkthroughEvent('insights-opened')} />
+
+      {planning && <AssignmentSheet item={planning} onClose={() => { setPlanning(null); reloadPlan(); }} />}
 
       <AppSetup canvasConnected={Boolean(calendar?.connected)} apps={data?.apps} canvas={data?.canvas} />
 
@@ -402,46 +358,13 @@ export default function Today() {
 
       <style jsx>{`
         .today-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 18px; border-radius:var(--r-card); background: var(--error-bg); color: var(--error); font-weight:600; }
-        .today-none { margin: 0; }
-        .today-alert { gap: 12px; }
-        .today-alert .c-grow { display: grid; gap: 2px; min-width: 0; }
-        .today-updates-head { align-items: baseline; gap: 12px; flex-wrap: wrap; }
-        .today-updates-head .c-section-title { margin: 0; }
-        .today-updates-head .c-meta { margin: 0; }
-        .today-alert-title { font: 600 0.9375rem/1.4 var(--font-sans); color: var(--ink); }
-        .today-alert.is-grade_drop .today-alert-title, .today-alert.is-missing .today-alert-title { color: var(--error); }
-        .today-alert.is-date_change .today-alert-title { font-variant-numeric: tabular-nums; }
-        /* Phones: the text and its dismiss share the first line; the action drops under the text. */
-        @media (max-width: 480px) {
-          .today-alert { flex-wrap: wrap; row-gap: 8px; }
-          .today-alert .c-grow { flex-basis: calc(100% - 56px); }
-          .today-alert :global(.c-icon-btn) { order: 1; }
-          .today-alert :global(.c-btn) { order: 2; }
-        }
-        .today-continue { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; padding: 14px 18px; }
-        :global(.today-continue-main) { display: flex; flex: 1 1 260px; align-items: center; gap: 16px; min-width: 0; color: var(--ink); text-decoration: none; }
-        :global(.today-continue-main:hover) { text-decoration: none; }
-        .today-continue:hover, :global(.today-progress:hover) { text-decoration: none; border-color: var(--olive); }
-        .today-continue-study { display: flex; gap: 8px; }
-        .today-exam { display: flex; align-items: center; gap: 16px; padding: 14px 18px; }
-        .today-exam-days { display: grid; justify-items: center; min-width: 64px; }
-        .today-exam-days strong { font: 600 1.75rem/1 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink); }
-        .today-exam-text { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; }
+        .today-none, .today-date { margin: 0; }
+        .today-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
         .today-due { gap: 14px; }
         .today-due .c-meta { flex: none; white-space: nowrap; }
         .today-due-link { color: var(--ink); text-decoration: none; }
         .today-due.is-done .today-due-link { color: var(--muted); text-decoration: line-through; }
-        .today-continue-title { flex: 1 1 auto; min-width: 0; font:600 1.0625rem/1.15 var(--font-sans); }
-        :global(.today-progress) { display: flex; align-items: center; gap: 20px; padding: 14px 18px; color: var(--ink); text-decoration: none; flex-wrap: wrap; }
-        .today-stat { display: inline-flex; align-items: center; gap: 6px; font:600 0.9375rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
-        .today-stat :global(.today-freeze) { color: var(--olive-ink); }
         @media (max-width: 767px) {
-              :global(.today-progress) { gap: 14px; }
-          .today-progress-more { display: none; }
-          .today-continue-study { flex: 1 1 100%; }
-          .today-continue-study :global(.c-btn) { flex: 1; justify-content: center; }
-          .today-exam { flex-wrap: wrap; }
-          .today-exam :global(.c-btn) { flex: 1 1 100%; justify-content: center; }
           /* The Canvas tab has the calendar; on a phone the heading keeps its one line. */
           :global(.today-see-calendar) { display: none !important; }
         }

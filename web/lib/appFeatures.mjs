@@ -5,11 +5,13 @@
 // "Make it yours" is its own row (lib/makeItYours.mjs); the Focus timer lives only in the older shell's top bar,
 // so it has no row here: Progress, which charts the focus minutes, answers "timer" and "focus".
 
+import { WEEK_HREF } from './moved.mjs';
+
 const FEATURES = [
-  { key: 'f-dashboard', title: 'Dashboard', meta: 'Today, what is due, your classes', href: '/dashboard', words: ['today', 'home', 'overview', 'due'] },
+  { key: 'f-dashboard', title: 'Today', meta: 'What to study, what is due, class updates', href: '/dashboard', words: ['dashboard', 'home', 'overview', 'due'] },
   { key: 'f-library', title: 'Library', meta: 'Your guides, notes, lectures and classes', href: '/library', words: ['guides', 'study sets', 'notes', 'files', 'classes', 'folders'] },
   { key: 'f-calendar', title: 'Calendar', meta: 'Due dates, exams and your study plan', href: '/calendar', words: ['schedule', 'deadlines', 'assignments', 'events', 'exams', 'due dates'] },
-  { key: 'f-week', title: 'Plan my week', meta: 'A study plan for the days ahead', href: '/week', words: ['planner', 'weekly', 'schedule', 'study plan'] },
+  { key: 'f-week', title: 'Plan my week', meta: 'A study plan for the days ahead', href: WEEK_HREF, words: ['planner', 'weekly', 'schedule', 'study plan'] },
   { key: 'f-progress', title: 'Progress', meta: 'Study time, streak and focus timer minutes', href: '/progress', words: ['stats', 'streak', 'timer', 'focus', 'focus time', 'minutes', 'charts', 'grove', 'tree', 'history'] },
   { key: 'f-record', title: 'Record lecture', meta: 'Record and get notes, what to watch for and to-dos', record: true, words: ['recording', 'microphone', 'mic', 'transcribe', 'transcript', 'live', 'class audio'] },
   { key: 'f-assistant', title: 'Assistant', meta: 'Use Cordia from your other apps', href: '/assistant', words: ['connect apps', 'claude', 'phone', 'text', 'sms'] },
