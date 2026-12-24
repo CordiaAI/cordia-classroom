@@ -164,7 +164,7 @@ test('every row and card on the class page has its ⋯ (F3): at the end, on hove
   assert.match(project, /\.cls-v2 \.cls-more \{ flex: none; opacity: 0;/);
   assert.match(project, /:focus-within \.cls-more, \.cls-v2 \.cls-more\[aria-expanded='true'\] \{ opacity: 1; \}/);
   assert.match(project, /@media \(hover: hover\) \{ \.cls-v2 :is\(\.cls-row, \.cp-row, \.cls-due-item, \.cls-exam\):hover \.cls-more \{ opacity: 1; \} \}/);
-  assert.match(project, /@media \(hover: none\) \{\s+\.cls-v2 \.cls-more \{ position: relative; opacity: 1; \}\s+\.cls-v2 \.cls-more::after \{ content: ''; position: absolute; inset: -2px; \}/);
+  assert.match(project, /@media \(hover: none\) \{\s+\.cls-v2 \.cls-more \{ position: relative; opacity: 1; \}\s+\.cls-v2 \.cls-more::after \{ content: ''; position: absolute; inset: -3px; \}/);
   // Mark done from Due soon can be undone (its Undo is the host's one Undo slot, see the toast host test).
   assert.match(project, /toasts\.undo\(\{\s*title, verb: 'marked done', text: undoLine\(title, 'marked done'\), focus: true,\s*onUndo: \(\) => markDone\(item, false\),/);
   // The no-exam card has its ⋯ too: Build review set and Open Learn.

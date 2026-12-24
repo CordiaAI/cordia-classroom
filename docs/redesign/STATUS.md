@@ -23,7 +23,7 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **Tutor brain** (TB1 · #439 · old draft #336): Sees the entire library, picks the right guide itself, never deflects, and answers or quizzes in chat when no guide fits. Shows a "Using Music 101" chip. Knows Cordia's own features, uses recent chats, and answers everyday questions as well as ChatGPT or Claude. No false "cut off" replies, no odd openers like "Friend." Also reword the Features page, which says Cordia uses only the material you captured. Graded by a replay of real messages.
 - **Honest source labels** (TU-SRC · CHIP-RULE · GREY-LABEL · #439): A source pill only when a guide, lecture or note was really used. No "General knowledge" pill, no grey label on greetings. Built with Tutor brain.
 - **Voice mode upgrades** (VOICE-UI · VOICE): The new look and the mute button are merged. Next, the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.
-- **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely.
+- **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER): Built, in review. ⌘/ (Ctrl+/ on Windows) or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely. Rename, move, create and outline edits now ask with one button first. Desktop and tablet only for now; phones, the extension's cursor (AC4, AC5) and Peer review's editor come later.
 - **Practice, print and feedback fixes** (FB2-6, 8–11): built, in one PR. Feedback screenshots show the page (FB2-6); printed short answers also use the questions Quiz asks in Written, still only the guide's own (FB2-8); a Practice answer written the same way as the key is marked right without AI (FB2-9); Outline Tab and dictation (FB2-10); headings, tables, checklists and deeper lists in Tutor answers, web and side panel (FB2-11).
 - **3D: parts a detailed model left out** (VISUALS · #451): Detailed Moon and Earth models still come out thin. This adds the planned parts the build skipped.
 - **Buttons, fields, menus and glass finish** (GLASS-FINISH · P1-B · P1-C): One button, icon button and field; 44 px targets; one main action per screen; One dropdown, dialog, toast, empty state and page header; class picker matches guide picker; Glass circles on arrow buttons, no ring on click (FB2-3, FB2-4); "Study now" and "+ New" in accent-tinted glass; Subtle raised 3D icons and text on buttons; Dark "Clouds" tile shows plain charcoal: fix or rename; Search box draws a second box inside itself.
@@ -216,7 +216,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 
 ### Stopped part-way (drafts, both conflict with main)
 - **SB1 #335**, branch `feedback/SB1-sidebar-classes`: every class in the sidebar, class icons, chat-first class page. Needs a backend deploy.
-- **TB1 #336**, branch `tutor/TU3-tutor-brain`: Tutor brain. Its own library adapter overlaps `services/library_index.py` (live from H2). Also for TB1, from the H2b live test: (1) drop the "Unchecked: … Pick a guide or attach your notes" offer (`web/lib/tutorFormat.mjs`, `uncheckedLine`); (2) `history_messages` in `backend/services/tutor_agent.py` cuts each earlier turn to `HISTORY_CHARS` (2,000) with no marker, so after a long answer the model says its last message "cut off". Mark a shortened turn as shortened.
+- **TB1**: rebuilt on main (branch `claude/project-thread-6gvitr`), in review; #336 stays stopped and is not merged. The Tutor reads any guide, lecture or note it picks (`services/tutor_reading.py`), quizzes from it, shows "Using <guide or class>" only for what it read, has no general-knowledge label, sees recent chats, and marks a shortened history turn as shortened.
 
 ### Open, started by others
 - **#339** Tutor streaming (web): rebase now that H2b is merged.
@@ -259,10 +259,11 @@ Design B from 2026-11-18, "chat first": the desktop sidebar becomes a slide-in m
    - **SEC1-d** (Jude decides): error monitoring (Sentry) and shared request limits across machines (Postgres counter or Redis, with SCALE1).
    - **SEC1-e** (later): signing-key refetch throttle; check `ENVIRONMENT=production` on Fly for the API's HSTS; staging copy (S2) before any authorized attack-tool run.
    - **AI-BUDGET** (2026-12-21; SQL first, then web, then backend deploy): a monthly AI budget per plan from each call's real cost (`supabase/migrations/20261221180000_ai_budget.sql`: prices, caps, totals; `backend/services/ai_budget.py`, `web/lib/server/aiBudget.mjs`). Past the cap: lighter models, flat visuals, the browser's voice, and a glass notice. Past the stop line: new AI work waits for the 1st. The crisis check and reply never ask the budget. Napkin's price is an estimate until its invoice is checked.
-9. **TB1** (#336), with the two additions above.
+9. **TB1**, in review (see above).
 10. **SB1** (replaces #335, in three web-only PRs: the sidebar, the class page, the Today page).
    - **SB1-1, the sidebar** (merged 2026-12-23, #433): one labelled sidebar (Make guide, Search, Dashboard, Library, Calendar, Plan my week, Progress, More), then every class with its icon, then Recent chats. The right-hand tool rail is gone: the study tools are tabs on a guide and on each of its study screens (`web/components/GuideTabs.js`), and a row on the class page that opens the Library picker for that class. The order lives in `web/lib/shellTools.mjs` (`SIDEBAR_PLACES`, `MORE_TOOLS`, `GUIDE_TABS`). The account menu is one glass panel (GL-MENU). The cursor's ids moved from `rail.*` to `sidebar.*` and `guide.tab.*`.
    - **SB1-2, the class page** (in review): the page opens on the composer, focused, with the class's Chats list under it (eight, then See all). In the sidebar a class with chats has an arrow that opens its five newest, then See all; what is open is remembered per account (`cordiaOpenClasses`). Phones keep their page; the cursor now finds a guide there and scrolls rows out from under the tab bar. Check: `tests/qa/class-nest-check.cjs`.
+   - **SB1-2b, Edit sidebar** (in review): More ends with "Edit sidebar…", a panel with a switch and a drag handle (or the arrow keys) for every item, and Reset. A hidden item stays in More, and the cursor opens More to press it. One list, `web/lib/navItems.mjs` (`NAV_ITEMS`, `navLayout`), for the sidebar and the phone menu; the choice is `nav` in the account's progress (`web/lib/progress.js`), so no database change. Check: `tests/qa/edit-sidebar-check.cjs`. Same PR: over an own photo the sidebar keeps enough tint for 4.5:1 text at every Glass level (`tests/qa/sidebar-contrast-check.cjs`).
    - **Not started:** one Today page for Dashboard, Your week and the Calendar overview, which also removes `/canvas`.
 11. **GLASS G0 to G5:** the rest of the glass system (chips, tabs, cards, composer, guardrail, sweep, drawer removal, proof). Steps in `docs/GLASS.md`, not card **G1**.
 12. **V3b:** done (#346, merged 2026-12-16): sky tint on all backgrounds, plus a warm dawn.
@@ -274,7 +275,7 @@ Design B from 2026-11-18, "chat first": the desktop sidebar becomes a slide-in m
 Then the backlog below, in its current order.
 
 ### Not started (after the docket)
-- **AC1 to AC3:** the Tutor drawer becomes ⌘/ plus the cursor on every page (also GLASS G4).
+- **AC1 to AC3:** the Tutor drawer becomes ⌘/ plus the cursor on every page (also GLASS G4). Built, in review.
 - **Extension cursor:** CORE1, then AC4, then AC5 (Jude approves the never-list first), then TU8, then extension 2.2.0.
 - **TU4c** (cursor on phones: a touch dot), **TU4d** (demo mode), **TU3-syllabus** (a class is a project, syllabus pull), **TU5** (make your own tools), **TU6** (memory, Teach me, Think harder), **TU7** (cards and math).
 - **RV1 to RV5** (peer review), **GP1** (GPA calculator), **VOICE** (voice mode improvements, decisions recorded below under "Decided 2026-12-18"; F11 is live).
@@ -283,7 +284,7 @@ Then the backlog below, in its current order.
 - **NO-UNDERLINE** (standing rule): nothing in the app ever shows a hyperlink-style underline (a sidebar class item underlined on hover or focus was seen 2026-12-16). Part of GLASS-BTN; a standing rule in `docs/GLASS.md`, checked by the GLASS G1 guardrail.
 - **GLASS rows** (each its own Roadmap row): GL-BTN (glass on every button), GL-PRIMARY (accent-tinted primary buttons), GL-ICON (glass circle icon buttons), GL-THUMB (glass toggle thumb), GL-SELECT (one matching dropdown), GL-MENU (account menu as one panel), GL-CHIP, GL-TABS, GL-CARD (no white border or white half on class cards), GL-LIFT (raised icons and text), GL-TILE (one tile radius), GL-COMPOSER (recessed input well), GL-RING (no click ring), GL-BORDER (no white borders anywhere), GL-DRAWER (drawer removal, with AC1 to AC3).
 - **SB1 parts:** all classes visible (NEW-3), class icons (FB2-2), no "See all" or "+" (SB1-c), chats below the classes (SB1-d).
-- **CHIP-RULE** ("Based on…" only when the guide's text was read; S1b, in TB1) and **GREY-LABEL** (never on greetings; only when the claims check finds factual claims).
+- **CHIP-RULE** ("Using…" only when the guide's text was read; S1b, in TB1); **GREY-LABEL** is gone: nothing labels an answer as general knowledge (TB1).
 - **P1** (the new design on phones), **S2** (staging), **THINK** (thinking-budget experiment), **REC-IDX** (unique index on recording id, needs a migration), **D1b** (deploy workflow follow-ups).
 
 ### Waiting on Jude

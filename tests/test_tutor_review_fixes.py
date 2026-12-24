@@ -439,7 +439,7 @@ class FinalRoundTests(unittest.TestCase):
                 self.assertEqual(self.said("capital of Peru", info, "ready").source.get("type"), "general")
         # Nothing selected: a claim to have used material gives no material chip.
         self.assertEqual(self.said("define osmosis", {"kind": "answer", "used_material": True}).source.get("type"), "general")
-        self.assertIn("only when it used it", tutor_agent.PERSONA)
+        self.assertIn("report only what the answer draws on", tutor_agent.PERSONA)
 
     def test_reply_info_alone_never_ends_a_turn_and_is_never_an_action(self):
         from agent_helpers import answer

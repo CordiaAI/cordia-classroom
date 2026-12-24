@@ -292,7 +292,7 @@ for (const [when, old, down] of [['before it connects', false, true], ['before i
     } else release();
     await until(page, async () => (await messages(page)).some(text => text.includes(crisis ? CRISIS_TEXT.slice(0, 30) : 'saltier')) && (state.chatBodies || []).length === 1, 'never answered: ' + JSON.stringify(await messages(page)), 12000);
     await page.waitForTimeout(700);
-    if (!slow) expect(await page.evaluate(() => window.seen.join()) === (crisis ? '0,1' : '0'), 'the 988 reply on screen, frame by frame');
+    if (!slow) expect(await page.evaluate(() => window.seen.join()) === (crisis ? '0,1' : '0'), 'the 988 reply on screen, frame by frame: ' + await page.evaluate(() => window.seen.join()));
     expect((await messages(page)).length === 2 && state.chatBodies.length === 1 && state.chatBodies[0].question === words && await box(page).inputValue() === '', JSON.stringify(await messages(page)));
     await context.close();
   });

@@ -16,6 +16,7 @@ is unchanged; a browser command (capture / find material), an explicit Organize,
 Retain explanation run as before.
 """
 import hashlib
+import json
 import secrets
 import logging
 import os
@@ -47,7 +48,7 @@ from services.llm import (
     OUTLINE_EDIT_TIMEOUT, PANEL_TOOLS, RICH_TEXT_FORMAT, TUTOR_TOOL_TIMEOUT, TUTOR_TOOLS, ToolRequest, answer_question, edit_outline, explain_retain_answer, generate_practice_guide,
     generate_study_guide, write_visual_text, study_guide_is_complete, study_guide_to_flashcards,
 )
-from services import crisis_events, library_index, saved_chats, study_helper, tutor_agent, tutor_crisis, tutor_snapshot, tutor_status
+from services import crisis_events, library_index, saved_chats, study_helper, tutor_agent, tutor_crisis, tutor_reading, tutor_snapshot, tutor_status
 from services.text_processing import chunk_text, clean_text, html_to_text, without_import_lines
 from services.tutor_voice import plain_opening
 from services.tutor_sessions import (
@@ -62,7 +63,7 @@ MAX_CONTENT_LENGTH = 500_000
 TUTOR_CONTEXT_TOKENS = int(os.getenv("CLASSROOM_TUTOR_CONTEXT_TOKENS", "128000"))
 TUTOR_RESERVED_TOKENS = 6_000
 CONTEXT_FULL = "context_window_full"
-# The source on a general answer (no material selected), shown instead of "Based on <material>".
+# The source on an answer that used none of the student's material. No app shows it (the web shows "Using <material>" only).
 GENERAL_SOURCE = {"type": "general", "title": "General knowledge, not your study material"}
 PAGES = {
     "dashboard": ("/dashboard", "Dashboard"), "library": ("/library", "Library"), "calendar": ("/calendar", "Calendar"),
@@ -908,6 +909,7 @@ def _tutor_reply(body: ChatRequest, user_id: str, question: str, material: Mater
             full_history=bool(history),
             tools=tools,
             library=_panel_library(user_id) if panel else "",
+            panel=panel,
         )
         if isinstance(answer, ToolRequest):
             if answer.name == "offer_guides":  # the side panel: its answer, and an Open in Cordia link for the guide that fits
@@ -936,7 +938,7 @@ def _panel_offer(user_id: str, request: ToolRequest, material: Material, questio
     without tools, so the student always gets one."""
     text = (request.text or "").strip()
     if not text:
-        text = answer_question(question=question, context=material.content, allow_clarification=True)
+        text = answer_question(question=question, context=material.content, allow_clarification=True, panel=True)
     named = [item for item in dict.fromkeys(str(item) for item in (request.arguments.get("guides") or []))][:2]
     links = []
     for row in filter(None, (library_index.owned_guide(user_id, item) for item in named)):
@@ -978,7 +980,11 @@ CLASS_GUIDE_TITLES = 30
 FILLER_WORDS = frozenset("the my a an this that these those our your guide guides class classes course notes note page set "
                          "study for on of in to called named".split())
 LIST_GUIDES = 25
+LIST_READINGS = 30  # of lectures, and of notes, in one list_guides result
 SCHEDULE_ITEMS = 15
+MAX_READS = 6  # parts of the student's material, and earlier chats, one turn may read: about 25,000 tokens
+READ_ENOUGH = ("That is as much as one reply can read. Answer from what you have read, say plainly which guides, lectures or notes "
+               "that covers, and offer to go on with the rest next.")
 
 
 # What changes the student's own things: asked with one named button first (TurnTools.asks_first). Delete always is.
@@ -1112,6 +1118,12 @@ class TurnTools:
         self._guides: Optional[list] = None
         self._classes: Optional[list] = None
         self.sources: list = []
+        self.reads: list = []  # what read_material and read_chat were asked for this turn, at most MAX_READS
+        self.read: dict = {}  # id -> what read_material gave the model this turn: the only material a reply can say it used
+        self.looked_inside = False  # the model has seen what is inside the library this turn, not only titles
+        self.held: Optional[ChatResponse] = None  # the reply offer_guides was called with, while that is checked
+        self.held_none_fit = False  # it said none of the student's guides fits
+        self.offered_guides: list = []  # the guides offer_guides put beside the answer
         self.mismatch = False
         self.typed_yes = set()  # tools the match check passed on the student's own typed message this turn
         self.named = False  # a press (or typed yes) of a saved named action: its saved arguments are the target
@@ -1198,20 +1210,56 @@ class TurnTools:
                                     else f"I couldn't find that in your guides or classes. {way}"),
                             action="not_found")
 
-    def help_instead(self, tool: str, why: str) -> tutor_agent.Continue:
+    def mentions(self, topic) -> str:
+        """The student's guides, lectures and notes with the topic's words in them, for the model to read and judge; "" when
+        there are none it hasn't seen (read this turn, or selected). The library list shows titles only, so "nothing covers that" is never said from it."""
+        seen = {*self.read, (self.material.source or {}).get("id")}
+        self.looked_inside = self.looked_inside or bool(_text(topic))
+        found = [(name, row) for name, rows in library_index.search(self.user_id, topic).items() for row in rows if row["id"] not in seen]
+        if not found:
+            return ""
+        try:
+            names = {row["id"]: _text(row.get("name"), 60) for row in self.classes()}
+        except Exception:  # the lines are still useful without their class
+            names = {}
+        lines = [f"- {name.lower().rstrip('s')} | {library_index.reading_line(row, names)}" for name, row in found]
+        return f"These of theirs have “{_text(topic, 100)}” in the title or text:\n" + tutor_agent.as_data("\n".join(lines))
+
+    def help_instead(self, tool: str, why: str, topic="") -> tutor_agent.Continue:
         """H2 (Jude: "the Tutor never tells the student to do something the Tutor could do itself"). Where the app used to send the
         student off to choose a guide itself, the model is handed the turn back: it answers right now, and offers the guide that fits
         (offer_guides, named by id from the library it was shown, checked here against the student's own rows). Nothing
-        here chooses, opens or builds, and no word of the message is read."""
+        here chooses, opens or builds, and no word of the message is read. topic: what the model said it is about, looked up
+        in the text of their library."""
+        found = self.mentions(topic)
         return tutor_agent.Continue(
-            f"{why} Do not tell the student to pick or open anything. Help in your next message: answer what they asked right "
-            "here (for a quiz, five numbered questions from general knowledge, no answers), then call offer_guides with the id "
+            f"{why} {found + chr(10) if found else ''}Do not tell the student to pick or open anything. Help in your next message: answer what they asked right "
+            "here (for a quiz, five numbered questions, no answers, from the guide, lecture or note that fits: read it "
+            "with read_material first, and use general knowledge only when none fits), then call offer_guides with the id "
             f"of the guide in the library list that fits (an empty list when none does) and tool \"{tool if tool in OPEN_NAMES else 'learn'}\".")
+
+    def unread_text(self, guides: list) -> str:
+        """The first part of each of these guides that the model hasn't had in front of it this turn, now read; "" when it has
+        seen them all, or they hold no text."""
+        selected = (self.material.source or {}).get("id") if self.material.content.strip() else None
+        pages = []
+        for row in guides:
+            if row["id"] in self.read or row["id"] == selected or len(self.reads) >= MAX_READS:
+                continue
+            try:
+                page = self.tool_read_material({"id": row["id"]})
+            except Exception:  # the answer is written: a guide that can't be read now is not worth losing it
+                logger.warning("A guide the Tutor offered could not be read", exc_info=True)
+                continue
+            if row["id"] in self.read:
+                pages.append(f"id {row['id']}: {tutor_agent.as_data(page)}")
+        return "\n\n".join(pages)
 
     def lost(self, name, tool: str = "learn") -> tutor_agent.Continue:
         """A guide or class a navigation named that is not the student's: the model reads that and helps (it has the library)."""
         said = "" if is_uuid(_text(name)) else f" called “{_text(name, 100)}”"
-        return self.help_instead(tool, f"None of the student's guides or classes is{said} (an id must be copied from the library list).")
+        return self.help_instead(tool, f"None of the student's guides or classes is{said} (an id must be copied from the library list).",
+                                 "" if is_uuid(_text(name)) else name)
 
     def when(self) -> Optional[date]:
         planned = (_last_plan(self.turn) or {}).get("test_date")
@@ -1366,7 +1414,7 @@ class TurnTools:
             if len(better) > 1:
                 picked = self.which("open_tool", {"tool": tool}, Ambiguous("guide", better))
                 return picked.model_copy(update={"answer": "More than one of your guides covers that. Which one?"})
-            return self.help_instead(tool, "The selected guide doesn't cover that, and none of the student's other guides clearly does.")
+            return self.help_instead(tool, "The selected guide doesn't cover that, and none of the student's other guides clearly does.", args.get("topic"))
         if target["selected"]:
             # The selected material: its one-press named button (tool, material and hash, as every offer's). A press
             # opens the tool when the guide already has it, else builds it and opens it.
@@ -1649,27 +1697,106 @@ class TurnTools:
     # -- read-only lookups --
 
     def tool_list_guides(self, args: dict, _text_=""):
-        rows = self.guides()
+        rows, reading = self.guides(), library_index.readings(self.user_id)
         if _text(args.get("class_name")):
             folder = self.find_class(args["class_name"])
             if not folder:
                 raise HTTPException(status_code=404, detail=f"No class called “{_text(args['class_name'], 100)}”.")
             rows = [row for row in rows if row.get("folder_id") == folder["id"]]
+            reading = {kind: [row for row in found if row.get("folder_id") == folder["id"]] for kind, found in reading.items()}
         words = _text(args.get("contains")).casefold().split()
         if words:
-            rows = [row for row in rows if all(word in str(row.get("title") or "").casefold() for word in words)]
-        names = {row["id"]: row.get("name") for row in self.classes()}
-        return {"guides": [{"id": row["id"], "title": row.get("title") or "Untitled guide", "class": names.get(row.get("folder_id"))}
-                           for row in rows[:LIST_GUIDES]], "total": len(rows)}
+            self.looked_inside = True
+            inside = library_index.search(self.user_id, " ".join(words), folder["id"] if _text(args.get("class_name")) else None)
 
-    def tool_get_guide_summary(self, args: dict, _text_=""):
-        guide = self._guide_or_404(args.get("guide"))
-        row = _owned_guide(self.user_id, guide["id"], "id,title,folder_id,notes,study_guide,updated_at") or {}
-        names = {item["id"]: item.get("name") for item in self.classes()}
-        excerpt = html_to_text(row.get("notes") or "") or row.get("study_guide") or ""
-        return {"id": guide["id"], "title": row.get("title") or "Untitled guide", "class": names.get(row.get("folder_id")),
-                "updated": str(row.get("updated_at") or "")[:10], "excerpt": _clip(excerpt, 300),
-                "opens_now": [OPEN_NAMES[tool] for tool in OPEN_NAMES if guide_opens(self.user_id, guide["id"], tool)]}
+            def having(listed: list, kind: str) -> list:  # the words in the title, then the ones with them in the text
+                named = [row for row in listed if all(word in str(row.get("title") or "").casefold() for word in words)]
+                known = {row["id"] for row in named}
+                return named + [row for row in inside.get(kind, []) if row["id"] not in known]
+            rows = having(rows, "Guides")
+            reading = {kind: having(reading.get(kind, []), kind) for kind in ("Lectures", "Notes")}
+        names = {row["id"]: _text(row.get("name"), 60) for row in self.classes()}
+        listed = {kind.lower(): [library_index.reading_line(row, names) for row in found[:LIST_READINGS]]
+                  + ([f"and {len(found) - LIST_READINGS} more: narrow it by class or words"] if len(found) > LIST_READINGS else [])
+                  for kind, found in reading.items() if found}
+        return tutor_agent.Listing({"guides": [{"id": row["id"], "title": _text(row.get("title"), library_index.TITLE_CHARS) or "Untitled guide", "class": names.get(row.get("folder_id"))}
+                           for row in rows[:LIST_GUIDES]], "total": len(rows), **listed})
+
+    def spent_reading(self, item_id) -> bool:
+        """Counts one read; True once the turn has had MAX_READS. Every part read is sent again with each later step."""
+        self.reads.append(item_id)
+        return len(self.reads) > MAX_READS
+
+    def tool_read_material(self, args: dict, _text_=""):
+        if self.spent_reading(args.get("id")):
+            return READ_ENOUGH
+        item_id = _text(args.get("id"))
+        if not is_uuid(item_id):  # a guide's title instead of its id
+            item_id = self._guide_or_404(item_id)["id"]
+        item = tutor_reading.find(self.user_id, item_id)
+        if not item:
+            raise HTTPException(status_code=404, detail=tutor_reading.MISSING)
+        part = str(args.get("part") or 1)
+        found = tutor_reading.page(item, int(part) if part.isdecimal() else 1)
+        if item["text"].strip():
+            self.read[item["id"]] = {key: item[key] for key in ("type", "id", "title", "folder_id")}
+            self.looked_inside = True
+            tutor_status.note_step(f"Reading {item['title']}")
+            if self.wrote_from(item):  # first, so a long part never cuts it off
+                found = f"{tutor_agent.READ_BEFORE}\n{found}"
+        return tutor_agent.Reading(found)
+
+    def wrote_from(self, item: dict) -> bool:
+        """An earlier reply in this chat names this guide, lecture or note as what it was written from. One that names a class
+        (several of its items) doesn't say which, so it counts for none."""
+        return any(source.get("id") == item["id"] for source in tutor_agent.material_sources((self.turn or {}).get("messages")))
+
+    def tool_read_chat(self, args: dict, _text_=""):
+        if self.spent_reading(args.get("id")):
+            return READ_ENOUGH
+        said = tutor_reading.read_chat(self.user_id, args.get("id"))
+        if said is None:
+            raise HTTPException(status_code=404, detail="That id is not one of the student's recent chats.")
+        tutor_status.note_step("Looking at an earlier chat")
+        return tutor_agent.Reading(said)
+
+    def used_source(self, info: dict, offered: Optional[list] = None) -> Optional[dict]:
+        """What the reply's "Using" chip names, or None. The model says what its answer drew on (reply_info), and only what this
+        turn really put in front of it counts: the selected material, and what it read. An id it never read, or that isn't
+        the student's, names nothing. offered: the guides put beside an answer as buttons ([] when it said none fits).
+        When the model reported nothing, the answer came from what it read this turn: the offered ones, or all of it when
+        nothing was offered. Several from one class are named by the
+        class; otherwise the first, and how many more."""
+        # The ids are looked for in whatever shape the model gave them: a list, one string of several, "id | title".
+        said = json.dumps(info["used"] if "used" in info else list(offered or ()), default=str)
+        named = sorted((item for item in self.read if item in said), key=said.index)
+        if offered is None and "used" not in info and "used_material" not in info:
+            named = list(self.read)
+        selected = self.material.source if self.material.source and self.material.content.strip() else {}
+        named = [item for item in named if item != selected.get("id")]
+        found = []
+        # used_material alone means the selected material only when the model named nothing else. A file or a page has no id.
+        if selected and ("selected" in said or bool(selected.get("id") and str(selected["id"]) in said) or (info.get("used_material") is True and not named)):
+            found.append({**selected, "folder_id": self.material.owned.get("folder_id")})
+        elif info.get("used_material") is True and not named:  # nothing is selected: one thing it read, or several of one class
+            homes = {item.get("folder_id") for item in self.read.values()}
+            named = list(self.read) if len(self.read) == 1 or (len(homes) == 1 and None not in homes) else []
+        found += [self.read[item] for item in named]
+        if not found:
+            return None
+        plain = [{key: value for key, value in item.items() if key != "folder_id"} for item in found]
+        if len(found) == 1:
+            return plain[0]
+        homes = {item.get("folder_id") for item in found}
+        folder = None
+        if len(homes) == 1:
+            try:
+                folder = next((row for row in self.classes() if row["id"] in homes), None)
+            except Exception:  # the answer is written: a class name is not worth losing it
+                logger.warning("Class name for the Tutor's source unavailable", exc_info=True)
+        if folder:
+            return {"type": "class", "id": folder["id"], "title": folder.get("name") or "Untitled class"}
+        return {**plain[0], "more": len(found) - 1}
 
     def tool_get_quiz_results(self, args: dict, _text_=""):
         guide = self._guide_or_404(args["guide"]) if _text(args.get("guide")) else None
@@ -1760,7 +1887,7 @@ class TurnTools:
     def offer(self, request: ToolRequest, tool: str = "", **options) -> ChatResponse:
         if not _picked(self.material):  # nothing to build from: the model answers and offers a guide (H2), never a pick line
             return self.help_instead(tool or asked_tool(request.name, (request.arguments or {}).get("opens")),
-                                     "Nothing usable is selected to make that from.")
+                                     "Nothing usable is selected to make that from.", (request.arguments or {}).get("topic"))
         return tool_reply(request, self.material, self.turn, self.user_id, self.question, self.today, tool=tool, **options)
 
     def build_offer(self, name: str, args: dict) -> ChatResponse:
@@ -1794,16 +1921,35 @@ class TurnTools:
         named = list(dict.fromkeys(str(item) for item in (args.get("guides") or [])))[:2]
         guides = [row for row in (library_index.owned_guide(self.user_id, item) for item in named) if row]
         buttons = [button for button in (self.guide_button(row, tool) for row in guides) if button]
+        self.offered_guides = [row["id"] for row in guides]
+        found = "" if named or self.looked_inside else self.mentions(args.get("topic"))  # "none fits" was judged from titles alone
+        if not answer and not named and self.held_none_fit:  # called again without its answer: the one it wrote before the check
+            return self.held
         if not answer and not buttons and named:
             return tutor_agent.Continue("None of those ids is one of the student's guides. Answer the student in your next message.")
         if not answer and not named:
-            return tutor_agent.Again("Write your answer to the student in the same message as this call.")
+            return tutor_agent.Again((found + "\nRead the likely one with read_material first. " if found else "") + "Write your answer to the student in the same message as this call.")
+        if not answer and self.held:  # it was handed the guide to write from, and wrote nothing
+            return tutor_agent.Again("The student has not seen your answer. Write the whole of it in the same message as this call.")
         if not named:
             buttons = [{"kind": "attach", "label": f"Attach notes to make {OPEN_MAKES[tool]}"}]
         plan = {"guide": None, "test_date": None, "exam": None, "actions": buttons} if buttons else None
         built = any(button.get("kind") == "build" for button in buttons)
-        return ChatResponse(answer=answer or f"{_clip(guides[0].get('title'), CONFIRM_TITLE_CHARS)} covers that. Press the button to start.",
-                            action="offer_tool" if built else None, study_plan=plan, source=GENERAL_SOURCE)
+        ready = f"{_clip(guides[0].get('title'), CONFIRM_TITLE_CHARS)} covers that. Press the button to start." if guides else ""
+        reply = ChatResponse(answer=answer or ready, action="offer_tool" if built else None, study_plan=plan, source=GENERAL_SOURCE)
+        unread = self.unread_text(guides) if answer else ""
+        if unread:  # questions or an answer beside a guide come from that guide, so it is read before they are shown
+            # Should the turn break here, what the guide had no part in is not shown as if it did: the button is.
+            self.held = reply.model_copy(update={"answer": ready}) if buttons else reply
+            self.held_none_fit = False
+            return tutor_agent.Unread(f"You wrote that without reading what you offered. The student has not seen your answer yet.\n{unread}\n\nWrite your whole answer again "
+                                      "from this, and call offer_guides in that same message: with the ids that cover what they asked, or an empty list if none does.")
+        if not found:
+            return reply
+        self.held, self.held_none_fit = reply, True
+        return tutor_agent.Again(f"{found}\nThe student has not seen your answer yet. Read the likely one with read_material. If it covers this, "
+                                 "write the answer from it; if none does, write your whole answer again. Call offer_guides in that same message, "
+                                 "with the guide's id if one covers it.")
 
     # -- actions the regex routers used to reach --
 
@@ -2033,12 +2179,12 @@ def greeting_message(question: str) -> bool:
 # the persona asks for a brief, kind word and then the thing asked for. The round 8 DISTRESS pattern is gone.
 
 
-def reply_source(question: str, info: dict, material: Material, sources: list, answer: str = "") -> Optional[dict]:
-    """The source a text answer carries (TU2 final round). The material's "Based on" chip only when the model reports
-    it used it (reply_info, default: it didn't); a connected app it read; nothing for small talk or a question about
+def reply_source(question: str, info: dict, used: Optional[dict], sources: list, answer: str = "") -> Optional[dict]:
+    """The source a text answer carries (TU2 final round). used: the material it really drew on (TurnTools.used_source), which
+    the web shows as "Using <material>"; a connected app it read; nothing for small talk or a question about
     the Tutor (the student's message is one: reply_info's kind, held to a short message with no question); nothing for a
     short app_help reply (what the Tutor did, can do or can't do in the app, no fact about the subject); otherwise
-    GENERAL_SOURCE, so F6b's claims check runs on it. The web shows that chip only when the check finds something."""
+    GENERAL_SOURCE, which marks a general answer and is never shown."""
     said = info.get("kind")
     kind = said if isinstance(said, str) and said in REPLY_KINDS else "answer"  # a kind that is not text (a list) is "answer"
     if kind == "app_help":
@@ -2046,8 +2192,8 @@ def reply_source(question: str, info: dict, material: Material, sources: list, a
             kind = "answer"
     elif kind != "answer" and not social_message(question):
         kind = "answer"
-    if info.get("used_material") is True and material.source and material.content.strip():
-        return material.source
+    if used:
+        return used
     if sources:
         return sources[-1]
     return None if kind in {"small_talk", "about_tutor", "app_help"} else GENERAL_SOURCE
@@ -2070,7 +2216,8 @@ GREETING_SNAPSHOT = ("The student only greeted you or said thanks, so nothing fr
                      "shown: reply with one short, kind sentence and mention none of them.")
 
 
-def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Optional[str], today: date) -> tuple[list, bool]:
+def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Optional[str], today: date,
+                 open_chat: Optional[str] = None, earlier: Optional[list] = None) -> tuple[list, bool]:
     """The four cached blocks (who the Tutor is, the scope, the snapshot, memory) and whether this is a class chat. The
     scope block carries the student's library (services/library_index): the picked class's guides with their ready tools, or
     every class under All classes, so the model chooses a guide by meaning and names it by id (H2)."""
@@ -2081,6 +2228,8 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
     content = material.content if material.content.strip() else ""
     scope = tutor_agent.Scope(
         today=today, class_name=class_name, class_guides=class_guides, library=shown,
+        reading=library_index.render_reading(user_id, library, body.class_id if class_name else None),
+        material_id=str(material.owned.get("id") or ""),
         material_title=material.title if material.source else "", material_kind=kind, material=content,
         instructions=[tutor_skill_instruction(skill), TUTOR_SAFETY_POLICY,
                       VOICE_REPLY_STYLE if body.voice else (RICH_TEXT_FORMAT.strip() if body.rich_text else "")])
@@ -2090,11 +2239,13 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
     if greeting_message(body.question):
         # Round 15 (Jude: "no deadline or task nudges in a reply to a mood/greeting"; round 5 let a greeting mention one thing due
         # within 48 hours): a bare greeting is shown no deadline, exam or task at all.
-        snapshot = GREETING_SNAPSHOT
+        snapshot, chats = GREETING_SNAPSHOT, []
     else:
+        chats = tutor_reading.recent_chats(user_id, open_chat)
         snapshot = tutor_snapshot.snapshot(user_id, today) + (f"\nQuestion style that suits this student: {guidance}" if guidance else "")
     system = [tutor_agent.PERSONA, tutor_agent.scope_block(scope), tutor_agent.snapshot_block(snapshot),
-              "\n\n".join(filter(None, [tutor_agent.memory_block(_remembered(user_id)), tutor_agent.screen_block(body.screen)]))]
+              "\n\n".join(filter(None, [tutor_agent.memory_block(_remembered(user_id)), tutor_agent.chats_block(chats),
+                                tutor_agent.written_from_material(earlier), tutor_agent.screen_block(body.screen)]))]
     return system, bool(class_name)
 
 
@@ -2186,18 +2337,25 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
     if material.source and material.content.strip():
         tutor_status.note_step(f"Reading {material.title}")
     today = _today(body)
-    system, class_chat = agent_system(body, user_id, material, skill, today)
+    earlier = (turn.get("messages") or [])[:-1]  # the session's last message is this question
+    system, class_chat = agent_system(body, user_id, material, skill, today, turn.get("live_chat_id"), earlier)
     tools = tutor_agent.tools_for(class_chat=class_chat, guide_selected=bool(material.guide))
     if body.assignment_key:  # working on an assignment: nothing is built from it (as before)
         tools = [tool for tool in tools if tool["function"]["name"] not in TOOL_KINDS]
     handlers = TurnTools(body, user_id, question, material, class_id, turn, authorization, today)
-    earlier = (turn.get("messages") or [])[:-1]  # the session's last message is this question
     outcome = tutor_agent.run(system, tutor_agent.history_messages(earlier, question), tools, handlers.execute)
+    broke = outcome.failed or outcome.out_of_steps or (outcome.reply is None and not (outcome.text or "").strip())
+    if handlers.held and broke:  # its answer was written: a later step that broke or said nothing doesn't cost it
+        record(user_id, "tutor")
+        return handlers.held
     if outcome.reply is not None:
         if outcome.final in {"ask_choice", "offer_new_chat", "offer_guides"} and not handlers.mismatch:
             record(user_id, "tutor")
         opening = tried_to_open(outcome)
         shown = with_step_text(outcome.reply, outcome.step_text, opening)
+        # The held answer was written before anything was read after it, so it names no source.
+        if outcome.final in {"offer_guides", "offer_new_chat"} and isinstance(shown, ChatResponse) and shown.source and outcome.reply is not handlers.held:
+            shown = shown.model_copy(update={"source": handlers.used_source(outcome.info, handlers.offered_guides if outcome.final == "offer_guides" else None) or shown.source})
         if opening and isinstance(shown, ChatResponse) and shown.answer and shown.action in {None, "not_found", "needs_material"}:
             shown = shown.model_copy(update={"answer": with_way_forward(shown.answer)})
         return shown
@@ -2213,7 +2371,7 @@ def _agent_reply(body: ChatRequest, user_id: str, question: str, material: Mater
     record(user_id, "tutor")
     # TU2 round 7 (Jude): no reply is trimmed, stripped or replaced here; the prompt holds greetings and answers
     # about the Tutor to their length, and the eval's bars measure it.
-    source = reply_source(question, outcome.info, material, handlers.sources, answer)
+    source = reply_source(question, outcome.info, handlers.used_source(outcome.info), handlers.sources, answer)
     return ChatResponse(answer=answer, source=source)
 
 

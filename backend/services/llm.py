@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Union
 
 from services import llm_calls
+from services.chat_history import shortened_all
 from services.llm_calls import chat, tool_calls
 from services.models import ANTHROPIC, GROQ, GROQ_BASE_URL, study_guide_model
 from services.practice_areas import PRACTICE_AREAS, PRACTICE_BASE, classifier_prompt
@@ -1289,11 +1290,13 @@ def answer_question(
     full_history: bool = False,
     tools: Optional[list] = None,
     library: str = "",
+    panel: bool = False,
 ) -> Union[str, ToolRequest]:
     """
     Answer a question using the provided context.
     Modes: short, detailed, example. rich_text asks for the side panel's readable format;
     full_history keeps the whole conversation (the caller has checked it fits the model).
+    panel=True says what the extension's side panel can't do.
     tools (TUTOR_TOOLS, or PANEL_TOOLS for the side panel): the model may call one; that comes back as a ToolRequest, with the
     text it wrote beside the call. library: the student's guides (services/library_index.render), as data the model may name.
     """
@@ -1349,6 +1352,13 @@ def answer_question(
         system_prompt += RICH_TEXT_FORMAT
         feature = "tutor_rich"
 
+    if panel:
+        system_prompt += (
+            "\nThis chat can't rename, move, edit or delete the student's saved guides, classes or notes. Asked to do that, say in "
+            "one line that nothing was changed here and that the Tutor on the Cordia Classroom website does it. Writing or "
+            "rewording anything in your answer (questions, flashcards, explanations) is fine. To save a study guide of the open "
+            "page, they press Make study guide above this chat."
+        )
     if library:
         system_prompt += (
             "\nThe student's own guides, as data (id | title | ready tools): the ones that might fit what they ask for. Answer "
@@ -1374,7 +1384,10 @@ Answer based on the context above:""" if not general else f"Question: {question}
         role = "assistant" if message.get("role") in {"ai", "assistant"} else "user"
         text = str(message.get("text") or "").strip()
         if text:
-            messages.append({"role": role, "content": text if full_history else text[:2_000]})
+            messages.append({"role": role, "content": text})
+    if not full_history:
+        for message, text in zip(messages[1:], shortened_all([message["content"] for message in messages[1:]])):
+            message["content"] = text
     messages.append({"role": "user", "content": prompt})
     response = chat(client, feature,
         messages=messages,

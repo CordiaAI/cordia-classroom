@@ -90,7 +90,7 @@
   .app-shell.is-focus .c-cordia-btn { bottom: 24px; }
   .cordia-prompt-shell { top: var(--toast-clear-top); right: 0; bottom: 0; left: 0; z-index: 210; width: auto; max-width: none; transform: translateY(16px); }
   .cordia-prompt { height: 100%; max-height: none; border-radius: 0; }
-  .cordia-prompt, .cordia-prompt.c-glass { background: var(--canvas) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root:root:root:root .cordia-prompt { background: var(--canvas) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   .cordia-prompt .cordia-tutor { flex: 1 1 auto; }
   .cordia-prompt .cordia-tutor-messages, .cordia-prompt .cordia-tutor-messages:not(:has(> :not(:empty))) { display: flex; flex: 1 1 auto; }
   .cordia-prompt-bar .c-icon-btn { width: 44px; height: 44px; }

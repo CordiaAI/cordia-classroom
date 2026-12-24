@@ -266,7 +266,16 @@ test('L2/M4: the ring lands on the destination\'s own registered element (a tool
   }
   assert.deepEqual(arrivalTargets({ kind: 'page', page: 'canvas', href: '/canvas' }, 'shell'), [], 'Canvas has nothing to ring yet (Settings copy says "most")');
   assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'phone'), []);
-  assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'shell'), ['sidebar.progress']);
+  assert.deepEqual(arrivalTargets({ kind: 'page', page: 'progress', href: '/progress' }, 'shell'), ['sidebar.progress', 'sidebar.more'], 'in the sidebar, else in More, which is lit');
+});
+
+test('Edit sidebar: an item the student took out of the sidebar is pressed in More, and one they put in is one press', () => {
+  const place = { ...HOME, sidebarItems: ['make', 'assistant', 'record', 'library'] };
+  const walk = (destination, state = place) => resolvePath(destination, state).steps.map(item => item.target);
+  assert.deepEqual(walk({ kind: 'page', page: 'calendar', href: '/calendar' }), ['sidebar.more', 'sidebar.calendar']);
+  assert.deepEqual(walk({ kind: 'page', page: 'assistant', href: '/assistant' }), ['sidebar.assistant']);
+  assert.deepEqual(walk({ kind: 'record' }), ['sidebar.record', 'record.start']);
+  assert.deepEqual(walk({ kind: 'guide', guideId: 'g1', classId: '' }, { ...HOME, sidebarItems: [] }).slice(0, 2), ['sidebar.more', 'sidebar.library'], 'a guide in no class goes through the Library, wherever that is');
 });
 
 test('the stop note: every stop by the student; none for their own turn or a reply that took over', () => {

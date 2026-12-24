@@ -135,6 +135,9 @@ function readState() {
     pathname: Router.pathname, query: Router.query || {},
     layout: touchLayout() ? 'phone' : shell ? 'shell' : 'legacy',
     sidebarClassIds,
+    // What a walk can press at once: the sidebar's own items, and More's while it is open.
+    sidebarItems: [...document.querySelectorAll('.c-side [data-nav-item], .c-shell-menu.is-open [data-agent-target^="sidebar."]')]
+      .map(element => element.getAttribute('data-nav-item') || element.getAttribute('data-agent-target').slice('sidebar.'.length)),
     folded: document.documentElement.dataset.side === 'collapsed',
     // The Tutor prompt is open when its own registered Close shows (findRegistered skips it while it is closed and inert).
     tutorOpen: Boolean(findRegistered('tutor.close')),

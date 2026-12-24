@@ -11,14 +11,14 @@
 // or leave for the Chrome Web Store (components/ConnectorsSettings.js, the connectors panel of pages/settings.js);
 // web/tests/agent-targets.test.mjs asserts they carry no id.
 
-import { MORE_TOOLS, SIDEBAR_PLACES } from './shellTools.mjs';
+import { NAV_ITEMS } from './navItems.mjs';
 
 // Ids written in the source (as data-agent-target="…" or a component's target="…"): { id, file, what }. file is
 // relative to web/.
 export const AGENT_TARGETS = [
   { id: 'picker.all-classes', file: 'components/ToolPicker.js', what: 'Tool picker on one class: show every class' },
   { id: 'sidebar.more', file: 'components/Sidebar.js', what: 'More (opens the menu)' },
-  { id: 'sidebar.make', file: 'components/Sidebar.js', what: 'Make guide (opens the New sheet)' },
+  { id: 'sidebar.edit', file: 'components/Sidebar.js', what: "More: Edit sidebar… (opens the panel with each item's switch)" },
   { id: 'sidebar.toggle', file: 'components/Sidebar.js', what: 'Fold or bring back the sidebar (also on study screens)' },
   { id: 'guide.back', file: 'pages/guide/[id].js', what: 'Back' },
   { id: 'guide.title', file: 'pages/guide/[id].js', what: 'The title (click to rename)' },
@@ -135,8 +135,7 @@ export const AGENT_TARGETS = [
 // Ids made from a key or a record id: { pattern, file, source (the expression in the file), keys? }.
 // keys lists every value when they are fixed; '<id>' patterns take a guide, set, class or record id.
 export const AGENT_TARGET_PATTERNS = [
-  { pattern: 'sidebar.<place>', file: 'components/Sidebar.js', source: "'sidebar.' + place.key", keys: SIDEBAR_PLACES.map(place => place.key), what: 'A place in the sidebar' },
-  { pattern: 'sidebar.<more tool>', file: 'components/Sidebar.js', source: "'sidebar.' + item.key", keys: MORE_TOOLS.map(item => item.key), what: 'A More menu item (sidebar.record is Record lecture; sidebar.nclex shows with nursing material)' },
+  { pattern: 'sidebar.<item>', file: 'components/Sidebar.js', source: "'sidebar.' + item.key", keys: NAV_ITEMS.map(item => item.key), what: 'An item of the sidebar, in it or in its More menu, wherever the student keeps it (lib/navItems.mjs; sidebar.record is Record lecture, sidebar.nclex shows with nursing material)' },
   { pattern: 'guide.tab.<tool>', file: 'pages/guide/[id].js', source: "'guide.tab.' + tab.key", keys: ['learn', 'flashcards', 'quiz', 'practice', 'nclex'], what: 'A guide page study tab (phones and today\'s navigation); the new shell\'s strip uses the same ids' },
   { pattern: 'class.tool.<tool>', file: 'components/ClassProject.js', source: "'class.tool.' + tool.key", keys: ['learn', 'flashcards', 'quiz', 'practice'], what: 'Class page: a study tool on this class\'s sets' },
   { pattern: 'guide.tab.<tab>', file: 'components/GuideTabs.js', source: "'guide.tab.' + tab.key", keys: ['outline'], what: 'The new shell: a tab on a guide, on its page and on every study screen of it (the study tabs are guide.tab.<tool>)' },

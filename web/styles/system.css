@@ -483,8 +483,16 @@ body:has(.about) .c-fab { display: none; }
 .cordia-tutor-message.user { background: var(--olive); color: var(--on-olive); border-radius:var(--r-card); }
 .cordia-tutor-message.error { color: var(--error); background: var(--error-bg); border-radius:var(--r-input); padding: 10px 14px; }
 .cordia-tutor-source, .cordia-tutor-evidence, .cordia-tutor-guide-link, .cordia-tutor-speak { display: inline-flex; align-items: center; min-height: 32px; margin: 0 6px 6px 0; padding: 0 12px; border: 1px solid var(--line); border-radius:var(--r-pill); background: transparent; color: var(--olive-ink); font:600 0.8125rem/1 var(--font-sans); cursor: pointer; }
-/* A general answer (no material selected): a plain label, not a link to material. */
-.cordia-tutor-source.is-general { color: var(--muted-ink); cursor: default; }
+/* "Using <material>": a long title ends in an ellipsis on one line, and " and 2 more" stays whole. A file or a connected app has no page to open. */
+.cordia-tutor-source { position: relative; max-width: min(100%, 26rem); transition: border-color var(--dur) var(--ease), transform var(--dur) var(--ease); }
+/* Dark over the student's own photo: the chip sits on the bare photo, so it brings its own glass. */
+[data-theme='dark'][data-bg='own'] .cordia-tutor-source { background-color: var(--glass-fill-strong); }
+.cordia-tutor-source > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+.cordia-tutor-source > .cordia-tutor-more { flex: none; white-space: pre; }
+button.cordia-tutor-source::after { content: ''; position: absolute; inset: -6px 0; }
+@media (hover: hover) { button.cordia-tutor-source:hover { border-color: var(--olive); } }
+button.cordia-tutor-source:active { transform: var(--press); }
+.cordia-tutor-source.is-plain { color: var(--muted-ink); cursor: default; }
 .tutor-welcome { display: grid; gap: 14px; padding: 8px 0; }
 .tutor-welcome h2 { margin: 0; font:600 1.25rem/1.15 var(--font-sans); }
 .tutor-welcome > .c-meta { text-wrap: pretty; }
@@ -913,6 +921,8 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
     .c-side-item .lucide { flex: none; }
         /* The ⌘K keycap: 12px/600 muted on a 1px hairline ring, no fill. */
     .c-side-kbd { margin-left: auto; padding: 4px 7px; border-radius: var(--r-pill); background: transparent; box-shadow: 0 0 0 1px var(--hairline); color: var(--muted); font: 600 0.75rem/1 var(--font-sans); }
+    /* More, lit for a page that is not in the sidebar: which page, at the row's end. */
+    .c-side-open { margin-left: auto; color: var(--muted); font-weight: 500; font-size: 0.8125rem; }
     /* Line height above 1, so the ellipsis clip never cuts off descenders (y, g, p). */
     .c-side-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; padding-block: 1px; }
 
@@ -1045,18 +1055,18 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
       & .c-side-chats-icon { display: flex; }
       /* The icon buttons: a bare muted icon at rest, the inner pane and an ink icon on
          hover and while open, selected glass and an olive icon when current, --press when pressed. */
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account) {
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account) {
         flex: none; justify-content: center; width: var(--side-btn); height: var(--side-btn); min-height: var(--side-btn); margin: 0; padding: 0;
         border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted);
         transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease), transform var(--dur) var(--ease);
       }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-chats-icon) .lucide { width: var(--side-icon); height: var(--side-icon); stroke-width: var(--side-icon-stroke); }
+      & :is(.c-side-icon, .c-side-link, .c-side-chats-icon) .lucide { width: var(--side-icon); height: var(--side-icon); stroke-width: var(--side-icon-stroke); }
       @media (hover: hover) {
-        & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not([aria-current='page']):hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
+        & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not([aria-current='page']):hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
       }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
       /* A class's initials fill its round button; hovered, a 2px hover-edge ring with the glass controls' hover depth;
          current, a 2px ring of the accent's ink. */
       & .c-side-dot { width: var(--side-btn); height: var(--side-btn); margin: 0; box-shadow: none; transition: box-shadow var(--dur) var(--ease); }
@@ -1084,18 +1094,18 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
       & .c-side-chats-icon { display: flex; }
       /* The icon buttons: a bare muted icon at rest, the inner pane and an ink icon on
          hover and while open, selected glass and an olive icon when current, --press when pressed. */
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account) {
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account) {
         flex: none; justify-content: center; width: var(--side-btn); height: var(--side-btn); min-height: var(--side-btn); margin: 0; padding: 0;
         border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted);
         transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease), transform var(--dur) var(--ease);
       }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-chats-icon) .lucide { width: var(--side-icon); height: var(--side-icon); stroke-width: var(--side-icon-stroke); }
+      & :is(.c-side-icon, .c-side-link, .c-side-chats-icon) .lucide { width: var(--side-icon); height: var(--side-icon); stroke-width: var(--side-icon-stroke); }
       @media (hover: hover) {
-        & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not([aria-current='page']):hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
+        & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not([aria-current='page']):hover { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
       }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
-      & :is(.c-side-icon, .c-side-search, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):not(.c-side-toggle)[aria-expanded='true'] { background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); }
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account)[aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); color: var(--olive-ink); }
+      & :is(.c-side-icon, .c-side-link, .c-side-class, .c-side-chats-icon, .c-side-account):active { transform: var(--press); }
       /* A class's initials fill its round button; hovered, a 2px hover-edge ring with the glass controls' hover depth;
          current, a 2px ring of the accent's ink. */
       & .c-side-dot { width: var(--side-btn); height: var(--side-btn); margin: 0; box-shadow: none; transition: box-shadow var(--dur) var(--ease); }
@@ -1161,6 +1171,32 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
 .c-shell-menu [role='menuitem'] .lucide { color: var(--muted); }
 .c-shell-menu [role='menuitem'][aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); }
 .c-shell-menu [role='menuitem'][aria-current='page'] .lucide { color: var(--olive-ink); }
+/* Edit sidebar (components/EditSidebar.js): beside the sidebar, which shows each change as it is made, so nothing dims
+   it. Phones get the usual sheet from the bottom. */
+.es-panel { display: flex; flex-direction: column; overflow: hidden; padding: 16px 12px calc(12px + env(safe-area-inset-bottom)); }
+.es-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; }
+.es-note { margin: 0 12px 8px; }
+/* A short window scrolls the items; the title, Close and Reset stay. */
+.es-list { flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0; }
+.es-row { position: relative; display: flex; align-items: center; height: 44px; padding-right: 12px; border-radius: var(--r-input); }
+.es-list.is-sorting { user-select: none; -webkit-user-select: none; }
+.es-list.is-sorting .es-row:not(.is-held) { transition: transform var(--dur) var(--ease); }
+.es-row.is-held { z-index: 1; background: var(--menu-frost-dense); box-shadow: var(--glass-inner-shadow); }
+.es-grip { flex: none; display: grid; place-items: center; width: 40px; height: 44px; padding: 0; border: 0; border-radius: var(--r-input); background: none; color: var(--muted); cursor: grab; touch-action: none; }
+.es-row.is-held .es-grip { cursor: grabbing; color: var(--ink); }
+.es-grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -4px; }
+@media (hover: hover) { .es-grip:hover { color: var(--ink); } }
+.es-row .c-toggle { flex: 1 1 auto; justify-content: space-between; }
+.es-label { display: flex; align-items: center; gap: 12px; }
+.es-label .lucide { flex: none; color: var(--muted); }
+.es-foot { display: flex; flex: none; padding: 8px 12px 0; }
+.es-scrim.is-leaving { pointer-events: none; animation: c-fade-out 150ms var(--ease-exit) both; }
+@media (min-width: 768px) {
+  .es-panel { width: 360px; padding-bottom: 12px; animation: c-shell-in-right 200ms var(--ease) both; }
+  .es-scrim { background: none; place-items: center start; padding-left: calc(var(--side-w) + var(--side-gap) * 2); }
+}
+@media (prefers-reduced-motion: reduce) { .es-list.is-sorting .es-row { transition: none; } .es-panel, .es-scrim, .es-scrim.is-leaving { animation: none; } }
+
 @keyframes c-shell-in-left { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: none; } }
 @keyframes c-shell-in-right { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
 @keyframes c-fade-out { from { opacity: 1; } to { opacity: 0; } }
@@ -1427,7 +1463,7 @@ html:is([data-size='large'], [data-size='larger'], [data-size='largest']) .chat-
 .c-class-dot { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--dot, transparent); box-shadow: inset 0 0 0 1px var(--hairline); }
 .c-menu [role='menuitem'] > .c-class-dot { margin: 0 5px; }
 .c-class-dot.is-none { box-shadow: none; }
-/* Small controls keep their look and get a 40px target (DESIGN-SPEC 6.1; the same idea as .c-side-add). */
+/* Small controls keep their look and get a 40px target (DESIGN-SPEC 6.1; the same idea as .c-side-add); 44px on touch (refine.css). */
 .c-class-picker.is-sm, .composer-file-remove { position: relative; }
 .c-class-picker.is-sm::after, .composer-file-remove::after { content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 40px); height: max(100%, 40px); translate: -50% -50%; }
 /* Touch: both dropdown triggers take 44px (the small one by its target). */
