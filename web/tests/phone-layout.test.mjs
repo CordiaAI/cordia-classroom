@@ -65,9 +65,10 @@ test('every way to the full Tutor on a phone goes to the chat page, not /tutor',
 test('the phone menu never drops a crisis reply the server could not save', () => {
   const menu = read('components/PhoneMenu.js');
   const ask = menu.slice(menu.indexOf('async function askTutor'), menu.indexOf('return (', menu.indexOf('async function askTutor')));
-  const kept = ask.slice(ask.indexOf('if (keepsCrisisReply())'), ask.indexOf('} else if'));
+  const kept = ask.slice(ask.indexOf('if (keepsCrisisReply()'), ask.indexOf('} else if'));
   assert.ok(kept.includes('crisisTutorHref()'), 'a kept reply opens where it shows');
-  assert.ok(kept.includes('if (onTutor) return;'), 'on the Tutor page it stays on screen');
+  assert.ok(kept.includes('if (stays) return;'), 'on the Tutor page it stays on screen');
+  assert.ok(ask.indexOf(".cordia-tutor-message.is-crisis") > 0 && ask.indexOf(".cordia-tutor-message.is-crisis") < ask.indexOf('if (keepsCrisisReply()'), 'a reply kept nowhere stays wherever it is on screen');
   assert.ok(ask.indexOf('cordia:tutor-new') > ask.indexOf('} else if'), 'a new chat starts only after that check');
   assert.match(menu, /onClick=\{askTutor\}/);
 });

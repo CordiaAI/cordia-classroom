@@ -109,11 +109,14 @@ function Pane({ open, account }) {
   async function askTutor(event) {
     const onTutor = router.pathname === '/tutor' && !router.query.chat;
     const onHome = router.pathname === HOME_ROUTE;
-    // The Tutor could not start a chat for that message: the reply stands on the home itself.
-    if (onHome && document.querySelector('.tutor-unsent .is-crisis')) { event.preventDefault(); return; }
-    if (keepsCrisisReply()) {
+    // Shown for a message that never went out, and kept nowhere else.
+    if (document.querySelector('.cordia-tutor-message.is-crisis')) { event.preventDefault(); return; }
+    // On the Tutor page the kept reply may belong to an older chat: a chat that shows no crisis reply makes way for a
+    // new one. With no message on screen the chat is still loading, or is new already.
+    const stays = onTutor && (document.querySelector('.cordia-tutor-message[data-crisis]') || !document.querySelector('.cordia-tutor-message'));
+    if (keepsCrisisReply() && (!onTutor || stays)) {
       event.preventDefault();
-      if (onTutor) return;
+      if (stays) return;
       const href = await crisisTutorHref();
       if (href || !onHome) { router.push(href || HOME_ROUTE); return; }
     } else if (!onHome && !onTutor) return;
