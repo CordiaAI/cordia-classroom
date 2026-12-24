@@ -6,6 +6,7 @@
 // bottom of the picture, as a taller window would.
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { blockLive } = require('./no-live.cjs');
 
 const OUT = process.argv[2] || 'extension-side-panel.png';
 const EXT = path.resolve(process.env.EXT || path.join(__dirname, '..', '..', 'extension'));
@@ -26,6 +27,7 @@ const COURSE = `<!doctype html><meta charset="utf-8"><style>
     args: ['--headless=new', `--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
   });
   try {
+    await blockLive(context);
     await context.route('https://autostudy-ai.fly.dev/**', route => route.fulfill({ json: { email: 'student@example.edu' } }));
     await context.route('https://xoolkofwihjasrvjpbrs.supabase.co/**', route => route.fulfill({ status: 401, body: '{}' }));
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');

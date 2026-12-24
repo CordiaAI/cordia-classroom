@@ -15,24 +15,19 @@ const DB = 'https://xoolkofwihjasrvjpbrs.supabase.co';
 // Files that open a browser on their own terms: no page of the app, or everything already answered.
 const OWN = {
   'extension-capture.test.cjs': 'the capture script on pages written in the test',
-  'extension-capture-matrix.test.cjs': 'the capture script on a local fixture server, its upload replaced',
-  'extension-load.test.cjs': 'the packaged extension, signed out',
-  'extension-look-sync.test.cjs': 'answers its own hosts',
   'print-quiz-smoke.cjs': 'answers every address but its own site',
   'oauth/consent_e2e.mjs': 'a local Supabase stack',
-  'qa/extension-panel-shots.cjs': 'answers the whole live host',
-  'qa/extension-install-shot.cjs': 'answers the whole live host',
 };
 
 test('the stand-in answers database calls with an empty database, and nothing else', () => {
   assert.deepEqual(answer('GET', `${DB}/rest/v1/study_days?select=*`).json, []);
   assert.equal(answer('POST', `${DB}/rest/v1/rpc/set_my_timezone`).json, null);
   assert.equal(answer('POST', `${DB}/rest/v1/study_days`).status, 201);
-  for (const url of [`${DB}/auth/v1/user`, `${DB}/storage/v1/object/x`, 'https://autostudy-ai.fly.dev/rest/v1/x']) {
+  for (const url of [`${DB}/auth/v1/user`, `${DB}/storage/v1/object/x`, 'https://autostudy-ai.fly.dev/rest/v1/x', 'https://classroom.cordiaai.io/api/wallpaper']) {
     assert.equal(answer('GET', url), null, url);
     assert.match(url, LIVE);
   }
-  for (const url of ['http://localhost:8000/rest/v1/x', 'https://supabase.co.example.com/rest/v1/x']) assert.doesNotMatch(url, LIVE);
+  for (const url of ['http://localhost:8000/rest/v1/x', 'https://supabase.co.example.com/rest/v1/x', 'https://notcordiaai.io/']) assert.doesNotMatch(url, LIVE);
 });
 
 test('a database call is answered and never sent on', async () => {
@@ -64,7 +59,7 @@ test('every script that opens a browser blocks the live servers', async () => {
     if (OWN[name]) continue;
     const source = await readFile(new URL(name, TESTS), 'utf8');
     const contexts = source.match(/\bnewContext\(|\b(?:browser|b)\.newPage\(|launchPersistentContext\(/g)?.length || 0;
-    const blocked = source.match(/\binstall\(|\bblockLive\(/g)?.length || 0;
+    const blocked = source.match(/(?<!\.)\binstall\(|\bblockLive\(/g)?.length || 0;
     if (contexts > blocked) open.push(`${name}: ${contexts} browser contexts, ${blocked} blocked`);
   }
   assert.deepEqual(open, [], 'call install() from qa/mock-api.cjs or blockLive() from qa/no-live.cjs on each one');
