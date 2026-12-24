@@ -17,7 +17,7 @@ import { drawLatestSegment, drawStroke, farEnough, finishStroke } from '../lib/a
 import AirDraw from './AirDraw';
 import SegmentedControl from './SegmentedControl';
 import CrisisReply from './CrisisReply';
-import { crisisReply, screenTyped } from '../lib/tutorCrisis.mjs';
+import { crisisLineIf, screenMarked, screenTyped } from '../lib/tutorCrisis.mjs';
 import { useNewShell } from '../lib/useNewShell';
 import { studentSet } from '../lib/browserStore.mjs';
 import useOnScreen from '../lib/useOnScreen';
@@ -535,15 +535,15 @@ export default function PracticeWorkspace() {
         work: workText[index] || '',
       }),
     });
+    const { reply, failed } = await screenMarked(apiFetch, data, [studentAnswer, workText[index]]);
     setGrading(false);
-    const reply = crisisReply(data);
     if (reply) {
       // The Tutor's supportive reply, as a normal message: no grade, no "Not quite", nothing logged as an answer.
       setSupport(all => ({ ...all, [index]: reply }));
       return;
     }
     if (typeof data?.correct !== 'boolean') {
-      setEvaluations(all => ({ ...all, [index]: { status: 'retry', message: apiErrorMessage(data?.detail, 'Cordia could not check this answer. Please try again.') } }));
+      setEvaluations(all => ({ ...all, [index]: { status: 'retry', message: crisisLineIf(failed, apiErrorMessage(data?.detail, 'Cordia could not check this answer. Please try again.')) } }));
       return;
     }
     gradedAnswers.current[index] = studentAnswer;

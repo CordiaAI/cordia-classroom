@@ -291,7 +291,8 @@ class CrisisTextAndTitle(unittest.TestCase):
         first = tree.body[0].body[0]
         self.assertIsInstance(first, ast.If)
         # Round 11 (A-L3): still the first statement and still one screen; a press's label gets layer 1 only (light=False).
-        self.assertEqual(ast.unparse(first.test), "tutor_crisis.screens(body.question, light=not (body.tool or body.confirm))")
+        # SCREEN-FIRST: a press still gets layer 1 only; typed text gets the light check through the student's paid_check allowance.
+        self.assertEqual(ast.unparse(first.test), "tutor_crisis.screens(body.question, light=False if body.tool or body.confirm else paid_check(user_id))")
         self.assertEqual(ast.unparse(first.body[0]), "return _crisis_turn(body, user_id)")
         # chat() only authenticates and starts the status steps before it.
         route = ast.unparse(ast.parse(inspect.getsource(chat.chat).lstrip()))

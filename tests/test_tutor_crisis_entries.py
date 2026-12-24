@@ -331,7 +331,8 @@ class OnlyChatReachesWhatActs(unittest.TestCase):
         body = self.nodes["_chat"].body
         first = body[0]
         self.assertIsInstance(first, ast.If)
-        self.assertEqual(ast.unparse(first.test), "tutor_crisis.screens(body.question, light=not (body.tool or body.confirm))")
+        # SCREEN-FIRST: a press still gets layer 1 only; typed text gets the light check through the student's paid_check allowance.
+        self.assertEqual(ast.unparse(first.test), "tutor_crisis.screens(body.question, light=False if body.tool or body.confirm else paid_check(user_id))")
         self.assertEqual(ast.unparse(first.body[0]), "return _crisis_turn(body, user_id)")
         self.assertEqual(len(first.body), 1)
         acting_mentions = 0

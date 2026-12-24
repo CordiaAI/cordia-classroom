@@ -84,7 +84,7 @@ test('every spoken quiz turn goes to the server screen, never around it; the qui
   const backend = read('../../backend/routers/voice_quiz.py');
   for (const [route, limit] of [['voice_quiz_start', 20], ['voice_quiz_turn', 60]]) { // screen, then the limit, then the guide id
     const body = backend.slice(backend.indexOf(`def ${route}`));
-    assert.ok(body.indexOf('_screens(user_id, heard)') > -1 && body.indexOf('_screens(user_id, heard)') < body.indexOf(`_limit(request, ${limit})`));
+    assert.ok(body.indexOf('_screens(user_id, heard, request)') > -1 && body.indexOf('_screens(user_id, heard, request)') < body.indexOf(`_limit(request, ${limit})`));
     assert.ok(body.indexOf(`_limit(request, ${limit})`) < body.indexOf('require_uuid(body.guide_id'));
   }
   assert.match(backend, /append_tutor_exchange/);
