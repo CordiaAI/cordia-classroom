@@ -266,6 +266,20 @@ check('⌘/ during a walk stops it and gives the box back', async browser => {
   await until(page, async () => (await shown(page)) && (await focused(page)) === 'prompt', `focus: ${await focused(page)}`);
   await context.close();
 });
+check('a click on empty space during a walk stops it and brings the prompt back; the next one closes it', async browser => {
+  const { context, page } = await open(browser, '/progress');
+  await summon(page);
+  await say(page, 'open my calendar');
+  await page.waitForFunction(() => window.cordiaCursor?.state().running, null, { timeout: 10000 });
+  const empty = await page.evaluate(() => { for (let y = 790; y > 100; y -= 10) for (let x = 330; x < 1270; x += 20) { const at = document.elementFromPoint(x, y); if (at && !at.closest('button, a, input, textarea, select, label, canvas, .cordia-prompt-shell, [role]')) return { x, y }; } return null; });
+  await page.mouse.click(empty.x, empty.y);
+  await until(page, async () => !(await page.evaluate(() => window.cordiaCursor.state().running)), 'still walking');
+  await page.waitForTimeout(400);
+  expect(await shown(page), 'closed by the click that stopped the walk');
+  await page.mouse.click(empty.x, empty.y);
+  await until(page, async () => !(await shown(page)), 'an ordinary click on empty space did not close it');
+  await context.close();
+});
 check('a message that waits goes out with the question that was showing when it was typed', async browser => {
   let release; const held = new Promise(resolve => { release = resolve; });
   const { context, page, state } = await open(browser, `/flashcards/study?guideId=${G}`);

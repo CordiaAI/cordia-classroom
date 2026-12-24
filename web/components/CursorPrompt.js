@@ -49,6 +49,8 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
   const shellRef = useRef(null);
   const walkedRef = useRef(null); // crisisMark() when the walk began with the prompt open; null when there was none
   const expectingRef = useRef(false);
+  const walkingRef = useRef(false);
+  const walkEndedRef = useRef(0);
 
   useEffect(() => {
     const saved = Number(localStorage.getItem('cordiaTutorWidth'));
@@ -119,6 +121,7 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
     const closeOnEmptyClick = event => {
       const target = event.target;
       if (!(target instanceof Element) || shellRef.current?.contains(target) || dialogOpen()) return;
+      if (walkingRef.current || event.timeStamp <= walkEndedRef.current) return; // the click that stopped a walk brings the prompt back
       if (target.closest('button, a, input, textarea, select, label, canvas, [contenteditable="true"], [role="button"], [role="tab"], [role="option"], [role="listbox"], [role="menuitem"], [role="dialog"], [role="separator"], .practice-token')) return;
       changeOpen(false);
     };
@@ -134,6 +137,8 @@ export default function CursorPrompt({ owned = false, preferredGuideId = '', pre
   // the control the cursor is about to press). Then it closes, keeping the chat, or comes back if the student stopped it, is writing in it,
   // or has an answer to read there: one still on its way, or the 988 reply that ended the walk.
   useEffect(() => {
+    if (walkingRef.current && !running) walkEndedRef.current = performance.now();
+    walkingRef.current = running;
     if (running) { walkedRef.current = open && !isPhone() ? crisisMark() : null; return; }
     const began = walkedRef.current;
     walkedRef.current = null;
