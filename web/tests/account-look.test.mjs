@@ -11,6 +11,7 @@ import * as bootModule from '../lib/themeBoot.mjs';
 import * as browserStore from '../lib/browserStore.mjs';
 import * as apiCacheModule from '../lib/apiCache.mjs';
 import * as tutorCrisisModule from '../lib/tutorCrisis.mjs';
+import * as photoFrostModule from '../lib/photoFrost.mjs';
 
 const { DEFAULT_SETTINGS } = settingsModule;
 
@@ -76,7 +77,7 @@ async function browser({ users = {}, store = new Map() } = {}) {
     './progress': progress,
     './themeSettings.mjs': settingsModule,
     './themeBoot.mjs': bootModule,
-    './wallpaper.mjs': wallpaperModule,
+    './wallpaper.mjs': wallpaperModule, './photoFrost.mjs': photoFrostModule,
     './wallpaperUpload.js': { fetchWallpaperLink: async () => null },
   });
   theme.applyTheme('/library'); // the page the student is on (the default path is a public one)

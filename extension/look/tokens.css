@@ -1090,6 +1090,21 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   --backdrop-field: none;
   --backdrop-wash: linear-gradient(rgba(20, 20, 21, var(--wall-dim-dark, 0)), rgba(20, 20, 21, var(--wall-dim-dark, 0)));
 }
+/* The frost behind words over the student's own photo (styles/glass.css). lib/photoFrost.mjs measures the photo and
+   writes --photo-frost-* on <html>: a calm photo takes a thinner frost and shows through. No number (not measured, or
+   unmeasurable) is the busy strength, the fallback here. Large headings have their own, and a pale halo in light. */
+:root[data-bg='own'] {
+  --photo-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(248, 250, 247, var(--photo-frost-light, 0.70)));
+  --photo-title-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(248, 250, 247, var(--photo-frost-title-light, 0.70)));
+  --photo-text-halo-near: rgba(255, 255, 255, 0.60); --photo-text-halo-mid: rgba(255, 255, 255, 0.55); --photo-text-halo-far: rgba(255, 255, 255, 0.45);
+}
+:root[data-bg='own'][data-theme='dark'] {
+  --photo-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(34, 34, 36, var(--photo-frost-dark, 0.84)));
+  --photo-title-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), rgba(34, 34, 36, var(--photo-frost-title-dark, 0.84)));
+  --photo-text-halo-near: rgba(0, 0, 0, 0.60); --photo-text-halo-mid: rgba(0, 0, 0, 0.50); --photo-text-halo-far: rgba(0, 0, 0, 0.40);
+}
+:root:root[data-bg='own']:is([data-glass='solid'], [data-look]) { --photo-fill: var(--overlay-fill); }
+
 /* Dark glass over the student's own photo. The photo stays sharp and unwashed at Dim 0, so a bright photo (sky,
    snow, a white wall) frosted through Clear or Frosted dark glass gave a pale grey pane under white text (about
    3:1). Here the dark panes keep a floor of charcoal that holds white and muted text at 4.5:1 over a white

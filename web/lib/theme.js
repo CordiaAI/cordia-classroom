@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, accountSettings, applySettings, bootCache, defaultApp
 import { KEEPS_SIZE, LOOK_KEY, isLightPath, lookKeyFor } from './themeBoot.mjs';
 import { deviceSet } from './browserStore.mjs';
 import { OWN_BG } from './wallpaper.mjs';
+import { isPhotoStats, measurePhoto } from './photoFrost.mjs';
 import { fetchWallpaperLink } from './wallpaperUpload.js';
 
 // The look: light/dark and every "Make it yours" setting (lib/themeSettings.mjs). The account is the
@@ -122,8 +123,8 @@ export function applyTheme(pathname = typeof window !== 'undefined' ? window.loc
   if (typeof document === 'undefined') return;
   lastPath = pathname;
   const settings = lookSettings();
-  applySettings(settings, { deviceIsDark: deviceIsDark(), publicPage: isLightOnly(pathname), keepSize: KEEPS_SIZE.includes(pathname), wallUrl: wallLink(settings) });
-  if (!isLightOnly(pathname)) refreshWallLink(settings);
+  applySettings(settings, { deviceIsDark: deviceIsDark(), publicPage: isLightOnly(pathname), keepSize: KEEPS_SIZE.includes(pathname), wallUrl: wallLink(settings), photo: deviceStats(settings) });
+  if (!isLightOnly(pathname)) { refreshWallLink(settings); measureWall(settings); }
   watchDevice();
 }
 
@@ -152,7 +153,8 @@ function cache(settings, changedAt) {
   // The photo's link is kept while the photo is saved, whatever the background, so switching back to it (or the
   // tile showing it) needs no new link; first paint only draws it while it is the background (lookVariables).
   const held = storedLink(settings);
-  try { deviceSet('local', key, JSON.stringify({ ...bootCache(settings, held?.u || null), ...(held ? { w: held } : {}) })); } catch { /* storage blocked */ }
+  const stats = deviceStats(settings);
+  try { deviceSet('local', key, JSON.stringify({ ...bootCache(settings, held?.u || null, stats), ...(held ? { w: held } : {}), ...(stats ? { m: stats } : {}) })); } catch { /* storage blocked */ }
   announceLook(changedAt);
 }
 
@@ -168,6 +170,33 @@ function storedLink(settings) {
   const path = settings?.wallpaper?.path;
   const held = path ? rawCache()?.w : null;
   return held && held.p === path && typeof held.u === 'string' && Number(held.e) > Date.now() ? held : null;
+}
+// A photo saved before its numbers were (lib/photoFrost.mjs) is measured once on each device that shows it, and the
+// numbers kept with the look as `m` { p: path, lo, hi }. A new upload carries its own (WallpaperControls.js).
+function deviceStats(settings) {
+  const path = settings?.wallpaper?.path;
+  const held = path ? rawCache()?.m : null;
+  return held && held.p === path && isPhotoStats(held) ? held : null;
+}
+let wallMeasured = '';
+function measureWall(settings) {
+  const url = settings.bg === OWN_BG ? wallLink(settings) : null;
+  const path = settings.wallpaper?.path;
+  if (!url || wallMeasured === path || isPhotoStats(settings.wallpaper) || deviceStats(settings) || typeof createImageBitmap !== 'function') return;
+  wallMeasured = path;
+  // no-store: the copy the page drew as a background was fetched without CORS and can't be read back.
+  fetch(url, { mode: 'cors', credentials: 'omit', cache: 'no-store' })
+    .then(response => (response.ok ? response.blob() : null))
+    .then(blob => blob && measurePhoto(blob))
+    .then(stats => {
+      const key = lookKeyFor(getUserId());
+      const now = lookSettings();
+      if (!stats || !key || now.wallpaper?.path !== path) return;
+      deviceSet('local', key, JSON.stringify({ ...(rawCache() || {}), m: { p: path, ...stats } }));
+      cache(now);
+      applyTheme(lastPath);
+    })
+    .catch(() => { /* unmeasurable: the panes keep the busy strength */ });
 }
 function heldLink(settings) {
   return settings?.bg === OWN_BG ? storedLink(settings) : null;
@@ -255,7 +284,7 @@ export function setThemePreference(preference) {
 function staleCache(settings) {
   const raw = rawCache();
   if (!raw) return true;
-  return 'k' in raw || JSON.stringify(raw.v || {}) !== JSON.stringify(bootCache(settings, raw.w?.u || null).v);
+  return 'k' in raw || JSON.stringify(raw.v || {}) !== JSON.stringify(bootCache(settings, raw.w?.u || null, deviceStats(settings)).v);
 }
 export function syncThemeFromAccount() {
   if (!progressLoaded()) return;
