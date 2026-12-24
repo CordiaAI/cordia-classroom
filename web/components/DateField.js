@@ -88,7 +88,9 @@ function DatePopover({ anchor, label, value, min, onPick, onClose }) {
 
   function onKeyDown(event) {
     if (!event.target.classList.contains('mm-day')) return;
-    const next = moveDay(active, event.key, { shift: event.shiftKey, min });
+    // Move from the day that has focus: after Previous or Next month, Tab can land on a day that is not `active`.
+    const from = parseDay(event.target.dataset.day) || active;
+    const next = moveDay(from, event.key, { shift: event.shiftKey, min });
     if (!next) return;
     event.preventDefault();
     wantsFocus.current = true;

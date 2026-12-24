@@ -57,7 +57,7 @@ export default function MonthGrid({ month, onMonth, now, dayProps, mark, weekCla
         .mm-dow { display: grid; place-items: center; height: 1.75rem; color: var(--muted); font: 600 0.8125rem/1 var(--font-sans); }
         .mm-cell { display: grid; min-width: 0; }
         .mm-grid .mm-day { display: grid; justify-items: center; align-content: center; gap: 0.125rem; width: 100%; min-height: 2.75rem; padding: 0; border: 0; border-radius: var(--r-input); background: transparent; color: var(--ink); font: 600 0.9375rem/1 var(--font-sans); font-variant-numeric: tabular-nums; cursor: pointer; transition: transform 180ms var(--ease), background-color 180ms var(--ease); }
-        @media (hover: hover) { .mm-grid .mm-day:not(:disabled):hover { background: var(--glass-inner); } }
+        @media (hover: hover) { .mm-grid .mm-day:not(:disabled):not(.is-selected):not(.is-today):hover { background: var(--glass-inner); } }
         .mm-grid .mm-day:not(:disabled):active { transform: scale(0.97); }
         .mm-grid .mm-day:disabled { color: var(--muted); opacity: 0.45; cursor: default; }
         .mm-dots { display: flex; gap: 0.1875rem; height: 0.3125rem; }
