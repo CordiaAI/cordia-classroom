@@ -268,7 +268,7 @@ Design B from 2026-11-18, "chat first": the desktop sidebar becomes a slide-in m
 12. **V3b:** done (#346, merged 2026-12-16): sky tint on all backgrounds, plus a warm dawn.
 13. **ONB1:** onboarding audit and redesign (after TB1 and SB1, which change what a new student first sees).
 14. **TU1** streaming (#339).
-15. **G1:** Outline "By page" removal: built with INSTALL-CTA (one continuous outline, a topic list beside it from 1200px, every question under its topic with Got it and Explain, long words no longer push lines past the card). Not yet: a "Source" view for PDFs and slides, which needs a decision on keeping uploads.
+15. **G1:** Outline "By page" removal: built with INSTALL-CTA (one continuous outline, a topic list beside it from 1200px, every question under its topic with Got it and Explain, long words no longer push lines past the card). Merged 2026-12-23 (#430). The "Source" view is built: the text of each page or slide beside the outline, for new PDF and slide uploads in the app (not extension captures, connected Drive, Dropbox or Notion files, Word or photos). Only the text is kept (`guide_sources`), never the file, and only the owner can load it.
 16. **SCALE1:** the rest of the scale and Canvas plan: load test, performance, moving servers west, Canvas, readiness.
 
 Then the backlog below, in its current order.

@@ -12,6 +12,7 @@ async function recordingSheet({ props = {}, slow = null } = {}) {
   let user = 'user-a';
   const pushed = [];
   const jobs = [];
+  const forgotten = [];
   const page = mountComponent('NewSheet.js', {
     props,
     modules: {
@@ -20,11 +21,12 @@ async function recordingSheet({ props = {}, slow = null } = {}) {
       '../lib/newSheet': { NEW_SHEET_EVENT: 'cordia:new', END_SHEET_EVENT: 'cordia:end-sheet' },
       '../lib/fileDrop': { useFileDropZone: () => false, unsupportedFileMessage: () => '' },
       '../lib/walkthrough': { walkthroughEvent() {} },
+      '../lib/lectureUploads': { holdRecording: () => () => {}, forgetRecording: id => { forgotten.push(id); } },
       '../lib/folders': { loadFolders: async () => null },
       '../lib/sheetClass.mjs': { classLoadResult: () => ({ folders: [], folderId: '', state: 'ready' }) },
       '../lib/api': { apiFetch: () => slow || Promise.resolve(null), authHeaders: () => ({}), getUserId: () => user },
       '../lib/browserStore.mjs': { onStudentReset: fn => { resets.add(fn); return () => resets.delete(fn); } },
-      '../lib/guideCreate': { MAX_SOURCE_CHARS: 1e6, newRequestId: () => 'r', fileKey: file => file.name, baseName: name => name, combinedSource: items => items.map(item => item.text).join(' '), extractFileText: () => slow },
+      '../lib/guideCreate': { MAX_SOURCE_CHARS: 1e6, newRequestId: () => 'r', fileKey: file => file.name, baseName: name => name, combinedSource: items => items.map(item => item.text).join(' '), combinedPages: () => [], extractFileText: () => slow },
       '../lib/noteMeta.mjs': { heuristicTitle: () => 'T', sensibleTitle: title => title },
       '../lib/lectures': { localDate: () => '', saveLecture: () => slow, saveTranscriptNote: async note => { notes.push(note.title); return null; } },
     },
@@ -40,7 +42,7 @@ async function recordingSheet({ props = {}, slow = null } = {}) {
   const recorder = () => page.all().find(node => node.type === 'LectureRecorder');
   fire('cordia:new', { detail: { mode: 'record' } });
   await settle();
-  return { ...page, fire, recorder, pushed, jobs, notes, signIn: next => { user = next; resets.forEach(fn => fn()); page.render(); }, scrim: () => page.all().find(node => String(node.props.className).startsWith('c-scrim')) };
+  return { ...page, fire, recorder, pushed, jobs, notes, forgotten, signIn: next => { user = next; resets.forEach(fn => fn()); page.render(); }, scrim: () => page.all().find(node => String(node.props.className).startsWith('c-scrim')) };
 }
 
 test('Escape during a recording minimizes it, again and again, and never closes it', async () => {
@@ -82,7 +84,7 @@ test('a guide still being read when the sheet is closed never takes over a recor
   page.press(page.button('Close'));
   page.fire('cordia:new', { detail: { mode: 'record' } });
   page.recorder().props.onActiveChange(true);
-  file.done('Enough text to build a study guide from.');
+  file.done({ text: 'Enough text to build a study guide from.', pages: [] });
   await settle();
   assert.equal(page.jobs.length, 1, 'the guide still builds, at the top right');
   assert.ok(page.recorder(), 'and the recording goes on');
@@ -108,6 +110,15 @@ test('a lecture saved with the sheet still open opens its page', async () => {
   await settle();
   assert.equal(page.render(), null);
   assert.deepEqual(page.pushed, ['/lecture/l1']);
+});
+
+test('the words kept on the device go once the lecture is saved, and stay when nothing could save it or parts are missing', async () => {
+  for (const [result, partial, gone] of [[{ lecture: { id: 'l1' } }, false, ['rec_1']], [{ lecture: { id: 'l1' } }, true, []], [null, false, []]]) {
+    const page = await recordingSheet({ slow: Promise.resolve(result) });
+    page.recorder().props.onDone({ title: 'First', transcript: 'words', recordingId: 'rec_1', partial });
+    await settle();
+    assert.deepEqual(page.forgotten, gone);
+  }
 });
 
 test('a lecture being saved is only ever written under the account that recorded it', async () => {

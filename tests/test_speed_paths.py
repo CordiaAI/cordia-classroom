@@ -202,11 +202,13 @@ class GuideFieldsTests(unittest.TestCase):
 
     def test_default_returns_every_column(self):
         guide, db = self._get()
-        self.assertEqual(db.selects, [("study_guides", "*")])
+        # One small extra read: whether the guide has page text to show in Source.
+        self.assertEqual(db.selects, [("study_guides", "*"), ("guide_sources", "guide_id")])
         self.assertIn("study_guide", guide)
 
     def test_cards_and_meta_leave_out_the_guide_text(self):
-        cards, _ = self._get(fields="cards")
+        cards, db = self._get(fields="cards")
+        self.assertEqual([table for table, _ in db.selects], ["study_guides"])
         self.assertEqual(set(cards), {"id", "title", "flashcards", "flashcard_progress", "is_bookmarked"})
         meta, _ = self._get(fields="meta")
         self.assertEqual(set(meta), {"id", "title", "folder_id", "flashcard_progress", "source_type", "created_at"})

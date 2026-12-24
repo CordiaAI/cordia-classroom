@@ -63,7 +63,10 @@ export default function TipHost() {
     // the tip goes with it.
     const gone = setInterval(() => {
       const target = document.querySelector(tipSelector(tip.id));
-      if (!target || !target.getClientRects().length) setTip(null);
+      if (!target || !target.getClientRects().length) { setTip(null); return; }
+      // Or move without a scroll (a pane opening beside it): the tip follows.
+      const rect = target.getBoundingClientRect();
+      setTip(current => (current && (Math.abs(rect.left - current.rect.left) > 1 || Math.abs(rect.top - current.rect.top) > 1 || Math.abs(rect.width - current.rect.width) > 1) ? { ...current, rect } : current));
     }, 300);
     const leave = () => setTip(null);
     router.events.on('routeChangeStart', leave);

@@ -62,6 +62,7 @@ OWN_ROWS = (
     ("guide_saves", "guide_saves", ("user_id",), ("guide_id",), ()),
     ("retain_misses", "retain_misses", ("user_id",), ("guide_id",), ()),
     ("guide_visuals", "guide_visuals", ("user_id",), ("id",), ()),
+    ("guide_sources", "guide_sources", ("user_id",), ("guide_id",), ()),  # the text of each page or slide a guide was made from
     ("note_covers", "note_covers", ("user_id",), ("note_id",), ()),
     ("guide_duplicate_checks", "guide_duplicate_checks", ("user_id",), ("guide_a", "guide_b"), ()),
     ("guide_merge_backups", "guide_merge_backups", ("user_id",), ("id",), ()),

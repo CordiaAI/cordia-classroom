@@ -322,7 +322,7 @@ class FactSheetTests(unittest.TestCase):
         self.assertIn("openMade('/lecture/' + saved.lecture.id, left)", sheet)
         self.assertIn("router.push(href);", sheet.split("function openMade(href, left)", 1)[1].split("\n  }\n", 1)[0])
         self.assertEqual(sheet.count("saveLecture({"), 1, "saved nowhere else in the sheet")
-        self.assertIn("Notes typed while recording stay on this device until the lecture is saved", recorder)
+        self.assertIn("Notes typed while recording stay on this device until the lecture is saved", text("lib/notesDraft.js"))
         lecture = text("pages/lecture/[id].js")
         for heading in ("Summary", "What to watch for", "Add to calendar"):
             self.assertIn(heading, lecture)
