@@ -284,6 +284,14 @@ class CanvasIntegrationTests(unittest.TestCase):
         self.assertEqual(len(left["canvas_announcements"]), 1)
         self.assertEqual(len(left["connector_settings"]), 2)
         self.assertEqual(len(left["deadline_changes"]), 6)
+        # Disconnect, offered next to Reconnect, then deletes it.
+        self.assertEqual(canvas._status(self.db, "user-1")["status"], "needs_reconnect")
+        canvas.disconnect("Bearer x")
+        left = self.rows_of("user-1")
+        for table in ("canvas_connections", "canvas_announcements", "canvas_activity"):
+            self.assertEqual(left[table], [], table)
+        self.assertEqual([row["connector"] for row in left["connector_settings"]], ["gmail"])
+        self.assertEqual(len(left["deadline_changes"]), 4)
 
     def test_a_sync_still_running_at_disconnect_leaves_nothing_behind(self):
         """Opening Settings starts a sync, so Disconnect often lands in the middle of one."""

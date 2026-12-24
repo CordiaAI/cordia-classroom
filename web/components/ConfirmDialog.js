@@ -12,9 +12,9 @@ export default function ConfirmDialog({ title, message, confirmLabel = 'Delete',
   return (
     <BodyPortal>
     <div className="c-scrim" onClick={onCancel}>
-      <div className="c-sheet confirm-sheet" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" onClick={event => event.stopPropagation()}>
+      <div className="c-sheet confirm-sheet" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby={message ? 'confirm-message' : undefined} onClick={event => event.stopPropagation()}>
         <h2 id="confirm-title" className="c-section-title">{title}</h2>
-        {message && <p className="confirm-message">{message}</p>}
+        {message && <p id="confirm-message" className="confirm-message">{message}</p>}
         <div className="confirm-row">
           <button ref={cancelRef} type="button" className="c-btn c-btn--secondary" onClick={onCancel}>Cancel</button>
           <button type="button" className="c-btn c-btn--primary confirm-danger" data-agent-wait="wait.delete.confirm" onClick={onConfirm}>{confirmLabel}</button>

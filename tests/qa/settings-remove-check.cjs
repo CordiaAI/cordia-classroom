@@ -83,6 +83,17 @@ const results = [];
     await says('Canvas disconnected. Delete the token in Canvas too');
     await button('Disconnect').waitFor({ state: 'detached', timeout: 5000 });
   });
+  await check('Canvas, token expired: Disconnect', 'DELETE /canvas', async () => {
+    canvas = { ...CANVAS, connected: false, status: 'needs_reconnect', last4: null };
+    await open('connectors', 'canvas');
+    await button('Reconnect').waitFor({ timeout: 5000 });
+    await button('Disconnect').click();
+    await says('Your deadlines, grades and announcements from Canvas are deleted. Your classes and guides stay.');
+    await confirm();
+    await says('Canvas disconnected. Delete the token in Canvas too');
+    await button('Disconnect').waitFor({ state: 'detached', timeout: 5000 });
+    await button('Reconnect').waitFor({ state: 'detached', timeout: 5000 });
+  });
   await check('an app: Stop syncing', 'DELETE /sync/gcal', async () => {
     await open('connectors', 'gcal');
     await button('Stop syncing').click();
