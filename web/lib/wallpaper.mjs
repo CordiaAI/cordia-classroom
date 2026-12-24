@@ -48,7 +48,7 @@ export function cleanWallpaper(raw) {
     z: clampNumber(raw.z, 1, MAX_ZOOM, 1),
   };
   // What the photo measured when it was added (lib/photoFrost.mjs): its darkest and brightest luminance.
-  if (isPhotoStats(raw)) Object.assign(clean, { lo: raw.lo, hi: raw.hi });
+  if (isPhotoStats(raw)) Object.assign(clean, { lf: raw.lf, hf: raw.hf });
   return clean;
 }
 

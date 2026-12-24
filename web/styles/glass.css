@@ -891,12 +891,12 @@ textarea:not(.c-input) {
   :root[data-bg='own']:not([data-glass='solid'], [data-look]) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn) { --photo-fill: var(--photo-title-fill); }
   :root:root[data-bg='own']:not([data-theme='dark'], [data-glass='solid'], [data-look]):is([data-titlelight='bare'], [data-titlelight='halo']) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn),
   :root:root[data-bg='own'][data-theme='dark']:not([data-glass='solid'], [data-look]):is([data-titledark='bare'], [data-titledark='halo']) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn) {
-    background: none !important; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+    background: var(--photo-bare, none) !important; box-shadow: var(--photo-bare-shadow, none); -webkit-backdrop-filter: none; backdrop-filter: none;
   }
   :root:root[data-bg='own'][data-titlelight='halo']:not([data-theme='dark'], [data-glass='solid'], [data-look]) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn) {
-    text-shadow: 0 0 1px var(--photo-text-halo-near), 0 0 6px var(--photo-text-halo-mid), 0 1px 18px var(--photo-text-halo-far);
+    text-shadow: var(--photo-halo, 0 0 1px var(--photo-text-halo-near), 0 0 6px var(--photo-text-halo-mid), 0 1px 18px var(--photo-text-halo-far));
   }
   :root:root[data-bg='own'][data-theme='dark'][data-titledark='halo']:not([data-glass='solid'], [data-look]) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn) {
-    text-shadow: 0 0 1px var(--photo-text-halo-near), 0 0 6px var(--photo-text-halo-mid), 0 1px 18px var(--photo-text-halo-far);
+    text-shadow: var(--photo-halo, 0 0 1px var(--photo-text-halo-near), 0 0 6px var(--photo-text-halo-mid), 0 1px 18px var(--photo-text-halo-far));
   }
 }

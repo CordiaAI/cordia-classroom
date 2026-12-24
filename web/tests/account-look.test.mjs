@@ -382,7 +382,7 @@ const photoPath = name => `${A}/${name.repeat(8)}-bbbb-4ccc-8ddd-eeeeeeeeeeee.we
 const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 
 test('the photo is measured once per path, a replaced one is dropped, and a failure is noted and retried a day later', async () => {
-  let result = { lo: 0.2, hi: 0.8 };
+  let result = { lf: 0.2, hf: 0.8 };
   let measured = 0;
   let downloads = 0;
   const options = { photo: () => { downloads += 1; }, modules: { './photoFrost.mjs': { ...photoFrostModule, measurePhoto: async () => { measured += 1; return result; } } } };
@@ -414,7 +414,7 @@ test('the photo is measured once per path, a replaced one is dropped, and a fail
     await settle();
     assert.equal(note().p, photoPath('d'));
     assert.ok(Date.now() - note().fail < 5000);
-    assert.equal(note().lo, undefined);
+    assert.equal(note().lf, undefined);
 
     // A later page load (fresh modules, same storage) neither downloads again nor loses the note.
     downloads = 0;
@@ -424,7 +424,7 @@ test('the photo is measured once per path, a replaced one is dropped, and a fail
     assert.equal(note().p, photoPath('d'));
 
     b.store.set(bootModule.lookKeyFor(A), JSON.stringify({ ...JSON.parse(b.store.get(bootModule.lookKeyFor(A))), m: { p: photoPath('d'), fail: Date.now() - 25 * 36e5 } }));
-    result = { lo: 0.1, hi: 0.9 };
+    result = { lf: 0.1, hf: 0.9 };
     await reload();
     assert.equal(downloads, 1);
     assert.deepEqual(note(), { p: photoPath('d'), ...result });
