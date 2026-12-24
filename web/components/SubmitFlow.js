@@ -11,7 +11,7 @@ import SessionFinish from './SessionFinish';
 import SubmitQuiz from './SubmitQuiz';
 import { PrintQuizButton } from './PrintQuizSheet';
 import { LEARN_LADDER_V2 } from '../lib/featureFlags';
-import { crisisReply } from '../lib/tutorCrisis.mjs';
+import { CRISIS_LINE, screenMarked } from '../lib/tutorCrisis.mjs';
 import CrisisReply from './CrisisReply';
 
 // Quiz with "Show if I'm right: When I submit": answer everything (SubmitQuiz), then every answer
@@ -27,6 +27,7 @@ export default function SubmitFlow({ questions, cards, selected, guideId, resume
   const [saved, setSaved] = useState(null);
   const [retried, setRetried] = useState(null);
   const [support, setSupport] = useState(''); // the supportive reply to a written answer that was a crisis message
+  const [unscreened, setUnscreened] = useState(false); // an unmarked answer the crisis screen could not be reached for
   const startedAt = useRef(resume?.startedAt || Date.now());
 
   async function submit(given) {
@@ -35,9 +36,12 @@ export default function SubmitFlow({ questions, cards, selected, guideId, resume
     setStage('marking');
     const written = items.filter(item => item.type === 'written' && String(given.answers[item.id] || '').trim());
     setSupport('');
+    setUnscreened(false);
     const marks = Object.fromEntries(await Promise.all(written.map(async item => {
       const data = await apiFetch(`/quiz/${guideId}/grade`, { method: 'POST', body: JSON.stringify({ concept: item.concepts[0], answer: String(given.answers[item.id]).trim() }) });
-      if (crisisReply(data)) setSupport(crisisReply(data));
+      const { reply, failed } = await screenMarked(apiFetch, data, String(given.answers[item.id]).trim());
+      if (reply) setSupport(reply);
+      if (failed) setUnscreened(true);
       return [item.id, typeof data?.credit === 'number' ? { credit: data.credit, token: data.token } : null];
     })));
     setGrades(marks);
@@ -81,7 +85,7 @@ export default function SubmitFlow({ questions, cards, selected, guideId, resume
       <CrisisReply text={support} />
       {saved?.error && <p className="retain-action-error" role="alert">{saved.error}</p>}
       {result.unchecked.length > 0 && !support && (
-        <p className="c-meta">{result.unchecked.length === 1 ? '1 written answer' : `${result.unchecked.length} written answers`} couldn&rsquo;t be checked by AI right now. Check {result.unchecked.length === 1 ? 'it' : 'them'} yourself below; until then {result.unchecked.length === 1 ? 'it’s' : 'they’re'} left out of your score.</p>
+        <p className="c-meta">{result.unchecked.length === 1 ? '1 written answer' : `${result.unchecked.length} written answers`} couldn&rsquo;t be checked by AI right now. Check {result.unchecked.length === 1 ? 'it' : 'them'} yourself below; until then {result.unchecked.length === 1 ? 'it’s' : 'they’re'} left out of your score.{unscreened && ` ${CRISIS_LINE}`}</p>
       )}
       {retried && <p className="c-meta" role="status">Retry done: {retried.cleared} of {retried.of} {retried.of === 1 ? 'miss' : 'misses'} cleared. Your score counts first tries only.</p>}
       <div className="c-row sf-actions">

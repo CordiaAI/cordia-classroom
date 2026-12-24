@@ -658,6 +658,7 @@ test('a crisis verdict that arrives after the student switched chats is shown wh
   assert.equal(student.queue.getSnapshot().queued.length, 0, 'and it is not queued');
   const hook = read('lib/useTutorChat.js');
   assert.match(hook, /keepCrisisTurn\(\[now\.turnsKey, now\.sessionId\]/);
+  assert.match(hook, /if \(outcome\.gone\) keepForNextPage\(question, outcome\.crisis\);/);
   assert.match(hook, /window\.dispatchEvent\(new CustomEvent\(CRISIS_TURNS_EVENT\)\)/);
 });
 

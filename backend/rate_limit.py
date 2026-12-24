@@ -8,14 +8,15 @@ shares one window. If the database can't be reached the count falls back to this
 short while, so a database problem never refuses a request that the local count would allow.
 The per-address @limiter.limit counts stay in this process either way.
 
-The crisis screen's allowances (LOCAL_ONLY) are never shared, and neither is the route limit of
-any route that screens for a crisis (ai_rate_limit(..., shared=False)): a limit in front of a
-crisis screen must never wait on the database. The shared window is fixed (it restarts on the
+The crisis screen's allowances (LOCAL_ONLY) are never shared. A route that screens typed text for
+a crisis counts its limit inside the route, after its screen (route_limit), so a crisis message is
+never refused by a limit and never waits on the database. The shared window is fixed (it restarts on the
 minute), where the local one slides, so across a window's edge a student can briefly get up to
 twice the limit.
 """
 import logging
 import os
+from contextvars import ContextVar
 import threading
 import time
 from collections import defaultdict, deque
@@ -54,10 +55,10 @@ limiter = _Limiter(key_func=client_ip)
 
 logger = logging.getLogger(__name__)
 
-# Allowances that stay in this process even when SHARED_RATE_LIMITS=1: the crisis screen's (routers/crisis_screen.py,
-# routers/chat.py OVERSIZED_ALLOWANCE and routers/voice_quiz.py SCREEN_ALLOWANCE). tests/test_shared_rate_limits.py
-# checks the names still match those files.
-LOCAL_ONLY = frozenset({"crisis_screen", "chat_oversized_crisis", "voice_quiz_screen"})
+# Allowances that stay in this process even when SHARED_RATE_LIMITS=1: the crisis screen's and the crisis reply's
+# (routers/crisis_screen.py, routers/chat.py OVERSIZED_ALLOWANCE, paid_check below (also the voice quiz's),
+# services/tutor_crisis.py event_allowed, and the chip screen allowance). tests/test_shared_rate_limits.py checks the names.
+LOCAL_ONLY = frozenset({"crisis_screen", "chat_oversized_crisis", "crisis_check", "crisis_event", "chip_screen"})
 FALLBACK_SECONDS = 30  # after a failed shared count, count in this process for this long before trying the database again
 SHARED_WAIT_SECONDS = 0.75  # a shared count that takes longer than this counts locally instead
 _shared_down_until = 0.0
@@ -138,25 +139,85 @@ def caller_key(request: Request) -> str:
     return "ip:" + client_ip(request)
 
 
+CRISIS_CHECK_LIMIT = 30  # paid crisis checks a minute, per student
+
+
+CRISIS_CHECK_IP_LIMIT = 120  # paid light checks a minute from one address, across all its accounts (a school shares one)
+CHIP_SCREEN_LIMIT = 120  # whole-chip screens a minute per student; over it each chip is screened in windows instead
+SIGN_IN_FAILURES = 30  # failed sign-ins a minute from one address on the routes that count after their crisis screen
+
+
+caller_ip: ContextVar = ContextVar("caller_ip", default=None)  # set by a route that screens below its own function
+
+
+def paid_check(user_id: str, request: Request = None):
+    """For tutor_crisis.screen(light=...): asked only when a soft phrase needs the paid light check. True while the student
+    is within CRISIS_CHECK_LIMIT a minute and their address within CRISIS_CHECK_IP_LIMIT (both in this process, never the
+    database); over either the screen answers with the crisis reply without a model call (fail safe), so the check's cost
+    stays bounded and a crisis message still gets 988."""
+    def allowed() -> bool:
+        if not user_allowance(user_id, "crisis_check", CRISIS_CHECK_LIMIT, 60):
+            return False
+        address = client_ip(request) if request is not None else caller_ip.get()
+        return address is None or user_allowance(f"ip:{address}", "crisis_check", CRISIS_CHECK_IP_LIMIT, 60)
+    return allowed
+
+
+def chip_allowance(user_id: str) -> bool:
+    """Whether this student's pasted chips may be screened whole. Never raises: on any error the chips are screened in
+    windows (still screened, just cheaper), so a chip's crisis still gets the reply."""
+    try:
+        return user_allowance(user_id, "chip_screen", CHIP_SCREEN_LIMIT, 60)
+    except Exception:
+        logger.warning("chip screen allowance failed; screening chips in windows", exc_info=True)
+        return False
+
+
+def failed_sign_in(request: Request, error: HTTPException) -> HTTPException:
+    """For a route whose limit counts after its crisis screen (so after sign-in): a 401 is counted against the caller's
+    address, and over SIGN_IN_FAILURES a minute the caller gets a 429 instead. Only failed sign-ins count, so a signed-in
+    student on a shared address is never refused before the screen. Use: `except HTTPException as e: raise failed_sign_in(request, e)`."""
+    from auth_utils import TokenExpired  # here: auth_utils imports the database client
+
+    if error.status_code != 401 or request is None or isinstance(error, TokenExpired):
+        return error  # a validly signed, expired token keeps its 401, so the web app refreshes it and the message goes through
+    try:
+        _count_route(f"sign-in:{client_ip(request)}", SIGN_IN_FAILURES, 60, False)
+    except HTTPException as over:
+        return over
+    return error
+
+
+def route_limit(request: Request, max_calls: int = 10, window_seconds: int = 60, shared: bool = True) -> None:
+    """ai_rate_limit's count, called inside a route AFTER its crisis screen (so a crisis message is never refused by it).
+    FastAPI always passes the request; None only when a test calls the route function directly."""
+    if request is None:
+        return
+    route = request.scope.get("route")
+    _count_route(f"{getattr(route, 'path', request.url.path)}:{caller_key(request)}", max_calls, window_seconds, shared)
+
+
 def ai_rate_limit(max_calls: int = 10, window_seconds: int = 60, shared: bool = True):
-    """A per-route limit on the caller (caller_key). shared=False keeps it in this process: required on every route that
-    screens for a crisis, since a dependency runs before the route's own screen (tests/test_shared_rate_limits.py)."""
+    """A per-route limit on the caller (caller_key), as a dependency, so it runs BEFORE the route. A route that screens for a
+    crisis uses route_limit inside the route instead, after its screen (tests/test_screen_before_limits.py)."""
     def dependency(request: Request):
-        route = request.scope.get("route")
-        key = f"{getattr(route, 'path', request.url.path)}:{caller_key(request)}"
-        answer = _shared_take(f"r:{key}", max_calls, window_seconds, 1) if shared else None
-        if answer is False:
-            raise HTTPException(status_code=429, detail="Too many requests. Wait a moment and try again.")
-        if answer:
-            return
-        now = time.monotonic()
-        with _lock:
-            hits = _hits[key]
-            while hits and now - hits[0] > window_seconds:
-                hits.popleft()
-            if len(hits) >= max_calls:
-                raise HTTPException(status_code=429, detail="Too many requests. Wait a moment and try again.")
-            hits.append(now)
-            if len(_hits) > 50_000:
-                _hits.clear()
+        route_limit(request, max_calls, window_seconds, shared)
     return dependency
+
+
+def _count_route(key: str, max_calls: int, window_seconds: int, shared: bool) -> None:
+    answer = _shared_take(f"r:{key}", max_calls, window_seconds, 1) if shared else None
+    if answer is False:
+        raise HTTPException(status_code=429, detail="Too many requests. Wait a moment and try again.")
+    if answer:
+        return
+    now = time.monotonic()
+    with _lock:
+        hits = _hits[key]
+        while hits and now - hits[0] > window_seconds:
+            hits.popleft()
+        if len(hits) >= max_calls:
+            raise HTTPException(status_code=429, detail="Too many requests. Wait a moment and try again.")
+        hits.append(now)
+        if len(_hits) > 50_000:
+            _hits.clear()

@@ -99,10 +99,10 @@ export async function sendWhileBusy({ question, getQueue, setQueue, screen, chat
 // The crisis screen for a message sent while busy: the one a full chat uses (screenFullChatSend, unchanged), plus whether it
 // was reached at all. screenTyped folds "could not reach it" into "not a crisis", so the call is watched here: a failed
 // call or an answer that is not a verdict means `failed`, and the message is then shown with the standing 988 reply (H2b 5).
-export async function screenWhileBusy(apiFetch, text, attachments = [], attached = false) {
+export async function screenWhileBusy(apiFetch, text, attachments = [], attached = false, options = {}) {
   let verdict = null;
   const call = async (...args) => { verdict = await apiFetch(...args); return verdict; };
-  const screened = await screenFullChatSend(call, text, attachments, attached);
+  const screened = await screenFullChatSend(call, text, attachments, attached, options);
   return { reply: screened.reply, clearIds: screened.clearIds, failed: !(verdict && typeof verdict.crisis === 'boolean') };
 }
 

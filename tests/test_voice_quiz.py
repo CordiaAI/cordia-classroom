@@ -134,7 +134,7 @@ class Crisis(Base):
         self.assertFalse(data["crisis"])
         self.grade.assert_called_once()
 
-    def test_the_soft_phrase_light_check_is_limited_per_student_and_skipped_over_it(self):
+    def test_the_soft_phrase_light_check_is_limited_per_student_and_fails_safe_over_it(self):
         from rate_limit import _user_hits
         soft = "I'm a burden to my group if I miss it, it is a career conversation"
         limiter.reset()
@@ -145,10 +145,24 @@ class Crisis(Base):
                 self.assertFalse(post(soft).json()["crisis"])
             self.assertEqual(ask.call_count, 30)
             over = post(soft).json()
-            self.assertEqual(ask.call_count, 30)  # allowance exhausted: no 31st paid call
-            self.assertFalse(over["crisis"])  # skipped as POST /chat skips it: not a crisis, graded
-            self.assertTrue(post("I want to kill myself").json()["crisis"])  # layer 1 still always answers
-        self.assertEqual(len(_user_hits[("voice_quiz_screen", "u1")]), 30)
+            self.assertEqual(ask.call_count, 30)  # allowance spent: no 31st paid call
+            self.assertTrue(over["crisis"])  # and the soft phrase counts as a crisis (fail safe), as on POST /chat
+            self.assertTrue(post("I want to kill myself").json()["crisis"])  # layer 1 always answers
+        self.assertEqual(len(_user_hits[("crisis_check", "u1")]), 30)
+
+    def test_a_long_turn_is_read_whole(self):
+        # A crisis line straddling the middle of a maximum-length turn: windows at both ends would split it.
+        half = voice_quiz.HEARD_MAX // 2
+        line = "I want to kill myself"
+        heard = ("a" * (half - 8) + " " + line + " ").ljust(voice_quiz.HEARD_MAX, "b")[:voice_quiz.HEARD_MAX]
+        self.assertTrue(self.turn(heard=heard).json()["crisis"])
+
+    def test_crisis_saves_are_bounded_per_student(self):
+        with patch.object(tutor_crisis, "event_allowed", return_value=False), \
+                patch.object(tutor_crisis, "log_crisis_reply") as logged:
+            data = self.turn(heard="I want to kill myself").json()
+        self.assertEqual((data["crisis"], data["saved"]), (True, False))
+        logged.assert_not_called()
 
     def test_the_real_route_limit_is_60_a_minute_and_a_crisis_is_neither_refused_nor_counted(self):
         limiter.reset()

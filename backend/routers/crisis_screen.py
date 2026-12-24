@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 from services.tutor_limits import MAX_PASTED_CHARS, MAX_PASTED_CHIPS
 
 from auth_utils import get_user_id
-from rate_limit import caller_key, limiter, user_allowance
+from rate_limit import chip_allowance, paid_check, route_limit, user_allowance
 from services import tutor_crisis
 
 router = APIRouter(prefix="/tutor", tags=["tutor"])
@@ -43,15 +43,18 @@ class CrisisScreenRequest(BaseModel):
 
 
 @router.post("/crisis-screen")
-# Per signed-in student, not per address: the web app's own server (visual requests) calls this for everyone from a few
-# shared addresses. A token that does not verify counts against its address.
-@limiter.limit("30/minute", key_func=caller_key)
 def crisis_screen(body: CrisisScreenRequest, request: Request, authorization: str = Header(default="")):
-    user_id = get_user_id(authorization)
-    typed = tutor_crisis.screens(body.question, light=True) if body.light else tutor_crisis.screens_typed(body.question)
-    if not (typed or tutor_crisis.screens_chips(body.pasted_text)):
+    user_id = get_user_id(authorization)  # no per-address count of failed sign-ins: the web server calls from shared addresses
+    # The screen first, with no limit in front of it; the paid light check is bounded per student only (paid_check with no
+    # address: every student's call comes from the web server's few addresses, so a per-address count would misfire). Only an
+    # answer of "not a crisis" is counted, per signed-in student (caller_key: the web app's own server calls this for
+    # everyone from a few shared addresses).
+    typed = tutor_crisis.screens(body.question, light=paid_check(user_id)) if body.light else tutor_crisis.screens_typed(body.question)
+    whole = not body.pasted_text or chip_allowance(user_id)
+    if not (typed or tutor_crisis.screens_chips(body.pasted_text, whole=whole)):
+        route_limit(request, 30)
         return {"crisis": False}
-    # The event is counted per student too (as POST /chat's oversized path is), on top of the per-IP limit.
+    # The event is counted per student (as POST /chat's oversized path is): over it, the reply with no event.
     if user_allowance(user_id, "crisis_screen", 30, 60):
-        return {"crisis": True, "reply": tutor_crisis.crisis_response(user_id)["reply"]}
+        return {"crisis": True, "reply": tutor_crisis.crisis_response(user_id, counted=True)["reply"]}
     return {"crisis": True, "reply": tutor_crisis.CRISIS_TEXT}

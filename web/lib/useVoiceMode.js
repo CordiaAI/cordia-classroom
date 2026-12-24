@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { heardStudent } from './agentCursor';
 import { crisisShown, whileScreening } from './crisisStay.mjs';
-import { LIMIT_EVENT, apiFetch, authOnlyHeaders, authorizedFetch } from './api';
+import { LIMIT_EVENT, apiFetch, authOnlyHeaders, authorizedFetch, getUserId } from './api';
 import { applyResults, dictationInterim, dictationText, finishDictation, startDictation } from './dictation.mjs';
 import { tutorVoice } from './tutorPrefs';
 import {
   cloudVoiceAllowed, createBargeIn, createTurnDetector, createVoiceChoice, fallbackNote, levelFrom, micProblem, pickBrowserVoice,
-  MIC_AGAIN_NOTE, listenFallback, recordingType, speakableReply, splitSentences, isCrisisSpoken,
+  MIC_AGAIN_NOTE, isListeningNote, listenFallback, recordingType, speakableReply, splitSentences, isCrisisSpoken,
 } from './voiceMode.mjs';
 import { QUIZ_COUNT, advance, eventFor, progressLine, screenAfterQuizFailure, spokenIntent, startQuiz, turnBody, VERDICT_LABEL } from './voiceQuiz.mjs';
 
@@ -329,7 +329,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     setQuiz(null);
     setCrisis(text);
     setError('');
-    setNote(line => (line === MIC_AGAIN_NOTE ? '' : line)); // nothing beside the card asks for the microphone
+    setNote(line => (isListeningNote(line) ? '' : line)); // nothing beside the card is about the microphone or writing words down
     micOff();
     s.crisisRest = true;
     speak(text, turn, { crisisReply: true });
@@ -360,17 +360,27 @@ export default function useVoiceMode({ tutor, onClose }) {
     const s = live.current;
     const state = s.quiz;
     if (!state || state.phase === 'done') return false;
+    const user = getUserId();
     const intent = spokenIntent(text, state.phase);
     if (intent === 'other') { showQuiz(advance(state, { type: 'decline' })); return false; } // something else: the quiz is over, the Tutor answers
     const kind = intent === 'stop' && state.phase === 'offer' ? 'decline' : { answer: 'answer', skip: 'skip', repeat: 'repeat', stop: 'stop', yes: 'summary', no: 'decline' }[intent];
     const data = await apiFetch('/tutor/voice-quiz/turn', { method: 'POST', withStatus: true, reportFailure: true, body: JSON.stringify(turnBody(state, kind, text)) });
-    if (s.turn !== turn) return true;
+    if (s.turn !== turn) {
+      // Voice mode was closed meanwhile: a crisis the server could not save, or never answered, shows in the chat.
+      if (data?.crisis && data.say && !data.saved) tutorRef.current.keepSpokenCrisis(text, data.say, user);
+      else if (!data?.say) tutorRef.current.screenSpoken(text, user);
+      return true;
+    }
     if (!data?.say) {
       // The server never saw (or never answered) these words, so they are screened here before anything else: a crisis gets
       // the 988 reply; an unreachable screen sends them through the Tutor path (POST /chat screens); only words the screen
       // cleared go back to listening.
       const after = await screenAfterQuizFailure(apiFetch, text);
-      if (s.turn !== turn) return true;
+      if (s.turn !== turn) {
+        if (after.next === 'crisis') tutorRef.current.keepSpokenCrisis(text, after.reply, user);
+        else tutorRef.current.screenSpoken(text, user); // closed before the full screen (the Tutor path) could read them
+        return true;
+      }
       if (after.next === 'crisis') { giveCrisis(after.reply, turn); return true; }
       // A plan limit or the month's AI limit (402, its upgrade window already open): words the screen cleared end voice
       // mode, as a 402 on the Tutor path does, rather than being sent to the Tutor for a second 402.
@@ -391,13 +401,20 @@ export default function useVoiceMode({ tutor, onClose }) {
     const s = live.current;
     if (s.phase !== 'listening' || s.closed) return;
     const turn = s.turn;
+    const user = getUserId(); // whose words these are, if the account changes while they are out
     go('thinking');
     setError('');
     const [blob, recognized] = await Promise.all([stopRecorder(true), stopRecognition()]);
-    if (s.turn !== turn) return;
+    // Ended while the words were being written down: they are not sent, only screened (a crisis shows in the chat).
+    const dropped = words => { if (words) tutorRef.current.screenSpoken(words, user); };
+    if (s.turn !== turn) { dropped(recognized); return; }
     const written = await transcribe(blob);
-    if (s.turn !== turn) return;
+    if (s.turn !== turn) { dropped((typeof written === 'string' && written) || recognized); return; }
     if (written?.limit) {
+      // Voice mode closes on this limit, so words the browser heard would go nowhere: they are screened first.
+      const checked = recognized ? await tutorRef.current.screenSpoken(recognized, user) : null;
+      if (s.turn !== turn) return;
+      if (checked?.crisis) { setHeard(recognized); setSent(recognized); giveCrisis(checked.answer, turn); return; }
       window.dispatchEvent(new CustomEvent(LIMIT_EVENT, { detail: written.limit }));
       end();
       return;
