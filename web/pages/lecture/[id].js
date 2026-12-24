@@ -17,6 +17,7 @@ import { analyzeLecture, clock, deleteLecture, dueLabel, getLecture, updateLectu
 import { outlineHtml } from '../../lib/lectureOutline.mjs';
 import { collapseLoops } from '../../lib/lectureText.mjs';
 import { toasts } from '../../lib/toasts';
+import { mayLeave } from '../../lib/crisisStay.mjs';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const WHY = { exam: 'On the exam', mistake: 'Common mistake', emphasis: 'Stressed', requirement: 'Required' };
@@ -336,7 +337,11 @@ export default function LecturePage() {
         )}
       </section>
 
-      {merging && <MergeLectures lecture={lecture} folders={folders} onCancel={() => setMerging(false)} onMerged={merged => { setMerging(false); router.push('/lecture/' + merged.id); }} />}
+      {merging && <MergeLectures lecture={lecture} folders={folders} onCancel={() => setMerging(false)} onMerged={async (merged, since) => {
+        setMerging(false);
+        if (await mayLeave(since)) router.push('/lecture/' + merged.id);
+        else setToast('The joined lecture is in your Library');
+      }} />}
       {confirmDelete && <ConfirmDialog title={`Delete ${lecture.title}?`} onConfirm={remove} onCancel={() => setConfirmDelete(false)} />}
 
       <style jsx>{`

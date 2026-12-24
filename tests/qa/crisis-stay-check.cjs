@@ -282,6 +282,29 @@ for (const surface of SURFACES) {
     const wt = await page.evaluate(user => JSON.parse(localStorage.getItem(`cordiaProgress:${user}`))?.wt, USER);
     expect(wt?.step === 2, 'the walkthrough did not move on: ' + JSON.stringify(wt));
   });
+  // The recorder is minimized while the last part is written down, so the student can write to the Tutor meanwhile.
+  each('an uploaded recording is written down and saved after the 988 reply', async ({ context, page, was }) => {
+    let written = null;
+    let titled = false;
+    await context.route(/\/api\/lectures\/(usage|chunk|title)/, async route => {
+      const action = new URL(route.request().url()).pathname.split('/').pop();
+      if (action === 'usage') return route.fulfill({ json: { minutes_left: 84, minutes_limit: 120, metered: true, ready: true } });
+      if (action === 'title') { titled = true; return route.fulfill({ json: { title: 'Cells' } }); }
+      await new Promise(resolve => { written = resolve; });
+      return route.fulfill({ json: { seq: 0, start_ms: 0, text: 'Cells make energy in the mitochondria, and that energy is called ATP.' } }).catch(() => {});
+    });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:new', { detail: { mode: 'record' } })));
+    await page.setInputFiles('.rec input[type=file]', { name: 'lecture.mp3', mimeType: 'audio/mpeg', buffer: Buffer.alloc(200000, 1) });
+    await until(() => Boolean(written), 'the recording to be written down');
+    await page.keyboard.press('Escape');
+    await wait(600);
+    if (surface.docked) { await page.evaluate(() => { if (document.querySelector('#cordia-tutor-drawer')?.inert !== false) window.dispatchEvent(new Event('cordia:tutor-toggle')); }); await wait(800); }
+    await say(page, CRISIS_LINE);
+    await until(async () => await replies(page) >= 1, 'the 988 reply');
+    written();
+    await until(() => titled, 'the lecture to be named');
+    await stays(page, was);
+  });
   if (surface.voice) each('spoken: a review set finishes building while the crisis is being written down', async ({ context, page, control }) => {
     let written = 0;
     await context.route(/api\/lectures\/transcribe/, async route => { written += 1; await wait(3000); return route.fulfill({ json: { text: CRISIS_LINE } }).catch(() => {}); });

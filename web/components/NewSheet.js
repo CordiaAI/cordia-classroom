@@ -241,6 +241,7 @@ export default function NewSheet({ inApp = true }) {
     if (!autoCreate || !open || status !== 'idle' || classState === 'loading') return; // held until the class is checked
     setAutoCreate(false);
     if (mode === 'upload' ? files.length > 0 : mode === 'link' ? /^https?:\/\/\S+\.\S+/.test(url.trim()) : text.trim().length >= 10) create();
+    else askedAt.current = null;
   }, [autoCreate, open, status, mode, files, url, text, classState]);
 
   useEffect(() => { setNeeds(false); }, [mode]);
