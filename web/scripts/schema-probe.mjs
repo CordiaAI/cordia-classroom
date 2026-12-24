@@ -2,7 +2,7 @@
 // One tiny real call per structured-output schema the visuals send, on each model that may send it, before a paid eval:
 // a schema the API won't compile fails here for well under a cent, not in the eval. Exits 1 if any call is refused.
 import Anthropic from '@anthropic-ai/sdk';
-import { ADD_SCHEMA, REPAIR_SCHEMA } from '../lib/server/claudeVisual.mjs';
+import { REPAIR_SCHEMA } from '../lib/server/claudeVisual.mjs';
 import { chatProvider } from '../lib/server/aiProvider.mjs';
 import { LIGHT_MODEL } from '../lib/server/aiBudget.mjs';
 
@@ -11,7 +11,7 @@ if (provider.name !== 'anthropic') { console.error('No ANTHROPIC_API_KEY: nothin
 const client = new Anthropic({ apiKey: provider.key, maxRetries: 1 });
 let failed = 0;
 for (const model of [...new Set([provider.chatModel, LIGHT_MODEL])]) {
-  for (const [name, schema] of Object.entries({ ADD_SCHEMA, REPAIR_SCHEMA })) {
+  for (const [name, schema] of Object.entries({ REPAIR_SCHEMA })) {
     try {
       const made = await client.beta.messages.create({
         model, max_tokens: 400, output_config: { effort: 'low', format: { type: 'json_schema', schema } },

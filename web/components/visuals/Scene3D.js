@@ -128,7 +128,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       const painted = [];
       // Once the model has been redrawn plain (see plainer below), parts added after that are plain too.
       const look = { plain: false };
-      const flat = old => new THREE.MeshLambertMaterial({ color: old.color.clone(), transparent: old.transparent, opacity: old.opacity, depthWrite: old.depthWrite, side: old.side, clippingPlanes: old.clippingPlanes, clipIntersection: old.clipIntersection });
+      const flat = old => new THREE.MeshLambertMaterial({ color: old.color.clone(), map: old.map || null, transparent: old.transparent, opacity: old.opacity, depthWrite: old.depthWrite, side: old.side, clippingPlanes: old.clippingPlanes, clipIntersection: old.clipIntersection });
       const paint = (material, role) => {
         let used = material;
         if (look.plain && material.isMeshStandardMaterial) { used = flat(material); material.dispose(); }
@@ -139,17 +139,17 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       const recolor = () => {
         const now = visualPalette();
         const night = document.documentElement.getAttribute('data-theme') === 'dark';
-        painted.forEach(({ material, role }) => material.color.set(colorOf(role, now)));
+        painted.forEach(({ material, role }) => { if (role !== 'surface') material.color.set(colorOf(role, now)); });
         sky.groundColor.set(night ? 0x1a1a1c : 0xd9dcd5);
         sky.intensity = night ? 1.6 : 1.9;
         sun.intensity = night ? 1.7 : 1.5;
         renderer.toneMappingExposure = night ? 1.05 : 1.0;
       };
-      const geometryFor = ({ shape, size: [a = 1, b = a, c = a], points, closed, profile, outline, sides, turns, teeth, hole, cutaway, cap }) => {
+      const geometryFor = ({ shape, size: [a = 1, b = a, c = a], points, closed, profile, outline, sides, turns, teeth, hole, cutaway, cap, surface }) => {
         switch (shape) {
           // A cutaway sphere opens toward +z (the gap centred on it); a cap is the patch of surface around +y.
-          case 'sphere': return cutaway ? new THREE.SphereGeometry(a, 64, 32, Math.PI / 2 + THREE.MathUtils.degToRad(cutaway) / 2, Math.PI * 2 - THREE.MathUtils.degToRad(cutaway))
-            : cap ? new THREE.SphereGeometry(a, 48, 12, 0, Math.PI * 2, 0, THREE.MathUtils.degToRad(cap)) : new THREE.SphereGeometry(a, 48, 32);
+          case 'sphere': return cutaway ? new THREE.SphereGeometry(a, surface ? 128 : 64, surface ? 64 : 32, Math.PI / 2 + THREE.MathUtils.degToRad(cutaway) / 2, Math.PI * 2 - THREE.MathUtils.degToRad(cutaway))
+            : cap ? new THREE.SphereGeometry(a, 48, 12, 0, Math.PI * 2, 0, THREE.MathUtils.degToRad(cap)) : new THREE.SphereGeometry(a, surface ? 128 : 48, surface ? 64 : 32);
           // Edges softly rounded, as made things are: a box reads as a part, not a placeholder block.
           case 'box': return new RoundedBoxGeometry(a, b, c, 2, Math.min(a, b, c) * 0.08);
           // [radius, height] or [top radius, height, bottom radius] (a tapered part); sides makes it a
@@ -292,12 +292,33 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           flatShading: Boolean(item.sides), // a prism's faces read as flat faces
         }), item.color);
         if (item.finish === 'glass') { material.transparent = true; material.opacity = Math.min(material.opacity, 0.25); material.depthWrite = false; }
+        // A globe's surface (lib/globe.mjs): the body's real photo, turned round its axis by "turn" degrees. The photo is
+        // the app's own (public/visuals/globes/); its cut faces keep the layer's color (cloned below, before the photo).
+        const faceMaterial = item.cutaway ? material.clone() : null;
+        if (item.surface) {
+          // Until the photo is in, the body shows in its layer's color (never a blank white ball); then the photo, white
+          // under it in every theme so its own colors show.
+          material.roughness = 0.95;
+          material.metalness = 0;
+          // Its paint entry follows the material if the model is redrawn plain before the photo comes.
+          const entry = painted.find(each => each.material === material);
+          new THREE.TextureLoader().load(`/visuals/globes/${item.surface}.jpg`, photo => {
+            photo.colorSpace = THREE.SRGBColorSpace;
+            photo.wrapS = THREE.RepeatWrapping;
+            photo.offset.x = -item.turn / 360;
+            photo.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+            entry.role = 'surface';
+            entry.material.map = photo;
+            entry.material.color.set(0xffffff);
+            entry.material.needsUpdate = true;
+          });
+        }
         const mesh = new THREE.Mesh(geometryFor(item), material);
         mesh.castShadow = material.opacity >= 0.5;
         if (item.cutaway) {
           // The two flat faces of the cut, in the layer's color. Layers cut alike share these planes: a smaller one is drawn
           // in front, so each layer shows as its own band (core, then mantle, then crust).
-          const face = paint(material.clone(), item.color);
+          const face = paint(faceMaterial, item.color);
           face.side = THREE.DoubleSide;
           const half = THREE.MathUtils.degToRad(item.cutaway) / 2;
           mesh.userData.faces = [Math.PI / 2 - half, Math.PI / 2 + half].map(phi => {

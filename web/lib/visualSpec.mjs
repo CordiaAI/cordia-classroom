@@ -12,6 +12,7 @@
 // rebuilt element by element from an allowlist, and charts and scenes are plain data.
 
 import { ELEMENTS, layoutMolecule, moleculeParts, readMolecule } from './molecule.mjs';
+import { GLOBES, globeScene } from './globe.mjs';
 
 export const KINDS_2D = ['mermaid', 'svg', 'chart', 'stats'];
 export const KINDS_ALL = [...KINDS_2D, 'scene3d'];
@@ -19,7 +20,7 @@ export const KINDS_ALL = [...KINDS_2D, 'scene3d'];
 // Colors a spec may name. Each maps to a --draw-* token, so light and dark both stay readable.
 export const COLOR_ROLES = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'ink', 'muted'];
 // 3D only: real-object colors that stay the same in every theme (lib/visualPalette.mjs REAL_COLORS).
-export const REAL_ROLES = ['black', 'white', 'grey', 'metal', 'brown', 'gold', 'ivory', 'tan', 'red', 'green', 'blue', 'yellow'];
+export const REAL_ROLES = ['black', 'white', 'grey', 'metal', 'brown', 'gold', 'ivory', 'tan', 'red', 'green', 'blue', 'yellow', 'orange'];
 
 const MERMAID_START = /^(flowchart|graph|sequenceDiagram|timeline|mindmap|stateDiagram(-v2)?|classDiagram|erDiagram|journey|quadrantChart|block-beta)\b/;
 const MAX_MERMAID = 6000;
@@ -447,6 +448,12 @@ export function cleanScene(scene) {
     if (made.problem) return null;
     return cleanScene({ objects: made.objects, links: made.links, tags: made.tags, camera: made.camera, spin: scene.spin, measured: true });
   }
+  // A planet or moon is built by lib/globe.mjs from its real surface photo and measured layers, like a molecule.
+  if (scene.globe) {
+    const made = globeScene(scene.globe);
+    if (made.problem) return null;
+    return cleanScene({ objects: made.objects, links: made.links, tags: made.tags, camera: made.camera, spin: scene.spin, measured: true });
+  }
   // Up to MAX_PARTS entries: a spec cleaned once (repeats already expanded) is cleaned again in the page, and must come out the same.
   const drawn = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, MAX_PARTS).map(item => {
     if (!SHAPES.includes(item?.shape)) return null;
@@ -489,6 +496,8 @@ export function cleanScene(scene) {
       const cap = cutaway === null ? num(item.cap, 2, 90) : null;
       if (cutaway !== null) extra.cutaway = cutaway;
       if (cap !== null) extra.cap = cap;
+      // A globe's surface photo (lib/globe.mjs), turned by "turn" degrees round its axis. Only the app's own photos.
+      if (GLOBES.includes(item.surface) && cap === null) { extra.surface = item.surface; extra.turn = num(item.turn, -360, 360) ?? 0; }
     } else if (item.shape === 'cylinder') {
       const sides = Math.round(num(item.sides, 3, 12) ?? 0); // a prism: a hex nut, a triangular prism
       if (sides) extra.sides = sides;
@@ -534,13 +543,14 @@ export function cleanSpec(raw, kinds = KINDS_2D) {
   const scene = cleanScene(raw.scene);
   if (!scene) return null;
   // What the molecule shows, measured from the model itself, leads the alt text.
-  const facts = raw.scene?.molecule ? moleculeScene(raw.scene.molecule).facts : '';
+  const facts = raw.scene?.molecule ? moleculeScene(raw.scene.molecule).facts : raw.scene?.globe ? globeScene(raw.scene.globe).facts : '';
   return { ...base, ...(facts ? { alt: text(`${facts}. ${base.alt}`, 400) } : {}), scene };
 }
 
 // Why a spec failed the check, in words a second try can act on ('' when it passed or the reason is unknown).
 export function specProblem(raw) {
   if (raw?.kind === 'scene3d' && raw.scene?.molecule) return moleculeScene(raw.scene.molecule).problem || '';
+  if (raw?.kind === 'scene3d' && raw.scene?.globe) return globeScene(raw.scene.globe).problem || '';
   return '';
 }
 

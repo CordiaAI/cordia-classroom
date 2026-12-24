@@ -267,10 +267,9 @@ test('a detailed model holds its own bigger estimate and every call it makes is 
   assert.deepEqual([body.status, body.detail, body.saver], ['ok', 'detailed', undefined]);
   assert.deepEqual(w.budget.started.map(row => [row.p_full, row.p_saver]), [ESTIMATES.visual_detailed]);
   assert.ok(ESTIMATES.visual_detailed[0] > ESTIMATES.visual_3d[0]);
-  // 12 parts is too few for a detailed model, so it is planned again before the build; the build left 8 entries out, so
-  // one more short call writes their parts.
-  assert.deepEqual(w.state.asked.map(call => call.model), [SONNET, LIGHT_MODEL, SONNET, SONNET, SONNET], 'plan, check, plan again, build, add the left-out entries');
-  assert.deepEqual(w.usage().filter(row => row.model.startsWith('claude')).map(row => row.model), [SONNET, LIGHT_MODEL, SONNET, SONNET, SONNET]);
+  // 12 parts is too few for a detailed model, so it is planned again before the build.
+  assert.deepEqual(w.state.asked.map(call => call.model), [SONNET, LIGHT_MODEL, SONNET, SONNET], 'plan, check, plan again, build');
+  assert.deepEqual(w.usage().filter(row => row.model.startsWith('claude')).map(row => row.model), [SONNET, LIGHT_MODEL, SONNET, SONNET]);
   assert.equal(w.budget.finished.length, 1);
 });
 
