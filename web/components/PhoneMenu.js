@@ -33,16 +33,16 @@ const onScreen = selector => shownNodes(selector).length > 0;
 
 // A crisis reply that is not saved: kept in this tab, or shown for a message that never went out.
 const UNSAVED_REPLY = '.cordia-tutor-message:is(.is-crisis, [data-unsaved])';
-// Scrolled to its first line, as when it arrives (lib/useTutorChat.js), wherever the thread stood. A moment later: the
-// thread scrolls to its end when Past chats closes over it.
+// Scrolled into view, wherever the student is: in a chat to its first line, as when it arrives, and on the home, where it
+// stands on the page itself, to the middle. A moment later, because the thread scrolls to its end when Past chats closes
+// over it. Smooth like that scroll (lib/useTutorChat.js), also with reduced motion: a jump loses to one still running.
 function scrollToReply() {
   setTimeout(() => {
     const reply = shownNodes(UNSAVED_REPLY).at(-1);
     const thread = reply?.closest('.cordia-tutor-messages');
-    if (!thread) return;
+    if (!thread) { reply?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     const top = thread.scrollTop + reply.getBoundingClientRect().top - thread.getBoundingClientRect().top - 24;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    thread.scrollTo({ top: Math.max(0, top), behavior: still ? 'auto' : 'smooth' });
+    thread.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
   }, 60);
 }
 
