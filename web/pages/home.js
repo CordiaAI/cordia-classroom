@@ -175,6 +175,9 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
       return { ok: false, message: stale || result.reason === 'limit' ? '' : result.message };
     }
     createdHere.current = true;
+    // A new chat is never compared with the messages the page showed before it (a first message that did not go
+    // through, then another): that read as "moved on in another tab" with one tab open.
+    seen.current = null;
     setReturned(false);
     // Filed once, as the server filed it (the class of this first message, else its guide's); the picker moves only the scope.
     const next = { ...result.chat, class_id: result.chat.class_id || null, started: true };
