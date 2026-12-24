@@ -2,7 +2,7 @@
 // latitude and longitude, lines that stop at the cut. The model only names what to show.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { BODIES, GLOBES, globeScene, readGlobe } from '../lib/globe.mjs';
 import { KINDS_ALL, cleanSpec } from '../lib/visualSpec.mjs';
 import { checkVisual } from '../lib/server/visualCheck.mjs';
@@ -84,4 +84,14 @@ test('the model picks the globe from the request (no word list): it is offered i
   assert.match(planText(plan), /Build it as scene\.globe with body "moon"/);
   assert.equal(readPlan({ kind: 'scene3d', title: 'Mars', globe: 'mars', parts: [{ name: 'Crust', build: 'sphere' }] }, KINDS_ALL).globe, undefined);
   assert.equal(keptParts('{"kind": "scene3d", "title": "Moon", "scene": {"globe": {"body": "moon", "layers": ["crust"', KINDS_ALL), null, 'a globe cut off is never kept');
+});
+
+test('a cut globe names its layers in a column, each with a dot on its own band, and makes room on a phone', () => {
+  const scene = readFileSync(new URL('../components/visuals/Scene3D.js', import.meta.url), 'utf8');
+  assert.match(scene, /const placeColumns = /);
+  assert.match(scene, /onOwnFace\(cut, \[x, y\], width, height\)/); // a dot shows only on its own band of the cut face
+  assert.match(scene, /if \(column\.has\(item\.i\)\) continue;/); // column names never also placed as loose labels
+  assert.match(scene, /camera\.setViewOffset\(width, height, view\.shift, 0, width, height\)/); // the body moves aside for the column
+  const css = readFileSync(new URL('../styles/globals.css', import.meta.url), 'utf8');
+  assert.match(css, /\.cv-3d-leaders circle \{/);
 });
