@@ -3,6 +3,7 @@
 // styles/tokens.css; this file only picks which attributes (and, for a custom accent, which runtime
 // variables) are on <html>.
 import { ACCENT_VARIABLES, BUTTON_VARIABLES, accentVariables, deriveAccent, parseHex, toHex } from './accentMath.mjs';
+import { PHOTO_ATTRIBUTES, isPhotoStats, photoAttributes } from './photoFrost.mjs';
 import { cleanGlassValue, glassAttribute, glassVariables } from './glassLevel.mjs';
 import { OWN_BG, WALL_VARIABLES, cleanWallpaper, wallUrlValue, wallVariables } from './wallpaper.mjs';
 
@@ -235,9 +236,11 @@ export function customAccentVariables(settings) {
 
 // Every runtime variable a look writes on <html>: a custom accent's seeds, the glass level between named places, and
 // for "Your own" where the photo sits, how dimmed it is and (when the device holds one) its signed link.
-export function lookVariables(settings, wallUrl = null) {
+// `stats` is what this device measured from a photo saved without numbers of its own (lib/photoFrost.mjs).
+const photoStats = (clean, stats) => (isPhotoStats(clean.wallpaper) ? clean.wallpaper : stats);
+export function lookVariables(settings, wallUrl = null, stats = null) {
   const clean = validateSettings(settings);
-  const own = clean.bg === OWN_BG ? { ...wallVariables(clean.wallpaper) } : {};
+  const own = clean.bg === OWN_BG ? { ...wallVariables({ ...clean.wallpaper, ...photoStats(clean, stats) }) } : {};
   const url = clean.bg === OWN_BG ? wallUrlValue(wallUrl) : null;
   if (url) own['--wall-url'] = url;
   return { ...customAccentVariables(clean), ...glassVariables(clean.glass), ...own };
@@ -245,22 +248,25 @@ export function lookVariables(settings, wallUrl = null) {
 
 // What the first-paint script needs, so it can apply the saved look with no maths: the attributes
 // that are set, the appearance, the custom accent's variables and the font files to preload.
-export function bootCache(settings, wallUrl = null) {
+export function bootCache(settings, wallUrl = null, stats = null) {
   const clean = validateSettings(settings);
   const attributes = {};
   for (const [attribute, value] of Object.entries(attributesFor(clean))) if (value) attributes[attribute] = value;
-  return { s: clean, a: attributes, ap: clean.appearance, v: lookVariables(clean, wallUrl), f: FONT_FILES[clean.font] || [] };
+  if (clean.bg === OWN_BG) Object.assign(attributes, photoAttributes(photoStats(clean, stats)));
+  return { s: clean, a: attributes, ap: clean.appearance, v: lookVariables(clean, wallUrl, stats), f: FONT_FILES[clean.font] || [] };
 }
 
 // Puts a look on <html>: sets or removes the data attributes, writes (or clears) the custom accent's
 // variables, and sets data-theme from the appearance. `publicPage` pages are always the Cordia
 // default in light, whatever was saved. Returns what it applied.
-export function applySettings(settings, { root, deviceIsDark = false, publicPage = false, keepSize = false, wallUrl = null } = {}) {
+export function applySettings(settings, { root, deviceIsDark = false, publicPage = false, keepSize = false, wallUrl = null, photo = null } = {}) {
   const target = root || (typeof document !== 'undefined' ? document.documentElement : null);
   // A public page keeps the student's text size when it is asked to (`keepSize`): that is for reading, not looks.
   const clean = publicPage ? { ...DEFAULT_SETTINGS, appearance: 'light', ...(keepSize ? { size: validateSettings(settings).size } : {}) } : validateSettings(settings);
   const attributes = attributesFor(clean);
-  const variables = lookVariables(clean, wallUrl);
+  const headings = clean.bg === OWN_BG ? photoAttributes(photoStats(clean, photo)) : {};
+  for (const name of PHOTO_ATTRIBUTES) attributes[name] = headings[name] || null;
+  const variables = lookVariables(clean, wallUrl, photo);
   const theme = resolveAppearance(clean.appearance, deviceIsDark);
   if (target) {
     for (const [attribute, value] of Object.entries(attributes)) {

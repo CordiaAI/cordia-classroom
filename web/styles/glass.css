@@ -891,35 +891,61 @@ textarea:not(.c-input) {
   :root:root:root:root:root :is(.c-btn--primary, .btn, .btn-green, .btn-upgrade, .cordia-tutor-send, .composer-send.is-ready, .confirm-danger, .delete-confirm, .asst-delete-confirm):is(:hover, :active) { transform: none !important; }
 }
 
-/* ---------- Desktop, dark, the student's own photo: words that sat straight on the photo get a pane ----------
-   White and muted text read at about 1:1 to 2:1 on a bright photo, halo or not. The photo stays as they set it;
-   the words sit on the dense dark frost (--glass-fill-strong: charcoal .86 here, solid at Solid). Phones have
-   their own rules (under 768px). */
+/* ---------- Desktop, the student's own photo: words that sat straight on the photo get a pane ----------
+   Ink, white and muted text read at about 1:1 to 2:1 over a busy or bright photo, halo or not. The photo stays as they
+   set it; the words sit on a frost that never thins with the Glass slider (--photo-fill, below; solid at Solid). Phones have their own rules (under 768px). */
 @media (min-width: 768px) {
-  :root[data-theme='dark'][data-bg='own'] .chat-home.is-chat .chat-home-top,
-  :root[data-theme='dark'][data-bg='own'] .chat-home:not(.is-chat) .chat-home-top :is(.c-class-picker, .chat-home-date:not(:empty)),
+  :root[data-bg='own'] .chat-home.is-chat .chat-home-top,
+  :root[data-bg='own'] .chat-home:not(.is-chat) .chat-home-top :is(.c-class-picker, .chat-home-date:not(:empty)),
   :root[data-theme='dark'][data-bg='own'] .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking),
-  :root[data-theme='dark'][data-bg='own'] .chat-home :is(.chat-home-copy-stack, .chat-home-missing, .chat-home-pill, .chat-notice, .chat-home-note),
-  :root[data-theme='dark'][data-bg='own'] .library .c-page-head h1.c-title,
-  :root[data-theme='dark'][data-bg='own'] .library .lib-add-class,
-  :root[data-theme='dark'][data-bg='own'] :is(.guide-title-btn, .guide-meta) {
-    background: var(--glass-sheen), var(--glass-fill-strong) !important; box-shadow: var(--glass-shadow-rest); text-shadow: none;
+  :root[data-bg='own']:not([data-theme='dark']) .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking):not([data-crisis], .is-crisis),
+  :root[data-bg='own'] .chat-home :is(.chat-home-copy-stack, .chat-home-missing, .chat-home-pill, .chat-notice, .chat-home-note),
+  :root[data-bg='own'] :is(.guide-title-btn, .guide-meta),
+  :root[data-bg='own'] .main-content :is(.c-section-title, .c-btn--quiet, h1.c-title:not(.guide-title), .cal-range, .cal-tools-note, .c-toggle, .week-hint, .week-actions > .c-meta, .settings-links > a, .c-empty, .lib-empty-group, .bd-summary):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) {
+    background: var(--glass-sheen), var(--photo-fill) !important; box-shadow: var(--glass-shadow-rest); text-shadow: none;
   }
+  :root[data-bg='own'] .main-content .c-empty:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) { border-radius: var(--r-card); }
+  /* Buttons and tab tracks out on the background keep their tint; only the glass under it stops thinning. */
+  :root[data-bg='own'] .main-content .c-btn:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { --glass-control: var(--photo-fill); }
+  :root[data-bg='own'] .main-content .c-seg:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { --seg-track: var(--photo-fill); }
+  :root[data-theme='dark'][data-bg='own'] .main-content .c-seg:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { --glass-control-raised: var(--surface-raised); } /* a paler thumb left its white word at 4.4:1 */
+  /* The Board's day columns are too thin to hold their day names; the today ring and drop edges stay. */
+  :root[data-bg='own'] .main-content .bd-col { background: var(--glass-sheen), var(--photo-fill); }
+  /* Frosted too, where no menu opens from inside (a frost on a parent would take the menu's own away). */
+  :root[data-bg='own'] .chat-home :is(.chat-home-copy-stack, .chat-home-note, .chat-home-date),
+  :root[data-bg='own'] .main-content :is(.c-section-title, h1.c-title:not(.guide-title), .cal-range, .cal-tools-note, .c-toggle, .week-hint, .week-actions > .c-meta, .settings-links > a, .lib-empty-group, .bd-summary):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost); }
   /* The controls keep their hover and open states: the inner glass lightens the pane, the pills keep their lift. */
   @media (hover: hover) {
-    :root[data-theme='dark'][data-bg='own'] :is(.chat-home .c-class-picker, .library .lib-add-class):hover,
-    :root[data-theme='dark'][data-bg='own'] .chat-home .c-class-picker[aria-expanded='true'] { background: linear-gradient(var(--glass-inner), var(--glass-inner)), var(--glass-fill-strong) !important; }
-    :root[data-theme='dark'][data-bg='own'] .chat-home .chat-home-pill:hover { box-shadow: var(--glass-inner-shadow), var(--lift-shadow); }
+    :root[data-bg='own'] :is(.chat-home .c-class-picker, .main-content .c-btn--quiet:not(:disabled, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *)):hover,
+    :root[data-bg='own'] .chat-home .c-class-picker[aria-expanded='true'] { background: linear-gradient(var(--glass-inner), var(--glass-inner)), var(--photo-fill) !important; }
+    :root[data-bg='own'] .chat-home .chat-home-pill:hover { box-shadow: var(--glass-inner-shadow), var(--lift-shadow); }
   }
-  :root[data-theme='dark'][data-bg='own'] .chat-home.is-chat .chat-home-top { padding: 0 8px 0 16px; border-radius: 26px; }
-  :root[data-theme='dark'][data-bg='own'] .chat-home:not(.is-chat) .chat-home-top .chat-home-date { padding: 8px 14px; border-radius: var(--r-pill); }
-  :root[data-theme='dark'][data-bg='own'] .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking) { padding: 16px 20px 16px 60px; border-radius: 20px; }
-  :root[data-theme='dark'][data-bg='own'] .chat-home-thread .cordia-tutor-message.ai:has(.msg-actions) { padding-bottom: 8px; } /* the actions row keeps its room while hidden */
-  :root[data-theme='dark'][data-bg='own'] .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking) > .cordia-tutor-avatar:not(.is-bare) { left: 16px; top: 14px; }
-  :root[data-theme='dark'][data-bg='own'] .chat-home .chat-home-copy-stack { justify-self: start; padding: 16px 24px; margin-inline: -8px; border-radius: 24px; } /* one still pane, to the composer's edges at most; the words cross-fade on it */
-  :root[data-theme='dark'][data-bg='own'] .chat-home .chat-home-missing { padding: 16px 24px; border-radius: 24px; }
-  :root[data-theme='dark'][data-bg='own'] .chat-home .chat-home-note { align-self: center; max-width: calc(100% - 32px); padding: 6px 14px; border-radius: var(--r-pill); }
-  :root[data-theme='dark'][data-bg='own'] .library .c-page-head h1.c-title { padding: 6px 20px; border-radius: var(--r-pill); }
-  :root[data-theme='dark'][data-bg='own'] .guide-title-btn { padding: 2px 18px; border-radius: 24px; }
-  :root[data-theme='dark'][data-bg='own'] .guide-meta { width: fit-content; max-width: calc(100% - 48px); padding: 4px 8px 4px 16px; border-radius: var(--r-pill); }
+  :root[data-bg='own'] .chat-home.is-chat .chat-home-top { padding: 0 8px 0 16px; border-radius: 26px; }
+  :root[data-bg='own'] .chat-home:not(.is-chat) .chat-home-top .chat-home-date { padding: 8px 14px; border-radius: var(--r-pill); }
+  :root[data-bg='own'] .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking) { padding: 16px 20px 16px 60px; border-radius: 20px; }
+  :root[data-bg='own'] .chat-home-thread .cordia-tutor-message.ai:has(.msg-actions) { padding-bottom: 8px; } /* the actions row keeps its room while hidden */
+  :root[data-bg='own'] .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking) > .cordia-tutor-avatar:not(.is-bare) { left: 16px; top: 14px; }
+  :root[data-bg='own'] .chat-home .chat-home-copy-stack { justify-self: start; padding: 16px 24px; margin-inline: -8px; border-radius: 24px; } /* one still pane, to the composer's edges at most; the words cross-fade on it */
+  :root[data-bg='own'] .chat-home .chat-home-missing { padding: 16px 24px; border-radius: 24px; }
+  :root[data-bg='own'] .chat-home .chat-home-note { align-self: center; max-width: calc(100% - 32px); padding: 6px 14px; border-radius: var(--r-pill); }
+  :root[data-bg='own'] .main-content :is(.c-section-title, h1.c-title:not(.guide-title), .cal-range, .cal-tools-note, .c-toggle, .week-hint, .week-actions > .c-meta, .settings-links > a, .lib-empty-group, .bd-summary):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { width: fit-content; max-width: 100%; padding: 4px 16px; border-radius: 22px; }
+  :root[data-bg='own'] .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { padding: 4px 20px; border-radius: var(--r-pill); }
+  :root[data-bg='own'] .guide-title-btn { padding: 2px 18px; border-radius: 24px; }
+  :root[data-bg='own'] .guide-meta { width: fit-content; max-width: calc(100% - 48px); padding: 4px 8px 4px 16px; border-radius: var(--r-pill); }
+}
+
+/* Large headings need 3:1, not 4.5:1: they take their own frost, and where the photo is calm enough no pane at all
+   (bare) or only a soft halo. The chat home's stack keeps its pane while it has a small line under the headline. */
+@media (min-width: 768px) {
+  :root[data-bg='own']:not([data-glass='solid'], [data-look]) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn) { --photo-fill: var(--photo-title-fill); }
+  :root:root[data-bg='own']:not([data-theme='dark'], [data-glass='solid'], [data-look]):is([data-titlelight='bare'], [data-titlelight='halo']) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn),
+  :root:root[data-bg='own'][data-theme='dark']:not([data-glass='solid'], [data-look]):is([data-titledark='bare'], [data-titledark='halo']) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn) {
+    background: var(--photo-bare, none) !important; box-shadow: var(--photo-bare-shadow, none); -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  :root:root[data-bg='own'][data-titlelight='halo']:not([data-theme='dark'], [data-glass='solid'], [data-look]) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn) {
+    text-shadow: var(--photo-halo, 0 0 1px var(--photo-text-halo-near), 0 0 6px var(--photo-text-halo-mid), 0 1px 18px var(--photo-text-halo-far));
+  }
+  :root:root[data-bg='own'][data-theme='dark'][data-titledark='halo']:not([data-glass='solid'], [data-look]) :is(.chat-home .chat-home-copy-stack:not(:has(.chat-home-line)), .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *), .guide-title-btn) {
+    text-shadow: var(--photo-halo, 0 0 1px var(--photo-text-halo-near), 0 0 6px var(--photo-text-halo-mid), 0 1px 18px var(--photo-text-halo-far));
+  }
 }

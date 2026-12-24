@@ -12,6 +12,7 @@ import * as browserStore from '../lib/browserStore.mjs';
 import * as apiCacheModule from '../lib/apiCache.mjs';
 import * as crisisStayModule from '../lib/crisisStay.mjs';
 import * as tutorCrisisModule from '../lib/tutorCrisis.mjs';
+import * as photoFrostModule from '../lib/photoFrost.mjs';
 
 const { DEFAULT_SETTINGS } = settingsModule;
 
@@ -40,7 +41,7 @@ function fakeRoot() {
 }
 
 // One browser: a localStorage that every account shares, and the two modules wired together.
-async function browser({ users = {}, store = new Map() } = {}) {
+async function browser({ users = {}, store = new Map(), modules = {}, photo = () => {} } = {}) {
   const root = fakeRoot();
   const calls = [];
   globalThis.localStorage = {
@@ -57,7 +58,8 @@ async function browser({ users = {}, store = new Map() } = {}) {
     getToken: () => localStorage.getItem('authToken'),
     getUserId: () => { try { return JSON.parse(Buffer.from(localStorage.getItem('authToken').split('.')[1], 'base64url')).sub; } catch { return ''; } },
   };
-  globalThis.fetch = async (_url, options) => {
+  globalThis.fetch = async (url, options) => {
+    if (new URL(String(url), 'http://localhost').host === 'photos.invalid') { photo(); return { ok: true, blob: async () => ({}) }; }
     const id = api.getUserId();
     calls.push({ id, method: options.method });
     if (options.method !== 'GET') return { ok: true, json: async () => ({}) };
@@ -77,8 +79,9 @@ async function browser({ users = {}, store = new Map() } = {}) {
     './progress': progress,
     './themeSettings.mjs': settingsModule,
     './themeBoot.mjs': bootModule,
-    './wallpaper.mjs': wallpaperModule,
+    './wallpaper.mjs': wallpaperModule, './photoFrost.mjs': photoFrostModule,
     './wallpaperUpload.js': { fetchWallpaperLink: async () => null },
+    ...modules,
   });
   theme.applyTheme('/library'); // the page the student is on (the default path is a public one)
   return {
@@ -372,4 +375,61 @@ test('a device cache written by an older version (the sky\'s k, the first wallpa
   const written = again.store.get(key);
   again.theme.syncThemeFromAccount();
   assert.equal(again.store.get(key), written, 'and a current cache is left alone');
+});
+
+// ---------- Measuring "Your own" photo (lib/theme.js measureWall) ----------
+
+const photoPath = name => `${A}/${name.repeat(8)}-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp`;
+const settle = () => new Promise(resolve => setTimeout(resolve, 10));
+
+test('the photo is measured once per path, a replaced one is dropped, and a failure is noted and retried a day later', async () => {
+  let result = { lf: 0.2, hf: 0.8 };
+  let measured = 0;
+  let downloads = 0;
+  const options = { photo: () => { downloads += 1; }, modules: { './photoFrost.mjs': { ...photoFrostModule, measurePhoto: async () => { measured += 1; return result; } } } };
+  const b = await browser(options);
+  const original = globalThis.createImageBitmap;
+  globalThis.createImageBitmap = () => {};
+  try {
+    b.signIn(A);
+    const show = path => {
+      b.theme.holdWallLink(path, `https://photos.invalid/${path}`, Date.now() + 7 * 864e5);
+      b.theme.saveLook({ ...DEFAULT_SETTINGS, bg: 'own', wallpaper: { path } });
+    };
+    const note = () => JSON.parse(b.store.get(bootModule.lookKeyFor(A))).m;
+
+    show(photoPath('a'));
+    b.theme.applyTheme('/library');
+    await settle();
+    assert.equal(measured, 1);
+    assert.deepEqual(note(), { p: photoPath('a'), ...result });
+
+    // Replaced while it was still being measured: the old photo's numbers are not kept.
+    show(photoPath('b'));
+    show(photoPath('c'));
+    await settle();
+    assert.equal(note().p, photoPath('c'));
+
+    result = null;
+    show(photoPath('d'));
+    await settle();
+    assert.equal(note().p, photoPath('d'));
+    assert.ok(Date.now() - note().fail < 5000);
+    assert.equal(note().lf, undefined);
+
+    // A later page load (fresh modules, same storage) neither downloads again nor loses the note.
+    downloads = 0;
+    const reload = async () => { await browser({ ...options, store: b.store }); await settle(); };
+    await reload();
+    assert.equal(downloads, 0);
+    assert.equal(note().p, photoPath('d'));
+
+    b.store.set(bootModule.lookKeyFor(A), JSON.stringify({ ...JSON.parse(b.store.get(bootModule.lookKeyFor(A))), m: { p: photoPath('d'), fail: Date.now() - 25 * 36e5 } }));
+    result = { lf: 0.1, hf: 0.9 };
+    await reload();
+    assert.equal(downloads, 1);
+    assert.deepEqual(note(), { p: photoPath('d'), ...result });
+  } finally {
+    globalThis.createImageBitmap = original;
+  }
 });
