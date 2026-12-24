@@ -23,7 +23,8 @@ const LARGE_TARGET = 3.2; // large headings need 3:1
 const HALO_REACH = 0.12; // a heading this close to passing bare takes the soft halo, not a box
 // A photo this close to black (light) or white (dark) gets today's strength.
 const BUSY_REACH = 0.96;
-const MARGIN = 0.02;
+// Dark takes a little more: a tinted button (Study now, + New) lightens the pane under its own word.
+const MARGIN = { light: 0.02, dark: 0.05 };
 
 const linear = v => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 const luminance = (r, g, b) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
@@ -53,7 +54,7 @@ function strength(name, g, target) {
   const surface = SURFACES[name];
   const needed = need(surface, g, target);
   if (needed >= need(surface, surface.dark ? 255 : 0, target) * BUSY_REACH) return BUSY[name];
-  return round(Math.min(BUSY[name], Math.max(FLOOR[name], needed + MARGIN)));
+  return round(Math.min(BUSY[name], Math.max(FLOOR[name], needed + MARGIN[surface.dark ? 'dark' : 'light'])));
 }
 
 // { lo, hi } -> the alphas, and for large headings 'bare', 'halo' or 'pane'. null when there are no numbers.
