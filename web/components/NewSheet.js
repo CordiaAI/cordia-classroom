@@ -182,12 +182,19 @@ export default function NewSheet({ inApp = true }) {
   // Reading, saving and note-making take a while, and the sheet can be closed and used again meanwhile (to record, say).
   // Each takes a turn; once the sheet has moved on, its result must not change what the sheet shows now.
   const turn = useRef(0);
-  const askedAt = useRef(0);
+  // What was asked for before its turn starts: Create pressed elsewhere (the class list loads first), or a recording's Finish.
+  const askedAt = useRef(null);
   function takeTurn() {
     const mine = turn.current += 1;
     const left = () => turn.current !== mine;
-    left.since = askedAt.current = crisisMark(); // a 988 reply from here on keeps the student where they are (lib/crisisStay.mjs)
+    left.since = askedAt.current ?? crisisMark(); // a 988 reply from here on keeps the student where they are (lib/crisisStay.mjs)
+    askedAt.current = null;
     return left;
+  }
+  function recorderStatus(next) {
+    if (next.phase === 'finishing') askedAt.current ??= crisisMark(); // Finish was pressed: writing the last part down takes a while
+    else askedAt.current = null;
+    setRecStatus(next);
   }
   // Whose sheet this is. What was begun under one account is never saved under another; the same one signing in again is fine.
   const owner = useRef('');
@@ -223,6 +230,7 @@ export default function NewSheet({ inApp = true }) {
       if (event.detail?.url) setUrl(event.detail.url);
       setFolderId(event.detail?.folderId ? String(event.detail.folderId) : '');
       setAutoCreate(Boolean(event.detail?.create));
+      askedAt.current = event.detail?.create ? crisisMark() : null;
       walkthroughEvent('new-opened');
     }
     window.addEventListener(NEW_SHEET_EVENT, onOpen);
@@ -233,6 +241,7 @@ export default function NewSheet({ inApp = true }) {
     if (!autoCreate || !open || status !== 'idle' || classState === 'loading') return; // held until the class is checked
     setAutoCreate(false);
     if (mode === 'upload' ? files.length > 0 : mode === 'link' ? /^https?:\/\/\S+\.\S+/.test(url.trim()) : text.trim().length >= 10) create();
+    else askedAt.current = null;
   }, [autoCreate, open, status, mode, files, url, text, classState]);
 
   useEffect(() => { setNeeds(false); }, [mode]);
@@ -293,7 +302,7 @@ export default function NewSheet({ inApp = true }) {
       setOpen(false);
       walkthroughEvent('guide-ready');
       // A 988 reply showed while it was building: the guide waits in the Library (lib/crisisStay.mjs).
-      mayLeave(askedAt.current).then(may => { if (may) router.push(newGuideHref(job.guideId)); });
+      mayLeave(job.since).then(may => { if (may) router.push(newGuideHref(job.guideId)); });
     } else {
       setStatus('idle');
       setError(job.error || 'This guide could not be built.');
@@ -406,7 +415,7 @@ export default function NewSheet({ inApp = true }) {
         sourceTitle = title;
       }
       if (someoneElse(who)) return;
-      startBuild({ source, title, sourceTitle, sourceType, sourceUrl, folderId, sourcePages }, left());
+      startBuild({ source, title, sourceTitle, sourceType, sourceUrl, folderId, sourcePages, since: left.since }, left());
     } catch (caught) {
       if (left()) return;
       setStatus('idle');
@@ -416,13 +425,13 @@ export default function NewSheet({ inApp = true }) {
 
   // Same build card for every source: the guide's name and the steps as it is written.
   // `quiet`: the sheet has moved on, so the guide builds at the top right only.
-  function startBuild({ source, title, sourceTitle, sourceType, sourceUrl = '', folderId: classId = '', sourcePages = [], onSettled }, quiet = false) {
+  function startBuild({ source, title, sourceTitle, sourceType, sourceUrl = '', folderId: classId = '', sourcePages = [], onSettled, since }, quiet = false) {
     if (source.trim().length < 10) throw new Error('Not enough text to build a guide.');
     if (source.length > MAX_SOURCE_CHARS) throw new Error(`Too long: ${source.length.toLocaleString()} of ${MAX_SOURCE_CHARS.toLocaleString()} characters.`);
     const requestId = newRequestId();
     if (!quiet) { setBuildTitle(title); setStep(0); setStatus('building'); }
     const id = startGuideJob({
-      title,
+      title, since,
       run: async () => {
         let guide = null;
         try {
@@ -471,7 +480,7 @@ export default function NewSheet({ inApp = true }) {
       return;
     }
     try {
-      startBuild({ source: transcript, title: name.slice(0, 120), sourceTitle: name.slice(0, 300), sourceType: 'lecture', folderId: classId || folderId, onSettled: settled }, left());
+      startBuild({ source: transcript, title: name.slice(0, 120), sourceTitle: name.slice(0, 300), sourceType: 'lecture', folderId: classId || folderId, onSettled: settled, since: left.since }, left());
     } catch (caught) {
       settled(false);
       if (left()) return;
@@ -516,7 +525,6 @@ export default function NewSheet({ inApp = true }) {
         return saved.guide;
       },
     });
-    askedAt.current = crisisMark();
     setJobId(id);
   }
 
@@ -608,7 +616,7 @@ export default function NewSheet({ inApp = true }) {
               </label>
             )}
             {mode === 'record' && (
-              <LectureRecorder owner={owner.current} folders={folders} folderId={folderId} onFolder={setFolderId} onActiveChange={setRecording} onStatus={setRecStatus} onDone={buildFromRecording} />
+              <LectureRecorder owner={owner.current} folders={folders} folderId={folderId} onFolder={setFolderId} onActiveChange={setRecording} onStatus={recorderStatus} onDone={buildFromRecording} />
             )}
             {mode !== 'record' && (classState === 'loading' || folders.length > 0 || (classState === 'failed' && folderId)) && (
               <label className="c-field new-class">

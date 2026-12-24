@@ -37,6 +37,7 @@ import { ClassSetList, SECTIONS, SavedGuides, SectionTabs, VisibilityNote } from
 import ClassroomList from '../components/ClassroomList';
 import SegmentedControl from '../components/SegmentedControl';
 import { studentSet } from '../lib/browserStore.mjs';
+import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
 
 const SORTS = [
   { key: 'recent', label: 'Newest' },
@@ -152,8 +153,11 @@ export default function LibraryPage() {
   async function practiceFromFile(file) {
     if (!file) return;
     setReadingFile(true);
+    const since = crisisMark();
     try {
-      handOffUpload(await readPracticeFile(file));
+      const upload = await readPracticeFile(file);
+      if (!await mayLeave(since)) { toasts.say('Your file is ready. Choose it again to practice.'); return; }
+      handOffUpload(upload);
       router.push('/practice');
     } catch (error) {
       toasts.problem(error.message || 'This file could not be read.');

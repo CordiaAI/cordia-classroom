@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   classExam, classTabs, dueSoon, dueWhen, examWhen, gradeEstimate, guideMeta, isReviewSet, loadFailure, masteredLine, masteryParts,
-  orderGuides, pickTab, sourceLabel, syncAgo, syncLine,
+  orderGuides, pickTab, sourceLabel, syncAgo, syncLine, visibleChats,
 } from '../lib/classPage.mjs';
 import { examPlan, guideTally, reviewSetFor } from '../lib/examCountdown.mjs';
 import { readiness } from '../lib/learnEngine.mjs';
@@ -14,13 +14,13 @@ const at = (day, time = '17:00:00') => new Date(`${day}T${time}`).toISOString();
 
 // The class page in the new shell (docs/redesign/PLAN.md T7, DESIGN-SPEC 4.4).
 
-test('tabs: Chats, Guides, Files, Deadlines, Grades; Files and Grades only for a Canvas class; Guides by default', () => {
+test('tabs: Chats, Guides, Files, Deadlines, Grades; Files and Grades only for a Canvas class; Chats by default', () => {
   assert.deepEqual(classTabs(true).map(tab => tab.label), ['Chats', 'Guides', 'Files', 'Deadlines', 'Grades']);
   assert.deepEqual(classTabs(false).map(tab => tab.label), ['Chats', 'Guides', 'Deadlines']);
   assert.equal(pickTab('grades', true), 'grades');
-  assert.equal(pickTab('grades', false), 'guides');
-  assert.equal(pickTab('sets', true), 'guides');
-  assert.equal(pickTab(undefined, true), 'guides');
+  assert.equal(pickTab('grades', false), 'chats');
+  assert.equal(pickTab('sets', true), 'guides', 'class sets are under Guides');
+  assert.equal(pickTab(undefined, true), 'chats');
 });
 
 test('a guide row says where it came from and how many ideas; the bar is Learn\'s own tally', () => {
@@ -250,4 +250,12 @@ test('the exam card keeps a number with the word after it', async () => {
   const exam = await source('components/ClassExamCard.js');
   assert.match(exam, /\{pace && <p className="cls-exam-line">\{pace\.replace\(\/\(\\d\+\) \/g, '\$1\\u00a0'\)\}<\/p>\}/);
   assert.equal('6 ideas left to master. 2 today keeps you on pace.'.replace(/(\d+) /g, '$1 '), '6 ideas left to master. 2 today keeps you on pace.');
+});
+
+test('the chat list under the composer shows eight, then See all', () => {
+  const chats = Array.from({ length: 11 }, (_, i) => ({ id: 'c' + i }));
+  assert.deepEqual(visibleChats(chats), { rows: chats.slice(0, 8), total: 11, more: true });
+  assert.equal(visibleChats(chats, true).rows.length, 11);
+  assert.equal(visibleChats(chats.slice(0, 8)).more, false);
+  assert.deepEqual(visibleChats(null), { rows: [], total: 0, more: false });
 });

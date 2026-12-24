@@ -567,7 +567,7 @@ export default function GuidePage() {
       <Head><title>{pageTitle(guide.title)}</title></Head>
       {shell && <GuideTabs tabs={stripTabs} current="outline" />}
       <header className="guide-head">
-        <button type="button" className="c-icon-btn" onClick={() => goBack(router, guide.folder_id ? '/folder/' + guide.folder_id : '/library', previous => isToolOf(previous, id))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+        <button type="button" className="c-icon-btn" onClick={() => goBack(router, guide.folder_id ? '/folder/' + guide.folder_id + '?tab=guides' : '/library', previous => isToolOf(previous, id))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
         {renaming !== null ? (
           <form className="guide-rename" onSubmit={saveTitle}>
             <input className="c-input guide-title-input" value={renaming} onChange={event => setRenaming(event.target.value)} onBlur={saveTitle} onKeyDown={event => { if (event.key === 'Escape') setRenaming(null); }} aria-label="Guide title" autoFocus />

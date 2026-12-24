@@ -46,7 +46,11 @@ export default function ShellMenu({ open, onClose, anchorRef, side = 'right', la
   useEffect(() => {
     if (!open) return undefined;
     const raf = requestAnimationFrame(() => listRef.current?.querySelector('[role="menuitem"]')?.focus({ preventScroll: true }));
-    const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); onClose(true); } };
+    // Tab closes too, from the button: the browser then moves on from there, not from the end of the page.
+    const onKey = event => {
+      if (event.key === 'Escape') event.preventDefault();
+      if (event.key === 'Escape' || event.key === 'Tab') onClose(true);
+    };
     const onPointer = event => {
       if (listRef.current?.contains(event.target) || anchorRef.current?.contains(event.target)) return;
       onClose(false);
@@ -67,7 +71,6 @@ export default function ShellMenu({ open, onClose, anchorRef, side = 'right', la
     if (move) { event.preventDefault(); list[(index + move + list.length) % list.length]?.focus(); }
     if (event.key === 'Home') { event.preventDefault(); list[0]?.focus(); }
     if (event.key === 'End') { event.preventDefault(); list[list.length - 1]?.focus(); }
-    if (event.key === 'Tab') onClose(false);
   }
 
   if (phase === 'closed' || !place) return null;

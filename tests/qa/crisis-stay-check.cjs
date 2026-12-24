@@ -236,6 +236,75 @@ for (const surface of SURFACES) {
     await until(async () => await replies(page) >= 1, 'the 988 reply');
     await stays(page, was);
   });
+  // The crisis is sent with the sheet closed while the guide builds, or just before the guide is asked for: its reply then lands
+  // behind the profile questions.
+  if (!surface.docked) for (const [early, reading] of [[false], [true], [true, true]]) each(`a new student's first guide finishes building ${reading ? 'after a reply that came while its text was being read' : early ? 'after a reply that came during the profile questions' : 'with its sheet closed, after the crisis'}`, async ({ context, page, control }) => {
+    let finish = null;
+    await context.route(/localhost:8000\/guides$/, async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await new Promise(resolve => { finish = resolve; });
+      return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { guide: { id: GUIDE, title: 'Sample' } } });
+    });
+    // The first-run walkthrough at "Building your guide", its profile questions answered (lib/walkthrough.js DAY_ONE).
+    await page.evaluate(([user, step]) => localStorage.setItem(`cordiaProgress:${user}`, JSON.stringify({ v: 1, at: Date.now(), wt: { id: 'day1', step, sub: 1, status: 'active' } })), [USER, early ? 0 : 1]);
+    const walkthrough = () => page.evaluate(user => JSON.parse(localStorage.getItem(`cordiaProgress:${user}`))?.wt, USER);
+    await page.reload();
+    await wait(2500);
+    if (early) { control.hold = 1; await say(page, CRISIS_LINE); await until(() => control.held.length === 1, 'the crisis to be on its way'); }
+    let read = null;
+    if (reading) await context.route(/api\/lectures\/title/, async route => { await new Promise(resolve => { read = resolve; }); return route.fulfill({ json: { title: 'Cells' } }).catch(() => {}); });
+    await page.evaluate(detail => window.dispatchEvent(new CustomEvent('cordia:new', { detail })), reading ? { mode: 'paste', text: 'Cells make energy in mitochondria. '.repeat(20), create: true } : {});
+    if (reading) await until(() => Boolean(read), 'the text to be read');
+    else await page.locator('.new-sample').click({ timeout: 8000 });
+    if (reading) { release(control); await until(async () => await replies(page) >= 1, 'the 988 reply'); read(); }
+    if (early) { release(control); await wait(1500); await page.getByRole('button', { name: /skip/i }).last().click({ timeout: 5000 }); }
+    await wait(300);
+    await page.keyboard.press('Escape');
+    await until(() => Boolean(finish), 'the guide to be saved', 20000);
+    const was = at(page);
+    if (!early) await say(page, CRISIS_LINE);
+    await until(async () => await replies(page) >= 1, 'the 988 reply');
+    const active = await walkthrough();
+    expect(active?.id === 'day1' && active.step === 1 && active.sub === 1, 'the walkthrough is not at "Building your guide": ' + JSON.stringify(active));
+    finish();
+    await until(async () => !same(page, was) || page.evaluate(() => /ready/i.test(document.body.innerText)), 'the guide to be ready');
+    await stays(page, at(page) === was ? was : at(page));
+  });
+  if (!surface.docked) each('a new student\'s first guide still opens by itself when nothing is wrong', async ({ page }) => {
+    await page.evaluate(user => localStorage.setItem(`cordiaProgress:${user}`, JSON.stringify({ v: 1, at: Date.now(), wt: { id: 'day1', step: 0, sub: 1, status: 'active' } })), USER);
+    await page.reload();
+    await wait(2500);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:new', { detail: {} })));
+    await page.locator('.new-sample').click({ timeout: 8000 });
+    await page.getByRole('button', { name: /skip/i }).last().click({ timeout: 5000 });
+    await until(() => at(page).startsWith('/guide/'), 'the guide', 20000);
+    await wait(1000);
+    const wt = await page.evaluate(user => JSON.parse(localStorage.getItem(`cordiaProgress:${user}`))?.wt, USER);
+    expect(wt?.step === 2, 'the walkthrough did not move on: ' + JSON.stringify(wt));
+  });
+  // The recorder is minimized while the last part is written down, so the student can write to the Tutor meanwhile.
+  each('an uploaded recording is written down and saved after the 988 reply', async ({ context, page, was }) => {
+    let written = null;
+    let titled = false;
+    await context.route(/\/api\/lectures\/(usage|chunk|title)/, async route => {
+      const action = new URL(route.request().url()).pathname.split('/').pop();
+      if (action === 'usage') return route.fulfill({ json: { minutes_left: 84, minutes_limit: 120, metered: true, ready: true } });
+      if (action === 'title') { titled = true; return route.fulfill({ json: { title: 'Cells' } }); }
+      await new Promise(resolve => { written = resolve; });
+      return route.fulfill({ json: { seq: 0, start_ms: 0, text: 'Cells make energy in the mitochondria, and that energy is called ATP.' } }).catch(() => {});
+    });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:new', { detail: { mode: 'record' } })));
+    await page.setInputFiles('.rec input[type=file]', { name: 'lecture.mp3', mimeType: 'audio/mpeg', buffer: Buffer.alloc(200000, 1) });
+    await until(() => Boolean(written), 'the recording to be written down');
+    await page.keyboard.press('Escape');
+    await wait(600);
+    if (surface.docked) { await page.evaluate(() => { if (document.querySelector('#cordia-tutor-drawer')?.inert !== false) window.dispatchEvent(new Event('cordia:tutor-toggle')); }); await wait(800); }
+    await say(page, CRISIS_LINE);
+    await until(async () => await replies(page) >= 1, 'the 988 reply');
+    written();
+    await until(() => titled, 'the lecture to be named');
+    await stays(page, was);
+  });
   if (surface.voice) each('spoken: a review set finishes building while the crisis is being written down', async ({ context, page, control }) => {
     let written = 0;
     await context.route(/api\/lectures\/transcribe/, async route => { written += 1; await wait(3000); return route.fulfill({ json: { text: CRISIS_LINE } }).catch(() => {}); });

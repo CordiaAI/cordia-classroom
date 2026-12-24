@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["pdx1"],
   "functions": {
     "pages/api/visual.js": {
       "supportsCancellation": true
