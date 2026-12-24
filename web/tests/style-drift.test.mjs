@@ -73,5 +73,11 @@ test('no new raw radius, padding, gap, font size or colour outside the tokens', 
   const added = Object.entries(now).flatMap(([file, counts]) => Object.entries(counts)
     .filter(([value, count]) => count > (before[file]?.[value] || 0))
     .map(([value]) => `${file}  ${value}`));
-  assert.deepEqual(added, [], 'New raw style values. Use a token; see the top of this test.');
+  assert.deepEqual(added, [], [
+    `${added.length} new raw style value(s) outside the tokens (listed below as file  property: value). To fix, either:`,
+    '  1. use a token instead: var(--space-*) for padding and gap, var(--r-*) for radius, var(--fs-*) for font size, a colour token from styles/tokens.css; or',
+    '  2. if the raw value is right (or you only moved or renamed it), record it and commit the list so review sees it:',
+    '       cd web && UPDATE_STYLE_BASELINE=1 node --test tests/style-drift.test.mjs && git add tests/style-drift.baseline.json',
+    'Option 2 only adds what your branch has; it never hides values from other branches.',
+  ].join('\n'));
 });
