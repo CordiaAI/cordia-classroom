@@ -43,6 +43,14 @@ export default function ShellMenu({ open, onClose, anchorRef, side = 'right', la
     return () => window.removeEventListener('resize', position);
   }, [open, anchorRef, side]);
 
+  // A long menu beside a button near the top would run off the window: it moves down until it fits.
+  useLayoutEffect(() => {
+    const menu = listRef.current;
+    if (!open || !place || !menu) return;
+    const bottom = Math.max(EDGE, Math.min(place.bottom, window.innerHeight - EDGE - menu.offsetHeight));
+    if (bottom !== place.bottom) setPlace({ ...place, bottom });
+  }, [open, place, items.length]);
+
   useEffect(() => {
     if (!open) return undefined;
     const raf = requestAnimationFrame(() => listRef.current?.querySelector('[role="menuitem"]')?.focus({ preventScroll: true }));

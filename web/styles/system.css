@@ -1184,25 +1184,29 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
 .c-shell-menu [role='menuitem'][aria-current='page'] .lucide { color: var(--olive-ink); }
 /* Edit sidebar (components/EditSidebar.js): beside the sidebar, which shows each change as it is made, so nothing dims
    it. Phones get the usual sheet from the bottom. */
-.es-panel { padding: 16px 12px calc(12px + env(safe-area-inset-bottom)); }
-.es-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 0 0 12px; }
+.es-panel { display: flex; flex-direction: column; overflow: hidden; padding: 16px 12px calc(12px + env(safe-area-inset-bottom)); }
+.es-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; }
 .es-note { margin: 0 12px 8px; }
-.es-list { list-style: none; margin: 0; padding: 0; }
+/* A short window scrolls the items; the title, Close and Reset stay. */
+.es-list { flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0; }
 .es-row { position: relative; display: flex; align-items: center; height: 44px; padding-right: 12px; border-radius: var(--r-input); }
+.es-list.is-sorting { user-select: none; -webkit-user-select: none; }
 .es-list.is-sorting .es-row:not(.is-held) { transition: transform var(--dur) var(--ease); }
-.es-row.is-held { z-index: 1; background: var(--lift-pane); box-shadow: var(--glass-inner-shadow); }
+.es-row.is-held { z-index: 1; background: var(--menu-frost-dense); box-shadow: var(--glass-inner-shadow); }
 .es-grip { flex: none; display: grid; place-items: center; width: 40px; height: 44px; padding: 0; border: 0; border-radius: var(--r-input); background: none; color: var(--muted); cursor: grab; touch-action: none; }
-.es-row.is-held .es-grip { cursor: grabbing; }
+.es-row.is-held .es-grip { cursor: grabbing; color: var(--ink); }
 .es-grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -4px; }
+@media (hover: hover) { .es-grip:hover { color: var(--ink); } }
 .es-row .c-toggle { flex: 1 1 auto; justify-content: space-between; }
 .es-label { display: flex; align-items: center; gap: 12px; }
 .es-label .lucide { flex: none; color: var(--muted); }
-.es-foot { display: flex; padding: 8px 12px 0; }
+.es-foot { display: flex; flex: none; padding: 8px 12px 0; }
+.es-scrim.is-leaving { pointer-events: none; animation: c-fade-out 150ms var(--ease-exit) both; }
 @media (min-width: 768px) {
-  .es-panel { width: 360px; padding-bottom: 12px; }
+  .es-panel { width: 360px; padding-bottom: 12px; animation: c-shell-in-right 200ms var(--ease) both; }
   .es-scrim { background: none; place-items: center start; padding-left: calc(var(--side-w) + var(--side-gap) * 2); }
 }
-@media (prefers-reduced-motion: reduce) { .es-list.is-sorting .es-row { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .es-list.is-sorting .es-row { transition: none; } .es-panel, .es-scrim, .es-scrim.is-leaving { animation: none; } }
 
 @keyframes c-shell-in-left { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: none; } }
 @keyframes c-shell-in-right { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GripVertical, X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 import Toggle from './Toggle';
@@ -6,35 +6,43 @@ import { NAV_ICONS } from './navIcons';
 import { isTopDialog } from '../lib/dialogFocus.mjs';
 import useDialogFocus from '../lib/useDialogFocus';
 import { EDIT_SIDEBAR_EVENT, navLayout, withMoved, withShown } from '../lib/navItems.mjs';
+import { prefersReducedMotion } from '../lib/motion';
 import { updateProgress, useProgress } from '../lib/progress';
 import { useWhatsNew } from '../lib/whatsNew';
 
 const DISCOVER = process.env.NEXT_PUBLIC_DISCOVER === '1';
+const EXIT_MS = 150; // system.css es-out
+const SETTLE = { duration: 160, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }; // a dropped row, into its place (--ease)
 const save = change => updateProgress(current => ({ nav: change(current.nav) }));
 
 // "Edit sidebar…" (the sidebar's More menu, Search, a phone's menu: lib/navItems.mjs openEditSidebar). Mounted once by
 // components/Layout.js, so it opens at every width.
 export default function EditSidebarHost() {
-  const [open, setOpen] = useState(false);
+  const [phase, setPhase] = useState('closed'); // open | leaving | closed
   useEffect(() => {
-    const show = () => setOpen(true);
+    const show = () => setPhase('open');
     window.addEventListener(EDIT_SIDEBAR_EVENT, show);
     return () => window.removeEventListener(EDIT_SIDEBAR_EVENT, show);
   }, []);
-  return open ? <Panel onClose={() => setOpen(false)} /> : null;
+  useEffect(() => {
+    if (phase !== 'leaving') return undefined;
+    const timer = setTimeout(() => setPhase('closed'), EXIT_MS);
+    return () => clearTimeout(timer);
+  }, [phase]);
+  return phase === 'closed' ? null : <Panel leaving={phase === 'leaving'} onClose={() => setPhase('leaving')} />;
 }
 
 // Every item with a switch, in the student's order. A change shows in the sidebar at once and is saved to the account,
 // the way Make it yours saves its look; what is switched off is in More. An item moves by dragging its handle, or with
 // the arrow keys on it.
-function Panel({ onClose }) {
+function Panel({ leaving, onClose }) {
   const progress = useProgress();
   const whatsNew = useWhatsNew();
   const { all, shown } = navLayout(progress.nav, { discover: DISCOVER, nursing: Boolean(whatsNew.user?.nursing) });
   const keys = all.map(item => item.key);
   const dialogRef = useRef(null);
   const listRef = useRef(null);
-  useDialogFocus(dialogRef, onClose);
+  useDialogFocus(dialogRef, onClose, !leaving);
 
   const [said, setSaid] = useState('');
   function move(key, to) {
@@ -43,11 +51,12 @@ function Panel({ onClose }) {
     setSaid(`${all.find(item => item.key === key).label}, ${place + 1} of ${keys.length}`);
   }
 
+  const rowOf = key => listRef.current?.querySelector(`[data-key="${key}"]`);
   // Arrow keys move the item; its handle keeps the focus wherever the row lands.
   const refocus = useRef('');
   useEffect(() => {
     if (!refocus.current) return;
-    listRef.current?.querySelector(`[data-key="${refocus.current}"] .es-grip`)?.focus();
+    rowOf(refocus.current)?.querySelector('.es-grip').focus();
     refocus.current = '';
   });
   function onGripKey(event, key) {
@@ -68,21 +77,32 @@ function Panel({ onClose }) {
     const row = event.currentTarget.closest('li').getBoundingClientRect().height;
     event.currentTarget.setPointerCapture(event.pointerId);
     const from = keys.indexOf(key);
-    setDrag({ key, from, to: from, y: 0, row, start: event.clientY, scroll: dialogRef.current.scrollTop });
+    setDrag({ key, from, to: from, y: 0, row, start: event.clientY, scroll: listRef.current.scrollTop });
   }
   function onGripMove(event) {
     if (!drag) return;
-    const box = dialogRef.current.getBoundingClientRect();
-    if (event.clientY > box.bottom - 40) dialogRef.current.scrollTop += 8;
-    if (event.clientY < box.top + 40) dialogRef.current.scrollTop -= 8;
-    const travel = event.clientY - drag.start + dialogRef.current.scrollTop - drag.scroll;
+    const list = listRef.current;
+    const box = list.getBoundingClientRect();
+    if (event.clientY > box.bottom - 24) list.scrollTop += 8;
+    if (event.clientY < box.top + 24) list.scrollTop -= 8;
+    const travel = event.clientY - drag.start + list.scrollTop - drag.scroll;
     const y = Math.max(-drag.from * drag.row, Math.min((keys.length - 1 - drag.from) * drag.row, travel));
     setDrag({ ...drag, y, to: drag.from + Math.round(y / drag.row) });
   }
   function onGripUp() {
-    if (drag && drag.to !== drag.from) move(drag.key, drag.to);
+    if (!drag) return;
+    if (drag.to !== drag.from) move(drag.key, drag.to);
+    dropped.current = { key: drag.key, gap: drag.y - (drag.to - drag.from) * drag.row };
     setDrag(null);
   }
+  // The new order is on the page by now: the dropped row slides the last few pixels from where it was let go.
+  const dropped = useRef(null);
+  useLayoutEffect(() => {
+    const drop = dropped.current;
+    dropped.current = null;
+    if (!drop || !Math.round(drop.gap) || prefersReducedMotion()) return;
+    rowOf(drop.key)?.animate([{ transform: `translateY(${drop.gap}px)` }, { transform: 'none' }], SETTLE);
+  });
   function shift(index) {
     if (!drag) return undefined;
     if (index === drag.from) return { transform: `translateY(${drag.y}px)` };
@@ -93,7 +113,7 @@ function Panel({ onClose }) {
 
   return (
     <BodyPortal>
-      <div className="c-scrim es-scrim" onClick={event => { if (event.target === event.currentTarget && isTopDialog(dialogRef.current)) onClose(); }}>
+      <div className={'c-scrim es-scrim' + (leaving ? ' is-leaving' : '')} inert={leaving ? true : undefined} onClick={event => { if (event.target === event.currentTarget && isTopDialog(dialogRef.current)) onClose(); }}>
         <section ref={dialogRef} tabIndex={-1} className="c-sheet es-panel" role="dialog" aria-modal="true" aria-labelledby="es-title" aria-describedby="es-note">
           <header className="es-head">
             <h2 id="es-title" className="c-title" tabIndex={-1} data-dialog-start>Edit sidebar</h2>

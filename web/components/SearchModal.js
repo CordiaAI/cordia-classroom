@@ -171,7 +171,7 @@ export default function SearchModal({ onClose, instant = false }) {
       .slice(0, 6)
       .map(note => ({ key: 'n' + note.id, kind: 'note', title: note.title || 'Untitled', href: '/smartnotes?id=' + note.id }));
     return { recent, answered: uniqueRows([...guides, ...cards, ...notes, ...settings, ...publicFor([...guides, ...cards])]), publicOnly };
-  }, [q, answer, library, publicHits]);
+  }, [q, answer, library, publicHits, shell]);
 
   const list = screenList({ q, answerQ: answer.q, failedQ: failed, recent: lists.recent, answered: lists.answered, publicOnly: lists.publicOnly });
   const results = list.rows;

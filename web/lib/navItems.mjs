@@ -61,9 +61,11 @@ export function withShown(choice, key, on) {
   return trim({ show: { ...choice?.show, [key]: Boolean(on) }, order: choice?.order });
 }
 
-// Moves an item to where another one is now, in the order the student sees (`visible`: the keys that apply to them).
-export function withMoved(choice, key, to, visible = KEYS) {
+// Moves an item to place `to` in the list the student sees (`applies`: the keys that apply to them; the others keep out
+// of the count).
+export function withMoved(choice, key, to, applies = KEYS) {
   const order = orderOf(choice);
+  const visible = order.filter(item => applies.includes(item));
   const from = visible.indexOf(key);
   const target = visible[Math.max(0, Math.min(visible.length - 1, to))];
   if (from < 0 || !target || target === key) return choice || null;
