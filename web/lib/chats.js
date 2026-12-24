@@ -64,7 +64,6 @@ export const restoreChat = id => store.restore(id);
 export const classChats = classId => store.classChats(classId);
 export const keepOpenChat = chat => store.keepOpen(chat);
 export const showChatMessage = text => store.say(text);
-export const showMoreChats = () => store.showMore();
 export const dismissChatToast = id => store.dismiss(id);
 export const onChatsChanged = listener => store.subscribe(listener);
 // A guide moved to another class or was deleted (lib/guideActions.js): chats are filed by their guide's class.

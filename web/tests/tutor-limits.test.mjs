@@ -250,8 +250,8 @@ test('the Tutor hook clears the sent chips only after an answered send, and neve
   assert.match(hook, /if \(sentPastes\.length && sendAnswered\(data\)\) setAttachments\(current => withoutSentPastes\(current, sentPastes\)\);/);
   // after the request, before the failure branch restores the question: one place for a sent message, and one more
   // (C2) for a full chat's crisis reply, where the chips the screen read clear when it answered with the reply, and one
-  // (H2) for a crisis reply to a message typed while the Tutor was busy
-  assert.equal((hook.match(/withoutSentPastes\(/g) || []).length, 3);
+  // (H2) for a crisis reply to a message typed while the Tutor was busy, and one for a spoken message that never went out
+  assert.equal((hook.match(/withoutSentPastes\(/g) || []).length, 4);
   assert.ok(hook.lastIndexOf('withoutSentPastes(current') > hook.indexOf("apiFetch('/chat'"));
   assert.ok(hook.lastIndexOf('withoutSentPastes(current') < hook.indexOf('chatFailureMessage({ status'));
   assert.ok(hook.indexOf('withoutSentPastes(current') < hook.indexOf("apiFetch('/chat'"));

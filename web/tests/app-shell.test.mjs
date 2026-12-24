@@ -104,7 +104,8 @@ test('the shell wiring: one sidebar with every class, tabs on study screens, fol
   assert.match(sidebar, /sidebarPlaces\(/);
   assert.doesNotMatch(sidebar, /MAX_CLASSES/, 'every class is listed');
   assert.match(sidebar, /aria-label="New chat"/);
-  assert.match(sidebar, /readiness for the next exam|ready for the next exam/);
+  assert.match(sidebar, /<SidebarClasses classes=\{shownClasses\}/);
+  assert.match(read('components/SidebarClasses.js'), /ready for the next exam/);
   assert.match(sidebar, /aria-haspopup="menu"/);
   assert.match(tips, /aria-hidden=\"true\"/, 'a tip only repeats the accessible name');
   assert.match(tips, /HOVER_DELAY = 300/);

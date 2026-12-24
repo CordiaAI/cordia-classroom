@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { FolderInput, PenLine, Trash2 } from 'lucide-react';
 import Menu from './Menu';
 import { focusChatRow } from './ChatToast';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
-import { deleteChat, loadChats, moveChat, renameChat, showChatMessage, showMoreChats } from '../lib/chats';
+import { deleteChat, loadChats, moveChat, renameChat, showChatMessage } from '../lib/chats';
+import { LIST_LIMIT, newestChats } from '../lib/chatStore.mjs';
+import { onStudentReset } from '../lib/browserStore.mjs';
 
 const EXIT_MS = 200; // tokens.css --dur-exit
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -21,13 +23,15 @@ const dot = tone => function ClassDot() {
 // keyboard focus, once chats can be changed) offers Rename, Move to class and Delete, the same as
 // the chat's own ⋯. Until the first answer the list area stays empty (no "no chats" line that then
 // turns into a list). A row that goes (deleted here or elsewhere) fades and folds shut instead of
-// vanishing (none with reduced motion). The list starts with the newest 30; past that, Show more asks
-// for as many as the backend lists (100). chats: shellTools.recentChats rows; classes: every class
-// (Sidebar sidebarClasses); more, limited: lib/chatStore.mjs snapshot.
-export default function SidebarChats({ chats, current, editable, classes, failed, loaded, more = false, limited = false }) {
+// vanishing (none with reduced motion). The list draws the newest 30, plus the open chat when it is
+// older; Show more draws the rest (up to the 100 the backend lists). chats: shellTools.recentChats rows;
+// classes: every class (Sidebar sidebarClasses); limited: lib/chatStore.mjs snapshot.
+export default function SidebarChats({ chats: all, current, editable, classes, failed, loaded, limited = false }) {
   const router = useRouter();
   const [renaming, setRenaming] = useState('');
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [everyChat, setEveryChat] = useState(false); // Show more
+  const chats = useMemo(() => (everyChat ? all : newestChats(all, LIST_LIMIT, current)), [all, everyChat, current]);
+  useEffect(() => onStudentReset(() => setEveryChat(false)), []);
   const [ghosts, setGhosts] = useState([]); // rows on their way out: { chat, index }
   const done = useRef(false);
   const before = useRef(chats);
@@ -52,14 +56,10 @@ export default function SidebarChats({ chats, current, editable, classes, failed
   [...ghosts].sort((a, b) => a.index - b.index).forEach(row => { if (!keysOf(list).has(row.chat.key)) list.splice(Math.min(row.index, list.length), 0, { ...row.chat, ghost: true }); });
 
   // The button goes once the rest is in: focus moves to the first chat that was added.
-  async function showMore(event) {
-    if (loadingMore) return;
+  function showMore(event) {
     const focused = document.activeElement === event.currentTarget;
-    const shownBefore = chats.length;
-    setLoadingMore(true);
-    await showMoreChats();
-    setLoadingMore(false);
-    if (focused) requestAnimationFrame(() => document.querySelectorAll('.c-side-chat-list [data-chat-row] .c-side-chat')[shownBefore]?.focus({ preventScroll: false }));
+    setEveryChat(true);
+    if (focused) requestAnimationFrame(() => document.querySelectorAll('.c-side-chat-list [data-chat-row] .c-side-chat')[LIST_LIMIT]?.focus({ preventScroll: false }));
   }
 
   function startRename(chat) {
@@ -127,12 +127,12 @@ export default function SidebarChats({ chats, current, editable, classes, failed
               )}
             </li>
           ))}
-          {more && (
+          {chats.length < all.length && (
             <li className="c-side-more">
-              <button type="button" className="c-side-all c-side-more-btn" onClick={showMore} aria-disabled={loadingMore || undefined}>{loadingMore ? 'Loading…' : 'Show more'}</button>
+              <button type="button" className="c-side-all c-side-more-btn" onClick={showMore}>Show more</button>
             </li>
           )}
-          {limited && <li className="c-side-more c-side-empty">Showing your newest {chats.length} chats.</li>}
+          {everyChat && limited && <li className="c-side-more c-side-empty">Showing your newest {chats.length} chats.</li>}
         </ul>
       ) : failed ? (
         <p className="c-side-empty">Recent chats didn't load. <button type="button" className="c-side-retry" onClick={() => loadChats({ fresh: true })}>Try again</button></p>

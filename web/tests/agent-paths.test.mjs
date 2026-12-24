@@ -257,7 +257,7 @@ test('L2/M4: the ring lands on the destination\'s own registered element (a tool
     const tool = arrivalTargets({ kind: 'tool', tool: 'learn', guideId: 'g1' }, layout);
     assert.ok(tool.includes('learn.start'), layout);
     assert.deepEqual(arrivalTargets({ kind: 'guide', guideId: 'g1' }, layout), ['guide.title']);
-    assert.equal(arrivalTargets({ kind: 'class', classId: 'c1' }, layout)[0], 'class.tab.guides');
+    assert.equal(arrivalTargets({ kind: 'class', classId: 'c1' }, layout)[0], layout === 'shell' ? 'class.tab.chats' : 'class.tab.guides');
     assert.deepEqual(arrivalTargets({ kind: 'page', page: 'settings', href: '/settings' }, layout), ['settings.tab.account']);
     assert.deepEqual(arrivalTargets({ kind: 'page', page: 'settings', href: '/settings?section=tutor' }, layout), ['settings.tab.tutor']);
     for (const page of ['library', 'calendar', 'progress', 'dashboard', 'assistant', 'week', 'settings', 'canvas']) {
