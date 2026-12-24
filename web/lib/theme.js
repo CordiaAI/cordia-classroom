@@ -154,7 +154,8 @@ function cache(settings, changedAt) {
   // tile showing it) needs no new link; first paint only draws it while it is the background (lookVariables).
   const held = storedLink(settings);
   const stats = deviceStats(settings);
-  try { deviceSet('local', key, JSON.stringify({ ...bootCache(settings, held?.u || null, stats), ...(held ? { w: held } : {}), ...(stats ? { m: stats } : {}) })); } catch { /* storage blocked */ }
+  const measured = stats || failedMeasure(settings);
+  try { deviceSet('local', key, JSON.stringify({ ...bootCache(settings, held?.u || null, stats), ...(held ? { w: held } : {}), ...(measured ? { m: measured } : {}) })); } catch { /* storage blocked */ }
   announceLook(changedAt);
 }
 
@@ -172,32 +173,41 @@ function storedLink(settings) {
   return held && held.p === path && typeof held.u === 'string' && Number(held.e) > Date.now() ? held : null;
 }
 // A photo saved before its numbers were (lib/photoFrost.mjs) is measured once on each device that shows it, and the
-// numbers kept with the look as `m` { p: path, lo, hi }. A new upload carries its own (WallpaperControls.js).
+// numbers kept with the look as `m` { p: path, lo, hi }. A new upload carries its own (WallpaperControls.js). One that
+// can't be read is noted as `m` { p: path, fail: ms } and tried again after a day, not downloaded on every page load.
 function deviceStats(settings) {
   const path = settings?.wallpaper?.path;
   const held = path ? rawCache()?.m : null;
   return held && held.p === path && isPhotoStats(held) ? held : null;
 }
+const MEASURE_RETRY_MS = 24 * 60 * 60 * 1000;
+function failedMeasure(settings) {
+  const path = settings?.wallpaper?.path;
+  const held = path ? rawCache()?.m : null;
+  return held && held.p === path && Date.now() - held.fail < MEASURE_RETRY_MS ? held : null;
+}
 let wallMeasured = '';
 function measureWall(settings) {
   const url = settings.bg === OWN_BG ? wallLink(settings) : null;
   const path = settings.wallpaper?.path;
-  if (!url || wallMeasured === path || isPhotoStats(settings.wallpaper) || deviceStats(settings) || typeof createImageBitmap !== 'function') return;
+  if (!url || wallMeasured === path || isPhotoStats(settings.wallpaper) || deviceStats(settings) || failedMeasure(settings) || typeof createImageBitmap !== 'function') return;
   wallMeasured = path;
   // no-store: the copy the page drew as a background was fetched without CORS and can't be read back.
   fetch(url, { mode: 'cors', credentials: 'omit', cache: 'no-store' })
     .then(response => (response.ok ? response.blob() : null))
-    .then(blob => blob && measurePhoto(blob))
+    .then(blob => (blob ? measurePhoto(blob) : null))
+    .catch(() => null)
     .then(stats => {
       const key = lookKeyFor(getUserId());
       const now = lookSettings();
-      if (!stats || !key || now.wallpaper?.path !== path) return;
-      deviceSet('local', key, JSON.stringify({ ...(rawCache() || {}), m: { p: path, ...stats } }));
+      if (!key || now.wallpaper?.path !== path) return;
+      deviceSet('local', key, JSON.stringify({ ...(rawCache() || {}), m: stats ? { p: path, ...stats } : { p: path, fail: Date.now() } }));
+      if (!stats) return; // unmeasurable: the panes keep the busy strength
       holdTransitions(); // every pane changes strength together, none fading behind the rest
       cache(now);
       applyTheme(lastPath);
     })
-    .catch(() => { /* unmeasurable: the panes keep the busy strength */ });
+    .catch(() => { /* storage blocked: the panes keep the busy strength */ });
 }
 function heldLink(settings) {
   return settings?.bg === OWN_BG ? storedLink(settings) : null;
