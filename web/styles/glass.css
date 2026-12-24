@@ -87,18 +87,18 @@
   backdrop-filter: blur(28px) saturate(120%) !important;
 }
 /* The sheet frost: thin enough that the background's colour comes through (never a plain white panel), over a wide blur
-   that keeps the words readable (4.5:1 or better over a busy photo). Below Frosted the Glass slider mixes in its solid
+   that keeps the words readable (4.5:1 or better, even where the photo behind is black). Below Frosted the Glass slider mixes in its solid
    fill (--gl-solid). In light, a sheet's muted, accent and status words go a step towards ink to hold over the thinner
    fill. The same frost as the phone bars (styles/phone.css), a little denser for text people read and type in. */
 :root {
-  --sheet-frost: 62%;
+  --sheet-frost: 68%;
   --sheet-frost-blur: blur(44px) saturate(180%);
   --sheet-fill: color-mix(in srgb, var(--glass-solid) var(--gl-solid, 0%), color-mix(in srgb, var(--lg-fill-menu) var(--sheet-frost), transparent));
   --sheet-muted: color-mix(in srgb, var(--ink) 84%, transparent);
-  --sheet-olive-ink: color-mix(in srgb, var(--olive-ink) 60%, var(--ink));
-  --sheet-error: color-mix(in srgb, var(--error) 75%, var(--ink));
-  --sheet-success: color-mix(in srgb, var(--success) 75%, var(--ink));
-  --sheet-warning: color-mix(in srgb, var(--warning) 80%, var(--ink));
+  --sheet-olive-ink: color-mix(in srgb, var(--olive-ink) 55%, var(--ink));
+  --sheet-error: color-mix(in srgb, var(--error) 55%, var(--ink));
+  --sheet-success: color-mix(in srgb, var(--success) 50%, var(--ink));
+  --sheet-warning: color-mix(in srgb, var(--warning) 60%, var(--ink));
 }
 :root[data-theme='dark'] { --sheet-frost: 72%; --sheet-frost-blur: blur(44px) saturate(130%); }
 :root:not([data-look]):not([data-glass='solid']) :is(.upgrade-dialog, .feedback-modal) {

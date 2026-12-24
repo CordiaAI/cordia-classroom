@@ -18,9 +18,9 @@ test('sheets and dialogs keep a frosted floor on the see-through side of the Gla
   assert.match(floor.body, /[^-]backdrop-filter: var\(--sheet-frost-blur\)/);
 });
 
-test('the sheet frost: 62% in light and 72% in dark under a 44px blur, mixing to solid below Frosted', () => {
+test('the sheet frost: 68% in light and 72% in dark under a 44px blur, mixing to solid below Frosted', () => {
   const light = values(':root');
-  assert.match(light, /--sheet-frost: 62%;/);
+  assert.match(light, /--sheet-frost: 68%;/);
   assert.match(light, /--sheet-frost-blur: blur\(44px\) saturate\(180%\);/);
   assert.match(light, /--sheet-fill: color-mix\(in srgb, var\(--glass-solid\) var\(--gl-solid, 0%\), color-mix\(in srgb, var\(--lg-fill-menu\) var\(--sheet-frost\), transparent\)\);/);
   const dark = values(":root[data-theme='dark']");
