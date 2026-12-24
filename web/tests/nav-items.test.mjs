@@ -23,6 +23,17 @@ test('every item is in exactly one place, whatever the choice', () => {
   }
 });
 
+test('a phone leaves out only what its top bar has, and keeps the same choice and order', () => {
+  const choice = { show: { make: false, calendar: false, assistant: true }, order: ['assistant', ...keys(NAV_ITEMS).filter(key => key !== 'assistant')] };
+  const [wide, phone] = [navLayout(choice, all), navLayout(choice, { ...all, phone: true })];
+  for (const part of ['all', 'shown', 'more']) assert.deepEqual(keys(phone[part]), keys(wide[part]).filter(key => key !== 'make' && key !== 'search'), part);
+  // Moved on a phone, an item passes the two that are not listed there, and they stay in the sidebar.
+  const visible = keys(navLayout(null, { phone: true }).all);
+  assert.deepEqual(keys(navLayout(withMoved(null, 'library', 0, visible)).shown).slice(0, 4), ['make', 'search', 'library', 'dashboard']);
+  assert.match(read('components/PhoneMenu.js'), /navLayout\(useProgress\(\)\.nav, \{[^\n]*phone: true/);
+  assert.match(read('components/LegacySidebar.js'), /data-search-button[^]*c-new-btn/, 'Search and New are in the phone top bar');
+});
+
 test('a switch keeps only what differs from the default, and switching back leaves nothing', () => {
   const off = withShown(null, 'calendar', false);
   assert.deepEqual(off, { show: { calendar: false } });
