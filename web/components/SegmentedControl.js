@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { glideFrames, rubberBand } from '../lib/motionMath.mjs';
 
 // Every tab bar and segmented switch in the app (feedback 14): one pill of glass slides to the
 // chosen segment. The children stay plain buttons (or links) that mark the chosen one the usual
@@ -9,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 //         'radio' -> role="radiogroup" (children role="radio"): the same keys
 //         'group' -> role="group" (toggle buttons with aria-pressed): arrows move focus only
 //
-// The pill moves with a transform over 180ms on the shared ease (DESIGN-SPEC 6.1, no overshoot); a
+// The pill glides over 260ms, stretching a little along its way (more for a longer way) and never overshooting; a
 // change made from the keyboard shows on the next frame, and with reduced motion it jumps.
 // Keys: Left/Right (Up/Down too), Home, End. Only the chosen segment is in the tab order.
 //
@@ -20,9 +21,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 const DRAG_START = 4;      // px of travel before a press becomes a drag
 const STRETCH_MAX = 0.14;  // the most the thumb stretches along its travel
 const STRETCH_PER_PX_MS = 0.06; // stretch per px/ms of pointer speed
-const BAND = 0.35;         // rubber band past either end
+const BAND = 28;           // px: the most the thumb gives past either end (lib/motionMath.mjs rubberBand)
 const CHOSEN = "[aria-selected='true'], [aria-checked='true'], [aria-pressed='true'], .is-active";
 const ROLES = { tabs: 'tablist', radio: 'radiogroup', group: 'group' };
+const reduced = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 export default function SegmentedControl({ kind = 'tabs', label, labelledBy, className = '', scroller = false, children, innerRef, ...rest }) {
@@ -35,6 +37,9 @@ export default function SegmentedControl({ kind = 'tabs', label, labelledBy, cla
   const [settling, setSettling] = useState(false); // just let go: the thumb springs home
   const gesture = useRef(null); // { id, startX, pillX, x, lastX, lastT, speed, moved, unlisten }
   const swallowClick = useRef(false);
+  const pillRef = useRef(null);
+  const glide = useRef(null); // the thumb's running glide
+  const restedAt = useRef(null); // where the thumb last came to rest: { x, y }
   useEffect(() => () => gesture.current?.unlisten?.(), []); // no window listeners left behind on unmount
 
   const setRefs = useCallback(node => {
@@ -70,6 +75,20 @@ export default function SegmentedControl({ kind = 'tabs', label, labelledBy, cla
     return undefined;
   }, [pill, ready]);
 
+  // The thumb came to a new segment by a tap or the page's own change: it glides there. A drag places it itself, a key
+  // shows it at once, and a resize that only nudges it is no journey.
+  useIsoLayoutEffect(() => {
+    const before = restedAt.current;
+    restedAt.current = pill && { x: pill.x, y: pill.y };
+    if (!pill || !before || !ready || !pillRef.current?.animate || pill.y !== before.y || Math.abs(pill.x - before.x) < 8) return;
+    const now = new DOMMatrix(getComputedStyle(pillRef.current).transform);
+    glide.current?.cancel();
+    glide.current = null;
+    if (keyed || drag || settling || reduced()) return;
+    const stretch = Math.min(STRETCH_MAX, (Math.abs(pill.x - now.e) / pill.w) * 0.07);
+    glide.current = pillRef.current.animate(glideFrames({ from: { x: now.e, sx: now.a || 1, sy: now.d || 1 }, to: pill.x, y: pill.y, width: pill.w, stretch }), 260);
+  }, [pill]);
+
   // Fonts loading, a resize, or a label changing width moves the segments.
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined' || !ref.current) return undefined;
@@ -97,8 +116,6 @@ export default function SegmentedControl({ kind = 'tabs', label, labelledBy, cla
     next.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     if (kind !== 'group') next.click();
   }
-
-  const reduced = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   // Clears a press or drag that never got its pointerup (released off the control before the 4px capture, a lost
   // capture, a window blur): the thumb settles back where it was and nothing is chosen.
@@ -130,6 +147,7 @@ export default function SegmentedControl({ kind = 'tabs', label, labelledBy, cla
       window.removeEventListener('blur', dropGesture);
     };
     gesture.current = g;
+    glide.current?.cancel();
     if (!reduced()) setPressed(true);
   }
 
@@ -150,8 +168,8 @@ export default function SegmentedControl({ kind = 'tabs', label, labelledBy, cla
     const min = all[0].offsetLeft;
     const max = all[all.length - 1].offsetLeft + all[all.length - 1].offsetWidth - pill.w;
     let x = g.pillX + dx;
-    if (x < min) x = min - (min - x) * BAND;
-    if (x > max) x = max + (x - max) * BAND;
+    if (x < min) x = min - rubberBand(min - x, BAND);
+    if (x > max) x = max + rubberBand(x - max, BAND);
     g.x = x; // read on release: React state may not have caught up with a fast flick
     const stretch = reduced() ? 0 : Math.min(STRETCH_MAX, Math.abs(g.speed) * STRETCH_PER_PX_MS);
     setDrag({ x, stretch });
@@ -207,6 +225,7 @@ export default function SegmentedControl({ kind = 'tabs', label, labelledBy, cla
     >
       {pill && (
         <span
+          ref={pillRef}
           className="c-seg-pill"
           aria-hidden="true"
           style={{ width: pill.w, height: pill.h, transform: `translate3d(${pillX}px, ${pill.y}px, 0) scale(${sx}, ${sy})${lift}` }}

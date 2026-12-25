@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CalendarCheck, Flag, GripVertical, Plus } from 'lucide-react';
 import { clock, dayEntries, dueBy, dueSoon, dueWhen, hoursLabel, plannedHours, roomOn, sameDay, span, startOfDay, weekDays } from '../../lib/calendarViews.mjs';
 import { dayKey } from '../../lib/learnEngine.mjs';
+import { dragCard } from '../../lib/dragTilt';
 import { ClassTag, EmptyRing, ICON, MenuButton, ReadyRing, SMALL_ICON, toneStyle } from './parts';
 
 const DRAG_TYPE = 'application/x-cordia-deadline';
@@ -121,7 +122,7 @@ export default function BoardView({ deadlines, blocks, doneThisWeek, needs, read
                   triggerProps={{
                     draggable: true,
                     'aria-label': `${entry.title}${entry.cls ? `, ${entry.cls.code}` : ''}, due ${dueWhen(entry.at, now)}. Drag onto a day, or open to pick one.`,
-                    onDragStart: event => { event.dataTransfer.setData(DRAG_TYPE, entry.id); event.dataTransfer.setData('text/plain', entry.title); event.dataTransfer.effectAllowed = 'copy'; setDragging(entry.id); },
+                    onDragStart: event => { dragCard(event, { title: entry.title }); event.dataTransfer.setData(DRAG_TYPE, entry.id); event.dataTransfer.setData('text/plain', entry.title); event.dataTransfer.effectAllowed = 'copy'; setDragging(entry.id); },
                     onDragEnd: () => { setDragging(''); setOver(''); },
                   }}
                 />
