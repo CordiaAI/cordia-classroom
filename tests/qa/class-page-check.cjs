@@ -878,6 +878,7 @@ async function shot(page, name) {
     await page.hover(row);
     await page.click(button);
     await page.waitForSelector('.c-menu.is-floating [role="menuitem"]');
+    await page.waitForTimeout(300); // it has grown out of its button
     const rest = await menuGeometry(page, button);
     // A small scroll that keeps the button in view: the menu stays, attached.
     await page.evaluate(() => document.querySelector('.c-side-nav').scrollBy({ top: 16, behavior: 'instant' }));

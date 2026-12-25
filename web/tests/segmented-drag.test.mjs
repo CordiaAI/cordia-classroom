@@ -20,7 +20,8 @@ test('a press that does not move stays a click; a drag chooses the nearest segme
 test('stretch keeps volume, is capped, and rubber-bands past the ends; reduced motion never stretches', () => {
   assert.match(js, /Math\.min\(STRETCH_MAX/);
   assert.match(js, /1 \/ \(1 \+ drag\.stretch \* 0\.6\)/);
-  assert.match(js, /\* BAND/);
+  assert.match(js, /x = min - rubberBand\(min - x, BAND\)/);
+  assert.match(js, /x = max \+ rubberBand\(x - max, BAND\)/);
   assert.match(js, /reduced\(\) \? 0 :/);
 });
 
