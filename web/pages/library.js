@@ -15,6 +15,9 @@ import { useUndoDelete } from '../lib/undoDelete';
 import { sayKept, toasts } from '../lib/toasts';
 import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndReport, moveGuide, offerMoveUndo, removeClass, takeNotice } from '../lib/guideActions';
 import ProgressRing from '../components/ProgressRing';
+import LiquidIcon from '../components/LiquidIcon';
+import ProgressButton from '../components/ProgressButton';
+import { dragCard } from '../lib/dragTilt';
 import Menu from '../components/Menu';
 import ConfirmDialog from '../components/ConfirmDialog';
 import AddClass from '../components/AddClass';
@@ -439,7 +442,7 @@ export default function LibraryPage() {
         data-row={item.kind + ':' + item.id}
         className={'lib-row' + (dragId === item.id ? ' is-dragging' : '')}
         draggable={movable && !editing}
-        onDragStart={event => { setDragId(item.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); }}
+        onDragStart={event => { dragCard(event, { title: item.title, icon: event.currentTarget.querySelector('.lib-kind svg') }); setDragId(item.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); }}
         onDragEnd={() => { setDragId(null); setDropId(null); }}
       >
         {/* A guide shows how far it was read; one never opened shows its page icon, as the class page does. */}
@@ -464,7 +467,7 @@ export default function LibraryPage() {
         {item.kind === 'learn' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.learn:${item.id}`}>Learn</Link>}
         {item.kind === 'guide' && (
           <button type="button" className={'c-icon-btn c-star lib-star ig-star' + (item.starred ? ' is-on' : '')} onClick={() => toggleStar(item.guide)} data-agent-target={`library.star:${item.id}`} aria-pressed={item.starred} aria-label={item.starred ? 'Unstar' : 'Star'}>
-            <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={item.starred ? 'currentColor' : 'none'} />
+            <LiquidIcon filled={item.starred} />
           </button>
         )}
         {item.kind === 'guide' && (
@@ -537,7 +540,7 @@ export default function LibraryPage() {
       : filter === 'practice'
         ? <>
             <input ref={practiceFileRef} type="file" hidden accept={UPLOAD_ACCEPT} onChange={event => practiceFromFile(event.target.files?.[0])} />
-            <button type="button" className="c-btn c-btn--primary" disabled={readingFile} onClick={() => practiceFileRef.current?.click()}><Upload size={20} strokeWidth={1.75} aria-hidden="true" />{readingFile ? 'Reading…' : 'Practice from a file'}</button>
+            <ProgressButton busy={readingFile} busyLabel="Reading your file" onClick={() => practiceFileRef.current?.click()}><Upload size={20} strokeWidth={1.75} aria-hidden="true" />Practice from a file</ProgressButton>
           </>
         : <button type="button" className="c-btn c-btn--primary" onClick={() => openNewSheet()} data-agent-target="library.new"><Plus size={20} strokeWidth={1.75} aria-hidden="true" />New</button>;
 

@@ -11,6 +11,7 @@ import { endNewSheet } from '../lib/newSheet';
 import { EXTENSION_STORE_URL } from '../lib/extension';
 import { FEATURE_COPY, FREE_SUMMARY, METERED, TIERS, TIER_ORDER, isPaid, resetLabel, tierName } from '../lib/plans';
 import { PLAN_EVENT, cardState, isUnlimited, planLabel, settingsTabFrom } from '../lib/planState.mjs';
+import Handoff from '../components/Handoff';
 import PlanSkeleton from '../components/PlanSkeleton';
 import AssistantPlanCard from '../components/assistant/AssistantPlanCard';
 import LearningStylePicker from '../components/LearningStylePicker';
@@ -270,15 +271,14 @@ export default function SettingsPage() {
 
         {activeSection === 'plan' && (
           <div className="profile-section" role="tabpanel" id="panel-plan" aria-labelledby="tab-plan">
-            {loading ? (
-              <PlanSkeleton />
-            ) : !status ? (
+            <Handoff ready={!loading} skeleton={<PlanSkeleton />}>
+            {loading ? null : !status ? (
               <div className="c-card settings-card plan-failed" role="alert">
                 <span>We couldn’t load your plan.</span>
                 <button type="button" className="c-btn c-btn--secondary" onClick={loadStatus}>Try again</button>
               </div>
             ) : (
-              <div className="plan-loaded">
+              <>
                 <div className="c-card settings-card billing-current-plan">
                   <div className="plan-badge" data-plan={isPlus ? 'plus' : 'free'}>
                     {planLabel(status)}
@@ -366,8 +366,9 @@ export default function SettingsPage() {
                     );
                   })}
                 </div>
-              </div>
+              </>
             )}
+            </Handoff>
           </div>
         )}
 
@@ -508,10 +509,8 @@ export default function SettingsPage() {
         .plan-usage-row .c-bar { grid-column: 1 / -1; }
         .plan-usage-label { text-transform: capitalize; font-weight:600; }
         .plan-usage-row :global(.c-meta) { font-variant-numeric: tabular-nums; }
-        /* The plan arrives in place of its skeleton: same shape, so only opacity changes. */
         .plan-failed { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-        .plan-loaded { animation: fadeIn 0.2s ease; }
-        @media (prefers-reduced-motion: reduce) { .plan-loaded, .profile-section { animation: none; } }
+        @media (prefers-reduced-motion: reduce) { .profile-section { animation: none; } }
         .plan-warning { color: var(--error); font-weight:600; }
         .billing-plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
         @media (max-width: 1100px) and (min-width: 768px) { .billing-plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
