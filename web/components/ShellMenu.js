@@ -1,15 +1,16 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import BodyPortal from './BodyPortal';
+import { growOrigin } from '../lib/growFrom';
 
 const GAP = 14;
 const EDGE = 8;
-const EXIT_MS = 100;
+const EXIT_MS = 130; // --dur-menu-out
 
 // A menu that opens beside the shell: the sidebar's More, and the folded sidebar's Recent chats,
 // to its right. Its bottom lines up with its button and it never covers the pane it came
-// from. Opens with a 150ms fade from 6px out (none when opened from the keyboard, DESIGN-SPEC 6.1),
-// closes with a 100ms fade. Arrow keys, Home and End move, Escape closes and returns focus.
+// from. It grows out of its button and goes back into it (styles/controls-motion.css; none when opened
+// from the keyboard, DESIGN-SPEC 6.1). Arrow keys, Home and End move, Escape closes and returns focus.
 // items: [{ key, label, meta, icon, href, onSelect, current, separated }] (separated: a line above it)
 export default function ShellMenu({ open, onClose, anchorRef, side = 'right', label, items, instant = false }) {
   const [phase, setPhase] = useState(open ? 'open' : 'closed'); // open | closing | closed
@@ -48,6 +49,7 @@ export default function ShellMenu({ open, onClose, anchorRef, side = 'right', la
     const menu = listRef.current;
     if (!open || !place || !menu) return;
     const bottom = Math.max(EDGE, Math.min(place.bottom, window.innerHeight - EDGE - menu.offsetHeight));
+    if (anchorRef.current) menu.style.setProperty('--grow-from', growOrigin(anchorRef.current, { left: menu.offsetLeft, top: window.innerHeight - bottom - menu.offsetHeight }));
     if (bottom !== place.bottom) setPlace({ ...place, bottom });
   }, [open, place, items.length]);
 

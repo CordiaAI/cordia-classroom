@@ -1,7 +1,10 @@
 import { useEffect, useRef } from 'react';
 import BodyPortal from './BodyPortal';
+import HoldButton from './HoldButton';
 
-export default function ConfirmDialog({ title, message, confirmLabel = 'Delete', onConfirm, onCancel }) {
+// hold: the red button is held, not tapped (HoldButton). On for deletes that have no Undo; an action that can be put
+// back (Disconnect, Block) stays a tap.
+export default function ConfirmDialog({ title, message, confirmLabel = 'Delete', hold = confirmLabel === 'Delete', onConfirm, onCancel }) {
   const cancelRef = useRef(null);
   useEffect(() => {
     cancelRef.current?.focus();
@@ -17,7 +20,8 @@ export default function ConfirmDialog({ title, message, confirmLabel = 'Delete',
         {message && <p id="confirm-message" className="confirm-message">{message}</p>}
         <div className="confirm-row">
           <button ref={cancelRef} type="button" className="c-btn c-btn--secondary" onClick={onCancel}>Cancel</button>
-          <button type="button" className="c-btn c-btn--primary confirm-danger" data-agent-wait="wait.delete.confirm" onClick={onConfirm}>{confirmLabel}</button>
+          {hold ? <HoldButton label={confirmLabel} className="c-btn c-btn--primary confirm-danger" data-agent-wait="wait.delete.confirm" onConfirm={onConfirm} />
+            : <button type="button" className="c-btn c-btn--primary confirm-danger" data-agent-wait="wait.delete.confirm" onClick={onConfirm}>{confirmLabel}</button>}
         </div>
       </div>
       <style jsx>{`

@@ -126,7 +126,7 @@ const results = [];
   });
   await check('memory: Clear all', 'DELETE /memories', async () => {
     await open('tutor');
-    await button('Clear all').click(); await confirm();
+    await button('Clear all').click(); await confirm(); await says('Press again to clear all'); await page.waitForTimeout(600); await confirm(); // held, or pressed twice
     await says('Nothing yet.');
   });
   await check('Remove my 18+ confirmation', 'PUT /age-confirmation', async () => {

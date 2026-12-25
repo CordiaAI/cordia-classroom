@@ -63,7 +63,7 @@ function canFocusComposer(query) {
   if (query.rename || query.chat || query.tab || lastInputWasKey()) return false;
   const active = document.activeElement;
   if (active && active !== document.body && active.matches('input, textarea, select, [contenteditable="true"], [role="dialog"] *')) return false;
-  return !document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"]');
+  return !document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"]:not([data-leaving])');
 }
 
 // Focus after the row that had it leaves or changes (F3): run once React has drawn the change.

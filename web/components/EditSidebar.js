@@ -6,13 +6,17 @@ import { NAV_ICONS } from './navIcons';
 import { isTopDialog } from '../lib/dialogFocus.mjs';
 import useDialogFocus from '../lib/useDialogFocus';
 import { EDIT_SIDEBAR_EVENT, navLayout, withMoved, withShown } from '../lib/navItems.mjs';
+import { createTilt } from '../lib/dragTilt';
 import { prefersReducedMotion } from '../lib/motion';
+import { rubberBand } from '../lib/motionMath.mjs';
 import { updateProgress, useProgress } from '../lib/progress';
 import { useWhatsNew } from '../lib/whatsNew';
 
 const DISCOVER = process.env.NEXT_PUBLIC_DISCOVER === '1';
 const EXIT_MS = 150; // system.css es-out
 const SETTLE = { duration: 160, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }; // a dropped row, into its place (--ease)
+const TILT_MOST = 2.5; // degrees: the rows are wide, so a little goes a long way
+const PULL_MOST = 14; // px the list gives when a row is pulled past its first or last place
 const save = change => updateProgress(current => ({ nav: change(current.nav) }));
 
 // "Edit sidebar…" (the sidebar's More menu, Search, a phone's menu: lib/navItems.mjs openEditSidebar). Mounted once by
@@ -77,27 +81,35 @@ function Panel({ leaving, onClose }) {
     move(key, to);
   }
 
-  // While a handle is held, its row follows the pointer and the rows it passes step aside; the order is saved on
+  // While a handle is held, its row follows the pointer, leaning with its speed (lib/dragTilt.js), and the rows it passes step aside; the order is saved on
   // release. Nothing moves in the page until then, so the handle keeps the pointer.
-  const [drag, setDrag] = useState(null); // { key, from, to, y, row }
+  const [drag, setDrag] = useState(null); // { key, from, to, y, row, pull }
+  const tilt = useRef(null);
+  useEffect(() => () => tilt.current?.stop(), []);
   function onGripDown(event, key) {
     if (event.button !== 0) return;
     const row = event.currentTarget.closest('li').getBoundingClientRect().height;
     event.currentTarget.setPointerCapture(event.pointerId);
     const from = keys.indexOf(key);
     pointer.current = event.clientY;
-    setDrag({ key, from, to: from, y: 0, row, start: event.clientY, scroll: listRef.current.scrollTop });
+    tilt.current?.stop();
+    const held = event.currentTarget.closest('li');
+    tilt.current = createTilt(degrees => held.style.setProperty('--tilt', `${-degrees}deg`), TILT_MOST);
+    setDrag({ key, from, to: from, y: 0, pull: 0, row, start: event.clientY, scroll: listRef.current.scrollTop });
   }
   const pointer = useRef(0);
   function onGripMove(event) {
     pointer.current = event.clientY;
-    if (drag) follow();
+    if (!drag) return;
+    tilt.current?.moved(event.clientY);
+    follow();
   }
   const follow = () => setDrag(held => {
     if (!held) return held;
     const travel = pointer.current - held.start + listRef.current.scrollTop - held.scroll;
     const y = Math.max(-held.from * held.row, Math.min((keys.length - 1 - held.from) * held.row, travel));
-    return { ...held, y, to: held.from + Math.round(y / held.row) };
+    const pull = prefersReducedMotion() ? 0 : rubberBand(travel - y, PULL_MOST);
+    return { ...held, y, pull, to: held.from + Math.round(y / held.row) };
   });
   // Held near the top or bottom of a list that scrolls, it keeps scrolling, whether or not the pointer moves.
   const dragging = Boolean(drag);
@@ -116,6 +128,7 @@ function Panel({ leaving, onClose }) {
   }, [dragging]); // eslint-disable-line react-hooks/exhaustive-deps
   function onGripUp() {
     if (!drag) return;
+    tilt.current?.drop();
     if (drag.to !== drag.from) move(drag.key, drag.to);
     dropped.current = { key: drag.key, gap: drag.y - (drag.to - drag.from) * drag.row };
     setDrag(null);
@@ -126,13 +139,13 @@ function Panel({ leaving, onClose }) {
     const drop = dropped.current;
     dropped.current = null;
     if (!drop || !Math.round(drop.gap) || prefersReducedMotion()) return;
-    rowOf(drop.key)?.animate([{ transform: `translateY(${drop.gap}px)` }, { transform: 'none' }], SETTLE);
+    rowOf(drop.key)?.animate([{ translate: `0 ${drop.gap}px` }, { translate: '0 0' }], SETTLE);
   });
   function shift(index) {
     if (!drag) return undefined;
-    if (index === drag.from) return { transform: `translateY(${drag.y}px)` };
-    if (index > drag.from && index <= drag.to) return { transform: `translateY(${-drag.row}px)` };
-    if (index < drag.from && index >= drag.to) return { transform: `translateY(${drag.row}px)` };
+    if (index === drag.from) return { translate: `0 ${drag.y}px` };
+    if (index > drag.from && index <= drag.to) return { translate: `0 ${-drag.row}px` };
+    if (index < drag.from && index >= drag.to) return { translate: `0 ${drag.row}px` };
     return undefined;
   }
 
@@ -145,13 +158,13 @@ function Panel({ leaving, onClose }) {
             <button type="button" className="c-icon-btn" onClick={onClose} aria-label="Close"><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
           </header>
           <p id="es-note" className="c-meta es-note">What you switch off stays in More.</p>
-          <ul ref={listRef} className={'es-list' + (drag ? ' is-sorting' : '')}>
+          <ul ref={listRef} className={'es-list' + (drag ? ' is-sorting' : '')} style={drag?.pull ? { transform: `translateY(${drag.pull}px)` } : undefined}>
             {all.map((item, index) => {
               const Icon = NAV_ICONS[item.icon];
               return (
                 <li key={item.key} data-key={item.key} className={'es-row' + (drag?.key === item.key ? ' is-held' : '')} style={shift(index)}>
                   <button type="button" className="es-grip" aria-label={`Move ${item.label}`} aria-describedby="es-how" onKeyDown={event => onGripKey(event, item.key)}
-                    onPointerDown={event => onGripDown(event, item.key)} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={() => setDrag(null)}>
+                    onPointerDown={event => onGripDown(event, item.key)} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={() => { tilt.current?.drop(); setDrag(null); }}>
                     <GripVertical size={18} strokeWidth={1.75} aria-hidden="true" />
                   </button>
                   <Toggle label={<span className="es-label"><Icon size={20} strokeWidth={1.75} aria-hidden="true" />{item.label}</span>}

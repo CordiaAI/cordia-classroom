@@ -7,6 +7,7 @@ import { ArrowLeft, BookOpen, CalendarCheck, CalendarPlus, Check, Folder, Merge,
 import { LoadingArea, Reveal, SectionLoader, useLoadGate } from '../../components/CordiaLoader';
 import StepLine from '../../components/StepLine';
 import Menu from '../../components/Menu';
+import SearchUnroll from '../../components/SearchUnroll';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import MergeLectures from '../../components/MergeLectures';
 import { loadFolders } from '../../lib/folders';
@@ -320,13 +321,13 @@ export default function LecturePage() {
       )}
 
       <section className="c-card lecture-card" aria-labelledby="lecture-transcript">
-        <div className="lecture-item-head">
+        <div className="lecture-item-head is-row">
           <h2 id="lecture-transcript" className="c-section-title">{lecture.source === 'notes' ? 'Your notes' : 'Transcript'}</h2>
+          {showTranscript && <SearchUnroll value={find} onChange={setFind} label="Find in transcript" placeholder="Find" />}
           <button type="button" className="c-btn c-btn--secondary c-btn--sm" onClick={() => setShowTranscript(value => !value)} aria-expanded={showTranscript}>{showTranscript ? 'Hide' : 'Show'}</button>
         </div>
         {showTranscript && (
           <>
-            <input className="c-input" type="search" value={find} onChange={event => setFind(event.target.value)} placeholder="Find in transcript" aria-label="Find in transcript" />
             <div className="lecture-transcript">
               {shownSegments.length ? shownSegments.map((segment, index) => (
                 <p key={index} data-at={segment.start_ms} className="lecture-line">
@@ -369,6 +370,7 @@ export default function LecturePage() {
         .lecture-item { display: grid; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--hairline); }
         .lecture-item:last-child { padding-bottom: 0; border-bottom: 0; }
         .lecture-item-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+        .lecture-item-head.is-row { align-items: center; }
         .lecture-item-head strong { font: 600 var(--fs-17)/var(--lh-title) var(--font-sans); color: var(--ink); }
         .lecture-quote { margin: 0; padding-left: 12px; border-left: 2px solid var(--hairline); color: var(--muted); font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); }
         .lecture-time { justify-self: start; font-variant-numeric: tabular-nums; }

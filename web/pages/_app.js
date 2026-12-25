@@ -10,6 +10,7 @@ import '../styles/glass-buttons.css';
 import '../styles/glass-menus.css';
 import '../styles/assistant.css';
 import '../styles/motion.css';
+import '../styles/controls-motion.css';
 import '../styles/cursor.css';
 import '../styles/phone.css';
 import Head from 'next/head';

@@ -245,7 +245,7 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 /* Above the toast layer: a menu the student opens is never under a toast (it keeps clear of the stack when it can). */
 .c-menu.is-floating { position: fixed; z-index: calc(var(--z-toast, 2200) + 10); width: max-content; min-width: 220px; max-width: min(340px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); overflow-y: auto; }
 .c-menu-text { display: grid; gap: 2px; min-width: 0; }
-.c-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
 .c-menu [role='menuitem'].has-meta { height: auto; min-height: 52px; padding-top: 8px; padding-bottom: 8px; }
 .c-menu-meta { font: 500 0.8125rem/1.2 var(--font-sans); color: var(--muted); }
 .c-menu [role='menuitem'].c-menu-back { height: 40px; gap: 6px; color: var(--muted); font-size: 0.875rem; border-bottom: 1px solid var(--line); border-radius: var(--r-input) var(--r-input) 0 0; margin-bottom: 4px; }
@@ -782,12 +782,14 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 .c-toggle.is-disabled { opacity: .5; cursor: default; }
 .c-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .c-toggle-track { position: relative; flex: 0 0 auto; width: 44px; height: 26px; border-radius: var(--r-pill); background: var(--line); border: 1px solid var(--toggle-edge); transition: background var(--dur) var(--ease); }
-.c-toggle-track span { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--on-olive); box-shadow: var(--shadow-sm); transition: transform var(--dur) var(--ease), scale 120ms var(--ease); }
-.c-toggle:not(.is-disabled):active .c-toggle-track span { scale: 0.95; }
+.c-toggle-track span { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--on-olive); box-shadow: var(--shadow-sm); transition: transform var(--dur) var(--ease); }
 .c-toggle input:checked + .c-toggle-track { background: var(--olive); border-color: var(--olive); }
 .c-toggle input:checked + .c-toggle-track span { transform: translateX(18px); }
+/* Held, the thumb leans into the track before it goes (components/Toggle.js does the slide). */
+.c-toggle:not(.is-disabled):active .c-toggle-track span { transform: translateX(1px) scale(1.12, 0.9); }
+.c-toggle:not(.is-disabled):active input:checked + .c-toggle-track span { transform: translateX(17px) scale(1.12, 0.9); }
 .c-toggle input:focus-visible + .c-toggle-track { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .c-toggle-track, .c-toggle-track span { transition: none; } .c-toggle:active .c-toggle-track span { scale: none !important; } }
+@media (prefers-reduced-motion: reduce) { .c-toggle-track, .c-toggle-track span { transition: none; } .c-toggle.c-toggle:not(.is-disabled):active .c-toggle-track span { transform: none; } .c-toggle.c-toggle:not(.is-disabled):active input:checked + .c-toggle-track span { transform: translateX(18px); } }
 /* A setting row: the label and what it does on the left, the switch on the right. */
 .c-toggle-text { display: grid; gap: 0.125rem; min-width: 0; }
 .c-toggle-desc { margin: 0; font-weight: 500; }
@@ -1179,10 +1181,7 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
 
 /* Menus beside the shell (More tools, the folded Recent chats): components/ShellMenu.js. */
 .c-shell-menu { position: fixed; z-index: 400; width: 300px; box-sizing: border-box; max-width: calc(100vw - 32px); max-height: calc(100vh - 24px); overflow-y: auto; }
-.c-shell-menu.is-open { animation: c-shell-in-left 150ms var(--ease) both; }
-.c-shell-menu.is-right.is-open { animation-name: c-shell-in-right; }
-.c-shell-menu.is-instant.is-open { animation: none; }
-.c-shell-menu.is-closing { animation: c-fade-out 100ms var(--ease-exit) both; pointer-events: none; }
+.c-shell-menu.is-closing { pointer-events: none; }
 .c-shell-menu [role='menuitem'] .c-menu-label, .c-shell-menu .c-menu-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c-shell-menu [role='menuitem'] .lucide { color: var(--muted); }
 .c-shell-menu [role='menuitem'][aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); }
@@ -1196,7 +1195,10 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
 .es-list { flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0; }
 .es-row { position: relative; display: flex; align-items: center; height: 44px; padding-right: 12px; border-radius: var(--r-input); }
 .es-list.is-sorting { user-select: none; -webkit-user-select: none; }
-.es-list.is-sorting .es-row:not(.is-held) { transition: transform var(--dur) var(--ease); }
+.es-list.is-sorting .es-row:not(.is-held) { transition: translate var(--dur) var(--ease); }
+/* The held row hangs from its handle, so it leans from there (lib/dragTilt.js sets --tilt). */
+.es-row { rotate: var(--tilt, 0deg); transform-origin: 20px 50%; }
+.es-list:not(.is-sorting) { transition: transform 380ms cubic-bezier(0.34, 1.32, 0.64, 1); }
 .es-row.is-held { z-index: 1; background: var(--menu-frost-dense); box-shadow: var(--glass-inner-shadow); }
 .es-grip { flex: none; display: grid; place-items: center; width: 40px; height: 44px; padding: 0; border: 0; border-radius: var(--r-input); background: none; color: var(--muted); cursor: grab; touch-action: none; }
 .es-row.is-held .es-grip { cursor: grabbing; color: var(--ink); }
@@ -1211,7 +1213,7 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
   .es-panel { width: 360px; padding-bottom: 12px; animation: c-shell-in-right 200ms var(--ease) both; }
   .es-scrim { background: none; place-items: center start; padding-left: calc(var(--side-w) + var(--side-gap) * 2); }
 }
-@media (prefers-reduced-motion: reduce) { .es-list.is-sorting .es-row { transition: none; } .es-panel, .es-scrim, .es-scrim.is-leaving { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .es-list, .es-list.is-sorting .es-row { transition: none; } .es-panel, .es-scrim, .es-scrim.is-leaving { animation: none; } }
 
 @keyframes c-shell-in-left { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: none; } }
 @keyframes c-shell-in-right { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }

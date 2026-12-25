@@ -1,0 +1,103 @@
+/* How the shared controls move. Loaded last, after the glass, because it only adds motion to surfaces drawn there.
+   Each part names its component; every one stops under reduced motion (the block at the end). */
+:root {
+  --dur-menu-in: 220ms;
+  --dur-menu-out: 130ms;
+  --ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1); /* one small overshoot: something let go of */
+  --ease-glide: cubic-bezier(0.77, 0, 0.175, 1);    /* moving or resizing while on screen */
+}
+
+/* ---------- Menus grow out of their button ----------
+   Menu, ShellMenu, AccountMenu, TutorSelect and the calendar's MenuButton set --grow-from to the middle of the button
+   (lib/growFrom.js), a point outside the menu, so it travels out of the button as it grows and goes back in as it
+   closes. A menu opened from the keyboard (is-instant) is there on the next frame. */
+@keyframes menu-grow { 0% { opacity: 0; transform: scale(0.4); } 45% { opacity: 1; } 100% { opacity: 1; transform: none; } }
+@keyframes menu-shrink { 0% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(0.6); } }
+@media (prefers-reduced-motion: no-preference) {
+  .c-menu:is(.is-floating:not(.composer-tools), .c-shell-menu, .acct-menu, .cal-menu), .tutor-select-options.is-floating {
+    transform-origin: var(--grow-from, 50% 0); animation: menu-grow var(--dur-menu-in) var(--ease-pane) both;
+  }
+  .c-menu:is(.is-floating:not(.composer-tools)[data-leaving], .c-shell-menu.is-closing, .acct-menu.is-closing) {
+    animation: menu-shrink var(--dur-menu-out) var(--ease-exit) both;
+  }
+  .c-menu:is(.is-floating, .c-shell-menu, .acct-menu, .cal-menu).is-instant:not(.composer-tools) { animation: none; }
+}
+.c-menu[data-leaving] { pointer-events: none; }
+
+/* ---------- Hold to delete (components/HoldButton.js) ----------
+   The fill takes as long as the hold (HOLD_MS), at a steady rate because it is a clock, and empties fast when let go. */
+.hold-btn { position: relative; overflow: hidden; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.hold-btn-fill { position: absolute; inset: 0; border-radius: inherit; background: color-mix(in srgb, black 34%, transparent); transform: scaleX(0); transform-origin: 0 50%; transition: transform 200ms var(--ease); }
+.hold-btn.is-holding .hold-btn-fill { transform: none; transition: transform 700ms linear; }
+.hold-btn-label { position: relative; }
+.hold-btn-plain { display: none; }
+
+/* ---------- Skeleton to content (components/Handoff.js) ---------- */
+.handoff { display: grid; }
+.handoff > * { grid-area: 1 / 1; min-width: 0; }
+.handoff-content.is-arriving { animation: handoff-in 260ms var(--ease) both; }
+.handoff-skeleton.is-leaving { align-self: start; height: 0; overflow: visible; pointer-events: none; animation: handoff-out 260ms var(--ease) both; }
+@keyframes handoff-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes handoff-out { from { opacity: 1; } to { opacity: 0; } }
+
+/* ---------- Button to progress (components/ProgressButton.js) ----------
+   The button is clipped to a circle round its middle, so nothing beside it moves and its box never changes. At rest the
+   clip stands clear of its shadow and focus ring. */
+.progress-btn { position: relative; min-width: 6.5rem; clip-path: inset(-24px -24px round 48px); transition: clip-path 280ms var(--ease-glide); }
+.progress-btn[data-face='busy'] { clip-path: inset(0 calc(50% - var(--progress-size, 40px) / 2) round 48px); cursor: progress; }
+.progress-btn-idle { display: inline-flex; align-items: center; gap: inherit; min-width: 0; transition: opacity 140ms var(--ease); }
+.progress-btn:not([data-face='idle']) .progress-btn-idle { opacity: 0; }
+.progress-btn-over { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; animation: handoff-in 160ms 80ms var(--ease) both; }
+.progress-btn svg circle, .progress-btn-check path { fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.progress-btn-ring { animation: progress-turn 900ms linear infinite; }
+.progress-btn-ring circle:first-child { opacity: 0.22; }
+.progress-btn-ring circle:last-child { stroke-dasharray: 30 100; }
+.progress-btn-check path { stroke-width: 2.5; stroke-dasharray: 100; animation: progress-check 260ms 140ms var(--ease) both; }
+@keyframes progress-turn { to { transform: rotate(360deg); } }
+@keyframes progress-check { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+
+/* ---------- Search unrolls (components/SearchUnroll.js) ----------
+   The field is always laid out at full width and clipped to the round button at its right end; the icon rides the
+   leading edge to where a search field keeps it. */
+.search-unroll { position: relative; flex: 1 1 44px; min-width: 44px; max-width: 260px; height: 40px; margin-left: auto; align-self: center; container-type: inline-size; }
+.search-unroll-field { position: absolute; inset: 0; clip-path: inset(0 0 0 calc(100% - 40px) round 20px); opacity: 0; transition: clip-path 260ms var(--ease-pane), opacity 120ms var(--ease); }
+.search-unroll.is-open .search-unroll-field { clip-path: inset(-4px -4px -4px -4px round 24px); opacity: 1; }
+.search-unroll-field .c-input.c-input { width: 100%; height: 40px; min-height: 40px; margin: 0; padding: 0 44px 0 40px; border-radius: var(--r-pill); }
+.search-unroll-field .c-input::-webkit-search-cancel-button { display: none; }
+.search-unroll-close { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.search-unroll-close::after { content: ''; position: absolute; inset: -2px; border-radius: 50%; }
+.search-unroll-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -4px; }
+@media (hover: hover) { .search-unroll-close:hover { color: var(--ink); } }
+.search-unroll-button.c-icon-btn { position: absolute; top: 0; right: 0; width: 40px; height: 40px; transition: opacity 120ms var(--ease); }
+.search-unroll-button.c-icon-btn::after { content: ''; position: absolute; inset: -2px; border-radius: 50%; }
+.search-unroll.is-open .search-unroll-button { opacity: 0; }
+.search-unroll-icon { position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 40px; height: 40px; color: var(--ink); pointer-events: none; transform: translateX(calc(100cqw - 40px)); transition: transform 260ms var(--ease-pane), color var(--dur) var(--ease); }
+.search-unroll.is-open .search-unroll-icon { transform: none; color: var(--muted); }
+.search-unroll.is-keyed :is(.search-unroll-field, .search-unroll-icon, .search-unroll-button) { transition: none; }
+
+/* ---------- A favorite fills like a glass (components/LiquidIcon.js) ---------- */
+.liquid-level { transform: translateY(26px); transition: transform 220ms var(--ease-exit); }
+.is-filled > g > .liquid-level { transform: translateY(-5px); transition: transform 560ms cubic-bezier(0.3, 0.6, 0.35, 1); }
+.is-filled > g > .liquid-level > .liquid-wave { animation: liquid-slosh 620ms linear both; }
+@keyframes liquid-slosh { from { transform: translateX(0); } to { transform: translateX(24px); } }
+
+/* ---------- The card that follows a dragged row (lib/dragTilt.js dragCard) ---------- */
+.c-drag-card { position: fixed; top: 0; left: 0; z-index: calc(var(--z-toast, 2200) + 20); pointer-events: none; }
+.c-drag-card > div {
+  display: flex; align-items: center; gap: 10px; width: max-content; max-width: 280px; height: 48px; padding: 0 18px 0 14px;
+  border-radius: var(--r-row); background: var(--glass-sheen), var(--menu-frost-dense); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow-edge), var(--lg-depth-float); color: var(--ink); font: 600 0.9375rem/1.2 var(--font-sans);
+  translate: -28px -24px; transform-origin: 28px 24px; animation: drag-lift 160ms var(--ease) both;
+}
+.c-drag-card svg { flex: none; color: var(--olive-ink); }
+.c-drag-card span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes drag-lift { from { opacity: 0; scale: 0.94; } to { opacity: 1; scale: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .hold-btn-fill { display: none; }
+  .hold-btn-words { display: none; }
+  .hold-btn-plain { display: inline; }
+  .handoff-content.is-arriving, .handoff-skeleton.is-leaving, .progress-btn-over, .progress-btn-check path, .is-filled > g > .liquid-level > .liquid-wave { animation: none; }
+  .handoff-skeleton.is-leaving { visibility: hidden; }
+  .progress-btn, .progress-btn-idle, .search-unroll-field, .search-unroll-button.c-icon-btn, .search-unroll-icon, .liquid-level, .is-filled > g > .liquid-level { transition: none; }
+}

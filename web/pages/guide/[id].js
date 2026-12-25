@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { goBack, isToolOf } from '../../lib/navBack.mjs';
 import {
-  ArchiveRestore, ArrowLeft, Brain, Copy, Download, ExternalLink, FileText, FolderInput, GraduationCap, Layers, NotebookText, PencilRuler, Pencil, Play, Printer, RefreshCw, Star, Stethoscope, SquarePen, Trash2, X,
+  ArchiveRestore, ArrowLeft, Brain, Copy, Download, ExternalLink, FileText, FolderInput, GraduationCap, Layers, NotebookText, PencilRuler, Pencil, Play, Printer, RefreshCw, Stethoscope, SquarePen, Trash2, X,
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch, authHeaders } from '../../lib/api';
 import { useRequireAuth } from '../../lib/auth';
@@ -27,6 +27,7 @@ import { fileNamesOnly, isPracticeSet, makesStudySetOnOpen, needsStudySet } from
 import { makeStudySet as makeStudySetFor } from '../../lib/autoStudySet';
 import { classLabel } from '../../lib/classLabel';
 import Menu from '../../components/Menu';
+import LiquidIcon from '../../components/LiquidIcon';
 import ClassChip from '../../components/ClassChip';
 import VisibilityChip from '../../components/VisibilityChip';
 import ConfirmDialog from '../../components/ConfirmDialog';
@@ -579,7 +580,7 @@ export default function GuidePage() {
           </h1>
         )}
         <button type="button" className={'c-icon-btn c-star' + (guide.is_bookmarked ? ' guide-starred' : '')} onClick={toggleStar} data-agent-target="guide.star" aria-pressed={Boolean(guide.is_bookmarked)} aria-label={guide.is_bookmarked ? 'Unstar' : 'Star'}>
-          <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={guide.is_bookmarked ? 'currentColor' : 'none'} />
+          <LiquidIcon filled={Boolean(guide.is_bookmarked)} />
         </button>
         <Menu
           label="Guide actions"

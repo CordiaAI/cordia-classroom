@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, MessageCircle, Pencil, Shuffle, Star } from 'lucide-react';
+import { ArrowLeft, MessageCircle, Pencil, Shuffle } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { requestTip } from '../lib/tips';
 import SessionFinish from './SessionFinish';
 import CardPicture from './CardPicture';
+import LiquidIcon from './LiquidIcon';
 import { useActiveClock } from '../lib/activeClock';
 import { logAnswer } from '../lib/learningEvents';
 import { answerTimer } from '../lib/learningEvents.mjs';
 import { againStep, gotItStep, roundResults, roundToSave, savedRound } from '../lib/flashcardRound.mjs';
 import { clearResume, readResume, writeResume } from '../lib/resume';
 import { deviceSet } from '../lib/browserStore.mjs';
+import { createTilt } from '../lib/dragTilt';
+import { rubberBand } from '../lib/motionMath.mjs';
 
 const SHUFFLE_KEY = 'cordiaShuffle';
 // Swipe: past this many pixels the card is answered (right = Got it, left = Still learning).
@@ -67,6 +70,8 @@ export default function FlashcardViewer({
   // Drag state for swiping: the card follows the finger, then flies off or springs back.
   const [drag, setDrag] = useState({ dx: 0, dy: 0, active: false, leaving: '' });
   const dragStart = useRef(null);
+  const tilt = useRef(null); // the swing a quick drag adds to the lean (lib/dragTilt.js)
+  useEffect(() => () => tilt.current?.stop(), []);
   const dragged = useRef(false);
   // Bumps the matching counter when a card is answered.
   const [bump, setBump] = useState({ know: 0, learning: 0 });
@@ -138,6 +143,9 @@ export default function FlashcardViewer({
     if (event.button !== undefined && event.button !== 0) return;
     dragStart.current = { x: event.clientX, y: event.clientY };
     dragged.current = false;
+    tilt.current?.stop();
+    const top = event.currentTarget.parentElement;
+    tilt.current = createTilt(degrees => top.style.setProperty('--tilt', `${degrees}deg`), 6);
     event.currentTarget.setPointerCapture?.(event.pointerId);
   }
 
@@ -147,12 +155,14 @@ export default function FlashcardViewer({
     const dy = event.clientY - dragStart.current.y;
     if (!dragged.current && Math.abs(dx) < 8) return;
     dragged.current = true;
-    setDrag({ dx, dy: dy * 0.25, active: true, leaving: '' });
+    tilt.current?.moved(event.clientX);
+    setDrag({ dx, dy: rubberBand(dy, 48), active: true, leaving: '' });
   }
 
   function onPointerUp() {
     if (!dragStart.current) return;
     dragStart.current = null;
+    tilt.current?.drop();
     const dx = drag.dx;
     if (dragged.current && Math.abs(dx) >= SWIPE_PX) answer(dx > 0, true);
     else setDrag({ dx: 0, dy: 0, active: false, leaving: '' });
@@ -225,7 +235,7 @@ export default function FlashcardViewer({
   const lean = drag.leaving ? (drag.leaving === 'right' ? 1 : -1) : Math.max(-1, Math.min(1, drag.dx / SWIPE_PX));
   const cardStyle = drag.leaving
     ? { transform: `translateX(${drag.leaving === 'right' ? 130 : -130}%) rotate(${drag.leaving === 'right' ? 18 : -18}deg)`, opacity: 0, transition: `transform ${FLY_MS}ms ease-in, opacity ${FLY_MS}ms ease-in` }
-    : drag.active ? { transform: `translate(${drag.dx}px, ${drag.dy}px) rotate(${drag.dx / 18}deg)`, transition: 'none' } : undefined;
+    : drag.active ? { transform: `translate(${drag.dx}px, ${drag.dy}px) rotate(calc(${drag.dx / 18}deg + var(--tilt, 0deg)))`, transition: 'none' } : undefined;
 
   // The set's tools (SetTools below): in the glass bar with Back and the title.
   const tools = { shuffleOn, done, starred, onToggleStar, onEdit, onShuffle: toggleShuffle, onAsk: () => card && askAboutCard(card, guideId) };
@@ -323,7 +333,7 @@ export default function FlashcardViewer({
         .fc-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; text-align: left; }
         .fc-deck { position: relative; display: grid; }
         .fc-deck > * { grid-area: 1 / 1; }
-        .fc-top { position: relative; z-index: 1; animation: fc-in 180ms ease-out backwards; touch-action: pan-y; }
+        .fc-top { position: relative; z-index: 1; animation: fc-in 180ms ease-out backwards; touch-action: pan-y; transition: transform 380ms var(--ease-spring); }
         @keyframes fc-in { from { opacity: 0; } }
         .fc-card { position: relative; min-height: 340px; perspective: 1400px; cursor: grab; border-radius:var(--r-card); user-select: none; -webkit-user-select: none; }
         .fc-card:active { cursor: grabbing; }
@@ -359,6 +369,7 @@ export default function FlashcardViewer({
           .fc-card { --flip-ms: 0ms; }
           .fc-face { transition: none; }
           .fc-top, .fc-count strong.is-bumped { animation: none; }
+          .fc-top { transition: none; }
           .fc-face::after { display: none; }
           .fc-back, .is-flipped .fc-front, .is-flipped .fc-back { transform: none; }
         }
@@ -374,7 +385,7 @@ function SetTools({ shuffleOn, done, starred, onToggleStar, onEdit, onShuffle, o
       <button type="button" className="c-icon-btn" onClick={onShuffle} aria-label="Shuffle" aria-pressed={shuffleOn} title={shuffleOn ? 'Shuffle is on' : 'Shuffle is off'} disabled={done}><Shuffle size={20} strokeWidth={1.75} aria-hidden="true" /></button>
       {onToggleStar && (
         <button type="button" className={'c-icon-btn c-star' + (starred ? ' is-starred' : '')} onClick={onToggleStar} aria-pressed={Boolean(starred)} aria-label={starred ? 'Unstar' : 'Star'}>
-          <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={starred ? 'currentColor' : 'none'} />
+          <LiquidIcon filled={Boolean(starred)} />
         </button>
       )}
       {onEdit && <button type="button" className="c-icon-btn" onClick={onEdit} aria-label="Edit"><Pencil size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
