@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import BodyPortal from './BodyPortal';
+import { growOrigin } from '../lib/growFrom';
 
 // The list floats at the end of <body>, pinned to the trigger. Inline, it was clipped by the
 // Tutor header, which scrolls inside the pane, so classes past the first few were unreachable.
@@ -33,6 +34,10 @@ export default function TutorSelect({ label, value, options, onChange, disabled 
     window.addEventListener('scroll', onScroll, true);
     return () => { setPlace(null); window.removeEventListener('resize', update); window.removeEventListener('scroll', onScroll, true); };
   }, [open]);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list && triggerRef.current) list.style.setProperty('--grow-from', growOrigin(triggerRef.current, { left: list.offsetLeft, top: list.offsetTop }));
+  }, [place]);
   useEffect(() => {
     if (!open || !placed) return;
     const root = listRef.current;

@@ -68,6 +68,7 @@ export default function MemorySettings() {
           title="Clear everything Cordia remembers?"
           message={`All ${memories.length === 1 ? 'of it' : `${memories.length} things`} will be forgotten for good${fromAssistant ? ', including what your Assistant remembers' : ''}. This can't be undone.`}
           confirmLabel="Clear all"
+          hold
           onConfirm={forgetAll}
           onCancel={() => setClearing(false)}
         />

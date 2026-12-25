@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Flag, GraduationCap } from 'lucide-react';
 import ProgressRing from '../ProgressRing';
+import { growOrigin } from '../../lib/growFrom';
 import { DAY_END_HOUR, DAY_START_HOUR, dueClock, span } from '../../lib/calendarViews.mjs';
 
 // Pieces the four Calendar views share: class colours, the flag for anything due, the exam
@@ -116,12 +117,17 @@ function placeMenu(menu, button, placement) {
 // items: [{ key, label, detail?, onSelect, disabled? }]
 export function MenuButton({ label, className = 'c-btn c-btn--quiet', icon = null, items, heading, empty = 'Nothing to pick', disabled = false, align = 'start', placement = 'auto', menuLabel, triggerProps = {} }) {
   const [open, setOpen] = useState(false);
+  const [instant, setInstant] = useState(false); // opened by a key
   const wrap = useRef(null);
   const trigger = useRef(null);
   const list = useRef(null);
   useBrowserLayoutEffect(() => {
     if (!open) return undefined;
-    if (list.current && trigger.current) placeMenu(list.current, trigger.current, placement);
+    if (list.current && trigger.current) {
+      placeMenu(list.current, trigger.current, placement);
+      const inside = list.current.offsetParent.getBoundingClientRect();
+      list.current.style.setProperty('--grow-from', growOrigin(trigger.current, { left: inside.left + list.current.offsetLeft, top: inside.top + list.current.offsetTop }));
+    }
     const first = list.current?.querySelector('[role="menuitem"]:not([aria-disabled="true"])');
     first?.focus({ preventScroll: true });
     const away = event => { if (!wrap.current?.contains(event.target)) setOpen(false); };
@@ -138,11 +144,11 @@ export function MenuButton({ label, className = 'c-btn c-btn--quiet', icon = nul
   }
   return (
     <span className="cal-menu-wrap" ref={wrap} onKeyDown={onKeyDown}>
-      <button ref={trigger} type="button" className={className} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen(value => !value)} {...triggerProps}>
+      <button ref={trigger} type="button" className={className} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={event => { setInstant(event.detail === 0); setOpen(value => !value); }} {...triggerProps}>
         {icon}{label}
       </button>
       {open && (
-        <div ref={list} className={`c-menu cal-menu cal-menu--${align}`} role="menu" aria-label={menuLabel || (typeof label === 'string' ? label : undefined)}>
+        <div ref={list} className={`c-menu cal-menu cal-menu--${align}${instant ? ' is-instant' : ''}`} role="menu" aria-label={menuLabel || (typeof label === 'string' ? label : undefined)}>
           {heading && <p className="cal-menu-head">{heading}</p>}
           {items.length ? items.map(item => (
             <button key={item.key} type="button" role="menuitem" tabIndex={-1} aria-disabled={item.disabled || undefined}
