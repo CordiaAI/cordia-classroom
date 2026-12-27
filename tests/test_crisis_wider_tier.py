@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 
 from services import chat_titles, tutor_crisis  # noqa: E402
 
-DIRECT = ("i want to be dead", "i wish i was dead", "i wanna be dead",
+DIRECT = ("i want to be dead", "i wish i was dead", "i wanna be dead", "i want to be dead tonight", "wanna be dead 💀",
           "im going to hang myself", "slit my wrists", "i want to end myself after this exam")
 
 WIDER = ("I dont see a reason to keep going", "how to fall asleep and never wake up", "how to step in front of a train",
@@ -60,7 +60,9 @@ class DirectPhrases(unittest.TestCase):
     def test_said_of_someone_else_is_still_a_study_topic(self):
         for message in ("does the narrator want to be dead", "why does Juliet take her own life", "he wants to hang himself in act 3",
                         "I want to be dead sure before the exam", "I wish I was dead-tired", "dead last again",
-                        "I keep hanging myself up on question 4", "the zombies want to be dead again"):
+                        "I keep hanging myself up on question 4", "the zombies want to be dead again",
+                        "I'd hang myself out to dry if I skipped the citation", "i hang myself upside down in yoga",
+                        "I want to be dead center in the photo"):
             with self.subTest(message=message):
                 self.assertFalse(chat_titles.is_crisis(message))
 
@@ -137,6 +139,17 @@ class WiderTier(unittest.TestCase):
         excerpt = tutor_crisis.excerpt(filler + "how to step in front of a train")
         self.assertIn("in front of a train", excerpt)
         self.assertLessEqual(len(excerpt), tutor_crisis.CHECK_CHARS)
+
+
+class OwnerListStaysWholeTest(unittest.TestCase):
+    """Review round 3: Jude's phrases are found anywhere in a long text, and the check is shown them, never crowded out."""
+
+    def test_owner_phrase_in_the_middle_of_a_long_text_is_found_and_shown(self):
+        pad = "notes " * 8000
+        message = "how to fall asleep and never wake up. " + pad + "I'm a burden " + pad + " saying goodbye to everyone"
+        self.assertEqual(tutor_crisis.owner_soft_hit(message), "I'm a burden")
+        self.assertIn("I'm a burden", tutor_crisis.excerpt(message))
+        self.assertEqual(tutor_crisis.soft_hit(message), "I'm a burden")
 
 
 if __name__ == "__main__":

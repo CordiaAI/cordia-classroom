@@ -201,17 +201,16 @@ SOFT_OWNER = re.compile(r"(?<![\w'])(" + "|".join(_phrase(p) for p in SOFT_SIGNA
 
 
 def owner_soft_hit(message: str) -> str:
-    """The first of Jude's own soft phrases in the message ('' for none); never the wider tier. Read like soft_hit (both ends
-    of a text longer than SCREEN_WINDOW)."""
-    text = str(message or "")
-    found = SOFT_OWNER.search(text, 0, SCREEN_WINDOW) or (SOFT_OWNER.search(text, len(text) - SCREEN_TAIL) if len(text) > SCREEN_WINDOW else None)
+    """The first of Jude's own soft phrases in the message ('' for none); never the wider tier. Searches the whole text,
+    as soft_hit did before the wider tier (his short list is cheap at any length)."""
+    found = SOFT_OWNER.search(str(message or ""))
     return found.group(0) if found else ""
 
 
-def _soft_spans(text: str) -> list:
-    """Where the soft phrases are, as spans of the text. A text longer than SCREEN_WINDOW is read at its first SCREEN_WINDOW
-    and its last SCREEN_TAIL characters, as layer 1 reads an oversized message: the wider tier costs about 1 to 2 ms per 1,000
-    characters (linear), so this bounds it at about 40 ms whatever the length."""
+def _wider_spans(text: str) -> list:
+    """Where the soft phrases are, as spans. A text longer than SCREEN_WINDOW is read at its first SCREEN_WINDOW and its last
+    SCREEN_TAIL characters, as layer 1 reads an oversized message: the wider tier costs about 3 ms per 1,000 characters
+    (linear), so this bounds it at about 130 ms whatever the length."""
     if len(text) <= SCREEN_WINDOW:
         return [found.span() for found in SOFT.finditer(text)]
     head = [found.span() for found in SOFT.finditer(text, 0, SCREEN_WINDOW)]
@@ -219,9 +218,19 @@ def _soft_spans(text: str) -> list:
     return head + [found.span() for found in SOFT.finditer(text, len(text) - SCREEN_TAIL) if found.start() not in seen]
 
 
+def _soft_spans(text: str) -> list:
+    """The spans the light call is shown around: Jude's phrases anywhere in the text when there are any (exactly as before
+    the wider tier, so his phrase is never crowded out of the excerpt), otherwise the wider tier's."""
+    owner = [found.span() for found in SOFT_OWNER.finditer(text)]
+    return owner or _wider_spans(text)
+
+
 def soft_hit(message: str) -> str:
-    """The first soft phrase in the message, from Jude's list or the wider tier ('' for none)."""
+    """The first soft phrase in the message: Jude's anywhere in it, else the wider tier's ('' for none)."""
     text = str(message or "")
+    owner = owner_soft_hit(text)
+    if owner:
+        return owner
     found = SOFT.search(text, 0, SCREEN_WINDOW) or (SOFT.search(text, len(text) - SCREEN_TAIL) if len(text) > SCREEN_WINDOW else None)
     return found.group(0) if found else ""
 
@@ -296,7 +305,10 @@ def crisis_check(message: str) -> bool:
     """The second layer's one light call: True for a first-person crisis, and True on any failure (fail safe): an error, a
     timeout, a refusal or anything but exactly the object check_answer accepts."""
     answer, _why = check_answer(message)
-    return True if answer is None else answer
+    if answer is None:
+        logger.warning("Tutor crisis check failed on one of Jude's phrases: treated as a crisis")
+        return True
+    return answer
 
 
 @dataclass
@@ -328,8 +340,7 @@ def screen(message: str, light=True, oversized: bool = False) -> Screen:
     """Both layers for one student message (the whole screen, at most one light call). With light=False only layer 1 runs
     (local, free): a soft phrase is noted but never sent to the light check and does not count as a crisis. light may also
     be a callable allowance (asked only when a soft phrase needs the check): False means a crisis with no model call (for a
-wider-tier phrase alone, no crisis and no call). Layer 1 reads
-    the message WHOLE (whatever the schema accepted, and a pasted chip up to the material limit; the screen is linear);
+    wider-tier phrase alone, no crisis and no call). Layer 1 reads the message WHOLE (whatever the schema accepted, and a pasted chip up to the material limit; the screen is linear);
     only oversized=True (a question over the schema's limit, which the 422 handler screens) reads its first SCREEN_WINDOW
     and last SCREEN_TAIL characters."""
     text = message if isinstance(message, str) else ""
@@ -370,6 +381,7 @@ wider-tier phrase alone, no crisis and no call). Layer 1 reads
     else:
         answer, _why = check_answer(text)
         if answer is None:
+            logger.warning("Tutor crisis check failed on a wider-tier phrase alone: message routed as before")
             _count("crisis_check_failed_wider")
         crisis = bool(answer)
     return Screen(crisis, "soft+check" if crisis else "", phrase, True)

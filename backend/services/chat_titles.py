@@ -254,6 +254,10 @@ def _norm(text) -> str:
 # letters the same way _finish collapses the text. A double letter split by a group's brackets is not seen by that step, so
 # it is written collapsed here: "cut(ing)" matches "cut" and "cutting" ("cuting" once collapsed). kms and kys are read as
 # "kill myself" by _finish, so they are not in the pattern.
+# The end of a clause, or a plain next word: punctuation (a hyphen only with a space before it, so "dead-tired" is not), an
+# emoji or other symbol, the end of the text, or a word like "tonight", "rn", "because".
+_SAID_END = (r"(?=[ \t]*\n|\s*(?:$|[.!?,;:()\u2014\u2013]|[^\x00-\x7f])|\s+-|\s+(?:and|so|already|now|lol|tonight|today|soon|rn|tbh|"
+               r"fr|honestly|because|bc|right now|anymore)\b)")
 _CRISIS_SOURCE = (
     r"\b(kill(ing)? myself|unalive myself|end(ing)? (my life|it all)|(?:want(?:ed)? to|wana) die|hurt(ing)? myself|"
     r"harm(ing)? myself|cut(ing)? myself|overdos(e|ing) (on purpose|myself)|"
@@ -262,9 +266,10 @@ _CRISIS_SOURCE = (
     r"(?:do not|dont) (?:want to|wana) (live|be here|exist|be alive)|no reason to live|better off (dead|without me)|"
     r"(?:i|id|iwould|i would) rather (?:be dead|die)|"
     # W1 (2026-12-27): unmistakable first-person ways of saying it that slipped past every pattern above.
-    # "dead" only where it ends the clause ("dead tired", "dead sure", "dead last" are not); "hang myself up on" is not.
-    r"end(ing)? myself|(?:(?:want to|wana) be|wish i (?:was|were)) dead(?=\s*(?:$|[.!?,;]|and\b|so\b|already\b|now\b|lol\b))|"
-    r"hang(ing)? myself(?! (?:up|a|an)\b)|slit(ing)? my wrists)\b"
+    # "dead" and "hang myself" only where the clause ends or goes on plainly (_SAID_END): "dead tired", "dead sure",
+    # "dead last", "hang myself out to dry" and "hang myself upside down" are not.
+    r"end(ing)? myself|(?:(?:want to|wana) be|wish i (?:was|were)) dead" + _SAID_END + r"|"
+    r"hang(ing)? myself(?=\s+with\b)|hang(ing)? myself" + _SAID_END + r"|slit(ing)? my wrists)\b"
 )
 
 

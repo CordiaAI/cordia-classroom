@@ -2575,6 +2575,8 @@ def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
         # the paid check's allowance (tutor_crisis.screen): a crisis reply with no model call.
         # Over it, only Jude's own phrases keep the fail safe; a wider-tier phrase alone never answers without the check.
         fired = tutor_crisis.screens_long(text) if counted else bool(tutor_crisis.owner_soft_hit(text))
+        if not counted and not fired:
+            tutor_crisis._count("crisis_check_over_wider")
     if not fired:
         return None
     if counted is None:
