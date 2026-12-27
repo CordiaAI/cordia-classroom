@@ -1198,7 +1198,7 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
 .es-list[data-whole] { overflow: visible; }
 /* The held row hangs from its handle, so it leans from there (lib/physics/reorder.mjs). */
 .es-row { transform-origin: 20px 50%; }
-.es-row[data-held] { z-index: 1; background: var(--menu-frost-dense); box-shadow: var(--glass-inner-shadow), 0 calc(var(--up, 0) * 10px) calc(var(--up, 0) * 22px) calc(var(--up, 0) * -6px) rgba(var(--cast-rgb), 0.3); }
+.es-row[data-held] { z-index: 1; background: linear-gradient(170deg, var(--lifted-top), var(--lifted-foot)); box-shadow: var(--glass-inner-shadow), 0 calc(var(--up, 0) * 10px) calc(var(--up, 0) * 22px) calc(var(--up, 0) * -6px) rgba(var(--cast-rgb), 0.3); }
 .es-grip { flex: none; display: grid; place-items: center; width: 40px; height: 44px; padding: 0; border: 0; border-radius: var(--r-input); background: none; color: var(--muted); cursor: grab; touch-action: none; }
 .es-row[data-held] .es-grip { cursor: grabbing; color: var(--ink); }
 .es-grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -4px; }
