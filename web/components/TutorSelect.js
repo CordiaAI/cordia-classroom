@@ -32,9 +32,10 @@ export default function TutorSelect({ label, value, options, onChange, disabled 
     update();
     // Scrolling the pane behind the list moves the trigger; the list follows it.
     const onScroll = event => { if (!listRef.current?.contains(event.target)) { settle(); update(); } };
-    window.addEventListener('resize', update);
+    const onResize = () => { settle(); update(); };
+    window.addEventListener('resize', onResize);
     window.addEventListener('scroll', onScroll, true);
-    return () => { window.removeEventListener('resize', update); window.removeEventListener('scroll', onScroll, true); };
+    return () => { window.removeEventListener('resize', onResize); window.removeEventListener('scroll', onScroll, true); };
   }, [open, settle]);
   useEffect(() => { if (phase === 'closed') setPlace(null); }, [phase]);
   useEffect(() => {
