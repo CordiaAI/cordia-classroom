@@ -1034,10 +1034,13 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const pane = data?.action === 'navigate' || data?.pane ? paneFromMessage(data) : null;
     // TU4a: Cordia's cursor walks there through the real app (lib/agentCursor.js); `open` is the jump it replaces.
     // Voice mode never leaves for a quiz: the spoken quiz starts there instead (lib/voiceQuiz.mjs, useVoiceMode.js).
+    let trip = null;
     const spokenQuiz = voice ? quizTarget(data) : null;
     if (spokenQuiz) { /* stays in voice mode */ }
-    else if (pane) walkTo({ reply: data, pane, since, open: () => router.push(pageForPane(pane)) });
-    else if (data?.action === 'navigate' && data.link?.href) walkTo({ reply: data, since, open: () => router.push(data.link.href) });
+    else if (pane) trip = () => walkTo({ reply: data, pane, since, load: voice ? pageForPane(pane) : '', open: () => router.push(pageForPane(pane)) });
+    else if (data?.action === 'navigate' && data.link?.href) trip = () => walkTo({ reply: data, since, load: voice ? data.link.href : '', open: () => router.push(data.link.href) });
+    // Voice mode says the reply first, then goes (lib/useVoiceMode.js): the page change would cut the voice off.
+    if (!voice) trip?.();
     // A renamed guide that is open refreshes like an edited outline does.
     const renamedId = data?.action === 'renamed_guide' && data.link?.href?.match(/^\/guide\/([^/?]+)/)?.[1];
     if (renamedId) window.dispatchEvent(new CustomEvent('cordia:outline-updated', { detail: { guideId: renamedId } }));
@@ -1093,6 +1096,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       ok: true, answer: data.answer || '', action: data.action || '',
       crisis: data.crisis === true || isCrisisReply(data.session?.messages?.at(-1)),
       ...(spokenQuiz ? { quiz: spokenQuiz } : {}),
+      ...(voice && trip ? { trip } : {}),
     };
   }
 

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { heardStudent } from './agentCursor';
+import { clearCursorNote, heardStudent } from './agentCursor';
 import { crisisShown, whileScreening } from './crisisStay.mjs';
 import { LIMIT_EVENT, apiFetch, authOnlyHeaders, authorizedFetch, getUserId } from './api';
 import { applyResults, dictationInterim, dictationText, finishDictation, startDictation } from './dictation.mjs';
 import { tutorVoice } from './tutorPrefs';
 import {
   cloudVoiceAllowed, createBargeIn, createTurnDetector, createVoiceChoice, fallbackNote, levelFrom, micProblem, pickBrowserVoice,
-  MIC_AGAIN_NOTE, isListeningNote, listenFallback, recordingType, speakableReply, splitSentences, isCrisisSpoken,
+  MIC_AGAIN_NOTE, SLOW_PAGE_NOTE, isListeningNote, listenFallback, recordingType, speakableReply, splitSentences, isCrisisSpoken,
 } from './voiceMode.mjs';
 import { QUIZ_COUNT, advance, eventFor, progressLine, screenAfterQuizFailure, spokenIntent, startQuiz, turnBody, VERDICT_LABEL } from './voiceQuiz.mjs';
 
@@ -30,7 +30,7 @@ import { QUIZ_COUNT, advance, eventFor, progressLine, screenAfterQuizFailure, sp
 // The microphone button (toggleMic): off really stops the microphone. A turn being heard is dropped; a reply on its way or
 //   being spoken finishes, then phase 'muted' instead of listening, until the student turns it on. It does nothing for a
 //   crisis reply or after one: there the microphone is already off, and only the tap above turns it on.
-// Returns { phase, heard, sent, said, cue, note, error, problem, micOn, muted, quiz, crisis, meterRef, start, interrupt, toggleMic, end }.
+// Returns { phase, heard, sent, said, cue, note, error, problem, micOn, muted, quiz, crisis, travelling, meterRef, start, interrupt, toggleMic, end }.
 //   sent: the words that went to the Tutor this turn, set once when Thinking starts (the view announces them to screen readers).
 //   phase: starting | listening | thinking | speaking | resting | muted | blocked; cue: '' | 'stopped' | 'missed'.
 
@@ -54,6 +54,7 @@ export default function useVoiceMode({ tutor, onClose }) {
   const [muted, setMuted] = useState(false);
   const [quiz, setQuiz] = useState(null);
   const [crisis, setCrisis] = useState('');
+  const [travelling, setTravelling] = useState(false); // Cordia's cursor is on its way to a page a spoken reply opens
   const meterRef = useRef(null);
   const tutorRef = useRef(tutor);
   tutorRef.current = tutor;
@@ -205,6 +206,7 @@ export default function useVoiceMode({ tutor, onClose }) {
   const listen = useCallback((nextCue = '') => {
     const s = live.current;
     if (s.closed) return;
+    s.heardAt = null;
     // Turned off by the student: the last words stay on screen and nothing listens until they turn it on.
     if (s.muted) { setCue(nextCue === 'missed' ? nextCue : ''); go('muted'); return; }
     if (s.opening) { s.nextCue = nextCue; go('starting'); return; } // turned on again during the reply, still opening: start() listens when it is
@@ -215,7 +217,6 @@ export default function useVoiceMode({ tutor, onClose }) {
     setSaid('');
     s.vad?.reset();
     s.turnStart = Date.now();
-    s.heardAt = null;
     startRecorder();
     startRecognition();
   }, [go, startRecorder, startRecognition]);
@@ -270,6 +271,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     if (s.closed) return;
     s.closed = true;
     s.turn += 1;
+    heardStudent(); // a page still loading, or a walk on its way, is not opened either
     turnOver();
     stopSpeaking();
     micOff();
@@ -288,12 +290,28 @@ export default function useVoiceMode({ tutor, onClose }) {
     go('resting');
   }, [go, micOff, stopSpeaking]);
 
-  const speak = useCallback(async (answer, turn, { crisisReply = false } = {}) => {
+  // The reply opens a page ("Opening your flashcards"): once it is said, Cordia's cursor goes there. Talking, a tap or a key
+  // stops it and voice mode goes on. Once the page is open, voice mode closes: it would cover what the student asked for.
+  const travel = useCallback(async (trip, turn) => {
+    const s = live.current;
+    const mine = {};
+    s.trip = mine;
+    setTravelling(true);
+    const went = await trip().catch(() => null);
+    if (s.trip === mine) setTravelling(false);
+    if (s.closed || s.turn !== turn) return;
+    if (went?.reason === 'slow') setNote(SLOW_PAGE_NOTE);
+    const stayed = !went || went.status === 'stayed' || went.status === 'stopped';
+    if (stayed) clearCursorNote(); // the view is back, and says what is going on; the note would sit over its controls
+    else if (s.phase !== 'thinking' && s.heardAt === null) end();
+  }, [end]);
+
+  const speak = useCallback(async (answer, turn, { crisisReply = false, trip = null } = {}) => {
     const s = live.current;
     const after = () => (crisisReply ? rest() : listen());
     let cloud = s.voice.cloud(crisisReply); // a crisis reply always asks the cloud voice again (never capped)
     const sentences = splitSentences(speakableReply(answer));
-    if (!sentences.length) { after(); return; }
+    if (!sentences.length) { after(); if (trip) travel(trip, turn); return; }
     go('speaking');
     s.barge?.reset();
     const stale = () => s.turn !== turn || s.phase !== 'speaking';
@@ -322,8 +340,10 @@ export default function useVoiceMode({ tutor, onClose }) {
       if (stale()) return;
       if (!spoken) await sayInBrowser(sentences[index]);
     }
-    if (!stale()) after();
-  }, [fetchSentence, go, listen, playUrl, rest, sayInBrowser, stopSpeaking]);
+    if (stale()) return;
+    after();
+    if (trip) travel(trip, turn);
+  }, [fetchSentence, go, listen, playUrl, rest, sayInBrowser, stopSpeaking, travel]);
 
   // A crisis reply: the quiz (if any) is over, the 988 card shows, the microphone goes off now (nothing is listened to while
   // it is spoken, and nothing after), and the reply is spoken; speak() then rests instead of listening.
@@ -409,6 +429,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     const user = getUserId(); // whose words these are, if the account changes while they are out
     go('thinking');
     setError('');
+    setNote(line => (line === SLOW_PAGE_NOTE ? '' : line));
     const [blob, recognized] = await Promise.all([stopRecorder(true), stopRecognition()]);
     // Ended while the words were being written down: they are not sent, only screened (a crisis shows in the chat).
     const dropped = words => (words ? tutorRef.current.screenSpoken(words, user) : null);
@@ -452,7 +473,7 @@ export default function useVoiceMode({ tutor, onClose }) {
     if (isCrisisSpoken(result.answer, result.crisis)) { giveCrisis(result.answer, turn); return; }
     if (result.quiz && await beginQuiz(result.quiz, text, turn)) return;
     if (s.turn !== turn) return;
-    speak(result.answer, turn);
+    speak(result.answer, turn, { trip: result.trip });
   }, [beginQuiz, end, giveCrisis, go, listen, quizTurn, speak, stopRecognition, stopRecorder, transcribe]);
   // The turn is one hold to its end, also when voice mode is closed meanwhile: its words are still written down and screened, and
   // no page opens before that (lib/crisisStay.mjs).
@@ -596,5 +617,5 @@ export default function useVoiceMode({ tutor, onClose }) {
     s.context?.close().catch(() => {});
   }, [stopSpeaking]);
 
-  return { phase, heard, sent, said, cue, note, error, problem, micOn, muted, quiz, crisis, meterRef, start, interrupt, toggleMic, end };
+  return { phase, heard, sent, said, cue, note, error, problem, micOn, muted, quiz, crisis, travelling, meterRef, start, interrupt, toggleMic, end };
 }

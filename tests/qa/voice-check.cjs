@@ -425,6 +425,140 @@ const SIZES = [
     }
   }
 
+  // "Open my flashcards": the reply is said to its end, then the view steps aside while Cordia's cursor goes there through the
+  // real app, and voice mode closes once it is on its way to another page. Esc stops the cursor and voice mode goes on.
+  for (const theme of ['light', 'dark']) {
+    for (const size of SIZES) {
+      const tag = `${size.tag}-${theme}`;
+      const open = { answer: 'Opening the flashcards for Informational interviews. They start with what you missed.', action: 'navigate', link: { href: '/flashcards/g1', label: 'Informational interviews' }, pane: { tool: 'flashcards', guide_id: 'g1', title: 'Informational interviews' } };
+      const aside = page => page.waitForFunction(() => document.querySelector('.voice-view.is-aside') && document.querySelector('.agent-cursor-layer.is-shown'), null, { timeout: 15000 });
+
+      await check(`${tag}: cursor: the reply is said, then the cursor is seen opening the page`, async () => {
+        const { page, state, problems, context } = await session(browser, { ...size, theme, chatDelay: 300, speakShort: true });
+        state.chatReply = () => open;
+        await openVoice(page);
+        await page.waitForFunction(() => document.querySelector('.voice-state')?.textContent === 'Speaking', null, { timeout: 12000 });
+        expect(await page.$('.agent-cursor-top') === null, 'nothing moves while Cordia talks');
+        await aside(page);
+        expect(state.voiceCalls.length === 2, `both sentences were said: ${state.voiceCalls.length}`);
+        await page.waitForTimeout(250);
+        expect(await page.$eval('.voice-view', node => getComputedStyle(node).opacity) === '0', 'the view is out of the way');
+        expect(await page.$eval('.voice-aside', node => node.textContent) === 'Listening', 'the microphone is said to be on');
+        const boxes = await page.$$eval('.voice-aside, .agent-cursor-top, .cordia-cursor-note.is-floating', nodes => nodes.map(node => node.getBoundingClientRect()).map(box => [box.top, box.bottom, box.left, box.right]));
+        expect(boxes.every(([top, bottom, left, right], index) => left >= 0 && right <= size.width && boxes.every((other, at) => at === index || bottom <= other[0] || top >= other[1])), `the lines don't overlap: ${JSON.stringify(boxes)}`);
+        const low = await contrastProblems(page, '.voice-aside');
+        expect(!low.length, `contrast: ${low.join('; ')}`);
+        await shot(page, `voice-cursor-${tag}`);
+        await page.waitForFunction(() => !document.querySelector('.voice-view') && !document.querySelector('.voice-aside') && /^\/(library|guide|flashcards)/.test(location.pathname), null, { timeout: 15000 });
+        expect(!problems.length, problems.join(' | '));
+        await context.close();
+      });
+
+      await check(`${tag}: cursor: Esc stops it, voice mode is back and still listening`, async () => {
+        const { page, state, context } = await session(browser, { ...size, theme, chatDelay: 300, speakShort: true });
+        state.chatReply = () => open;
+        await openVoice(page);
+        await aside(page);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('.voice-view:not(.is-aside)', { timeout: 2000 });
+        await page.waitForTimeout(700);
+        expect(await page.$eval('.voice-view', node => getComputedStyle(node).opacity) === '1', 'the view is back');
+        expect(await stateLine(page) === 'Listening', `state: ${await stateLine(page)}`);
+        expect(new URL(page.url()).pathname === '/chat/s1', `no page opened: ${page.url()}`);
+        await context.close();
+      });
+
+      // The place sits in the sidebar's More: the cursor opens it, the student stops, and the menu it left open is under the view.
+      if (size.tag === 'desktop') await check(`${tag}: cursor: a menu it opened never covers voice mode, and a tap that stops it presses nothing`, async () => {
+        const { page, state, context } = await session(browser, { ...size, width: 1280, height: 720, theme, chatDelay: 300, speakShort: true });
+        state.chatReply = () => ({ answer: 'Opening Assistant.', action: 'navigate', link: { href: '/assistant', label: 'Assistant' } });
+        await openVoice(page);
+        await aside(page);
+        await page.waitForSelector('.c-shell-menu.is-open', { timeout: 8000 });
+        await page.mouse.click(120, 275); // over the sidebar's own links
+        await page.waitForSelector('.voice-view:not(.is-aside)', { timeout: 2000 });
+        await page.waitForTimeout(600);
+        const covered = await page.evaluate(() => { let out = 0; for (let x = 20; x < innerWidth; x += 40) for (let y = 20; y < innerHeight; y += 40) if (!document.elementFromPoint(x, y)?.closest('.voice-view')) out += 1; return out; });
+        expect(covered === 0, `points of the view under something else: ${covered}`);
+        expect(new URL(page.url()).pathname === '/chat/s1', `nothing was pressed: ${page.url()}`);
+        expect(await page.evaluate(() => document.activeElement?.classList.contains('voice-view')), 'the view holds focus again');
+        await context.close();
+      });
+
+      // A slow page: nothing is pressed until it has loaded, so talking (or Esc) meanwhile keeps the student in voice mode.
+      if (theme === 'light') await check(`${tag}: cursor: on a slow page the student can still stop it, and no page opens after`, async () => {
+        const { page, state, context } = await session(browser, { ...size, theme, chatDelay: 300, speakShort: true });
+        state.chatReply = () => open;
+        await openVoice(page);
+        let slow = 0;
+        await page.waitForFunction(() => location.pathname === '/chat/s1' && document.querySelector('.voice-state')?.textContent === 'Speaking', null, { timeout: 12000 });
+        await context.route(/_next\/static\/(chunks|css).*/, async route => { slow += 1; await new Promise(done => setTimeout(done, 6000)); return route.continue().catch(() => {}); });
+        await page.waitForFunction(() => document.querySelector('.voice-state')?.textContent === 'Listening', null, { timeout: 12000 });
+        await page.waitForTimeout(700);
+        expect(slow > 0, 'the page is still loading');
+        expect(await page.$('.voice-view:not(.is-aside)'), 'voice mode stays in view while it loads');
+        await page.keyboard.press('Shift+Tab');
+        await page.waitForTimeout(7500);
+        expect(await page.$('.voice-view') && new URL(page.url()).pathname === '/chat/s1', `no page opened after the stop: ${page.url()}`);
+        await context.close();
+      });
+
+      // Files that take too long, or are gone (a new version is out): nothing is pressed, whichever page on the way they belong to,
+      // so Next's full page load never takes the student off voice mode, or off a 988 reply.
+      if (theme === 'light') for (const [what, answer] of [['too slow', null], ['gone', 404]]) {
+        await check(`${tag}: cursor: a page whose files are ${what} is not opened, and voice mode goes on`, async () => {
+          const { page, state, context } = await session(browser, { ...size, theme, chatDelay: 300, speakShort: true });
+          state.chatReply = () => open;
+          await openVoice(page);
+          await page.waitForFunction(() => location.pathname === '/chat/s1' && document.querySelector('.voice-state')?.textContent === 'Speaking', null, { timeout: 12000 });
+          let loads = 0;
+          page.on('load', () => { loads += 1; });
+          await context.route(/_next\/static\/(chunks|css).*/, async route => {
+            if (answer) return route.fulfill({ status: answer, body: '' });
+            await new Promise(done => setTimeout(done, 20000));
+            return route.continue().catch(() => {});
+          });
+          await page.waitForFunction(() => /didn't open/.test(document.querySelector('.voice-note')?.textContent || ''), null, { timeout: 14000 });
+          expect(await page.$('.voice-view:not(.is-aside)') && await stateLine(page) === 'Listening', 'voice mode goes on');
+          await page.waitForTimeout(6000);
+          expect(await page.$('.voice-view') && loads === 0 && new URL(page.url()).pathname === '/chat/s1', `no page opened later: ${page.url()}, ${loads} loads`);
+          await page.evaluate(() => window.__talk());
+          await page.waitForFunction(() => !document.querySelector('.voice-note'), null, { timeout: 8000 });
+          await context.close();
+        });
+      }
+
+      if (theme === 'light') await check(`${tag}: cursor: a page on the way whose files are gone is passed by, with no full page load`, async () => {
+        const { page, state, context } = await session(browser, { ...size, theme, chatDelay: 300, speakShort: true });
+        state.chatReply = () => open;
+        await page.waitForFunction(() => self.__BUILD_MANIFEST); // the sidebar's links load ahead, so the files are gone from the start
+        const own = await page.evaluate(() => { const files = self.__BUILD_MANIFEST || {}; const kept = files['/flashcards/study'] || []; return (files['/library'] || []).filter(file => !kept.includes(file)); });
+        expect(own.length > 0, 'the Library page has files of its own');
+        let refused = 0;
+        let loads = 0;
+        page.on('load', () => { loads += 1; });
+        await context.route(url => own.some(file => decodeURI(url.pathname).endsWith(decodeURI(file))), route => { refused += 1; return route.fulfill({ status: 404, body: '' }); });
+        await openVoice(page);
+        loads = 0;
+        await page.waitForFunction(() => location.pathname.startsWith('/flashcards') && !document.querySelector('.voice-view'), null, { timeout: 25000 });
+        expect(refused > 0 && loads === 0, `refused ${refused}, full page loads ${loads}`);
+        await context.close();
+      });
+
+      await check(`${tag}: cursor: an interrupted reply opens nothing`, async () => {
+        const { page, state, context } = await session(browser, { ...size, theme, chatDelay: 300 });
+        state.chatReply = () => open;
+        await openVoice(page);
+        await page.waitForFunction(() => document.querySelector('.voice-state')?.textContent === 'Speaking', null, { timeout: 12000 });
+        await page.waitForTimeout(300);
+        await page.keyboard.press('Space');
+        await page.waitForTimeout(2500);
+        expect(await page.$('.voice-view:not(.is-aside)') && new URL(page.url()).pathname === '/chat/s1', `stayed in voice mode: ${page.url()}`);
+        await context.close();
+      });
+    }
+  }
+
   // A spoken quiz: "Quiz me on ..." is asked out loud inside voice mode (never a page), the answer is marked, and the
   // transcript is saved. The mock answers /chat with the reply that opens the Quiz (as the backend's open_tool does)
   // and the three /tutor/voice-quiz routes (backend/routers/voice_quiz.py).

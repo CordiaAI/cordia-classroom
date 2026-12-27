@@ -385,7 +385,7 @@ test('the view fades by an opacity transition both ways, so End during the entra
   assert.match(view, /\$\{open && !leaving \? ' is-open' : ''\}/);
   // Reduced motion: no transition at all, and the view is simply there (or gone).
   const reduced = view.slice(view.indexOf('@media (prefers-reduced-motion: reduce) {\n          .voice-view, .voice-view.is-leaving'));
-  assert.match(reduced, /\.voice-view, \.voice-view\.is-leaving \{ transition: none; \}/);
+  assert.match(reduced, /\.voice-view, \.voice-view\.is-leaving, \.voice-view\.is-aside \{ transition: none; \}/);
   assert.match(reduced, /\.voice-view \{ opacity: 1; \}/);
   assert.match(view, /setTimeout\(onClose, still \? 0 : LEAVE_MS\)/);
 });
@@ -491,8 +491,8 @@ test('crisis: the microphone button is not there, does nothing, and nothing but 
 });
 
 test('crisis: no note about the microphone or writing words down stays beside the card', async () => {
-  const { MIC_AGAIN_NOTE, fallbackNote, isListeningNote, listenFallback } = await import('../lib/voiceMode.mjs');
-  for (const note of [MIC_AGAIN_NOTE, listenFallback('limit', true).note, listenFallback('rate', true).note]) assert.equal(isListeningNote(note), true, note);
+  const { MIC_AGAIN_NOTE, SLOW_PAGE_NOTE, fallbackNote, isListeningNote, listenFallback } = await import('../lib/voiceMode.mjs');
+  for (const note of [MIC_AGAIN_NOTE, SLOW_PAGE_NOTE, listenFallback('limit', true).note, listenFallback('rate', true).note]) assert.equal(isListeningNote(note), true, note);
   for (const note of ['', undefined, fallbackNote('limit'), fallbackNote('paused'), fallbackNote('unavailable')]) assert.equal(isListeningNote(note), false, String(note));
   const give = body('const giveCrisis = useCallback', '// ---- The spoken quiz ----');
   const clears = give.indexOf("setNote(line => (isListeningNote(line) ? '' : line));");
@@ -510,4 +510,16 @@ test('crisis: words are screened when voice mode closes on a limit, or was close
   assert.match(finish, /await dropped\(\(typeof written === 'string' && written\) \|\| recognized\); return;/);
   assert.match(quiz, /if \(data\?\.crisis && data\.say && !data\.saved\) tutorRef\.current\.keepSpokenCrisis\(text, data\.say, user\);\s*else if \(!data\?\.say\) await tutorRef\.current\.screenSpoken\(text, user\);/);
   assert.match(quiz, /if \(after\.next === 'crisis'\) tutorRef\.current\.keepSpokenCrisis\(text, after\.reply, user\);\s*else await tutorRef\.current\.screenSpoken\(text, user\);/);
+});
+
+test('a spoken reply that opens a page is said first, then the cursor goes there in view, and a crisis reply never travels', () => {
+  assert.match(client, /if \(!voice\) trip\?\.\(\);/, 'typed messages go at once');
+  assert.match(client, /\(voice && trip \? \{ trip \} : \{\}\)/);
+  assert.match(engine, /if \(stale\(\)\) return;\s*after\(\);\s*if \(trip\) travel\(trip, turn\);/, 'an interrupted reply opens nothing');
+  assert.match(engine, /if \(isCrisisSpoken\(result\.answer, result\.crisis\)\) \{ giveCrisis\(result\.answer, turn\); return; \}[^]*speak\(result\.answer, turn, \{ trip: result\.trip \}\)/);
+  assert.match(engine, /speak\(text, turn, \{ crisisReply: true \}\)/);
+  const mode = read('../components/VoiceMode.js');
+  assert.match(mode, /const aside = running && voice\.travelling && !crisis;/);
+  assert.match(mode, /\.voice-view\.is-aside \{ opacity: 0; transition: [^\n]*pointer-events: none; \}/, 'the cursor can press what is under it');
+  assert.match(mode, /<VoiceAside on=\{voice\.micOn\} \/>/, 'the microphone never listens unseen');
 });
