@@ -2460,13 +2460,15 @@ def _unexpected_turn(body: ChatRequest, request: Request) -> ChatResponse:
     message back in the box). The turn itself was already marked failed by _chat when it had been claimed. Nothing runs
     here and nothing is offered. The crisis reply is never replaced by this line: _chat screens first and answers a
     first-person crisis itself, which never raises; and if anything did raise, a message the free layer-1 screen reads
-    as a crisis, or that holds a soft phrase, still gets the supportive reply (the screen is read here, never changed)."""
+    as a crisis, or that holds a soft phrase, still gets the supportive reply (the screen is read here, never changed), and
+    so does a "Pasted text" chip that layer 1 reads as a crisis (layer 1 alone, as in _chat)."""
     logger.error("Tutor turn failed unexpectedly request_id=%s path=%s", getattr(request.state, "request_id", "unknown"),
                  request.url.path, exc_info=True)
     try:
         # Layer 1 (free, local) or a soft phrase: the supportive reply, never "I hit a snag" (the light check could not run, so
         # the safe default is the supportive reply). Both are the signed-off screen's own functions, read here, never changed.
-        if tutor_crisis.screens(body.question, light=False) or tutor_crisis.owner_soft_hit(body.question):
+        if (tutor_crisis.screens(body.question, light=False) or tutor_crisis.owner_soft_hit(body.question)
+                or tutor_crisis.screens_pasted(body.pasted_text)):
             return ChatResponse(answer=tutor_crisis.CRISIS_TEXT, crisis=True)
     except Exception:
         logger.warning("Tutor crisis screen failed inside the unexpected-error reply")
@@ -2503,7 +2505,7 @@ CRISIS_DB_WAIT_SECONDS = 2.0  # how long a crisis reply waits for its database w
 
 
 def _crisis_bounded(user_id: str, save=None):
-    """Log the crisis event (always, exactly once) and run `save` (claim and save the turn), each in its own thread
+    """Log the crisis event (once; skipped only when no thread can start) and run `save` (claim and save the turn), each in its own thread
     and waited on for at most CRISIS_DB_WAIT_SECONDS in all (services/crisis_events.bounded, shared with the grading
     endpoints). A stalled database never delays the reply or turns it into an error: the caller sends the supportive text
     whatever came back (None when `save` did not finish)."""
