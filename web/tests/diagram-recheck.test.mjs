@@ -92,8 +92,16 @@ test('a drawing narrows only as far as its smallest words stay 11 px; past that 
   assert.doesNotMatch(css, /\.cv-svg svg \{ min-width: 520px/);
   assert.match(css, /\[data-more='both'\]/);
   const mermaid = readFileSync(new URL('../components/MermaidDiagram.js', import.meta.url), 'utf8');
-  assert.match(mermaid, /const words = tone === 'visual' \? 15 : 16;\s+const fit = fitWidth\(natural, words\)/);
-  assert.match(mermaid, /if \(drawn && tone === 'visual'\) drawn\.style\.maxHeight = `\$\{fitHeight\(tall, words\)\}px`/);
+  // The smallest words are measured on the drawing (a timeline writes some under the theme's size), for both limits.
+  assert.match(mermaid, /const words = drawn \? smallestWords\(drawn\) : 0;\s+const fit = fitWidth\(natural, words\)/);
+  assert.match(mermaid, /if \(drawn\) drawn\.style\.maxHeight = `\$\{fitHeight\(tall, words\)\}px`/);
+});
+
+test('study aids, Tutor flowcharts and visuals all draw in the one visuals look (never Mermaid\'s white boxes)', () => {
+  const mermaid = readFileSync(new URL('../components/MermaidDiagram.js', import.meta.url), 'utf8');
+  assert.match(mermaid, /export function mermaidConfig\(theme = currentTheme\(\)\) \{\s+return visualConfig\(theme\);\s+\}/);
+  assert.doesNotMatch(mermaid, /theme: 'neutral'/);
+  assert.doesNotMatch(mermaid, /tone/);
   assert.match(mermaid, /more\.hint/);
 });
 

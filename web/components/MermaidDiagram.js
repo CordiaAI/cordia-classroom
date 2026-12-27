@@ -50,48 +50,26 @@ function visualConfig(theme) {
   };
 }
 
-// Light keeps Mermaid's neutral look; dark uses the page's own ink, card and olive colors.
-export function mermaidConfig(theme = currentTheme(), tone = '') {
-  if (tone === 'visual') return visualConfig(theme);
-  if (theme !== 'dark') return { startOnLoad: false, theme: 'neutral', securityLevel: 'strict' };
-  const ink = cssVar('--ink');
-  const box = cssVar('--shot-frame');
-  const line = cssVar('--olive-ink');
-  return {
-    startOnLoad: false,
-    securityLevel: 'strict',
-    theme: 'base',
-    themeVariables: {
-      darkMode: true,
-      background: 'transparent',
-      primaryColor: box,
-      primaryTextColor: ink,
-      primaryBorderColor: line,
-      secondaryColor: box,
-      tertiaryColor: box,
-      lineColor: line,
-      textColor: ink,
-      mainBkg: box,
-      nodeBorder: line,
-      clusterBkg: 'transparent',
-      clusterBorder: line,
-      edgeLabelBackground: box,
-      titleColor: ink,
-      noteBkgColor: box,
-      noteTextColor: ink,
-      actorBkg: box,
-      actorTextColor: ink,
-      actorBorder: line,
-      signalColor: line,
-      signalTextColor: ink,
-      labelTextColor: ink,
-    },
-  };
+// The smallest size, in the drawing's own units, of any words it shows (the theme's 15 when none can be read).
+function smallestWords(svg) {
+  let least = Infinity;
+  for (const node of svg.querySelectorAll('text')) {
+    if (!node.textContent.trim()) continue;
+    const size = parseFloat(window.getComputedStyle(node).fontSize);
+    if (size > 0) least = Math.min(least, size);
+  }
+  return Number.isFinite(least) ? least : 15;
+}
+
+// Every diagram (a visual, a Tutor flowchart, a guide's study aid) draws in the visuals' look: soft tinted boxes in the
+// page's font and colors, never Mermaid's white boxes.
+export function mermaidConfig(theme = currentTheme()) {
+  return visualConfig(theme);
 }
 
 // Renders Mermaid source with strict security; AI-written diagrams never get script or HTML labels.
-// tone 'visual' draws in the visuals' colors; onRendered gets the SVG text, onError a failed render.
-export default function MermaidDiagram({ code, label = 'Diagram', className = 'study-aid-diagram', tone = '', onRendered, onError }) {
+// onRendered gets the SVG text, onError a failed render.
+export default function MermaidDiagram({ code, label = 'Diagram', className = 'study-aid-diagram', onRendered, onError }) {
   const ref = useRef(null);
   const [error, setError] = useState(false);
   const more = useScrollMore(ref, `${error}:${code}`);
@@ -118,7 +96,7 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
     setError(false);
     const drawnCode = narrow ? fitFlow(code, 1) : code;
     const rendered = renderQueue.then(() => import('mermaid')).then(({ default: mermaid }) => {
-      mermaid.initialize(mermaidConfig(theme, tone));
+      mermaid.initialize(mermaidConfig(theme));
       renderCount += 1;
       return mermaid.render(`cordia-diagram-${renderCount}`, drawnCode);
     });
@@ -126,15 +104,15 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
     rendered.then(({ svg }) => {
       if (!active || !ref.current) return;
       ref.current.innerHTML = svg;
-      // Fitted to the frame while its words stay readable (Mermaid writes them at its font size: 15 for visuals,
-      // 16 otherwise), then the frame scrolls sideways rather than shrink them further.
+      // Fitted to the frame while its smallest words stay readable (measured, since a timeline or a sequence writes
+      // some smaller than the theme's size), then the frame scrolls sideways rather than shrink them further; a tall
+      // drawing's height cap is raised only as far as keeps them so.
       const drawn = ref.current.querySelector('svg');
       const [, , natural = 0, tall = 0] = drawn ? (drawn.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number) : [];
-      const words = tone === 'visual' ? 15 : 16;
+      const words = drawn ? smallestWords(drawn) : 0;
       const fit = fitWidth(natural, words);
       if (fit) drawn.style.minWidth = `${fit}px`;
-      // Visuals carry a height cap (study aids never had one): raised for a tall drawing so its words keep 11 px.
-      if (drawn && tone === 'visual') drawn.style.maxHeight = `${fitHeight(tall, words)}px`;
+      if (drawn) drawn.style.maxHeight = `${fitHeight(tall, words)}px`;
       // Wider than the frame: a mind map opens on its centre idea, a top-down flowchart on its first box, others at their start.
       if (drawn && opensOnCentre(drawnCode)) {
         const frame = ref.current;
