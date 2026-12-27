@@ -18,6 +18,8 @@ import { fromKeyboard, toasts } from '../lib/toasts';
 import { GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, offerMoveUndo, removeClass, undoLine } from '../lib/guideActions';
 import { useTutorChat } from '../lib/useTutorChat';
 import { scopeFromChat } from '../lib/chatScope.mjs';
+import { replyLeaving } from '../lib/crisisCard.mjs';
+import { crisisMark } from '../lib/crisisStay.mjs';
 import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onChatsChanged, openChat, renameChat, showChatMessage, startChat, useChats } from '../lib/chats';
 import { GUIDE_TABS, chatTitle, classToolHref } from '../lib/shellTools.mjs';
 import { loadClassPage } from '../lib/classPageData';
@@ -215,11 +217,13 @@ export default function ClassProject() {
     if (!ready || !routeChat || chatRef.current?.id === routeChat || restoring.current === routeChat) return;
     restoring.current = routeChat;
     setRestore('loading');
+    const asked = crisisMark();
     (async () => {
       let result = await getChat(routeChat);
       if (result.ok && result.mustOpen) result = await openChat(routeChat, {});
       if (!alive.current) return;
       restoring.current = '';
+      if (crisisMark() !== asked) replyLeaving(); // a 988 reply came up in the chat before it meanwhile, which goes now, also when this one failed
       if (!result.ok) {
         setRestore('failed');
         showChatMessage(result.reason === 'gone' ? 'That chat was deleted, so the class shows instead.' : result.message || "That chat didn't open. Try again from the Chats tab.");

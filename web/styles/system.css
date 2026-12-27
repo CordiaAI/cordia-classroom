@@ -392,18 +392,22 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
    dense frost (styles/glass.css). On phones it starts below the top bar; from 768px it takes the slot's own place, and a toast that comes up meanwhile starts below it. */
 .crisis-card-host { position: fixed; z-index: var(--z-toast); top: calc(var(--bar-h, 56px) + 8px); left: 12px; right: 12px; pointer-events: none; }
 .crisis-card {
-  position: relative; box-sizing: border-box; max-width: 460px; max-height: calc(100dvh - 120px); overflow-y: auto; margin: 0 auto; pointer-events: auto;
-  padding: var(--space-4) 60px var(--space-4) calc(var(--space-4) + 32px + var(--space-3)); border-radius: var(--r-card);
+  position: relative; box-sizing: border-box; max-width: 460px; display: flex; max-height: var(--crisis-card-room, calc(100dvh - 120px)); margin: var(--crisis-card-down, 0px) auto 0; pointer-events: auto; border-radius: var(--r-card);
   box-shadow: var(--shadow-float, var(--shadow)); color: var(--ink); text-align: left; animation: c-slide-in 280ms cubic-bezier(.2, .8, .2, 1);
 }
+.crisis-card-words { min-height: 0; overflow-y: auto; padding: var(--space-4) 60px var(--space-4) calc(var(--space-4) + 32px + var(--space-3)); }
+/* In an open window, on the browser's top layer: the browser's own look for one is taken off. */
+.crisis-card-host.is-over { bottom: auto; width: auto; height: auto; margin: 0; padding: 0; border: 0; overflow: visible; background: none; color: inherit; }
 .crisis-card .cordia-tutor-avatar { position: absolute; left: var(--space-4); top: var(--space-4); }
 .crisis-card .tutor-crisis-text { margin: 0; font: 500 1.0625rem/1.55 var(--font-sans); }
 .crisis-card .tutor-crisis-link::after { inset: -0.15em -4px; }
 .crisis-card .c-icon-btn { position: absolute; top: 10px; right: 10px; }
 @media (min-width: 768px) {
-  .crisis-card-host { top: var(--toast-top); left: var(--toast-left); right: auto; width: var(--toast-w); }
+  .crisis-card-host, .crisis-card-host.is-over { top: var(--toast-top); left: var(--toast-left); right: auto; width: var(--toast-w); }
   .c-toast-host { top: calc(var(--toast-top) + var(--crisis-card-h, -8px) + 8px); }
 }
+/* Voice mode has no sidebar and no top bar: there the card sits over the middle, as its ribbon does, and clear of most of it. */
+.voice-view > .crisis-card-host.is-over { top: calc(env(safe-area-inset-top, 0px) + 12px); left: 12px; right: 12px; width: auto; }
 @media (prefers-reduced-motion: reduce) { .crisis-card { animation: none; } }
 /* The message's place: a newer message is drawn in the same grid cell as the one it replaces (they cross-fade). */
 .c-toast-host > .c-toast-message { grid-area: 1 / 1; min-width: 0; }
