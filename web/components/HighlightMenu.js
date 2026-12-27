@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import BodyPortal from './BodyPortal';
+import { peelWords } from '../lib/physics/peel.mjs';
 
 // The highlight menu: one component, used by the Outline (Visualize, Make card, Ask).
 // A small pane of menu glass stuck to the words the student marked: it sits just above them (below on touch
@@ -242,7 +243,7 @@ export default function HighlightMenu({ selection, items, lead, onAction, onDism
             <button key={item.kind} type="button" role="menuitem" tabIndex={index === active ? 0 : -1}
               className={'hl-item' + (item.kind === lead ? ' is-lead' : '')}
               data-spot={item.spot} data-agent-target={item.target}
-              onFocus={() => setActive(index)} onClick={() => onAction(item.kind)}>
+              onFocus={() => setActive(index)} onClick={event => { if (item.kind === 'card' && event.detail) peelWords(selection.range); onAction(item.kind); }}>
               <Icon size={20} strokeWidth={1.75} aria-hidden="true" />{item.label}
             </button>
           );

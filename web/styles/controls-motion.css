@@ -95,6 +95,14 @@
 .cc-opening :is(.cc-card, .ca-i, .c-btn) { transition: none; }
 .cc-opening > .cc-card { will-change: transform; }
 
+/* ---------- Highlighted words become a flashcard (lib/physics/peel.mjs) ----------
+   Drawn over the page, its windows included. The Front box holds its words back until they arrive. */
+.motion-overlay { position: fixed; top: 0; left: 0; z-index: calc(var(--z-toast, 2200) + 20); pointer-events: none; }
+.make-card textarea[data-landing] { -webkit-text-fill-color: transparent; text-shadow: none; }
+/* The window lets the words lift off first. It is there all along: what is typed goes in. */
+.c-scrim:has(textarea[data-peeled]) { animation: card-window 460ms var(--ease) both; }
+@keyframes card-window { 0%, 45% { opacity: 0; } 100% { opacity: 1; } }
+
 /* ---------- A row in the hand (lib/physics/carry.mjs) ---------- */
 [data-carried] { opacity: 0 !important; }
 .c-carried { position: fixed; inset: 0; z-index: calc(var(--z-toast, 2200) + 20); overflow: hidden; pointer-events: none; }

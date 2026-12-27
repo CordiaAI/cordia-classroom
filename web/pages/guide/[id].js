@@ -46,6 +46,8 @@ import { toasts } from '../../lib/toasts';
 import { isNursing, noteGuide } from '../../lib/guideInfo';
 import { useNewShell } from '../../lib/useNewShell';
 import GuideTabs from '../../components/GuideTabs';
+import { dropCard, peelDone, peelInto } from '../../lib/physics/peel.mjs';
+import { useIsoLayoutEffect } from '../../lib/physics/useMover';
 import { crisisMark, mayLeave } from '../../lib/crisisStay.mjs';
 import { GUIDE_TABS } from '../../lib/shellTools.mjs';
 import { GUIDES_CHANGED, mergedInto, restoreMerged, useDuplicates } from '../../lib/duplicates';
@@ -107,6 +109,9 @@ function MakeCard({ front: initialFront, onSave, onClose }) {
   const [imageDark, setImageDark] = useState('');
   const [photoError, setPhotoError] = useState('');
   const [saving, setSaving] = useState(false);
+  // The highlighted words sail into the Front box (lib/physics/peel.mjs); typing there first just shows it.
+  const frontBox = useRef(null);
+  useIsoLayoutEffect(() => { peelInto(frontBox.current); }, []);
   return (
     <BodyPortal>
     <div className="c-scrim" onClick={onClose}>
@@ -117,7 +122,7 @@ function MakeCard({ front: initialFront, onSave, onClose }) {
         </header>
         <div className="c-field">
           <div className="make-card-label"><label htmlFor="make-card-front">Front</label><CardPhoto value={frontImage} dark={frontImageDark} onChange={(url, dark = '') => { setFrontImage(url); setFrontImageDark(dark); }} onError={setPhotoError} label="Add photo to front" side={front} other={back} /></div>
-          <textarea id="make-card-front" className="c-input" value={front} onChange={event => setFront(event.target.value)} rows={3} />
+          <textarea ref={frontBox} id="make-card-front" className="c-input" onFocus={peelDone} value={front} onChange={event => setFront(event.target.value)} rows={3} />
         </div>
         <div className="c-field">
           <div className="make-card-label"><label htmlFor="make-card-back">Back</label><CardPhoto value={image} dark={imageDark} onChange={(url, dark = '') => { setImage(url); setImageDark(dark); }} onError={setPhotoError} label="Add photo to back" side={back} other={front} /></div>
@@ -163,6 +168,7 @@ export default function GuidePage() {
   const [gotKeys, setGotKeys] = useState([]); // the questions marked Got it, by questionKey
   useEffect(() => { setGotKeys((id && readUserValue('cordiaGotIt', {})?.[id]) || []); }, [id]);
   const [cardDraft, setCardDraft] = useState(null);
+  const [inAir, setInAir] = useState(0); // a saved card still on its way to the tab
   const [sourceOpen, setSourceOpen] = useState(false); // the Source view beside the outline
   const sourceButton = useRef(null);
   const [opening, setOpening] = useState(''); // the study tab waiting on cards from the notes
@@ -426,8 +432,13 @@ export default function GuidePage() {
     const data = await apiFetch('/guides/' + id, { method: 'PATCH', body: JSON.stringify({ title: guide.title, flashcards }) });
     if (data?.guide) {
       setGuide(current => ({ ...current, flashcards: data.guide.flashcards || flashcards }));
+      // It drops into the Flashcards tab, which counts it when it lands.
+      const added = () => toasts.say('Card added');
+      const tab = document.querySelector('[data-agent-target="guide.tab.flashcards"]');
+      // The message comes in over the tabs, so it waits until the tab has been seen to take the card.
+      if (dropCard(document.querySelector('.make-card'), tab, card.front, () => { setInAir(0); setTimeout(added, 500); })) setInAir(1);
+      else added();
       setCardDraft(null);
-      toasts.say('Card added');
       walkthroughEvent('card-made');
     } else toasts.problem(apiErrorMessage(data?.detail, 'Card not saved.'));
   }
@@ -533,7 +544,7 @@ export default function GuidePage() {
     { key: 'outline', label: 'Outline', icon: NotebookText, view: true },
     // A guide that's only notes so far shows these too: opening one makes the cards and quiz first.
     { key: 'learn', label: 'Learn', icon: GraduationCap, href: '/learn/' + id, spot: 'learn-pill', needsCards: true },
-    { key: 'flashcards', label: 'Flashcards', icon: Layers, href: '/flashcards/study?guideId=' + id, count: hasMaterial ? cardCount : undefined, spot: 'cards-pill', event: 'cards-opened', needsCards: true },
+    { key: 'flashcards', label: 'Flashcards', icon: Layers, href: '/flashcards/study?guideId=' + id, count: hasMaterial ? cardCount - inAir : undefined, spot: 'cards-pill', event: 'cards-opened', needsCards: true },
     ...(shell || quizStep ? [{ key: 'quiz', label: 'Quiz', icon: Brain, href: '/quiz/' + id, spot: 'quiz-pill', needsCards: true }] : []),
     { key: 'practice', label: 'Practice', icon: PencilRuler, href: '/practice/' + id, needsCards: !practiceOnly },
     ...(nursing ? [{ key: 'nclex', label: 'NCLEX', icon: Stethoscope, href: '/nclex/' + id }] : []),
