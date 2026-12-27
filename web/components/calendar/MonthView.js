@@ -71,7 +71,7 @@ export default function MonthView({ deadlines, blocks, readiness, now, anchor, t
   useEffect(() => {
     setPicked(current => (current.getMonth() === anchor.getMonth() && current.getFullYear() === anchor.getFullYear() ? current : firstPick(anchor, now)));
   }, [anchor.getFullYear(), anchor.getMonth()]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (todays) setPicked(now); }, [todays]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (todays) setPicked(firstPick(anchor, now)); }, [todays]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!focusNext.current) return;
     focusNext.current = false;

@@ -195,7 +195,9 @@ const CASES = {
     await page.getByLabel('Next month').click(); await page.locator('.mo-cell[data-day="2027-01-12"]').click();
     await page.locator('.cal-today').click(); await page.locator('.mo-cell[data-day="2026-12-24"]').click(); await page.locator('.cal-today').click(); await wait(200);
     ok(await page.locator('.mo-cell.is-picked').getAttribute('data-day') === '2026-12-14', `today is picked, not ${await page.locator('.mo-cell.is-picked').getAttribute('data-day')}`);
-    await tab(page, 'week'); await wait(1500); ok(await page.locator('.wk-day').first().innerText().then(text => /1[34]/.test(text)), 'this week'); return page;
+    await tab(page, 'week'); await wait(1500); ok(await page.locator('.wk-day').first().innerText().then(text => /1[34]/.test(text)), 'this week');
+    for (let i = 0; i < 5; i += 1) await page.getByLabel('Next week').click();
+    await tab(page, 'month'); await wait(1500); ok((await page.locator('.mo-cell.is-picked').getAttribute('data-day')).startsWith('2027-01'), 'a day of the month that shows'); return page;
   },
   'without a canvas everything still works, only without motion': async browser => {
     const none = context => context.addInitScript(() => { const { getContext } = HTMLCanvasElement.prototype; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return kind === '2d' ? null : getContext.call(this, kind, ...rest); }; });
