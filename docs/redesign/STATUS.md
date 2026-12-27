@@ -24,6 +24,7 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **Real 3D skeleton and skull** (VISUALS · new): A ready-made model. Click a bone to learn it, then get quizzed.
 - **Famous statues in 3D** (VISUALS · new): From museum scans we're allowed to use. Research and test models come first.
 - **Lighter instructions for Claude** (#476): Less for Claude to load at the start of each session. No app code changes.
+- **Slower Tutor check, and one home for the rules** (#481): The health check runs every 30 minutes instead of 10, with a backup four times a day. The working rules sit only in the handoff. The timer also needs one command from Jude after the merge.
 - **Leftover audit fixes** (P1-L): One Practice answer box. Then any open smaller audit items.
 - **Scale and Canvas** (SCALE1 · S2): 100k-concurrent readiness: turning on the shared rate limits, job queue, staging, Canvas LTI. The load test, the Canvas plan and the server move are done. No spending and no production change without Jude's OK.
 
@@ -173,7 +174,8 @@ Most of these need a signed-in test account to check.
 **Glass**
 
 - **Match style to your wallpaper** (W2 · low-medium): One button picks the accent and colors from your own wallpaper, kept readable.
-- **Glass system G0–G5** (GLASS): Finish the shared glass design tokens across the app: chips, tabs, cards, composer, guardrail.
+- **Glass system G0–G5** (GLASS): Finish the shared glass design tokens across the app: chips, tabs, cards, composer, class pages, guardrail.
+- **Motion that makes it feel native** (V2): The rest of the motion pass, after the 10 interface animations.
 - **Largest text sizes** (BTN1-AX): Apple's 5 accessibility sizes, once the layout reflows at 2 to 3 times.
 
 **Tutor**
@@ -202,7 +204,7 @@ Most of these need a signed-in test account to check.
 
 **Study tools**
 
-- **Writing assistant (peer review)** (WRITE1 · RV1–RV5): Grammar, clarity and tone suggestions as students write. AI only: no LanguageTool or other grammar library.
+- **Writing assistant (peer review)** (WRITE1 · RV1–RV5 · AC3): Grammar, clarity and tone suggestions as students write, then deeper checks, Help me write, using lectures and the Tutor, and exports. The Cordia cursor works in its editor too, and it replaces the old DraftLink. AI only: no LanguageTool or other grammar library.
 - **Grader (peer review)** (GRADE1 · RV1–RV5): Grades a draft against the rubric and explains how to improve. AI only.
 - **GPA calculator** (GPA · GP1)
 - **Chat-titles report tool** (V8c)
@@ -214,6 +216,7 @@ Most of these need a signed-in test account to check.
 - **Deploy workflow follow-ups** (D1b)
 - **Remaining security follow-ups** (SEC1-e): Signing-key refresh limit and production header check.
 - **Dependency updates** (#448 · #447 · #350): Three routine update PRs are open.
+- **Guide for shipping several PRs at once** (draft #340): A draft docs page: finish or close.
 - **Website finish, second pass** (#265): Open since November and conflicts with main: finish or close.
 
 **Later**
