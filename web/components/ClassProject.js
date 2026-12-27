@@ -191,8 +191,8 @@ export default function ClassProject() {
   const onSendFailed = useCallback(() => {
     if (!firstSend.current) return;
     firstSend.current = false;
-    // The student is on another page now, maybe reading a 988 reply: they stay there, unless this message needs one (onSendFailed).
-    if (!alive.current) return () => router.replace(`/folder/${encodeURIComponent(id)}`);
+    // The student is on another page now, maybe reading a 988 reply: they stay there.
+    if (!alive.current) return;
     setChat(null);
     keepOpenChat(null);
     leaveChatRoute();

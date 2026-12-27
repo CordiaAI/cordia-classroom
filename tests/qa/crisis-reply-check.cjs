@@ -16,7 +16,7 @@
 //  e. A typed "make me a study guide" (it opens the New sheet, never POST /chat) is screened before the sheet opens, also while the
 //     Tutor is answering, and the 988 reply stays when the box is emptied.
 //  g. A first message fails after the student moved on to Practice and got a 988 reply there: nothing takes them off it. When the
-//     message that fails is the crisis itself, they are taken to its reply.
+//     message that fails is the crisis itself, its reply comes to them on the card (tests/qa/crisis-card-check.cjs).
 //  f. With no connection the words are read on the device (web/lib/crisisWords.mjs) and a crisis still gets the reply.
 // Run the app first:  npm run dev --prefix web -- -p 3109
 //   BASE=http://localhost:3109 CHROME=/path/to/chromium OUT=/tmp/shots node tests/qa/crisis-reply-check.cjs
@@ -956,7 +956,7 @@ async function assertNotMarked(page) {
     expect(await page.locator('.tutor-crisis-text').first().isVisible(), 'the reply is still there');
     await context.close();
   });
-  for (const from of ['home', 'class']) for (const [text, wanted] of [[TYPED, true], ['What is a cell?', false]]) await check(`g: a first message from the ${from} page (${wanted ? 'a crisis' : 'ordinary'}) fails after the student went to the library: ${wanted ? 'its 988 reply is shown' : 'they stay there'}`, async () => {
+  for (const from of ['home', 'class']) for (const [text, wanted] of [[TYPED, true], ['What is a cell?', false]]) await check(`g: a first message from the ${from} page (${wanted ? 'a crisis' : 'ordinary'}) fails after the student went to the library: ${wanted ? 'its 988 reply comes to them there' : 'they stay there'}`, async () => {
     const state = seed();
     const { context, page } = await open(browser, state, SIZES[0][1]);
     let fail;
@@ -976,7 +976,8 @@ async function assertNotMarked(page) {
       await page.waitForTimeout(1500);
     } else await page.waitForTimeout(2500);
     expect((await page.evaluate(() => document.body.innerText.includes('Suicide & Crisis Lifeline'))) === wanted, `988 shown should be ${wanted}`);
-    expect(new URL(page.url()).pathname === (!wanted ? '/library' : from === 'home' ? '/home' : `/folder/${state.folders[0].id}`), `on ${page.url()}`);
+    expect(new URL(page.url()).pathname === '/library', `they stay where they are: ${page.url()}`);
+    if (wanted) expect(await page.locator('.crisis-card').isVisible(), 'on the card that follows them');
     await context.close();
   });
 

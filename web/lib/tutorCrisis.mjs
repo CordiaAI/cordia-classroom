@@ -12,6 +12,7 @@
 // Byte for byte the server's tutor_crisis.CRISIS_TEXT (tests/test_crisis_clients_web keeps the two in step).
 import { pastedTextField, sentPasteIds } from './tutorLimits.mjs';
 import { screenOnDevice } from './crisisWords.mjs';
+import { cardAccount, crisisArrived } from './crisisCard.mjs';
 export const CRISIS_TEXT = "I'm really glad you told me, and I'm sorry you're hurting. I'm not able to help with this the way a person "
   + "can. Please call or text 988 (Suicide & Crisis Lifeline) now, or call 911 if you're in danger. I'm here "
   + "if you want to keep talking.";
@@ -49,6 +50,7 @@ export const forScreen = text => {
 // device reads the words and nothing waits on it for ever. Just under the queue's own limit (SCREEN_LIMIT_MS, tutorQueue.mjs).
 export async function screenTyped(call, text, pasted = {}, { light = false, limitMs = 17_000 } = {}) {
   const chips = Array.isArray(pasted?.pasted_text) ? { pasted_text: pasted.pasted_text } : {};
+  const asked = cardAccount();
   let timer;
   const limit = new Promise(resolve => { timer = setTimeout(resolve, limitMs, null); });
   try {
@@ -56,7 +58,9 @@ export async function screenTyped(call, text, pasted = {}, { light = false, limi
     const data = await Promise.race([answer, limit]);
     if (typeof data?.crisis === 'boolean') return crisisReply(data);
   } catch { /* no answer: the device reads it */ } finally { clearTimeout(timer); }
-  return screenOnDevice(text, chips.pasted_text, { light }) ? CRISIS_TEXT : '';
+  if (!screenOnDevice(text, chips.pasted_text, { light })) return '';
+  crisisArrived(asked); // the reply follows the student if this page is gone (a verdict from the server says so in sendWords)
+  return CRISIS_TEXT;
 }
 
 // A message from a full chat (30 questions).
@@ -128,6 +132,8 @@ export const END = Number.MAX_SAFE_INTEGER;
 export const END_MS = 10 * 60 * 1000;
 // Where a turn at END waits: apart from every chat, so leaving or opening a chat never drops it before it has been shown.
 export const NEXT_CHAT = 'next';
+// Sent when what waits there changes: an open chat reads it again.
+export const CRISIS_TURNS_EVENT = 'cordia:crisis-turns';
 const textOf = message => String(message?.text ?? message?.content ?? '');
 export function anchorFor(messages, at, now = Date.now()) {
   const list = Array.isArray(messages) ? messages : [];

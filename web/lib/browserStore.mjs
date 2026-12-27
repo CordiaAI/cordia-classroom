@@ -29,6 +29,7 @@ export const STORE_KEYS = [
   { name: 'cordiaTutorOpen', area: 'local', kind: 'student', what: 'Whether the Tutor drawer was open (panel state)' },
   { name: 'cordiaTutorMode', area: 'local', kind: 'student', what: 'The Tutor mode chosen (Explain, Practice, ...)' },
   { name: 'cordiaTutorVoice', area: 'local', kind: 'student', what: 'The Tutor voice chosen' },
+  { name: 'cordiaCrisisCard', area: 'session', kind: 'student', what: 'When a 988 reply started waiting on the card that follows the student, so a reload keeps it for 10 minutes: cordiaCrisisCard:<user>. A time only, none of their words; lib/crisisCard.mjs writes it' },
   { name: 'cordiaPage', area: 'session', kind: 'student', what: 'Page data cache per account (classes, guides, chats lists): cordiaPage:<user>:<page>' },
   { name: 'cordiaProgress', area: 'local', kind: 'student', what: 'The account\'s progress copy (walkthroughs, used features, cursor settings, first-run flag); the server restores it' },
   { name: 'cordiaAvatar', area: 'local', kind: 'student', what: 'The signed link to the account\'s own profile photo, per account: cordiaAvatar:<user> { p: path, u: link, e: expiry ms } (lib/useAvatar.js)' },

@@ -664,6 +664,7 @@ const SIZES = [
       await page.locator('a[href^="/library"]').first().click();
       await page.waitForURL(/library/, { timeout: 30000 });
       await expect.soon(() => answered > 0, 'the words were screened');
+      await page.waitForSelector('.crisis-card'); // in the Library, on the card that follows them
       await page.waitForTimeout(500);
       await context.unroute(/localhost:8000\/chat$/, lost);
       const replies = () => page.evaluate(() => [...document.querySelectorAll('[data-crisis="true"]')].filter(node => !node.closest('[inert]') && /\b988\b/.test(node.textContent)).length);

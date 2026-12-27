@@ -81,7 +81,7 @@
 /* Dialogs with a form (Send feedback, Upgrade) float over the page's text too, and people read and type in them. Under
    Solid and a look they keep a dense fill (the menu fill at 92%) and a full frost; on Cordia's glass they take the sheet
    frost below, with every other sheet. */
-:is(.upgrade-dialog, .feedback-modal) {
+:is(.upgrade-dialog, .feedback-modal, .crisis-card) {
   background: var(--glass-sheen), linear-gradient(color-mix(in srgb, var(--lg-fill-menu) 92%, transparent), color-mix(in srgb, var(--lg-fill-menu) 92%, transparent)) !important;
   -webkit-backdrop-filter: blur(28px) saturate(120%) !important;
   backdrop-filter: blur(28px) saturate(120%) !important;
@@ -101,7 +101,7 @@
   --sheet-warning: color-mix(in srgb, var(--warning) 60%, var(--ink));
 }
 :root[data-theme='dark'] { --sheet-frost: 72%; --sheet-frost-blur: blur(44px) saturate(130%); }
-:root:not([data-look]):not([data-glass='solid']) :is(.upgrade-dialog, .feedback-modal) {
+:root:not([data-look]):not([data-glass='solid']) :is(.upgrade-dialog, .feedback-modal, .crisis-card) {
   background: var(--glass-sheen), linear-gradient(var(--sheet-fill), var(--sheet-fill)) !important;
   -webkit-backdrop-filter: var(--sheet-frost-blur) !important;
   backdrop-filter: var(--sheet-frost-blur) !important;
@@ -118,7 +118,7 @@
   -webkit-backdrop-filter: var(--sheet-frost-blur) !important;
   backdrop-filter: var(--sheet-frost-blur) !important;
 }
-:root:not([data-theme='dark']):not([data-look]):not([data-glass='solid']) :is(.upgrade-dialog, .feedback-modal, .miy-sheet),
+:root:not([data-theme='dark']):not([data-look]):not([data-glass='solid']) :is(.upgrade-dialog, .feedback-modal, .crisis-card, .miy-sheet),
 :root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look]):not([data-theme='dark'])
   :is(.c-sheet:not(.phone-menu), .c-search-palette > :is(.search-pill, .search-bubble), .mx, .mx-panel, .spot-label, .spot-skip) {
   --muted: var(--sheet-muted); --muted-strong: var(--sheet-muted); --muted-ink: var(--sheet-muted);
@@ -127,7 +127,7 @@
   --error: var(--sheet-error); --success: var(--sheet-success); --warning: var(--sheet-warning);
 }
 @media (prefers-reduced-transparency: reduce) {
-  :root:root:root :is(.upgrade-dialog, .feedback-modal) { background: var(--lg-menu) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  :root:root:root :is(.upgrade-dialog, .feedback-modal, .crisis-card) { background: var(--lg-menu) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   :root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look])
     :is(.c-sheet:not(.phone-menu), .c-search-palette > :is(.search-pill, .search-bubble), .mx, .mx-panel, .spot-label, .spot-skip) {
     background: var(--lg-menu) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;

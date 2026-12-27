@@ -19,7 +19,8 @@ import { pageForPane } from './agentPaths.mjs';
 import { takeKeptTutorChat } from './tutorKept.mjs';
 import { timeZone } from './studyPlans';
 import { requestClass, scopedKey } from './chatScope.mjs';
-import { CRISIS_TEXT, END, FULL_CHAT_MESSAGE, NEXT_CHAT, addTurn, anchorFor, continuesInNewChat, dropTurns, isUnsavedCrisisReply, loadTurns, needsScreen, saveSettled, settleTurns, takeNextTurns, turnFits, withCrisisLine, withTurns } from './tutorCrisis.mjs';
+import { cardAccount, crisisArrived } from './crisisCard.mjs';
+import { CRISIS_TEXT, CRISIS_TURNS_EVENT, END, FULL_CHAT_MESSAGE, NEXT_CHAT, addTurn, anchorFor, continuesInNewChat, dropTurns, isUnsavedCrisisReply, loadTurns, needsScreen, saveSettled, settleTurns, takeNextTurns, turnFits, withCrisisLine, withTurns } from './tutorCrisis.mjs';
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
 import { isCrisisReply, sourceHref } from './tutorFormat.mjs';
@@ -93,7 +94,6 @@ const MAX_MESSAGES = 30;
 // made it (any other change of id is a different chat). The send queue (lib/tutorQueue.mjs)
 // sends a stored message by itself only in the chat whose id it recorded, once that chat has loaded. The Tutor page and the panel
 // pass nothing: the server's session payload carries no chat id, so a stored message shows there as "Didn't send".
-const CRISIS_TURNS_EVENT = 'cordia:crisis-turns';
 
 // A kept crisis turn as it is stored: `for` and `convo` are in memory only.
 const bare = ({ for: _key, convo: _convo, ...turn }) => turn;
@@ -656,7 +656,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     return screenUnsent(String(text || '').trim(), { ok: false, status: 0, message: '' }, { voice: true });
   }
 
-  // The student has left this page: the reply shows in whichever chat of theirs is open next.
+  // The student has left this page: the reply shows in whichever chat of theirs is open next, and until then on the card that
+  // follows them (components/CrisisCard.js).
   function keepForNextPage(question, reply) {
     keepCrisisTurn(NEXT_CHAT, END, question, reply, { show: false, list: [] });
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CRISIS_TURNS_EVENT));
@@ -704,10 +705,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (reply && voice) {
       if (clearIds.length) setAttachments(current => withoutSentPastes(current, clearIds));
       keepSpokenCrisis(question, reply, user);
-      if (goneRef.current) showWaiting(result.toReply);
       return { ok: true, answer: reply, action: '', crisis: true };
     }
-    if (reply && goneRef.current) { keepForNextPage(question, reply); showWaiting(result.toReply); }
+    if (reply && goneRef.current) keepForNextPage(question, reply);
     else if (reply) turnedAway(question, true);
     if (!failed) return result;
     const message = withCrisisLine(result.message);
@@ -790,19 +790,6 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (text) setInput(current => withRestored(current, text));
   }
   const dismissUnsent = id => queue.dismiss(id);
-
-  // The reply to a first message whose page the student left waits where no page they are on may show it: `toReply` (onSendFailed)
-  // takes them to it. Not when a 988 reply is in front of them (the chat they opened took this one, or Practice gave its own), nor
-  // on a chat page, which shows it once it has loaded.
-  function showWaiting(toReply) {
-    if (!toReply) return;
-    const user = getUserId();
-    setTimeout(() => {
-      const seen = [...document.querySelectorAll('.tutor-crisis-text')].some(node => node.getClientRects().length && !node.closest('[inert]'));
-      const inChat = /^\/(chat\/|tutor)|[?&]chat=/.test(window.location.pathname + window.location.search);
-      if (!seen && !inChat && getUserId() === user) toReply();
-    }, 400);
-  }
 
   // A message no chat could be made for: true when the screen says crisis. The standing 988 reply also shows when the
   // screen itself fails (never a silent miss).
@@ -965,6 +952,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         : (material?.content || '');
     // The server notes each real step as it starts; they are read while /chat is open.
     stopStatus.current.push(pollSteps({ call: apiFetch, sessionId: current.id, onSteps: steps => setThinking(now => ({ ...now, steps })) }));
+    const cardAt = cardAccount();
     // The pasted chips this message carries: they clear after it is answered (below), like the typed text does.
     const sentPastes = material?.kind === 'attachment' ? sentPasteIds(attachments) : [];
     const data = await apiFetch('/chat', {
@@ -1008,6 +996,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (sendAnswered(data) && !voice && !fromQueue) setRefused(current => nextRefused(current, { type: 'answered', asOf }));
     // Its own 988 reply too, when the screen missed and the Tutor wrote one itself: it carries no flag.
     if (isCrisisSpoken(data?.answer, data?.crisis) || isCrisisReply(data?.session?.messages?.at(-1))) crisisShown();
+    // The card follows a verdict only, never the words of an answer (a nursing question about 988). A waiting message was screened
+    // before, so its verdict is not heard in sendWords.
+    if (data?.crisis === true || isUnsavedCrisisReply(data) || isCrisisReply(data?.session?.messages?.at(-1))) crisisArrived(cardAt);
     if (isUnsavedCrisisReply(data)) {
       // The supportive reply came back unsaved: it is a normal Tutor message in this chat, not an error. The
       // student's own message stays, nothing goes back to the box, and voice mode speaks it.
@@ -1083,10 +1074,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         setCrisisTurns(turns => turns.map(turn => (turn.at === 0 && turn.first === question ? { ...turn, first: '' } : turn)));
       }
       setLoading(false);
-      const goBack = onSendFailed?.({ status: data?.httpStatus || 0, detail: data?.detail, failed: data?.failed, question });
+      onSendFailed?.({ status: data?.httpStatus || 0, detail: data?.detail, failed: data?.failed, question });
       const refreshed = await apiFetch('/tutor/session');
       if (refreshed?.id) setSession(refreshed);
-      return { ok: false, status: data?.httpStatus || 0, message, ...(typeof goBack === 'function' && { toReply: goBack }) };
+      return { ok: false, status: data?.httpStatus || 0, message };
     }
     setLoading(false);
     return {

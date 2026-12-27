@@ -7,6 +7,7 @@ import { authOnlyHeaders, openUpgrade } from '../lib/api';
 import CrisisReply from './CrisisReply';
 import CordiaLoader from './CordiaLoader';
 import { crisisShown, whileScreening } from '../lib/crisisStay.mjs';
+import { cardAccount, crisisArrived } from '../lib/crisisCard.mjs';
 import { onStudentReset } from '../lib/browserStore.mjs';
 import { currentTheme } from './MermaidDiagram';
 
@@ -115,10 +116,11 @@ export async function requestVisual({ text, context = '', theme = 'light', redra
     return { status: httpStatus || 200, data };
   };
   // The student's own words are screened by the server before it answers at all: no page opens until then, or once it says crisis.
+  const cardAt = cardAccount();
   const first = async () => {
     const response = await ask();
     if (request && !/ndjson/.test(response.headers.get('content-type') || '')) {
-      if ((await response.clone().json().catch(() => null))?.status === 'crisis') crisisShown();
+      if ((await response.clone().json().catch(() => null))?.status === 'crisis') { crisisShown(); crisisArrived(cardAt); }
     }
     return response;
   };
