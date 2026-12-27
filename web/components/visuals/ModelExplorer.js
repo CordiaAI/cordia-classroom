@@ -124,7 +124,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
             {!part ? (
               <>
                 <p className="mx-kicker"><Layers size={14} strokeWidth={1.75} aria-hidden="true" />{parts.length} part{parts.length === 1 ? '' : 's'}</p>
-                <p className="mx-lead" ref={headingRef} tabIndex={-1}>Click a part, or its label, to learn what it does.</p>
+                <p className="mx-lead" ref={headingRef} tabIndex={-1}>Pick a part or its label to learn what it does.</p>
                 {groups ? groups.map((group, i) => (
                   <section key={group.name} className="mx-group">
                     <button type="button" className="mx-part mx-group-name" aria-expanded={open === group.name} aria-controls={`mx-group-${i}`} onClick={() => setOpen(now => (now === group.name ? '' : group.name))}>
@@ -206,13 +206,15 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
         .mx-group { display: grid; gap: 2px; margin-bottom: -10px; }
         .mx-group .mx-parts[hidden] { display: none; }
         .mx-group .mx-parts { padding-left: 24px; }
-        .mx-group-name { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+        .mx-group-name { min-height: 40px; display: flex; align-items: center; gap: 8px; font-weight: 600; }
         .mx-group-name svg { flex: none; color: var(--muted); transition: transform 160ms var(--ease); }
         .mx-group-name[aria-expanded="true"] svg { transform: rotate(90deg); }
         .mx-count { margin-left: auto; color: var(--muted); font: 500 var(--fs-13)/1 var(--font-sans); font-variant-numeric: tabular-nums; }
-        .mx-about { display: grid; gap: 6px; margin-top: 10px; padding: 12px 12px 0; border-top: 1px solid var(--hairline); color: var(--muted); font: 400 var(--fs-13)/1.5 var(--font-sans); }
+        .mx-about { display: grid; gap: 6px; margin-top: 14px; color: var(--muted); font: 400 var(--fs-13)/1.5 var(--font-sans); }
         .mx-about p { margin: 0; }
-        .mx-about a { color: var(--ink); font-weight: 500; text-decoration: none; }
+        .mx-about a { color: var(--ink); font-weight: 500; text-decoration: none; white-space: nowrap; border-radius: 4px; transition: color 120ms var(--ease); }
+        .mx-about a:focus-visible { outline: 2px solid var(--focus-glow); outline-offset: 2px; }
+        @media (hover: hover) { .mx-about a:hover { color: var(--olive); } }
         .mx-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px 6px 8px; margin: -4px 0 0 -8px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: 500 var(--fs-13)/1.3 var(--font-sans); cursor: pointer; }
         .mx-back:hover, .mx-back:focus-visible { color: var(--ink); background: color-mix(in srgb, var(--olive) 10%, transparent); outline: none; }
         .mx-name { margin: 0; color: var(--ink); font: 650 var(--fs-20, 1.25rem)/1.25 var(--font-sans); text-wrap: balance; }
@@ -237,13 +239,14 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
           .mx { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
           .mx-stage { padding: 60px 8px 8px; }
           .mx-top { right: 0; padding: 12px 12px 0 20px; }
+          .mx-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.2; }
           .mx-panel { margin: 0 8px 8px; max-height: 50vh; padding: 16px; }
           .mx-study { grid-template-columns: repeat(3, minmax(0, 1fr)); }
           .mx-study .mx-kicker { grid-column: 1 / -1; }
           .mx-ask { flex-direction: column; gap: 4px; padding: 8px 4px; text-align: center; font-size: var(--fs-13); }
           .mx-panel:not(.is-part) .mx-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
-        @media (max-width: 760px), (pointer: coarse) { .mx-labels { min-height: 40px; } }
+        @media (max-width: 760px), (pointer: coarse) { .mx-labels { min-height: 40px; } .mx-group-name, .mx-group .mx-part { min-height: 44px; } }
         @media (prefers-reduced-motion: reduce) { .mx, .mx-wait span { animation: none; } .mx .cv-3d-labels, .mx.is-bare .cv-3d-labels, .mx-group-name svg { transition: none; } }
       `}</style>
     </BodyPortal>

@@ -5,6 +5,8 @@ import { ELEMENTS } from '../../lib/molecule.mjs';
 import { modelContents } from '../../lib/preparedModels.mjs';
 import { CHECK_FRAMES, drawVerdict, paintedShare, tooManyLosses } from '../../lib/drawCheck.mjs';
 
+const FIND_MS = 400; // the view's turn to a part picked from the list
+
 // A spec color: a palette role (follows the theme) or an element's CPK color (el-O, el-H...).
 // Surface finishes (lib/visualSpec.mjs FINISHES). Satin is the default look of every part.
 const FINISH = {
@@ -761,8 +763,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
       };
       const fly = time => {
         if (!flight) return;
-        const t = still ? 1 : Math.min(1, (time - flight.start) / 520);
-        const ease = 1 - (1 - t) ** 3;
+        const t = still ? 1 : Math.min(1, (time - flight.start) / FIND_MS);
+        const ease = t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2; // ease-in-out: it is already on screen
         const { from, to } = flight;
         controls.target.lerpVectors(from.target, to.target, ease);
         const mix = (a, b) => a + (b - a) * ease;
