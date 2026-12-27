@@ -332,16 +332,16 @@ const CASES = {
   },
   'menu: opened again on its way back it turns round, and starts at its first level': async browser => {
     const page = await open(browser, '/library', { wait: '[data-agent-target="library.sort"]' });
-    const turned = await page.evaluate(async () => {
-      const el = document.querySelector('[data-agent-target="library.sort"]');
-      const press = () => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
-      const wait = ms => new Promise(done => setTimeout(done, ms));
-      const high = () => document.querySelector('.c-menu.is-floating')?.getBoundingClientRect().height;
-      press(); await wait(900); const full = high();
-      press(); await wait(90); press(); await new Promise(requestAnimationFrame);
-      const next = high(); await wait(900);
-      return { full, next, end: high() };
-    });
+    // Real presses: the button is a little smaller while it is held down.
+    const [x, y] = await middle(page.locator('[data-agent-target="library.sort"]'));
+    const press = async () => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.up(); };
+    const high = () => page.$eval('.c-menu.is-floating', menu => menu.getBoundingClientRect().height);
+    await press(); await page.waitForTimeout(900); const full = await high();
+    const frames = watch(page, 1100, () => document.querySelector('.c-menu.is-floating')?.getBoundingClientRect().height || 0);
+    await press(); await page.waitForTimeout(110); await press();
+    const seen = await frames; const low = seen.indexOf(Math.min(...seen));
+    const turned = { full, next: seen[low + 1], low: seen[low], end: seen.at(-1) };
+    ok(turned.low > 0, 'it never left the page');
     ok(turned.next < turned.full * 0.9 && Math.abs(turned.end - turned.full) < 1, `it grows again from where it was: ${JSON.stringify(turned)}`);
     await page.keyboard.press('Escape'); await page.waitForSelector('.c-menu.is-floating', { state: 'detached' });
     const row = page.locator(`[data-row="guide:${GUIDE}"] [aria-haspopup="menu"]`);
