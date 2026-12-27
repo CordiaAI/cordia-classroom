@@ -139,3 +139,8 @@ test('the crisis links use the accent made for text and hold 4.5:1 over any phot
   for (const pick of ['#536149', '#FFD400', '#FF8FB1', '#2F6FED', '#FFFFFF']) for (const ink of ['ink', 'clearInk']) assert.ok(contrast(deriveAccent(pick).light[ink], pane) >= 4.5, `${pick} ${ink}`);
   assert.ok(contrast([83, 97, 73], pane) >= 4.5);
 });
+
+test('phones: a sideways swipe on a flashcard belongs to the card, on its scrolling faces too', () => {
+  const study = readFileSync(new URL('../styles/study.css', import.meta.url), 'utf8');
+  assert.match(study, /\.fc-top :is\(\.fc-card, \.fc-face\) \{ touch-action: pan-y; \}/);
+});
