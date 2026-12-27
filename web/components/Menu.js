@@ -70,6 +70,7 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
   const [place, setPlace] = useState(null); // { top, left }
   const [instant, setInstant] = useState(false); // opened or closed by a key
   const openedAt = useRef(0);
+  const wentAbove = useRef(false); // it opened above its button, and stays there while it fits, whatever scrolls
   const rootRef = useRef(null);
   const menuRef = useRef(null);
   const buttonRef = useRef(null);
@@ -97,18 +98,23 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     const stack = toastSlotBox(left, left + width);
     const floor = Math.min(window.innerHeight - EDGE, stack && stack.top > anchor.bottom ? stack.top - GAP : Infinity);
     const ceiling = Math.max(EDGE, stack && stack.bottom < anchor.top ? stack.bottom + GAP : -Infinity);
-    const covers = !anchorRef && !leaveMs && Boolean(dotsOf(button)) && anchor.top + height <= floor;
-    if (covers) return { top: anchor.top, left, above: false, covers };
     const below = anchor.bottom + GAP;
     const above = anchor.top - GAP - height;
     const fitsBelow = below + height <= floor;
     const fitsAbove = above >= ceiling;
+    const staysAbove = wentAbove.current && fitsAbove;
+    if (!staysAbove && !anchorRef && !leaveMs && dotsOf(button) && anchor.top + height <= floor) {
+      wentAbove.current = false;
+      return { top: anchor.top, left, above: false, covers: true };
+    }
     let top;
-    if (fitsBelow) top = below;
+    if (staysAbove) top = above;
+    else if (fitsBelow) top = below;
     else if (fitsAbove) top = above;
     else top = below + height <= window.innerHeight - EDGE || above < EDGE ? below : above;
     top = Math.max(EDGE, top);
-    return { top, left, above: top < anchor.top};
+    wentAbove.current = top < anchor.top;
+    return { top, left, above: wentAbove.current };
   }
   function position() {
     const next = placeFor();
@@ -116,7 +122,7 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
   }
 
   useLayoutEffect(() => { if (open) { settle(); position(); } }, [open, sub]);
-  useEffect(() => { if (!mounted) { setSub(null); setPlace(null); } }, [mounted]);
+  useEffect(() => { if (!mounted) { setSub(null); setPlace(null); wentAbove.current = false; } }, [mounted]);
 
   useEffect(() => () => clearTimeout(leaveTimer.current), []);
 

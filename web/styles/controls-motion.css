@@ -78,5 +78,5 @@
 .c-carried { position: fixed; inset: 0; z-index: calc(var(--z-toast, 2200) + 20); overflow: hidden; pointer-events: none; }
 .c-carried > div { display: contents !important; }
 .c-carried-card { position: absolute; top: 0; left: 0; will-change: transform; }
-.c-carried-face { overflow: hidden; background: var(--glass-sheen), var(--menu-frost-dense); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+.c-carried-face { overflow: hidden; background: linear-gradient(170deg, var(--lifted-top), var(--lifted-foot)); }
 .c-carried-face > * { margin: 0 !important; background: none !important; box-shadow: none !important; opacity: 1 !important; transform: none !important; }
