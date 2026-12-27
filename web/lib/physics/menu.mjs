@@ -7,6 +7,7 @@ import { Mover, clamp, mix, smooth, still } from './engine.mjs';
 // The pane is the menu itself. While it moves its size and place are set here and its contents stay where they will be,
 // shown as the glass reaches them; at rest nothing is left on it and the stylesheet has it again.
 const NEAR = 14; // px: an edge that has no further than this to go only gets a nudge
+const TURN_MS = 250; // a second tap this soon is the end of a double tap, not a choice
 const ROWS = 9; // rows that arrive one by one; any after them come with the last
 const PANE = ['width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'overflow', 'transform', 'transform-origin', 'border-radius', 'opacity', 'transition', 'animation'];
 const INSIDE = ['width', 'height', 'flex-shrink', 'transform', 'opacity', 'transition', 'animation'];
@@ -90,12 +91,30 @@ export class MenuMorph extends Mover {
     this.inside = null;
   }
 
+  // While the glass is still over its button, a second tap on the button lands on the glass, or between the two. It is meant
+  // for the button. (A menu that covers its button for good sees to this itself, in Menu.js.)
+  guard() {
+    this.unguard?.();
+    if (this.covers) return;
+    const { left, right, top, bottom } = this.button.getBoundingClientRect();
+    const turn = event => {
+      if (!event.detail || event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom || this.button.contains(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.button.click();
+    };
+    const wait = setTimeout(() => this.unguard?.(), TURN_MS);
+    this.unguard = () => { clearTimeout(wait); window.removeEventListener('click', turn, true); this.unguard = null; };
+    window.addEventListener('click', turn, true);
+  }
+
   open(instant) {
     const again = this.state === 'closing'; // turned round halfway: carry on from here
     this.drop();
     this.state = 'open';
     this.hideButton(true);
     if (instant || still()) { this.release(); this.stop(); return; }
+    this.guard();
     if (!again) {
       this.measure();
       for (const key of ['l', 'r', 't', 'b']) this.edge[key].set(this.home[key]);
@@ -124,6 +143,7 @@ export class MenuMorph extends Mover {
     this.draw();
   }
   close(done, instant) {
+    this.unguard?.();
     this.done = done;
     if (this.state === 'closing') return;
     this.drop();
@@ -206,5 +226,5 @@ export class MenuMorph extends Mover {
     });
   }
   rest() { if (this.state === 'open') this.release(); this.button.style.scale = ''; }
-  end() { this.drop(); this.stop(); this.hideButton(false); this.button.style.scale = ''; }
+  end() { this.unguard?.(); this.drop(); this.stop(); this.hideButton(false); this.button.style.scale = ''; }
 }

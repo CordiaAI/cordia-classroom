@@ -13,7 +13,7 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
   const above = placement === 'above';
   const [anchor, setAnchor] = useState(null);
   const listRef = useRef(null);
-  const [phase] = useMenuMorph({ open, placed: Boolean(anchor), instant, menuRef: listRef, buttonRef: anchorRef });
+  const [phase, settle] = useMenuMorph({ open, placed: Boolean(anchor), instant, menuRef: listRef, buttonRef: anchorRef });
 
   // Sit right-aligned under the avatar.
   useLayoutEffect(() => {
@@ -27,9 +27,10 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
       else if (rect) setAnchor(above ? { bottom: Math.max(8, window.innerHeight - rect.bottom), left: side.right + GAP } : { top: rect.bottom + GAP, right: Math.max(8, window.innerWidth - rect.right) });
     }
     place();
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [open, anchorRef, above]);
+    const onResize = () => { settle(); place(); };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [open, anchorRef, above, settle]);
 
   // The first item takes focus; Escape and outside clicks close; focus goes back to the avatar.
   useEffect(() => {

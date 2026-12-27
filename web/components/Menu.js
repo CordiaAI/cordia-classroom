@@ -165,12 +165,13 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     };
     document.addEventListener('mousedown', onDown);
     window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', position);
+    const onResize = () => { settle(); position(); };
+    window.addEventListener('resize', onResize);
     return () => {
       clearTimeout(sync);
       document.removeEventListener('mousedown', onDown);
       window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', position);
+      window.removeEventListener('resize', onResize);
     };
   }, [open, sub, leaving]);
 

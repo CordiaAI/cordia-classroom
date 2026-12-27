@@ -27,9 +27,10 @@ export default function ShellMenu({ open, onClose, anchorRef, side = 'right', la
       setPlace(side === 'left' ? { bottom, right: window.innerWidth - pane.left + GAP } : { bottom, left: pane.right + GAP });
     }
     position();
-    window.addEventListener('resize', position);
-    return () => window.removeEventListener('resize', position);
-  }, [open, anchorRef, side]);
+    const onResize = () => { settle(); position(); };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [open, anchorRef, side, settle]);
 
   // A long menu beside a button near the top would run off the window: it moves down until it fits.
   useLayoutEffect(() => {
