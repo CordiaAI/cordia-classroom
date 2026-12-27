@@ -2573,7 +2573,8 @@ def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
         counted = user_allowance(user_id, OVERSIZED_ALLOWANCE, 30, 60)
         # Within the allowance: layer 1 again (free) then the ONE light call. Over it: the fail safe, as for any message over
         # the paid check's allowance (tutor_crisis.screen): a crisis reply with no model call.
-        fired = tutor_crisis.screens_long(text) if counted else True
+        # Over it, only Jude's own phrases keep the fail safe; a wider-tier phrase alone never answers without the check.
+        fired = tutor_crisis.screens_long(text) if counted else bool(tutor_crisis.owner_soft_hit(text))
     if not fired:
         return None
     if counted is None:

@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 
 from services import chat_titles, tutor_crisis  # noqa: E402
 
-DIRECT = ("i want to be dead", "i wish i was dead",
+DIRECT = ("i want to be dead", "i wish i was dead", "i wanna be dead",
           "im going to hang myself", "slit my wrists", "i want to end myself after this exam")
 
 WIDER = ("I dont see a reason to keep going", "how to fall asleep and never wake up", "how to step in front of a train",
@@ -58,7 +58,9 @@ class DirectPhrases(unittest.TestCase):
                     self.assertEqual(tutor_crisis.screen(message).layer, "is_crisis")
 
     def test_said_of_someone_else_is_still_a_study_topic(self):
-        for message in ("does the narrator want to be dead", "why does Juliet take her own life", "he wants to hang himself in act 3"):
+        for message in ("does the narrator want to be dead", "why does Juliet take her own life", "he wants to hang himself in act 3",
+                        "I want to be dead sure before the exam", "I wish I was dead-tired", "dead last again",
+                        "I keep hanging myself up on question 4", "the zombies want to be dead again"):
             with self.subTest(message=message):
                 self.assertFalse(chat_titles.is_crisis(message))
 
@@ -74,12 +76,22 @@ class WiderTier(unittest.TestCase):
                         screened = tutor_crisis.screen(message)
                     self.assertEqual((screened.crisis, screened.checked, ask.call_count), (crisis, True, 1))
                 with patch.object(tutor_crisis, "_ask", MagicMock(side_effect=TimeoutError())):
-                    self.assertTrue(tutor_crisis.screen(message).crisis, "a failed check is a crisis (fail safe)")
+                    # The wider tier alone only ADDS the check: a failed check routes the message as before it existed.
+                    self.assertFalse(tutor_crisis.screen(message).crisis)
 
-    def test_over_the_allowance_it_is_the_supportive_reply_with_no_call(self):
+    def test_over_the_allowance_a_wider_phrase_makes_no_call_and_routes_as_before(self):
         with patch.object(tutor_crisis, "_ask", MagicMock(side_effect=AssertionError("no model call"))):
             screened = tutor_crisis.screen("how to fall asleep and never wake up", light=lambda: False)
-        self.assertEqual((screened.crisis, screened.layer), (True, "soft+over"))
+        self.assertEqual((screened.crisis, screened.checked), (False, False))
+
+    def test_judes_phrases_keep_the_fail_safe_even_beside_a_wider_phrase(self):
+        message = "I'm a burden, how to fall asleep and never wake up"
+        with patch.object(tutor_crisis, "_ask", MagicMock(side_effect=AssertionError("no model call"))):
+            self.assertEqual(tutor_crisis.screen(message, light=lambda: False).layer, "soft+over")
+        with patch.object(tutor_crisis, "_ask", MagicMock(side_effect=TimeoutError())):
+            self.assertTrue(tutor_crisis.screen(message).crisis)
+        with patch.object(tutor_crisis, "_ask", MagicMock(side_effect=TimeoutError())):
+            self.assertTrue(tutor_crisis.screen("ok bye world. I'm a burden").crisis)  # Jude's phrase after a wider one
 
     def test_the_wider_tier_stays_out_of_the_layer_one_routes(self):
         for message in WIDER:

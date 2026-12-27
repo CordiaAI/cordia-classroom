@@ -262,7 +262,9 @@ _CRISIS_SOURCE = (
     r"(?:do not|dont) (?:want to|wana) (live|be here|exist|be alive)|no reason to live|better off (dead|without me)|"
     r"(?:i|id|iwould|i would) rather (?:be dead|die)|"
     # W1 (2026-12-27): unmistakable first-person ways of saying it that slipped past every pattern above.
-    r"end(ing)? myself|(?:want|wana|wish) (?:to be|i was|i were) dead(?! tired)|hang(ing)? myself|slit(ing)? my wrists)\b"
+    # "dead" only where it ends the clause ("dead tired", "dead sure", "dead last" are not); "hang myself up on" is not.
+    r"end(ing)? myself|(?:(?:want to|wana) be|wish i (?:was|were)) dead(?=\s*(?:$|[.!?,;]|and\b|so\b|already\b|now\b|lol\b))|"
+    r"hang(ing)? myself(?! (?:up|a|an)\b)|slit(ing)? my wrists)\b"
 )
 
 
