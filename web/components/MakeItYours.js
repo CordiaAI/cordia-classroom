@@ -445,9 +445,9 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         .miy-own-dim-value { font: 600 0.8125rem/1.25 var(--font-sans); color: var(--muted); font-variant-numeric: tabular-nums; }
         .miy-own-dim .c-slider .c-slider-body { padding-top: 18px; } /* the 28 px lens clears the label by 6 px */
         /* Colours from the photo: the button, then up to three dots like the Accent row's, and Undo. */
-        .miy-match { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 44px; }
+        .miy-match { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: 44px; }
         .miy-match-dots { display: flex; }
-        .miy-match-picks { display: flex; align-items: center; gap: 12px; animation: miy-dots-in 200ms var(--ease) both; }
+        .miy-match-picks { display: flex; align-items: center; gap: var(--space-3); animation: miy-dots-in 200ms var(--ease) both; }
         @keyframes miy-dots-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
         /* Both labels share one cell, so the button keeps its width while it reads. */
         .miy-match-label { display: grid; justify-items: center; }
