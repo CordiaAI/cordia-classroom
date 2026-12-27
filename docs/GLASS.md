@@ -37,6 +37,7 @@ All values are starting points; tune them against the clouds background and the 
 - **No `border`** on any glass element. The inner glow is the only edge, and it's an inset shadow, not a border.
 - **Tint (sea glass):** mix the tint color into the fill at 14–22% and into a soft inner gradient (top lighter, bottom deeper). Class colors, the accent, success and error all use the same tint recipe at different hues.
 - **Dark mode is Lamplit charcoal** (Jude, 2026-12-17): neutral charcoal (#131314) with two soft pools of grey light behind the panes, and no photo. Panes are charcoal glass (rgba(40,40,42,.52)), menus #2A2A2C, text #F0F0EE. No colour cast anywhere. Colour in dark comes only from what the person picked: their accent (on accent elements only) or a coloured background (Dusk, Meadow).
+- **Your own photo:** the frost behind words and cards follows the photo (`web/lib/photoFrost.mjs`): it is measured once on the device, finely and with no blur (many panes have none of their own), a busy photo keeps the full strength and a calm one shows through. No measurement means the full strength. With reduced transparency or no backdrop blur, these panes are solid. Large headings need 3:1, so over a calm photo they sit bare or on a soft halo.
 - **Fallbacks:** with `prefers-reduced-transparency` or no `backdrop-filter`, use a solid surface at the same tint, keeping contrast. With `prefers-reduced-motion`, no shimmer or lift animation.
 
 ## 4. Glyph lift (the 3D look)
