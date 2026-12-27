@@ -10,6 +10,7 @@ import { getPref, getProgress, loadProgress, markUsed, progressRead, setPref } f
 import { getUserId } from './api';
 import { deviceGet, deviceSet, onStudentReset } from './browserStore.mjs';
 import { FIRST_RUN_FEATURE, firstRunDue as decideFirstRun, idHash } from './firstRun.mjs';
+import { navLayout } from './navItems.mjs';
 import { openNewSheet } from './newSheet';
 
 // Cordia's cursor in the browser (docs/redesign/AGENT-CURSOR.md): the settings, the run, the student's stop, the
@@ -135,14 +136,16 @@ function readState() {
     pathname: Router.pathname, query: Router.query || {},
     layout: touchLayout() ? 'phone' : shell ? 'shell' : 'legacy',
     sidebarClassIds,
-    // What a walk can press at once: the sidebar's own items, and More's while it is open.
-    sidebarItems: [...document.querySelectorAll('.c-side [data-nav-item], .c-shell-menu.is-open [data-agent-target^="sidebar."]')]
+    // What a walk can press at once: the sidebar's own items, and More's while it is open. A phone's menu is closed, and
+    // draws the same saved choice as tiles.
+    sidebarItems: touchLayout() ? navLayout(getProgress().nav, { phone: true }).shown.map(item => item.key) : [...document.querySelectorAll('.c-side [data-nav-item], .c-shell-menu.is-open [data-agent-target^="sidebar."]')]
       .map(element => element.getAttribute('data-nav-item') || element.getAttribute('data-agent-target').slice('sidebar.'.length)),
     folded: document.documentElement.dataset.side === 'collapsed',
     // The Tutor drawer is open when its own registered Close shows (findRegistered skips an inert, hidden drawer).
     tutorOpen: Boolean(findRegistered('tutor.close')),
-    // A phone's chat is full screen (styles/phone.css): its own Back shows and the tab bar does not.
-    chatOpen: Boolean(findRegistered('chat.back')),
+    // Phones with the new shell's switch on open their places from a menu; the others keep the tab bar. Shown counts
+    // even while the full-screen Tutor covers it.
+    phoneMenu: [...document.querySelectorAll('[data-agent-target="phone.menu"]')].some(element => element.getClientRects().length > 0),
   };
 }
 
