@@ -583,7 +583,7 @@ button.cordia-tutor-source:active { transform: var(--press); }
 @media (min-width: 721px) { .guide-jobs { top: calc(var(--bar-h) + 12px) !important; } }
 .guide-job-open { background: var(--olive) !important; border-radius:var(--r-pill) !important; font:600 0.8125rem/1 var(--font-sans) !important; height: 32px; padding: 0 14px !important; }
 .explain-preference { display: grid; gap: 10px; }
-.explain-formats { display: grid; gap: 8px; }
+.explain-formats { display: grid; gap: var(--space-2); }
 @media (min-width: 768px) and (pointer: fine) { .explain-formats .c-chip { min-height: 40px; } }
 .explain-formats .c-chip[aria-pressed='true'] { color: var(--current-ink); }
 .explain-preference label { font:600 1.0625rem/1.5 var(--font-sans); color: var(--ink); }
