@@ -176,6 +176,7 @@ export function shownPart({ x = 50, y = 50, z = 1 } = {}, width, height) {
 }
 
 const KEEP_SIDE = 640; // the copy kept in memory
+const READ_TIMEOUT_MS = 20000;
 const READ_SIDE = 220; // what the colours are read from
 
 function draw(source, part, side) {
@@ -191,11 +192,14 @@ function draw(source, part, side) {
 
 // The last photo read, small, in memory only: asking again, or after a new crop, downloads nothing.
 let held = null; // { path, canvas }
-onStudentReset(() => { held = null; });
+let resets = 0; // a photo still being opened at sign-out is not kept
+onStudentReset(() => { held = null; resets += 1; });
 
 export async function holdPhoto(path, blob) {
+  const from = resets;
   const bitmap = await createImageBitmap(blob);
   try {
+    if (from !== resets) throw new Error('signed out');
     held = { path, canvas: draw(bitmap, { left: 0, top: 0, width: bitmap.width, height: bitmap.height }, KEEP_SIDE) };
   } finally {
     bitmap.close?.();
@@ -208,7 +212,7 @@ export async function wallpaperColors(wallpaper, url) {
   if (held?.path !== wallpaper.path) {
     if (!url) throw new Error('no link');
     // no-store: the copy the page drew as a background was fetched without CORS and can't be read back.
-    const response = await fetch(url, { mode: 'cors', credentials: 'omit', cache: 'no-store' });
+    const response = await fetch(url, { mode: 'cors', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout?.(READ_TIMEOUT_MS) });
     if (!response.ok) throw new Error('not found');
     await holdPhoto(wallpaper.path, await response.blob());
   }

@@ -90,7 +90,7 @@ function tab(account, { store = new Map(), windowEvents = {} } = {}) {
     if (method === 'PUT') { account.server = JSON.parse(body).data.cordia; account.puts = (account.puts || 0) + 1; }
     return { ok: true, json: async () => ({ id: 'u1', user_metadata: { cordia: account.server && JSON.parse(JSON.stringify(account.server)) } }) };
   };
-  const names = ['loadProgress', 'updateProgress', 'getProgress', 'flushProgress'];
+  const names = ['loadProgress', 'updateProgress', 'getProgress', 'flushProgress', 'lookFromTab'];
   const source = read('lib/progress.js').replace(/^import .*$/gm, '').replace(/^export /gm, '');
   const make = new Function('useEffect', 'useState', 'getToken', 'getUserId', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'studentSet', 'onStudentReset', 'setTimeout', 'clearTimeout', 'fetch', 'localStorage', 'window', `${source}\nreturn { ${names.join(', ')} };`);
   const page = make(null, null, () => 't', () => 'u1', '', '', (_area, key, value) => { store.set(key, value); return true; }, () => {},
@@ -253,4 +253,47 @@ test('an account copy with no look never wipes the one here, and the other way r
   assert.deepEqual((await page.loadProgress()).look, olive);
   const other = tab(account({ at: 1, look: olive }), { store: new Map([['cordiaProgress:u1', JSON.stringify({ at: 9e12, first: 1, look: null })]]) });
   assert.deepEqual((await other.loadProgress()).look, olive);
+});
+
+test('a look joined from two devices is not undone by a later, unrelated save from either', async () => {
+  const cloud = account({ look: olive });
+  const [a, b] = [tab(cloud), tab(cloud)];
+  await a.loadProgress(); await b.loadProgress();
+  a.updateProgress(() => ({ look: { ...olive, accent: 'plum' } }));
+  await new Promise(resolve => setTimeout(resolve, 5));
+  b.updateProgress(() => ({ look: { ...olive, font: 'bookish' } }));
+  await b.run();
+  await a.run();
+  assert.deepEqual([cloud.server.look.accent, cloud.server.look.font], ['plum', 'bookish']);
+  b.updateProgress(() => ({ used: ['insights'] }));
+  await b.run();
+  assert.deepEqual([cloud.server.look.accent, cloud.server.look.font], ['plum', 'bookish']);
+});
+
+test('the account returning a wallpaper with its keys in another order is not a change', async () => {
+  const wallpaper = { path: 'p', x: 50, y: 50, dim: 0, z: 1 };
+  const cloud = account({ look: { ...olive, wallpaper } });
+  const [phone, desk] = [tab(cloud), tab(cloud)];
+  await phone.loadProgress(); await desk.loadProgress();
+  desk.updateProgress(() => ({ look: { ...olive, wallpaper: { ...wallpaper, dim: 40 } } }));
+  await new Promise(resolve => setTimeout(resolve, 5));
+  phone.updateProgress(() => ({ look: { ...olive, wallpaper, font: 'bookish' } }));
+  await phone.run();
+  cloud.server.look.wallpaper = { x: 50, y: 50, z: 1, dim: 0, path: 'p' };
+  await desk.run();
+  assert.equal(cloud.server.look.wallpaper.dim, 40);
+  assert.equal(cloud.server.look.font, 'bookish');
+});
+
+test("a look another tab picked is shown from the cache both share, not written back over that tab's newer one", async () => {
+  const cloud = account({ look: olive });
+  const store = new Map();
+  const [first, second] = [tab(cloud, { store }), tab(cloud, { store })];
+  await first.loadProgress(); await second.loadProgress();
+  assert.equal(second.lookFromTab(), false);
+  first.updateProgress(() => ({ look: { ...olive, font: 'bookish' } }));
+  second.windowEvents.storage({ key: 'cordiaProgress:u1', newValue: store.get('cordiaProgress:u1') });
+  assert.equal(second.lookFromTab(), true);
+  second.updateProgress(() => ({ look: { ...second.getProgress().look, accent: 'plum' } }));
+  assert.equal(second.lookFromTab(), false, 'its own pick is its own');
 });

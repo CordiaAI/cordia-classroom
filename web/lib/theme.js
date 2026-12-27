@@ -1,5 +1,5 @@
 import { getUserId } from './api';
-import { accountCreatedAt, getProgress, progressLoaded, progressRead, updateProgress } from './progress';
+import { accountCreatedAt, getProgress, lookFromTab, progressLoaded, progressRead, updateProgress } from './progress';
 import { DEFAULT_SETTINGS, accountSettings, applySettings, bootCache, defaultAppearance, defaultSettingsFor, resolveAppearance } from './themeSettings.mjs';
 import { KEEPS_SIZE, LOOK_KEY, isLightPath, lookKeyFor } from './themeBoot.mjs';
 import { deviceSet } from './browserStore.mjs';
@@ -308,7 +308,7 @@ function staleCache(settings) {
   return 'k' in raw || JSON.stringify(raw.v || {}) !== JSON.stringify(bootCache(settings, raw.w?.u || null, deviceStats(settings)).v);
 }
 export function syncThemeFromAccount() {
-  if (!progressLoaded()) return;
+  if (!progressLoaded() || lookFromTab()) return;
   const progress = getProgress();
   const created = accountCreatedAt();
   if (progress.look) {
