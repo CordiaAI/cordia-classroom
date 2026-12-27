@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CalendarCheck, GraduationCap } from 'lucide-react';
 import { agendaDays, clock, dueBy, dueSoon, dueWhen, nextExam, rowAction, sameDay, span, startOfWeek } from '../../lib/calendarViews.mjs';
+import { WEEK_HREF } from '../../lib/moved.mjs';
 import { dayKey } from '../../lib/learnEngine.mjs';
 import { ClassTag, DueIcon, EmptyRing, ICON, ReadyRing, SMALL_ICON, StudyIcon, toneStyle } from './parts';
 import EmptyState from '../EmptyState';
@@ -50,7 +51,7 @@ export default function AgendaView({ deadlines, blocks, needs, readiness, readin
     <div className={`ag${wide ? ' ag--wide' : ''}`}>
       <section className="c-card ag-list" aria-label="Agenda">
         {empty && (
-          <EmptyState icon={CalendarCheck} title="Nothing due or planned this week" action={{ label: 'Plan my week', href: '/week' }} />
+          <EmptyState icon={CalendarCheck} title="Nothing due or planned this week" action={{ label: 'Plan my week', href: WEEK_HREF }} />
         )}
         {!empty && days.map(({ day, entries }) => (
           <section key={dayKey(day)} className="ag-day" aria-labelledby={`ag-${dayKey(day)}`}>

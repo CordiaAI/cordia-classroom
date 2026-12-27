@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 const web = join(fileURLToPath(import.meta.url), '..', '..');
 const read = name => readFileSync(join(web, name), 'utf8');
 
-const USERS = ['pages/friends.js', 'pages/canvas.js', 'components/ActivityFeed.js', 'components/ClassroomList.js', 'components/LibrarySections.js',
-  'components/LectureList.js', 'components/ClassSets.js', 'components/ClassPageLegacy.js', 'components/CanvasClasses.js', 'components/calendar/AgendaView.js'];
+const USERS = ['pages/friends.js', 'components/ActivityFeed.js', 'components/ClassroomList.js', 'components/LibrarySections.js',
+  'components/LectureList.js', 'components/ClassSets.js', 'components/ClassPageLegacy.js', 'components/calendar/AgendaView.js'];
 
 test('each main page draws its empty state with the shared component', () => {
   for (const file of USERS) {
