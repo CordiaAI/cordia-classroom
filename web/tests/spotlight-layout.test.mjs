@@ -38,9 +38,9 @@ test('the dim layer\'s path is the screen minus a rounded hole', () => {
   assert.match(path, /M130 50H206A30 30 0 0 1 236 80V80A30 30 0 0 1 206 110H130A30 30 0 0 1 100 80V80A30 30 0 0 1 130 50Z$/);
 });
 
-// The Tutor button as TutorBubble draws it: 56px tall, 24px up, left of the 64px rail on desktop;
+// The Tutor button as CursorPrompt draws it (cursor-prompt.css): 44px tall, 24px up, left of the 64px rail on desktop;
 // 48px round above the tab bar on phones.
-const desktopTutor = (vw, vh) => ({ left: vw - 88 - 100, top: vh - 24 - 56, right: vw - 88, bottom: vh - 24 });
+const desktopTutor = (vw, vh) => ({ left: vw - 88 - 154, top: vh - 24 - 44, right: vw - 88, bottom: vh - 24 });
 const phoneTutor = (vw, vh) => ({ left: vw - 12 - 48, top: vh - 64 - 12 - 48, right: vw - 12, bottom: vh - 64 - 12 });
 const SKIP = { w: 82, h: 44 };
 const LABEL = { w: 320, h: 48 };
