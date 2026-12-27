@@ -132,8 +132,15 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
       const natural = drawn ? Number((drawn.getAttribute('viewBox') || '').split(/\s+/)[2]) : 0;
       const fit = fitWidth(natural, tone === 'visual' ? 15 : 16);
       if (fit) drawn.style.minWidth = `${fit}px`;
-      // Wider than the frame: a mind map or top-down flowchart opens on its middle, others at their start.
-      if (drawn && opensOnCentre(drawnCode)) ref.current.scrollLeft = Math.max(0, (ref.current.scrollWidth - ref.current.clientWidth) / 2);
+      // Wider than the frame: a mind map opens on its centre idea, a top-down flowchart on its first box, others at their start.
+      if (drawn && opensOnCentre(drawnCode)) {
+        const frame = ref.current;
+        // A flowchart's first box is where it starts (its root); a mind map's centre idea sits in the middle.
+        const first = /^\s*mindmap\b/.test(drawnCode) ? null : drawn.querySelector('g.node');
+        const box = first?.getBoundingClientRect();
+        const at = box && box.width ? box.left - frame.getBoundingClientRect().left + frame.scrollLeft + box.width / 2 : frame.scrollWidth / 2;
+        frame.scrollLeft = Math.max(0, at - frame.clientWidth / 2);
+      }
       more.refresh();
       onRendered?.(svg);
     }).catch(error => { if (active) { if (onError) console.error('[visual] Mermaid failed', error?.message || error); setError(true); onError?.(); } });
