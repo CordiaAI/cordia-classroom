@@ -1,5 +1,5 @@
 import { Fragment, useRef, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { BookOpen, Trash2 } from 'lucide-react';
 import NapkinVisual from './NapkinVisual';
 import MermaidDiagram from './MermaidDiagram';
 import TutorThinking from './TutorThinking';
@@ -7,6 +7,7 @@ import { useCursorNoteHost, useCursorState } from '../lib/agentCursor';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import ToolCard from './ToolCard';
+import { useDeleteDialog } from './DeleteDialog';
 import { paneFromMessage, paneHref } from '../lib/toolPane.mjs';
 import { crisisParts, inlineParts, isCrisisReply, parseTutorAnswer, sourceHref, usingParts } from '../lib/tutorFormat.mjs';
 import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
@@ -159,6 +160,7 @@ export default function TutorMessages({ tutor, avatar = false, cursorNote = true
   const waiting = tutor.queued || [];
   const unsent = tutor.unsent || [];
   const { router, messages, canSpeak, speakingIndex, toggleSpeech, openSource, deleteFromTutor, busy, thinking, localError } = tutor;
+  const [askDelete, deleteDialog] = useDeleteDialog();
   const cursor = useCursorState();
   const hostRef = useRef(null);
   useCursorNoteHost(hostRef);
@@ -250,7 +252,7 @@ export default function TutorMessages({ tutor, avatar = false, cursorNote = true
         )}
         {/* Last in the message, so when it lands a moment after the answer nothing above it moves. */}
         {!crisis && message.confirm?.kind === 'delete_guide' && index === messages.length - 1 && (
-          <button type="button" className="c-btn c-btn--secondary cordia-tutor-confirm is-danger" onClick={() => deleteFromTutor(message.confirm)} disabled={busy}>
+          <button type="button" className="c-btn c-btn--secondary cordia-tutor-confirm is-danger" onClick={() => askDelete({ title: 'Delete this guide?', item: { icon: BookOpen, name: message.confirm.title }, message: "This can't be undone.", onConfirm: () => deleteFromTutor(message.confirm) })} disabled={busy}>
             <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />Delete {message.confirm.title}
           </button>
         )}
@@ -259,6 +261,7 @@ export default function TutorMessages({ tutor, avatar = false, cursorNote = true
       </Fragment>
       );
     })}
+    {deleteDialog}
     {/* Text highlighted in an answer: Copy, Explain this, Make flashcards. */}
     <AnswerSelectionMenu rootRef={threadRef} tutor={tutor} />
     {/* Cordia's cursor: its one line under the reply (the first time, or where a stopped run stopped). */}

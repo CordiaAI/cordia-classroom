@@ -56,6 +56,7 @@
   --ink: #171B18;
   --muted: rgba(23, 27, 24, 0.64);
   --muted-strong: rgba(23, 27, 24, 0.74);   /* small text straight on the bright clouds (the chat's footnote): 4.5:1 there */
+  --crumple: #EEF2EC; --crumple-edge: rgba(255, 255, 255, 0.8); --crumple-back: #D3DCCD; /* a row about to be deleted: opaque, because it really crumples (components/DeleteDialog.js) */
   --bone: rgba(23, 27, 24, 0.17);          /* a skeleton's bars (components/Handoff.js) */
   --cast-rgb: 16, 24, 16;                  /* the shadow under something lifted off the page (lib/physics) */
   --canvas: #EDF2F4;                       /* 1 backdrop */
@@ -588,6 +589,7 @@
 @media (max-width: 767px) { :root { --settings-pad: 1.25rem; } }
 
 [data-theme='dark'] {
+  --crumple: #3D3D40; --crumple-edge: rgba(255, 255, 255, 0.09); --crumple-back: #55585A;
   --bone: rgba(255, 255, 255, 0.22);
   --cursor-tint-mix: #FFFFFF;
   --cursor-tint-amount: 16%;

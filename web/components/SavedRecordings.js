@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
+import { AudioLines } from 'lucide-react';
 import ProgressButton from './ProgressButton';
+import { useDeleteDialog } from './DeleteDialog';
 import { getUserId } from '../lib/api';
 import { RECORDINGS_EVENT, deleteRecording, unsentRecordings } from '../lib/lectureUploads';
 import { uploadUnsent } from '../lib/lectureResume';
@@ -13,7 +15,7 @@ export default function SavedRecordings({ takeFocus = false }) {
   const router = useRouter();
   const [items, setItems] = useState([]);
   const [busy, setBusy] = useState('');        // the id being uploaded
-  const [asking, setAsking] = useState('');    // the id whose Delete was pressed
+  const [askDelete, deleteDialog] = useDeleteDialog();
   const [said, setSaid] = useState({ text: '', lectureId: '' });
   const live = useRef(true);
   const heading = useRef(null);
@@ -27,7 +29,7 @@ export default function SavedRecordings({ takeFocus = false }) {
   useEffect(() => {
     live.current = true;
     load();
-    const onAuth = () => { setItems([]); setSaid({ text: '', lectureId: '' }); setAsking(''); load(); };
+    const onAuth = () => { setItems([]); setSaid({ text: '', lectureId: '' }); askDelete(null); load(); };
     // Another tab may have uploaded one, or a tab that crashed only now let go of it.
     window.addEventListener('focus', load);
     window.addEventListener(RECORDINGS_EVENT, load);
@@ -51,7 +53,6 @@ export default function SavedRecordings({ takeFocus = false }) {
   async function drop(id) {
     const gone = await deleteRecording(id, getUserId());
     if (!live.current) return;
-    setAsking('');
     setSaid({ text: gone ? 'Deleted.' : "It couldn't be deleted. Try again.", lectureId: '' });
     await load();
     heading.current?.focus({ preventScroll: true });
@@ -72,15 +73,10 @@ export default function SavedRecordings({ takeFocus = false }) {
             const id = item.recordingId;
             return (
               <li key={id}>
-                <p><span className="rec-saved-when">{when}</span><span id={`rec-saved-${id}`} className="rec-note">{asking === id ? "Delete it? It can't be recovered." : length}</span></p>
+                <p><span className="rec-saved-when">{when}</span><span id={`rec-saved-${id}`} className="rec-note">{length}</span></p>
                 <div className="rec-saved-act">
-                  {asking === id ? <>
-                    <button type="button" className="c-btn c-btn--secondary c-btn--sm" autoFocus aria-describedby={`rec-saved-${id}`} onClick={() => { setAsking(''); heading.current?.focus({ preventScroll: true }); }}>Keep</button>
-                    <button type="button" className="c-btn c-btn--secondary c-btn--danger c-btn--sm" onClick={() => drop(id)} aria-label={`Delete the recording from ${when}`}>Delete</button>
-                  </> : <>
-                    <button type="button" className="c-btn c-btn--quiet c-btn--sm" disabled={Boolean(busy)} onClick={() => setAsking(id)} aria-label={`Delete the recording from ${when}`}>Delete</button>
-                    <ProgressButton upload className="c-btn c-btn--secondary c-btn--sm" busy={busy === id} busyLabel="Uploading" disabled={Boolean(busy)} onClick={() => upload(id)} aria-label={busy === id ? undefined : `Upload the recording from ${when}`}>Upload now</ProgressButton>
-                  </>}
+                  <button type="button" className="c-btn c-btn--quiet c-btn--sm" disabled={Boolean(busy)} onClick={() => askDelete({ title: 'Delete this recording?', item: { icon: AudioLines, name: when, note: length }, message: "It can't be recovered.", onConfirm: () => drop(id) })} aria-label={`Delete the recording from ${when}`}>Delete</button>
+                  <ProgressButton upload className="c-btn c-btn--secondary c-btn--sm" busy={busy === id} busyLabel="Uploading" disabled={Boolean(busy)} onClick={() => upload(id)} aria-label={busy === id ? undefined : `Upload the recording from ${when}`}>Upload now</ProgressButton>
                 </div>
               </li>
             );
@@ -102,6 +98,7 @@ export default function SavedRecordings({ takeFocus = false }) {
         .rec-saved .c-btn { position: relative; }
         .rec-saved .c-btn::after { content: ''; position: absolute; inset: -5px 0; }
       `}</style>
+      {deleteDialog}
     </section>
   );
 }

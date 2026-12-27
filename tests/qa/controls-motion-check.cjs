@@ -47,7 +47,70 @@ const middle = async locator => { const box = await locator.boundingBox(); retur
 
 const settled = (page, selector) => page.waitForFunction(s => !document.querySelector(s)?.closest('[data-moving]') && !document.querySelector(s)?.querySelector('[data-moving]'), selector);
 
+// The question for one guide, from its row's ⋯.
+const askDelete = async (browser, options) => {
+  const page = await open(browser, '/library', { ...options, wait: '.library [data-row]' });
+  await page.locator(`.library [data-row="guide:${GUIDE}"] [aria-haspopup="menu"]`).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.waitForSelector('.hold-btn'); await page.waitForTimeout(500);
+  page.row = () => page.locator(`.library [data-row="guide:${GUIDE}"]`).count();
+  page.words = () => page.innerText('.hold-btn-words >> nth=0');
+  return page;
+};
+const flat = page => page.waitForFunction(() => !document.querySelector('.del-item').style.visibility && document.querySelector('.del-paper').style.visibility !== 'visible');
+
 const CASES = {
+  'delete: no click or double click deletes; let go early the row crumples back and pops; held, it goes, and Undo brings it back': async browser => {
+    const page = await askDelete(browser);
+    ok(await page.evaluate(() => document.activeElement.textContent) === 'Cancel', 'the safe button has the focus');
+    const [x, y] = await middle(page.locator('.hold-btn'));
+    await page.mouse.dblclick(x, y); await page.waitForTimeout(500); await page.mouse.click(x, y);
+    await page.waitForTimeout(300);
+    ok(await page.words() === 'Keep holding' && await page.row() === 1, 'three clicks only say to keep holding');
+    await page.waitForTimeout(3000); ok(await page.words() === 'Hold to delete', 'and then it stops saying it');
+    await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(600);
+    ok(await page.$eval('.del-paper', el => el.style.visibility === 'visible') && await page.$eval('.del-item', el => el.style.visibility === 'hidden'), 'the paper stands in for the row while it is held');
+    await page.mouse.up(); await flat(page);
+    ok(await page.words() === 'Hold to delete' && await page.row() === 1, 'let go early, it is back');
+    await page.mouse.down(); await page.waitForTimeout(400); await page.mouse.move(x, y - 90); await page.mouse.up(); await flat(page);
+    ok(await page.row() === 1, 'sliding off keeps it');
+    await page.mouse.move(x, y); await page.mouse.down(); await page.waitForSelector('.hold-btn', { state: 'detached' }); await page.mouse.up();
+    ok(await page.row() === 0, 'held to the end, it goes');
+    await page.waitForSelector('.c-toast-host [data-toast="undo"][data-ready]');
+    await page.click('.c-toast-host [data-toast="undo"] button'); await page.waitForTimeout(400);
+    ok(await page.row() === 1 && page.state.guides.some(guide => guide.id === GUIDE), 'Undo brings it back');
+    return page;
+  },
+  'delete by keyboard: Escape and Enter on Cancel keep it, Tab then Enter deletes, and focus goes to Undo': async browser => {
+    const page = await askDelete(browser);
+    await page.keyboard.press('Escape'); await page.waitForSelector('.hold-btn', { state: 'detached' });
+    ok(await page.evaluate(() => document.activeElement.getAttribute('aria-haspopup')) === 'menu', 'focus is back on the row');
+    const again = async () => { await page.keyboard.press('Enter'); await page.waitForSelector('[role=menuitem]'); await page.keyboard.press('End'); await page.keyboard.press('Enter'); await page.waitForSelector('.hold-btn'); };
+    await again(); await page.keyboard.press('Enter'); await page.waitForSelector('.hold-btn', { state: 'detached' });
+    ok(await page.row() === 1, 'a second Enter lands on Cancel');
+    await again(); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await page.waitForSelector('.hold-btn', { state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.closest('[data-toast="undo"]'));
+    ok(await page.row() === 0, 'gone');
+    return page;
+  },
+  'delete with a finger is held the same way; with reduced motion it is one plain press': async browser => {
+    const phone = await askDelete(browser, { phone: true });
+    await phone.tap('.hold-btn'); await phone.waitForTimeout(200);
+    ok(await phone.words() === 'Keep holding' && await phone.row() === 1, 'a tap only says to keep holding');
+    const [x, y] = await middle(phone.locator('.hold-btn'));
+    const touch = await phone.context().newCDPSession(phone);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await phone.waitForSelector('.hold-btn', { state: 'detached' });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); ok(await phone.row() === 0, 'held, it goes');
+    await phone.context().close();
+    const page = await askDelete(browser, { reduced: true });
+    const [cx, cy] = await middle(page.locator('.hold-btn'));
+    ok(await page.words() === 'Delete', 'reduced motion: the button is not called a hold');
+    await page.mouse.click(cx, cy); await page.waitForTimeout(60);
+    ok(await page.$eval('.del-paper', el => el.style.visibility !== 'visible'), 'nothing crumples');
+    await page.waitForSelector('.hold-btn', { state: 'detached' }); ok(await page.row() === 0, 'one press does it');
+    return page;
+  },
   'toggle: stretches, lands squashed, ends exactly in place, and turns round when pressed again': async browser => {
     const page = await editSidebar(browser);
     const row = '.es-row[data-key="calendar"]';

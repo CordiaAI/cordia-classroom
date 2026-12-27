@@ -180,7 +180,6 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const [chatsOpen, setChatsOpen] = useState(false);
   const [savedChats, setSavedChats] = useState(null);
   const [chatsError, setChatsError] = useState('');
-  const [deletingChat, setDeletingChat] = useState(null); // a saved chat waiting for "Delete" to be confirmed
   const [speakingIndex, setSpeakingIndex] = useState(-1);
   // Dictation (lib/dictation.mjs): the words that are final go in the box, at the caret; what is
   // still being recognized (interim) shows apart from it.
@@ -1157,7 +1156,6 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   // Past chats: delete one saved chat (the student's own only; the server checks).
   async function deleteSavedChat(chat) {
-    setDeletingChat(null);
     const done = await apiFetch(`/tutor/chats/${encodeURIComponent(chat.id)}`, { method: 'DELETE' });
     if (Array.isArray(done?.chats)) { setSavedChats(done.chats); setChatsError(''); tutorChatsChanged(); }
     else setChatsError(done?.detail || `Could not delete “${chat.title || 'Tutor chat'}”.`);
@@ -1189,7 +1187,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
     hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued: waiting.queued, unsent: waiting.failed, unscreened: Boolean(refused), restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
-    chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
+    chatsOpen, setChatsOpen, savedChats, chatsError, deleteSavedChat, startChat,
     deleteFromTutor, openSource, withCrisis: list => withTurns(list, crisisTurns),
     Recognition, canSpeak, listening, interim, dictationError, toggleMic, stopDictation, speakingIndex, toggleSpeech,
   };

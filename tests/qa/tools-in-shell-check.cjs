@@ -899,8 +899,8 @@ const shellState = page => page.evaluate(() => {
       await s.page.waitForSelector('[role="menuitem"].is-danger');
       expectPointOnly(await pointOnly(s.page, '[role="menuitem"].is-danger'), 'Guide menu Delete');
       await s.page.click('[role="menuitem"].is-danger');
-      await s.page.waitForSelector('.confirm-danger');
-      expectPointOnly(await pointOnly(s.page, '.confirm-danger'), 'Delete confirm');
+      await s.page.waitForSelector('.hold-btn');
+      expectPointOnly(await pointOnly(s.page, '.hold-btn'), 'Delete confirm');
       await s.page.keyboard.press('Escape');
     });
     await check('N5 the guide sharing menu: Public, Link and class choices are point-only', async () => {

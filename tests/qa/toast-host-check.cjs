@@ -21,7 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
-const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
+const { holdDelete, install, createState, TOKEN, USER } = require('./mock-api.cjs');
 
 const BASE = process.env.BASE || 'http://localhost:3105';
 const SHOTS = process.env.SHOTS || '';
@@ -143,6 +143,7 @@ async function rowMove(page, title, className) {
 async function rowDelete(page, title) {
   await rowMenu(page, title);
   await page.getByRole('menuitem', { name: 'Delete' }).click({ timeout: 3000 });
+  await holdDelete(page, { keys: true });
 }
 const failMoves = (state, on = true) => { state.failRoute = on ? (method, p) => (method === 'PATCH' && /\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined) : undefined; };
 const label = (page, text) => page.evaluate(x => window.__rec.label(x), text);
@@ -347,7 +348,9 @@ async function main() {
     await startRec(page);
     await label(page, 'fail'); failMoves(state); await rowMove(page, 'Spare guide 13', 'FILM 201'); await page.waitForSelector('.c-toast-host [data-toast="problem"]'); failMoves(state, false);
     await label(page, 'plain'); await rowMove(page, 'Spare guide 12', 'FILM 201');
-    await label(page, 'delete'); await rowDelete(page, 'Spare guide 0');
+    // The delete is when its question has closed (web/components/DeleteDialog.js), not when it was asked.
+    await page.evaluate(() => { let asked = false; const watch = new MutationObserver(() => { const now = Boolean(document.querySelector('.hold-btn')); if (asked && !now) { window.__rec.label('delete'); watch.disconnect(); } asked = now; }); watch.observe(document.body, { subtree: true, childList: true }); });
+    await rowDelete(page, 'Spare guide 0');
     await label(page, 'fail2'); failMoves(state); await rowMove(page, 'Spare guide 11', 'MGT 300');
     for (let waited = 0; waited < 5000 && !state.calls.includes(`PATCH /guides/${spareId(11)}/move`); waited += 20) await page.waitForTimeout(20);
     failMoves(state, false);
@@ -415,6 +418,7 @@ async function main() {
       await page.keyboard.press('Enter');
       await page.getByRole('menuitem', { name: 'Delete' }).focus();
       await page.keyboard.press('Enter');
+      await holdDelete(page, { keys: true });
       await page.waitForFunction(() => window.__keyed.length === 1, null, { timeout: 3000 });
       await page.keyboard.press('Enter');
       await page.keyboard.press('Space');
@@ -443,6 +447,7 @@ async function main() {
     await page.keyboard.press('Enter');
     await page.getByRole('menuitem', { name: 'Delete' }).focus();
     await page.keyboard.press('Enter');
+    await holdDelete(page, { keys: true });
     await page.waitForFunction(() => Boolean(document.activeElement?.closest('.c-toast-host [data-toast="undo"]')), null, { timeout: 3000 });
     const r = await stopRec(page);
     const focusedEarly = r.chip.filter(row => row[8] && (row[5] < 0.999 || !row[6] || row[7]));
@@ -462,7 +467,7 @@ async function main() {
 
   // 6b2. L-1: while the chip comes in, focus stays where it was (the menu's button, or the nearest row left), never the
   // page's top; a Tab in that gap goes on from the rows, and the chip then leaves focus where the Tab put it.
-  for (const [what, act] of [['delete', async page => { await page.getByRole('menuitem', { name: 'Delete' }).focus(); await page.keyboard.press('Enter'); }],
+  for (const [what, act] of [['delete', async page => { await page.getByRole('menuitem', { name: 'Delete' }).focus(); await page.keyboard.press('Enter'); await holdDelete(page, { keys: true }); }],
     ['move', async page => { await page.getByRole('menuitem', { name: /Move to class/ }).focus(); await page.keyboard.press('Enter'); await page.getByRole('menuitem', { name: /FILM 201/ }).focus(); await page.keyboard.press('Enter'); }]]) {
     await check(`L-1 keyboard ${what} in Library: focus never falls to the page while the chip comes in; a Tab in the gap goes on from the rows`, async () => {
       // A move offers Undo only when it made a shared guide private: Spare guides 0 and 1 are in MGT 300 and shared there.

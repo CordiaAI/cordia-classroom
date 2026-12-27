@@ -234,7 +234,7 @@ test('the class page follows the one Undo rule through the app\'s toast host: no
   assert.doesNotMatch(project, /className="c-toast"|ToastStack|toastStack|useState\(''\);\s*\/\/.*toast|setToast\(|setProblem\(/);
   assert.match(project, /import \{ (?:fromKeyboard, )?toasts \} from '\.\.\/lib\/toasts';/);
   // A delete takes the host's one Undo slot; the host makes Mark done or an earlier delete final and names it.
-  assert.match(project, /remove\(\{ \.\.\.item, next \}, \{ focusAfter: why => \(why === 'undone' \? rowTarget\(rowEl\(item\.row\)\) : rowTarget\(rowEl\(next\)\)\) \|\| document\.querySelector\('#cls-panel'\) \}\);/);
+  assert.match(project, /remove\(\{ \.\.\.item, next \}, \{ focusAfter: why => \(why === 'undone' \? rowTarget\(rowEl\(item\.row\)\) : rowTarget\(rowEl\(next\)\)\) \|\| document\.querySelector\('#cls-panel'\) \}\),/);
   // When Mark done's Undo window ends with focus on it, focus goes to the next row; Undo goes back to its own row.
   assert.match(project, /focusAfter: why => \(why === 'undone' \? rowTarget\(rowEl\(key\)\) : rowTarget\(rowEl\(next\)\)\) \|\| document\.querySelector\('\.cls-due'\),/);
   // A shared guide moved out of this class: the host's named Undo restores the class and the share.

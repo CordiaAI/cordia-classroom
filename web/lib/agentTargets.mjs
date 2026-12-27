@@ -213,7 +213,7 @@ export const WAIT_TARGETS = [
   { id: 'wait.record.consent', file: 'components/LectureRecorder.js', what: 'Recording consent: Continue' },
   { id: 'wait.record.consent.check', file: 'components/LectureRecorder.js', what: 'Recording consent: I have permission to record this lecture' },
   { id: 'wait.delete', file: 'pages/library.js', what: 'Delete in a guide, note or class menu (Library; the guide page)' },
-  { id: 'wait.delete.confirm', file: 'components/ConfirmDialog.js', what: "A confirm dialog's confirm button (Delete, Disconnect, …)" },
+  { id: 'wait.delete.confirm', file: 'components/ConfirmDialog.js', what: "A dialog's confirm button (Disconnect, …; Hold to delete in components/DeleteDialog.js)" },
   { id: 'wait.connect:canvas', file: 'components/CanvasConnectSheet.js', what: "Canvas connect sheet: the final Connect (also Settings › Connectors' Canvas Connect and Reconnect)" },
   { id: 'wait.share.publish', file: 'components/PublishSheet.js', what: 'Agree and publish / Agree and share' },
 ];

@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { Download, Trash2, X } from 'lucide-react';
+import { Brain, Download, Trash2, X } from 'lucide-react';
 import BodyPortal from '../BodyPortal';
+import { useDeleteDialog } from '../DeleteDialog';
 import { assistantApi, assistantDownload } from '../../lib/assistant';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
 export default function AssistantData({ view, setView, onDeleted, toast }) {
   const [deleting, setDeleting] = useState(null); // null | { text, busy, error }
+  const [askDelete, deleteDialog] = useDeleteDialog();
   const name = view.identity.assistant_name;
 
   async function forget(fact) {
@@ -41,7 +43,7 @@ export default function AssistantData({ view, setView, onDeleted, toast }) {
                   <strong className="asst-row-title">{fact.value}</strong>
                   <span className="c-meta">{fact.key.replace(/_/g, ' ')}</span>
                 </span>
-                <button type="button" className="c-icon-btn" aria-label={`Forget ${fact.value}`} onClick={() => forget(fact)}><X {...ICON} /></button>
+                <button type="button" className="c-icon-btn" aria-label={`Forget ${fact.value}`} onClick={() => askDelete({ title: 'Forget this?', item: { icon: Brain, name: fact.value }, message: "This can't be undone.", verb: 'forget', done: 'Forgotten', onConfirm: () => forget(fact) })}><X {...ICON} /></button>
               </div>
             ))}
           </div>
@@ -60,6 +62,7 @@ export default function AssistantData({ view, setView, onDeleted, toast }) {
       </div>
       <p className="c-meta">To stop texts any time, reply STOP. Your Classroom account isn't affected by any of this.</p>
 
+      {deleteDialog}
       {deleting && (
         <BodyPortal>
           <div className="c-scrim" onClick={() => !deleting.busy && setDeleting(null)}>

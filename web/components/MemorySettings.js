@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { MessageCircle, Smartphone, X } from 'lucide-react';
+import { MessageCircle, Smartphone, X, Brain } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
-import ConfirmDialog from './ConfirmDialog';
+import { useDeleteDialog } from './DeleteDialog';
 
 // Settings › Tutor: "What Cordia remembers". One memory shared by the Tutor and the Assistant
 // (public.student_memory): things a student shared about themselves that help explain things to them,
@@ -12,7 +12,7 @@ export default function MemorySettings() {
   const [memories, setMemories] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [clearing, setClearing] = useState(false); // the "Clear all" confirmation is open
+  const [askDelete, deleteDialog] = useDeleteDialog();
 
   useEffect(() => {
     apiFetch('/memories').then(data => setMemories(Array.isArray(data?.memories) ? data.memories : []));
@@ -28,7 +28,6 @@ export default function MemorySettings() {
   }
 
   async function forgetAll() {
-    setClearing(false);
     setBusy('all');
     setError('');
     const data = await apiFetch('/memories', { method: 'DELETE' });
@@ -38,13 +37,18 @@ export default function MemorySettings() {
   }
 
   if (memories === null) return null;
-  const fromAssistant = memories.some(memory => memory.source === 'assistant');
+  const askForgetAll = () => askDelete({
+    title: 'Clear everything Cordia remembers?',
+    item: { icon: Brain, name: memories.length === 1 ? '1 memory' : `${memories.length} memories` },
+    message: `${memories.some(memory => memory.source === 'assistant') ? 'This includes what your Assistant remembers. ' : ''}This can't be undone.`,
+    verb: 'clear', done: 'Cleared', onConfirm: forgetAll,
+  });
   return (
     <div className="c-card settings-card mem">
       <div className="settings-head">
         <h2 className="c-section-title">What Cordia remembers</h2>
         {memories.length > 0 && (
-          <button type="button" className="c-btn c-btn--quiet c-btn--danger mem-clear" disabled={Boolean(busy)} onClick={() => setClearing(true)}>Clear all</button>
+          <button type="button" className="c-btn c-btn--quiet c-btn--danger mem-clear" disabled={Boolean(busy)} onClick={askForgetAll}>Clear all</button>
         )}
       </div>
       <p className="c-meta mem-note">Things you’ve told the Tutor or your Assistant about yourself, like your goals and interests. Help me remember uses them to make tricks that stick. Cordia is told not to keep health, contact details or other private things.</p>
@@ -56,22 +60,14 @@ export default function MemorySettings() {
               <li key={memory.id} className="mem-row">
                 <span className="mem-icon" aria-hidden="true"><from.icon size={20} strokeWidth={1.75} /></span>
                 <span className="mem-text">{memory.value}<span className="c-meta mem-from">{from.label}</span></span>
-                <button type="button" className="c-icon-btn mem-forget" disabled={busy === memory.id} onClick={() => forget(memory)} aria-label={`Forget: ${memory.value}`}><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+                <button type="button" className="c-icon-btn mem-forget" disabled={busy === memory.id} onClick={() => askDelete({ title: 'Forget this?', item: { icon: Brain, name: memory.value }, message: "This can't be undone.", verb: 'forget', done: 'Forgotten', onConfirm: () => forget(memory) })} aria-label={`Forget: ${memory.value}`}><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
               </li>
             );
           })}
         </ul>
       ) : <p className="c-meta mem-note">Nothing yet. Tell the Tutor what you’re studying for or what you’re into, and it’ll remember.</p>}
       {error && <p className="retain-action-error" role="alert">{error}</p>}
-      {clearing && (
-        <ConfirmDialog
-          title="Clear everything Cordia remembers?"
-          message={`All ${memories.length === 1 ? 'of it' : `${memories.length} things`} will be forgotten for good${fromAssistant ? ', including what your Assistant remembers' : ''}. This can't be undone.`}
-          confirmLabel="Clear all"
-          onConfirm={forgetAll}
-          onCancel={() => setClearing(false)}
-        />
-      )}
+      {deleteDialog}
       <style jsx>{`
         .mem-note { margin: 0; }
         .mem-list { list-style: none; margin: 0; padding: 0; display: grid; }

@@ -269,7 +269,7 @@ export function KeptVisual({ visual, onRemove, onMove, onDragStart, onResize }) 
         {onMove && <button type="button" className="c-icon-btn ov-step" aria-label="Move visual up a line" title="Move up a line" onClick={() => onMove(visual, -1)}><ArrowUp size={16} strokeWidth={1.75} aria-hidden="true" /></button>}
         {onMove && <button type="button" className="c-icon-btn ov-step" aria-label="Move visual down a line" title="Move down a line" onClick={() => onMove(visual, 1)}><ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" /></button>}
         <button type="button" className="c-icon-btn" aria-label="Open visual full size" title="Full size" onClick={() => setEnlarged(true)}><Maximize2 size={16} strokeWidth={1.75} aria-hidden="true" /></button>
-        <button type="button" className="c-icon-btn" aria-label="Remove visual" title="Remove visual" onClick={() => onRemove(visual)}><Trash2 size={16} strokeWidth={1.75} aria-hidden="true" /></button>
+        <button type="button" className="c-icon-btn" aria-label="Delete visual" title="Delete visual" onClick={() => onRemove(visual)}><Trash2 size={16} strokeWidth={1.75} aria-hidden="true" /></button>
       </div>
       {onResize && (
         <span

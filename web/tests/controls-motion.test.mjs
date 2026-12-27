@@ -11,6 +11,8 @@ globalThis.requestAnimationFrame = () => 1;
 globalThis.window = { matchMedia: () => ({ get matches() { return calm; } }), addEventListener() {}, removeEventListener() {} };
 const { Mover, Spring, rubber } = await import('../lib/physics/engine.mjs');
 const { TabsMotion } = await import('../lib/physics/tabs.mjs');
+const { HoldDelete } = await import('../lib/physics/holdDelete.mjs');
+const { frame, place, point } = await import('../lib/physics/paper.mjs');
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const node = more => ({
@@ -84,3 +86,93 @@ test('a tab that cannot be chosen is passed over', () => {
   assert.notEqual(moving.release(0, each => each !== blocked), 2);
 });
 
+function hold() {
+  const phases = [];
+  let done = 0;
+  const parts = { item: node(), canvas: node({ getContext: () => null }), button: node(), red: node() };
+  const made = new HoldDelete(parts, { onPhase: phase => phases.push(phase), onDone: () => { done += 1; } });
+  return { made, phases, done: () => done };
+}
+const inside = { ok: true, inside: true };
+
+test('hold to delete: held to the end it goes, once; let go early it opens out again and stays', () => {
+  const { made, phases, done } = hold();
+  made.press(); run(made, 600);
+  assert.ok(made.hold.x > 0.4, 'it crumples as it is held');
+  made.lift(inside);
+  let past = 0;
+  for (let i = 0; i < 90; i += 1) { run(made, 16); past = Math.min(past, made.hold.x); }
+  assert.ok(past < -0.02, 'it pops open a little past flat');
+  run(made, 1500);
+  assert.ok(!made.gone && made.fill.x === 0 && made.hold.x === 0);
+  assert.deepEqual(phases, []);
+  made.press(); run(made, 900);
+  assert.ok(made.gone);
+  run(made, 1600);
+  assert.deepEqual(phases, ['gone']);
+  assert.equal(done(), 1);
+});
+
+test('hold to delete: no tap deletes, however many; it says to keep holding, and then stops saying it', () => {
+  const { made, phases, done } = hold();
+  for (let i = 0; i < 6; i += 1) { made.press(); run(made, 60); made.lift(inside); run(made, 120 * i); }
+  assert.ok(!made.gone);
+  assert.deepEqual(phases, ['keep']);
+  run(made, 2800);
+  assert.deepEqual(phases, ['keep', 'hold']);
+  assert.equal(done(), 0);
+});
+
+test('hold to delete: sliding off or losing the touch deletes nothing; the keyboard presses it; with reduced motion one plain press does, but no double tap', () => {
+  const { made } = hold();
+  made.press(); run(made, 400); made.slide({ inside: false }); run(made, 900);
+  made.press(); run(made, 60); made.lift({ ok: false, inside: true }); run(made, 900);
+  assert.ok(!made.gone && !made.saying);
+  const keyed = hold();
+  keyed.made.finish(); keyed.made.finish(); run(keyed.made, 2000);
+  assert.equal(keyed.done(), 1);
+  calm = true;
+  const quiet = hold();
+  quiet.made.press(); run(quiet.made, 60); quiet.made.lift(inside); run(quiet.made, 600);
+  assert.ok(!quiet.made.gone, 'the second tap of a double tap');
+  quiet.made.press(); run(quiet.made, 60); quiet.made.lift({ ok: true, inside: false });
+  assert.ok(!quiet.made.gone, 'let go beside it');
+  quiet.made.press(); quiet.made.lift(inside); run(quiet.made, 800);
+  assert.equal(quiet.done(), 1);
+  calm = false;
+});
+
+test('the paper lies exactly over its row before it moves, is all inside the button at the end, and never jumps between', () => {
+  const s = { w: 352, h: 56, to: 230, by: 120, hold: 0, out: 0 };
+  const at = (p, more) => place(p, { ...s, ...more }, frame({ ...s, ...more }), {});
+  for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    const o = at(point(u, v, 7, true), {});
+    assert.ok(Math.abs(o.x - u * s.w) < 1e-6 && Math.abs(o.y - v * s.h) < 1e-6 && Math.abs(o.z) < 1e-6);
+  }
+  for (let n = 0; n < 60; n += 1) {
+    const p = point((n % 10) / 9, Math.floor(n / 10) / 5, n, false);
+    const end = at(p, { hold: 1, out: 1 });
+    assert.ok(Math.abs(end.x - s.to) < 24 && end.y > s.by && end.y < s.by + 52, `${end.x} ${end.y}`);
+    let before = null;
+    for (let i = 0; i <= 200; i += 1) {
+      const o = at(p, i <= 100 ? { hold: i / 100 } : { hold: 1, out: (i - 100) / 100 });
+      if (before) assert.ok(Math.hypot(o.x - before.x, o.y - before.y, o.z - before.z) < 16, `point ${n} at ${i}`);
+      before = o;
+    }
+  }
+});
+
+// Every place that deletes something of the student's asks with this dialog. What only takes a link or a setting away
+// keeps the plain question (components/ConfirmDialog.js).
+test('a delete anywhere asks to be held; the safe button has the focus', () => {
+  for (const file of ['pages/library.js', 'pages/home.js', 'pages/guide/[id].js', 'pages/lecture/[id].js', 'components/ClassProject.js', 'components/ClassPageLegacy.js', 'components/SidebarChats.js', 'components/AIChatWidget.js', 'components/TutorMessages.js', 'components/MemorySettings.js', 'components/SavedRecordings.js', 'components/OutlineEditor.js', 'components/assistant/AssistantData.js', 'components/assistant/AssistantPersonality.js']) {
+    const text = read(file);
+    assert.match(text, /askDelete\(\{/, file);
+    assert.match(text, /\{deleteDialog\}/, `${file} draws it`);
+    assert.doesNotMatch(text, /ConfirmDialog/, file);
+  }
+  for (const file of ['components/ConnectorsSettings.js', 'components/ConnectedApps.js']) assert.match(read(file), /<ConfirmDialog/, file);
+  const dialog = read('components/DeleteDialog.js');
+  assert.match(dialog, /cancel\.current\.focus/);
+  assert.match(dialog, /event\.detail === 0 \|\| madeUp\.current\) motion\.current\.finish\(\)/, 'Enter, Space and a screen reader press it');
+});
