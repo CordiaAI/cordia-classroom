@@ -17,6 +17,7 @@ import { useUndoDelete } from '../lib/undoDelete';
 import { fromKeyboard, toasts } from '../lib/toasts';
 import { GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, offerMoveUndo, removeClass, undoLine } from '../lib/guideActions';
 import { useTutorChat } from '../lib/useTutorChat';
+import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
 import { scopeFromChat } from '../lib/chatScope.mjs';
 import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onChatsChanged, openChat, renameChat, showChatMessage, startChat, useChats } from '../lib/chats';
 import { GUIDE_TABS, chatTitle, classToolHref } from '../lib/shellTools.mjs';
@@ -152,6 +153,7 @@ export default function ClassProject() {
   routeChatRef.current = routeChat;
   const firstSend = useRef(false);
   const restoring = useRef(''); // the ?chat= being read, '' once it is open or given up
+  const arriving = useRef(Boolean(routeChat)); // a reload at ?chat=: nothing is on the page yet that the chat could take the place of
 
   function showChatRoute(chatId) {
     if (routeChatRef.current === chatId) return;
@@ -165,22 +167,25 @@ export default function ClassProject() {
     router.replace({ pathname: router.pathname, query: { id } }, undefined, { shallow: true, scroll: false });
   }
   // The student spoke or wrote while another chat was still loading: this conversation is the one they are in, so the late chat
-  // never takes its place (the answer, or a 988 reply, would go with it).
+  // never takes its place (the answer, or a 988 reply, would go with it). Returns the chat it gave up.
   function stayHere() {
-    if (!restoring.current) return;
+    const late = restoring.current;
+    if (!late) return '';
     restoring.current = '';
     setRestore('');
-    if (chatRef.current) { pushedChat.current = false; showChatRoute(chatRef.current.id); } // else startNew gives the address
+    if (chatRef.current) { pushedChat.current = false; showChatRoute(chatRef.current.id); }
+    return late;
+  }
+  // No chat came of it (nothing was sent, or none could be made): the address is the class's again, not that of the chat given up.
+  function forget(late) {
+    if (late && alive.current && !chatRef.current && !restoring.current && routeChatRef.current === late) leaveChatRoute();
   }
 
   async function startNew({ session, material, question }) {
     // The scope the composer's picker shows (S1): a guide goes alone, else the class.
     const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: tutor.scopeGuideId ? null : classId || null });
     if (!alive.current) return { ok: false };
-    if (!result.ok) {
-      if (!chatRef.current) leaveChatRoute(); // the address of a chat that stayHere gave up
-      return { ok: false, message: result.reason === 'limit' ? '' : result.message };
-    }
+    if (!result.ok) return { ok: false, message: result.reason === 'limit' ? '' : result.message };
     firstSend.current = true;
     // Filed once, as the server filed it (the class of this first message); the picker moves only the scope after it.
     const next = { ...result.chat, class_id: result.chat.class_id || null, here: true, started: true };
@@ -216,7 +221,12 @@ export default function ClassProject() {
     // After a crisis reply in a full chat, the next message starts a new chat in this class (lib/useTutorChat.js carryOn).
     startNewChat: startNew,
   });
-  const sends = send => (...args) => { stayHere(); return send(...args); };
+  const sends = send => async (...args) => {
+    const late = stayHere();
+    const result = await send(...args);
+    forget(late);
+    return result;
+  };
   const tutor = { ...conversation, sendMessage: sends(conversation.sendMessage), sendVoice: sends(conversation.sendVoice), ask: sends(conversation.ask) };
   useEffect(() => { if (tutor.messages.some(message => message.role !== 'user')) firstSend.current = false; }, [tutor.messages]);
 
@@ -233,11 +243,15 @@ export default function ClassProject() {
     if (restoring.current && restoring.current !== routeChat) { restoring.current = ''; setRestore(''); } // Back, or another chat
     if (!ready || !routeChat || chatRef.current?.id === routeChat || restoring.current === routeChat) return;
     restoring.current = routeChat;
+    const mark = arriving.current ? null : crisisMark();
+    arriving.current = false;
     setVoiceOpen(false); // a different chat (Forward, a link): voice mode never carries into it
     setRestore('loading');
     (async () => {
       const current = () => alive.current && restoring.current === routeChat;
       let result = await getChat(routeChat);
+      // A 988 reply that came up meanwhile keeps the student on it, also one for words that were never sent (voice mode closed on them).
+      if (mark !== null && !(await mayLeave(mark))) { if (current()) forget(stayHere()); return; }
       if (!current()) return;
       if (result.ok && result.mustOpen) result = await openChat(routeChat, {});
       if (!current()) return;
