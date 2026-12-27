@@ -58,7 +58,7 @@ A study platform for college students: classes, guides (Outline / Learn / Flashc
 - **Never mark ready, or ask anyone to merge, a PR whose checks or review failed or haven't finished, or a stopped/WIP draft.**
 - **Every merge message** says "review passed" for a risky change (see Reviews above) or "checks passed" for any other, then what deploys and exactly what to check live.
 - **One merger: Jude.** Anyone else coordinates with Jude before merging.
-- **A PR leaves draft only when its checks are green on the final commit and, for a risky change, its review has passed.** Until then it stays a draft. There is no `director-review` status to set (removed 2026-12-26); Jude merges with GitHub's Merge button.
+- **A PR leaves draft only when its checks are green on the final commit and, for a risky change, its review has passed.** Until then it stays a draft. There is no `director-review` status to set (removed 2026-12-26); Jude merges with GitHub's Merge button. Don't send Terminal merge commands.
 - `main` is protected: a pull request is required, and the checks `verify` and `CodeQL` must pass.
 - **This repo is public.** Never put links to private docs or sheets, other people's names, keys, account ids or student data in repo files.
 
