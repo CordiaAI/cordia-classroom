@@ -133,10 +133,13 @@ export class MergeMotion extends Mover {
       const loose = run.length < 2 ? 0 : 1;
       const lean = (i, on) => (on ? this.pull.x * clamp(this.gap(i) / 2 + 0.6, 0, 9) : 0);
       const shape = { t, d, notches, belly: clamp(this.waist.x * 0.5, -18, 16) * loose, lean: clamp(this.waist.x * 0.3, -8, 8) * loose, up: lean(a - 1, a > 0), down: lean(z, z < drops.length - 1), r: whole ? mix(16, 22, clamp(s, 0, 1)) : 16 };
+      x.globalAlpha = clamp(this.here.x, 0, 1) * this.above(t);
       this.liquid(x, () => this.outline(x, shape), t, d);
     }
+    x.globalAlpha = clamp(this.here.x, 0, 1);
     this.words(x);
   }
+  above(y) { return smooth(-22, -4, y); } // the part that isn't in the list comes and goes over its top edge
   liquid(x, path, t, d) {
     const { c, w } = this;
     const part = share => (c.dark ? `color-mix(in srgb, rgb(${c.accent}) ${share}%, #3a3b38)` : `color-mix(in srgb, rgb(${c.accent}) ${share}%, #eef3ea)`);
@@ -173,7 +176,7 @@ export class MergeMotion extends Mover {
     const minutes = (text, y, alpha) => { x.globalAlpha = base * alpha; x.textAlign = 'right'; x.font = `600 14px ${c.sans}`; x.fillStyle = c.ink; x.fillText(text, w - 18, y); };
     drops.forEach((drop, i) => {
       const y = mix(drop.y.x + drop.h.x / 2, middle, clamp(k, 0, 1));
-      const alpha = 1 - smooth(0.1, 0.5, k);
+      const alpha = (1 - smooth(0.1, 0.5, k)) * this.above(drop.y.x);
       if (alpha < 0.01) return;
       line(drop.title, drop.sub, y, alpha, drop.h.x > 42);
       if (drop.minutes) minutes(`${drop.minutes} min`, y, alpha);

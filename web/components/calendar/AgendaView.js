@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, CalendarCheck, GraduationCap } from 'lucide-react';
 import { agendaDays, clock, dueBy, dueSoon, dueWhen, monthGrid, nextExam, rowAction, sameDay, span, startOfWeek } from '../../lib/calendarViews.mjs';
 import { WEEK_HREF } from '../../lib/moved.mjs';
 import { dayKey } from '../../lib/learnEngine.mjs';
+import { Weight } from '../../lib/physics/weight.mjs';
+import useMover, { useIsoLayoutEffect } from '../../lib/physics/useMover';
 import { ClassTag, DueIcon, EmptyRing, ICON, ReadyRing, SMALL_ICON, StudyIcon, toneStyle } from './parts';
 
 const longDate = day => day.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
@@ -24,6 +26,9 @@ function kindText(entry) {
 export default function AgendaView({ deadlines, blocks, needs, readiness, readinessIn, now, weekStart, saving, onOpen, onFind, finding, wide, onJump }) {
   const days = agendaDays(weekStart, deadlines, blocks, now);
   const empty = !days.some(({ entries }) => entries.length);
+  const root = useRef(null);
+  const weight = useMover(() => new Weight(root.current));
+  useIsoLayoutEffect(() => { weight().settle(dayKey(weekStart)); }, [blocks, needs, deadlines, dayKey(weekStart)]);
   const exam = nextExam(deadlines, now);
   const ready = exam && readiness[exam.id];
 
@@ -47,7 +52,7 @@ export default function AgendaView({ deadlines, blocks, needs, readiness, readin
   }
 
   return (
-    <div className={`ag${wide ? ' ag--wide' : ''}`}>
+    <div ref={root} className={`ag${wide ? ' ag--wide' : ''}`}>
       <section className="c-card ag-list" aria-label="Agenda">
         {empty && (
           <div className="ag-none">
@@ -56,7 +61,7 @@ export default function AgendaView({ deadlines, blocks, needs, readiness, readin
           </div>
         )}
         {!empty && days.map(({ day, entries }) => (
-          <section key={dayKey(day)} className="ag-day" aria-labelledby={`ag-${dayKey(day)}`}>
+          <section key={dayKey(day)} data-weigh={dayKey(day)} className="ag-day" aria-labelledby={`ag-${dayKey(day)}`}>
             <h2 id={`ag-${dayKey(day)}`} className="ag-day-head">
               <span className={`ag-day-name${sameDay(day, now) ? ' is-today' : ''}`}>{relative(day, now)}</span>
               <span className="ag-day-date">{longDate(day)}</span>
@@ -68,7 +73,7 @@ export default function AgendaView({ deadlines, blocks, needs, readiness, readin
                   const past = entry.kind === 'study' ? entry.end < now : dueBy(entry) < now;
                   const examReady = entry.kind === 'due' && entry.exam && readiness[entry.id];
                   return (
-                    <li key={entry.key} className={`ag-row${finished ? ' is-done' : ''}${past && !finished ? ' is-past' : ''}${entry.exam ? ' is-exam' : ''}`} style={toneStyle(entry.cls)}>
+                    <li key={entry.key} {...(entry.kind === 'study' ? { 'data-lands': entry.key, 'data-item': entry.itemKey, 'data-still': finished ? '' : undefined } : {})} className={`ag-row${finished ? ' is-done' : ''}${past && !finished ? ' is-past' : ''}${entry.exam ? ' is-exam' : ''}`} style={toneStyle(entry.cls)}>
                       <span className="ag-time">{timeText(entry)}</span>
                       <span className="ag-icon">{entry.kind === 'study' ? <StudyIcon size={20} /> : <DueIcon entry={entry} size={20} />}</span>
                       <span className="ag-main">
@@ -122,14 +127,14 @@ export default function AgendaView({ deadlines, blocks, needs, readiness, readin
               <p className="ag-side-help">Due soon with nothing planned yet.</p>
               <ul className="ag-needs-rows">
                 {needs.map(entry => (
-                  <li key={entry.key} style={toneStyle(entry.cls)}>
+                  <li key={entry.key} data-from={entry.id} style={toneStyle(entry.cls)}>
                     <ClassTag cls={entry.cls} />
                     <span className="ag-needs-title">{entry.title}</span>
                     <span className="ag-needs-when">{dueWhen(entry.at, now)}</span>
                   </li>
                 ))}
               </ul>
-              <button type="button" className="c-btn c-btn--secondary ag-find" onClick={() => onFind(needs)} disabled={finding}>
+              <button type="button" data-from="" className="c-btn c-btn--secondary ag-find" onClick={() => onFind(needs)} disabled={finding}>
                 <CalendarCheck {...ICON} />{finding ? 'Finding time…' : needs.length === 1 ? 'Find time' : needs.length === 2 ? 'Find time for both' : `Find time for all ${needs.length}`}
               </button>
             </>
