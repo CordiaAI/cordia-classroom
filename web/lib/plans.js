@@ -74,7 +74,7 @@ export const tierName = tier => (tier === 'free' || !tier ? 'Free' : TIERS[tier]
 export const FEATURE_COPY = {
   guide: { label: 'study guides', title: "You've used your study guides for this month", pro: 'Make a guide for every class, from the app or the extension' },
   tutor: { label: 'tutor prompts', title: "You've used your tutor prompts for this month", pro: '300 Cordia Tutor replies a month with Pro, 1,000 with Academic Weapon' },
-  learn_my_way: { label: 'Explain views', title: "You've used your free Explain views", pro: 'See every question explained the way you learn' },
+  learn_my_way: { label: 'Explain views', title: "You've used your free Explain views", pro: 'See every question as a diagram, audio, notes or an example' },
   practice: { label: 'practice sets', title: "You've used this month's practice sets", pro: 'Fresh practice problems from any guide' },
   ai_quiz: { label: 'AI quizzes', title: 'AI quizzes are a paid feature', pro: 'Smarter quizzes with tougher answer choices' },
   nclex: { label: 'NCLEX sets', title: 'NCLEX mode is a paid feature', pro: 'NCLEX-style questions from your own material' },

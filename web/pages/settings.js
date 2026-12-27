@@ -13,8 +13,6 @@ import { FEATURE_COPY, FREE_SUMMARY, METERED, TIERS, TIER_ORDER, isPaid, resetLa
 import { PLAN_EVENT, cardState, isUnlimited, planLabel, settingsTabFrom } from '../lib/planState.mjs';
 import PlanSkeleton from '../components/PlanSkeleton';
 import AssistantPlanCard from '../components/assistant/AssistantPlanCard';
-import LearningStylePicker from '../components/LearningStylePicker';
-import { useLearningStyle } from '../lib/learningStyle';
 import TutorSettings from '../components/TutorSettings';
 import MemoryTrickSettings from '../components/MemoryTrickSettings';
 import MemorySettings from '../components/MemorySettings';
@@ -82,17 +80,7 @@ export default function SettingsPage() {
   const [message, setMessage] = useState('');
 
 
-  // Study style (in Tutor)
-  const { learningStyle, saveStyle } = useLearningStyle();
-  const [savingStyle, setSavingStyle] = useState(false);
   const photo = useAccountPhoto();
-
-  async function chooseStyle(style) {
-    setSavingStyle(true);
-    const data = await saveStyle(style);
-    setSavingStyle(false);
-    setMessage(data?.enabled ? 'Saved.' : apiErrorMessage(data?.detail, 'Could not save that.'));
-  }
 
   useEffect(() => {
     if (!ready) return;
@@ -389,16 +377,6 @@ export default function SettingsPage() {
             <TutorSettings />
             <MemoryTrickSettings />
             <MemorySettings />
-            {learningStyle?.enabled && (
-              <div className="c-card settings-card">
-                <h2 className="c-section-title">Explain things to me with…</h2>
-                <p className="c-meta settings-note">Sets which Explain view opens first. Every view is always one tap away.</p>
-                <LearningStylePicker value={learningStyle.style} onSelect={chooseStyle} disabled={savingStyle} />
-                {learningStyle.style && (
-                  <button type="button" className="c-btn c-btn--quiet" onClick={() => chooseStyle(null)} disabled={savingStyle}>Use standard</button>
-                )}
-              </div>
-            )}
           </div>
         )}
 

@@ -136,7 +136,8 @@ test('Settings: Account (with Appearance, which opens Make it yours), Tutor (wit
   // The separate light/dark control moved into Make it yours (T10); Account › Appearance opens the sheet.
   assert.doesNotMatch(settings, /<SegmentedControl kind="group" label="Theme">|setThemePreference/);
   assert.match(settings, /openMakeItYours\(event\.currentTarget\)/);
-  assert.match(settings, /<LearningStylePicker /);
+  assert.match(settings, /<TutorSettings /);
+  assert.doesNotMatch(settings, /Explain things to me|LearningStylePicker/);
 });
 
 test('classes and Canvas status are fetched once and shared; Library cards come from the summary', async () => {

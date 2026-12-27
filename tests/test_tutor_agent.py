@@ -99,6 +99,7 @@ class DBTest(unittest.TestCase):
         self.db = student_db()
         tutor_snapshot._CACHE.clear()
         self.patches = [patch("routers.chat.get_supabase", return_value=self.db),
+                        patch("services.guidance.get_supabase", return_value=self.db),
                         patch("services.tutor_snapshot.get_supabase", return_value=self.db),
                         patch("services.tutor_reading.get_supabase", return_value=self.db),
                         patch("routers.stats.get_supabase", return_value=self.db),
@@ -418,7 +419,7 @@ class RouteTalkTests(DBTest):
         super().setUp()
         self.client = TestClient(app)
         for item in (patch("routers.chat.get_user_id", return_value=ME), patch("routers.chat.require"),
-                     patch("routers.chat.learning_guidance", return_value=""), patch("services.student_memory.learn_from_tutor")):
+                     patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat.style_instruction", new=lambda *a, **k: ""), patch("services.student_memory.learn_from_tutor")):
             item.start()
             self.addCleanup(item.stop)
         self.record = patch("routers.chat.record").start()
@@ -536,7 +537,7 @@ class RouteTalkTests(DBTest):
 class PromptTests(DBTest):
     def test_four_blocks_in_order_and_the_persona_has_every_rule(self):
         body = chat.ChatRequest(question="q", content="", class_id=BIO, rich_text=True)
-        with patch("routers.chat.learning_guidance", return_value="Start with recall."), patch("routers.chat._remembered", return_value=[
+        with patch("routers.chat.learning_guidance", return_value="Start with recall."), patch("routers.chat.style_instruction", new=lambda *a, **k: ""), patch("routers.chat._remembered", return_value=[
                 {"value": "Wants to be a nurse"}]):
             system, class_chat = chat.agent_system(body, ME, self.selected(MINE), "explain", TODAY)
         self.assertTrue(class_chat)
@@ -556,6 +557,23 @@ class PromptTests(DBTest):
         # No memory rows: no memory block at all (no empty heading); the model step sends only blocks with text.
         self.assertEqual(tutor_agent.memory_block([]), "")
         self.assertEqual(tutor_agent.memory_block([{"value": "  "}]), "")
+
+    def test_the_explanation_setting_reaches_the_tutor_whole_and_typed_words_win(self):
+        words = "Keep it casual and compare things to cooking. " * 7 + "No diagrams please."
+        body = chat.ChatRequest(question="q", content="")
+        with patch("services.guidance.active_style", return_value="visual"), \
+             patch("services.guidance.load_preference", return_value={"explain_preference": words}), \
+             patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat._remembered", return_value=[]):
+            system, _ = chat.agent_system(body, ME, chat.Material(""), "explain", TODAY)
+            tutor_snapshot._CACHE.clear()
+            snapshot = tutor_snapshot.build_snapshot(ME, TODAY)
+        scope = system[1]
+        self.assertIn("The student asked for diagrams.", scope)
+        self.assertIn("No diagrams please.", scope)
+        self.assertIn("Where their own words differ from that format, follow their own words.", scope)
+        self.assertLess(scope.index(chat.TUTOR_SAFETY_POLICY), scope.index("The student asked for diagrams."))
+        self.assertEqual("".join(system).count("No diagrams please."), 1)
+        self.assertNotIn("diagrams", snapshot)
 
     def test_the_persona_is_domain_neutral(self):
         for word in ("patient", "nurse", "drug", "painting", "contract", "novel", "code", "algorithm", "biology"):
@@ -582,7 +600,7 @@ class PromptTests(DBTest):
         broken = MagicMock()
         broken.table.side_effect = RuntimeError('relation "public.learning_events" does not exist')
         with patch("services.tutor_snapshot.get_supabase", return_value=broken), patch("routers.stats.get_supabase", return_value=broken), \
-             patch("routers.calendar.calendar_for", side_effect=RuntimeError("feed down")), patch("services.guidance.style_instruction", side_effect=RuntimeError("x")):
+             patch("routers.calendar.calendar_for", side_effect=RuntimeError("feed down")):
             self.assertEqual(tutor_snapshot.build_snapshot("nobody", TODAY),
                              "Nothing on record yet: no upcoming exams or deadlines, quiz results or study sessions.")
         self.assertEqual(tutor_snapshot.build_snapshot("someone-new", TODAY),
@@ -641,11 +659,11 @@ class PromptTests(DBTest):
     def test_a_new_account_has_no_empty_headings(self):
         empty = FakeDB()
         with patch("services.tutor_snapshot.get_supabase", return_value=empty), patch("routers.stats.get_supabase", return_value=empty), \
-             patch("routers.calendar.calendar_for", return_value={"items": []}), patch("services.guidance.style_instruction", return_value=""):
+             patch("routers.calendar.calendar_for", return_value={"items": []}):
             text_ = tutor_snapshot.build_snapshot("someone-new", TODAY)
         self.assertEqual(text_, "Nothing on record yet: no upcoming exams or deadlines, quiz results or study sessions.")
         body = chat.ChatRequest(question="q", content="")
-        with patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat._remembered", return_value=[]), \
+        with patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat.style_instruction", new=lambda *a, **k: ""), patch("routers.chat._remembered", return_value=[]), \
              patch("services.tutor_snapshot.snapshot", return_value=text_):
             system, _ = chat.agent_system(body, "someone-new", chat.Material(""), "explain", TODAY)
         self.assertEqual(system[3], "")

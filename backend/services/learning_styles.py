@@ -1,9 +1,9 @@
-"""Student-chosen study styles (VARK) and the per-question study aids they default to.
+"""The student's chosen explanation format and the per-question study aids.
 
-A style is a preference the student picks. It changes presentation and the
+A format is a preference the student picks. It changes presentation and the
 activity the student does, never the facts: every aid is built only from the
 guide's own question and answer. A missing preference, or the feature flag
-being off, leaves Classroom exactly as it behaves without styles.
+being off, leaves Classroom exactly as it behaves without one.
 """
 
 import hashlib
@@ -19,29 +19,31 @@ logger = logging.getLogger(__name__)
 
 STYLES = ("visual", "aural", "read_write", "kinesthetic", "multimodal")
 
+# Keys are the values stored in learning_preferences.style, one per format choice in
+# "How should I explain things?" (web/lib/explainFormats.mjs).
 TUTOR_STYLE_INSTRUCTIONS = {
     "visual": (
-        "The student prefers to study with visuals. When the answer involves a process, relationship, "
+        "The student asked for diagrams. When the answer involves a process, relationship, "
         "structure, sequence, or comparison, include one small Mermaid flowchart (at most 8 nodes) in a "
         "```mermaid code block, with short node labels taken from the material, alongside a brief explanation."
     ),
     "aural": (
-        "The student prefers to study by talking things through. Explain conversationally, as if speaking, "
+        "The student asked for explanations by talking things through. Explain conversationally, as if speaking, "
         "in short spoken-style sentences without tables or diagrams, and end by inviting the student to "
         "explain the idea back in their own words."
     ),
     "read_write": (
-        "The student prefers to study with written words. Organize the explanation as precise definitions "
-        "and a short bulleted list of the key points, and end by inviting the student to write a one-sentence "
-        "summary in their own words."
+        "The student asked for step-by-step text. Write the explanation in order, as short numbered steps when "
+        "there is a sequence and otherwise as precise definitions and a short bulleted list of the key points, "
+        "and end by inviting the student to write a one-sentence summary in their own words."
     ),
     "kinesthetic": (
-        "The student prefers to study by applying ideas. Anchor the explanation in one concrete example from "
+        "The student asked to practice by doing. Anchor the explanation in one concrete example from "
         "school or everyday student life (clearly an illustration, not a new fact), and end with a short "
         "situation where the student applies the idea."
     ),
     "multimodal": (
-        "The student prefers a mix of ways to study. Pair a brief explanation with one concrete everyday "
+        "The student asked for a mix of formats. Pair a brief explanation with one concrete everyday "
         "example, and when a process or relationship is involved, add one small Mermaid flowchart "
         "(at most 8 nodes) in a ```mermaid code block."
     ),
