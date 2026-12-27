@@ -116,7 +116,7 @@ class Rise extends Mover {
     const gap = top - at.y - high / 2;
     this.left = Math.hypot(at.x - box.left - box.width / 2, at.y - box.top - box.height / 2);
     this.free ||= gap > TIGHT;
-    if (p > 0.3) delete this.form.dataset.sending;
+    if (gap > -10) delete this.form.dataset.sending;
     const area = { x: Math.floor(Math.min(form.left, box.left)) - 26, y: Math.floor(Math.min(box.top, top)) - 26, w: 0, h: 0 };
     area.w = Math.ceil(Math.max(form.right, box.right)) + 26 - area.x;
     area.h = Math.ceil(form.bottom) - area.y;

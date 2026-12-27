@@ -106,8 +106,8 @@
 /* A message rises out of the box (lib/physics/rise.mjs): its bubble keeps its place, unseen, until the drawn one is there. */
 .cordia-tutor-message[data-rising] { opacity: 0; }
 .cordia-tutor-message[data-rising='landed'] { opacity: 1; transition: opacity 120ms linear; }
-.composer[data-sending] .composer-box::placeholder { opacity: 0; }
 .composer .composer-box::placeholder { transition: opacity 180ms var(--ease); }
+.composer[data-sending] .composer-box::placeholder { opacity: 0; transition: none; }
 
 /* ---------- A row in the hand (lib/physics/carry.mjs) ---------- */
 [data-carried] { opacity: 0 !important; }
