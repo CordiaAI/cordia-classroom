@@ -3,19 +3,27 @@ import { Check, Merge } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 import { crisisMark } from '../lib/crisisStay.mjs';
 import { listLectures, mergeLectures } from '../lib/lectures';
+import { still } from '../lib/physics/engine.mjs';
+import { MergeMotion } from '../lib/physics/merge.mjs';
+import useMover from '../lib/physics/useMover';
 
 function dateLabel(value) {
   return value ? new Date(`${value}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '';
 }
 
 // Picks the other parts of a lecture that was recorded in pieces, then joins them into one
-// (POST /api/lectures/merge). Lectures from the same class and the closest dates come first.
+// (POST /api/lectures/merge). Meanwhile the parts are drops of one liquid over the list, which flow together once the
+// server has joined them (lib/physics/merge.mjs). Lectures from the same class and the closest dates come first.
 export default function MergeLectures({ lecture, folders = [], onMerged, onCancel }) {
   const [others, setOthers] = useState(null);
   const [picked, setPicked] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const cancelRef = useRef(null);
+  const listRef = useRef(null);
+  const canvasRef = useRef(null);
+  const drops = useMover(() => new MergeMotion(canvasRef.current));
+  const [poured, setPoured] = useState(false); // the drops stand in for the list
   const folderName = id => folders.find(folder => folder.id === id)?.name || '';
 
   useEffect(() => {
@@ -37,14 +45,44 @@ export default function MergeLectures({ lecture, folders = [], onMerged, onCance
 
   const toggle = id => setPicked(current => (current.includes(id) ? current.filter(item => item !== id) : current.length < 7 ? [...current, id] : current));
 
+  const minutes = item => (item.duration_ms > 60000 ? Math.round(item.duration_ms / 60000) : 0);
+
+  // Every part where it is now, in the order the server joins them (lib/server/lectureLibrary.mjs merge). The lecture
+  // this was opened from isn't in the list, so it comes in from above.
+  function pour() {
+    const list = listRef.current;
+    const box = list.getBoundingClientRect();
+    const place = item => {
+      const row = list.querySelector(`[data-lecture="${CSS.escape(String(item.id))}"]`)?.getBoundingClientRect();
+      return row ? { top: Math.max(-row.height, Math.min(box.height, row.top - box.top)), height: row.height } : { top: -70, height: 56 };
+    };
+    const parts = [lecture, ...others.filter(item => picked.includes(item.id))]
+      .sort((a, b) => String(a.lecture_date).localeCompare(String(b.lecture_date)) || String(a.created_at).localeCompare(String(b.created_at)))
+      .map(item => ({ title: item.title, sub: [folderName(item.folder_id), dateLabel(item.lecture_date)].filter(Boolean).join(' · '), minutes: minutes(item), ...place(item) }));
+    drops().gather(parts, box.width, Math.max(box.height, 150));
+    setPoured(true);
+  }
+
   async function merge() {
     const since = crisisMark();
+    const moving = !still();
     setBusy(true);
     setError('');
+    if (moving) pour();
     const result = await mergeLectures([lecture.id, ...picked]);
-    setBusy(false);
-    if (result?.lecture?.id) onMerged(result.lecture, since);
-    else setError(result?.detail || "These lectures weren't merged. Try again.");
+    if (!result?.lecture?.id) {
+      setBusy(false);
+      if (moving) drops().part(() => setPoured(false));
+      setError(result?.detail || "These lectures weren't merged. Try again.");
+      return;
+    }
+    if (!moving) { onMerged(result.lecture, since); return; }
+    // It is saved. A click or a key goes straight to it.
+    let left = false;
+    const leave = () => { if (left) return; left = true; window.removeEventListener('pointerdown', leave, true); window.removeEventListener('keydown', leave, true); onMerged(result.lecture, since); };
+    window.addEventListener('pointerdown', leave, true);
+    window.addEventListener('keydown', leave, true);
+    drops().merge(result.lecture.title || lecture.title, minutes(result.lecture), leave);
   }
 
   return (
@@ -58,22 +96,25 @@ export default function MergeLectures({ lecture, folders = [], onMerged, onCance
         ) : !others.length ? (
           <p className="c-meta">There are no other lectures to merge with yet.</p>
         ) : (
-          <ul className="merge-list">
+          <div className={'merge-stage' + (poured ? ' is-poured' : '')}>
+          <ul ref={listRef} className="merge-list">
             {others.map(item => {
               const on = picked.includes(item.id);
               return (
-                <li key={item.id}>
+                <li key={item.id} data-lecture={item.id}>
                   <button type="button" className={'merge-row' + (on ? ' is-on' : '')} aria-pressed={on} onClick={() => toggle(item.id)} disabled={busy}>
                     <span className="merge-check" aria-hidden="true">{on && <Check size={14} strokeWidth={2.5} />}</span>
                     <span className="merge-main">
                       <span className="merge-title">{item.title}</span>
-                      <span className="c-meta">{[folderName(item.folder_id), dateLabel(item.lecture_date), item.duration_ms > 60000 ? `${Math.round(item.duration_ms / 60000)} min` : ''].filter(Boolean).join(' · ')}</span>
+                      <span className="c-meta">{[folderName(item.folder_id), dateLabel(item.lecture_date), minutes(item) ? `${minutes(item)} min` : ''].filter(Boolean).join(' · ')}</span>
                     </span>
                   </button>
                 </li>
               );
             })}
           </ul>
+          <canvas ref={canvasRef} className="merge-drops" aria-hidden="true" />
+          </div>
         )}
         {error && <p className="merge-error" role="alert">{error}</p>}
         <div className="merge-actions">
@@ -87,6 +128,11 @@ export default function MergeLectures({ lecture, folders = [], onMerged, onCance
         .merge-sheet { width: min(520px, 100%); display: grid; gap: 14px; max-height: min(640px, 90vh); }
         .merge-note { margin: 0; }
         .merge-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; overflow: auto; min-height: 0; }
+        .merge-stage { position: relative; display: grid; min-height: 0; }
+        .merge-list { transition: opacity 180ms var(--ease); }
+        .merge-stage.is-poured { min-height: 150px; }
+        .is-poured .merge-list { opacity: 0; }
+        .merge-drops { position: absolute; top: -24px; left: -24px; pointer-events: none; }
         .merge-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-input); background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
         .merge-row.is-on { border-color: var(--olive); background: var(--olive-tint); }
         .merge-check { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border: 1.5px solid var(--toggle-edge); border-radius: 6px; color: var(--on-olive); }
