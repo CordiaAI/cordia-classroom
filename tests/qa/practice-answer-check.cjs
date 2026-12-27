@@ -51,6 +51,16 @@ async function run(browser, theme, width) {
   const height = () => page.locator('.practice-board').evaluate(node => node.getBoundingClientRect().height);
   const before = await height();
 
+  // Keyboard: focus reaching the box in Draw switches to Type and typing works at once.
+  await box.focus();
+  await page.keyboard.type('x');
+  say(await box.inputValue() === 'x', `${label}: focusing the box lets you type`);
+  await box.fill('');
+  // Leaving an untouched problem and coming back does not ask to tidy handwriting.
+  await page.locator('[data-agent-target="practice.tool.draw"]').click();
+  await page.locator('[data-agent-target="practice.next"]').click();
+  await page.locator('[data-agent-target="practice.prev"]').click();
+  say(await page.locator('.practice-answer-hint').textContent() === 'Choose Type to type your answer', `${label}: untouched problem has no handwriting hint`);
   await page.locator('[data-agent-target="practice.tool.type"]').click();
   await box.fill('1 over 50 pi cm per second');
   say(await check.isEnabled(), `${label}: typing on the board enables Check`);

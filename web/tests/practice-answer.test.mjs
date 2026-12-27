@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { gradeRequest, savedAnswers, typedAnswer } from '../lib/practiceAnswer.mjs';
+import { ANSWER_MAX, gradeRequest, savedAnswers, typedAnswer } from '../lib/practiceAnswer.mjs';
 
 const problem = { prompt: 'How fast?', answer: '2 cm', worked_solution: 'Divide.' };
 
@@ -28,6 +28,20 @@ test('Practice has one answer box, the pad, and Check reads it', () => {
   const source = readFileSync(new URL('../components/PracticeWorkspace.js', import.meta.url), 'utf8');
   assert.equal(source.match(/<textarea/g).length, 1);
   assert.match(source, /<textarea\s+id="practice-answer-input"[^]*?value=\{answers\[problemIndex\] \|\| ''\}[^]*?\/>\s*<canvas/);
-  assert.match(source, /disabled=\{!current \|\| grading \|\| !typedAnswer\(answers, problemIndex\)\}/);
+  assert.match(source, /disabled=\{!current \|\| grading \|\| !typedAnswer\(answers, problemIndex\) \|\| tooLong\}/);
   assert.match(source, /JSON\.stringify\(gradeRequest\(current, studentAnswer\)\)/);
+});
+
+test('reaching the box by keyboard switches to Type, and an untouched board saves no drawing', () => {
+  const source = readFileSync(new URL('../components/PracticeWorkspace.js', import.meta.url), 'utf8');
+  assert.match(source, /onFocus=\{\(\) => setTool\('type'\)\}/);
+  assert.match(source, /'Choose Type to type your answer'/);
+  const change = source.match(/function changeProblem[^]*?\n  \}/)[0];
+  assert.match(change, /if \(strokes\.current\.length\) saveSnapshot\(\);/);
+  assert.doesNotMatch(change, /toDataURL/);
+});
+
+test('the answer limit is the one the grading endpoint enforces', () => {
+  const schema = readFileSync(new URL('../../backend/schemas.py', import.meta.url), 'utf8');
+  assert.ok(schema.includes(`student_answer: str = Field(..., min_length=1, max_length=${ANSWER_MAX})`));
 });

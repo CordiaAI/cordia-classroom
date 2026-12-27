@@ -19,7 +19,7 @@ import SegmentedControl from './SegmentedControl';
 import CrisisReply from './CrisisReply';
 import { crisisLineIf, screenMarked, screenTyped } from '../lib/tutorCrisis.mjs';
 import { useNewShell } from '../lib/useNewShell';
-import { gradeRequest, savedAnswers, typedAnswer } from '../lib/practiceAnswer.mjs';
+import { ANSWER_MAX, gradeRequest, savedAnswers, typedAnswer } from '../lib/practiceAnswer.mjs';
 import { studentSet } from '../lib/browserStore.mjs';
 import { noteGuide } from '../lib/guideInfo';
 
@@ -250,6 +250,8 @@ export default function PracticeWorkspace() {
   const currentTokens = tokens[problemIndex] || [];
   // Ink on this problem's board.
   const drawn = Boolean(drawings.current[problemIndex]);
+  // Tidy and progress saved with two boxes can fill the box past what the grader accepts.
+  const tooLong = typedAnswer(answers, problemIndex).length > ANSWER_MAX;
   // Each question stays in view; each answer is hidden until it is clicked, and a second click hides it again.
   const sources = sourceItems(sourceText);
   const anyShown = Object.values(shownBlocks).some(Boolean);
@@ -438,7 +440,9 @@ export default function PracticeWorkspace() {
   }
 
   function changeProblem(nextIndex) {
-    if (canvasRef.current) drawings.current[problemIndex] = canvasRef.current.toDataURL();
+    // Finish a stroke still in the air; an untouched board saves nothing, so it never counts as handwriting.
+    endStroke();
+    if (strokes.current.length) saveSnapshot();
     setProblemIndex(Math.max(0, Math.min(problems.length - 1, nextIndex)));
   }
 
@@ -698,12 +702,13 @@ export default function PracticeWorkspace() {
           <div ref={boardRef} className="practice-board" data-tool={tool} data-spot="practice-canvas">
             <textarea
               id="practice-answer-input"
-              maxLength={4000}
+              maxLength={ANSWER_MAX}
               aria-label="Your answer"
               data-agent-target="practice.answer"
               value={answers[problemIndex] || ''}
               onChange={event => setAnswers(all => ({ ...all, [problemIndex]: event.target.value }))}
               onKeyDown={() => answerClock.current?.key()}
+              onFocus={() => setTool('type')}
               placeholder={tool === 'type' ? current?.answer_format || 'Type your answer' : ''}
               readOnly={tool !== 'type'}
             />
@@ -777,11 +782,11 @@ export default function PracticeWorkspace() {
           {floating && handError && <div className="retain-action-error" role="alert">{handError}</div>}
 
           <form className="practice-answer practice-answer-inline" onSubmit={checkAnswer}>
-            <button type="submit" className="c-btn c-btn--primary" data-agent-target="practice.check" disabled={!current || grading || !typedAnswer(answers, problemIndex)}>
+            <button type="submit" className="c-btn c-btn--primary" data-agent-target="practice.check" disabled={!current || grading || !typedAnswer(answers, problemIndex) || tooLong}>
               {grading ? 'Checking…' : 'Check answer'}
             </button>
             {/* Kept in the layout, so the first keystroke never moves what is below. */}
-            {current && <p className="c-meta practice-answer-hint" style={{ visibility: typedAnswer(answers, problemIndex) ? 'hidden' : 'visible' }}>{drawn ? 'Tidy your handwriting to check it' : 'Type your answer on the board'}</p>}
+            {current && <p className="c-meta practice-answer-hint" style={{ visibility: typedAnswer(answers, problemIndex) && !tooLong ? 'hidden' : 'visible' }}>{tooLong ? `Shorten your answer to ${ANSWER_MAX.toLocaleString('en-US')} characters to check it` : drawn ? 'Tidy your handwriting to check it' : tool !== 'type' ? 'Choose Type to type your answer' : 'Type your answer on the board'}</p>}
             <CrisisReply text={support[problemIndex]} />
             {evaluations[problemIndex] && !support[problemIndex] && (
               <div className={`practice-evaluation ${evaluations[problemIndex].status}`} role="status">

@@ -280,7 +280,7 @@ test('fix round 1 wiring: full chat blocks non-questions, answer fields are capp
   // A full chat takes only a typed question, except after a crisis reply there: the next message then starts a new chat.
   assert.match(read('../components/Composer.js'), /remaining <= 0 && !continuesInNewChat && action\.kind !== 'ask'\) return;/);
   const practice = read('../components/PracticeWorkspace.js');
-  assert.match(practice, /id="practice-answer-input"\n\s+maxLength=\{4000\}/);
+  assert.match(practice, /id="practice-answer-input"\n\s+maxLength=\{ANSWER_MAX\}/);
   assert.match(read('../components/SubmitFlow.js'), /result\.unchecked\.length > 0 && !support/);
   assert.match(read('../components/TimedTest.js'), /score\.unchecked\.length > 0 && !support/);
   assert.match(read('../lib/useTutorChat.js'), /if \(sendingRef\.current\) return \{ ok: false, status: 0, message: '', screened: sendingRef\.current === question \};[^\n]*\n\s+sendingRef\.current = question;\n\s+let screened = /);
