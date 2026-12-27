@@ -50,7 +50,14 @@ npm ci && npm ci --prefix web
 npm test                       # extension-*.test.cjs need Playwright's pinned Chromium; they fail in cloud sessions only (browser build mismatch) and pass in CI
 npm run build --prefix web
 ```
-Baseline (2026-09-26, main 416e039): 111 Python tests pass, 10/12 node tests pass (2 = env-only Playwright), web build passes. CI green on main.
+Baseline (2026-12-13, main e331d6cb): 2,536 Python tests (~9 min), ~1,230 node tests (run `node --test` on the globs minus `extension-*`), pyflakes clean, web build passes.
+
+## Shipping a batch of open PRs ("get the open PRs live", 2026-12-13)
+- GitHub does not enforce checks on main: a merge goes through even while CI runs, so prove each PR locally first. One at a time: check out the branch, `git merge origin/main` (merge commit, never rebase Jude's branches), run the full checks above, fix, push, merge with `gh api -X PUT .../pulls/N/merge -f merge_method=merge -f sha=<head>`. "Not mergeable" right after a push is GitHub still computing: wait a few seconds and retry.
+- Ask Jackson before shipping drafts whose body says "WIP, stopped" (he chose to skip them). Migrations in a PR: check production first (`execute_sql` read-only); Jude often applies them by hand already.
+- Usual merge breakage: imports of names main removed, two features declaring the same const in one component, hand-loaded test modules (`load(file, deps)`) missing a dep main added (e.g. `./browserStore.mjs`), and source-contract tests that grep a function main restructured.
+- A branch hundreds of commits behind with conflicts in 100+ files of 1–2px design numbers (#265) isn't worth resolving: its measurements are stale. Comment and suggest redoing it on current main.
+- The backend deploys itself (`deploy-backend.yml`) after release checks pass on main, against the last successful deploy, so skipped or cancelled runs in between still ship. Watch the run titled "Deploy backend <sha>".
 
 ## Deploying the backend from a cloud session
 - Install the CLI by building it (since 2026-11 the install script and GitHub release downloads are refused here: github.com only serves this repo, and Auto mode blocks piping install.sh). Go is preinstalled: `GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/superfly/flyctl /home/user/superfly/flyctl && cd /home/user/superfly/flyctl && GOTOOLCHAIN=auto go build -o /root/.fly/bin/flyctl .` (~3 min; public clone works through the git proxy).
