@@ -43,10 +43,10 @@ TICK_SECONDS = 0.04  # how often waiting text is sent: pieces that came in betwe
 PING_SECONDS = 10.0  # a comment line while a tool runs, so nothing closes a quiet stream and the web can tell it is alive
 # Words of a reply that points someone to help. Broad on purpose: a study answer that mentions one only arrives in one piece.
 HELP_WORDS = re.compile(
-    r"\b(?:988|911|999|112|000|13 11 14|741[- ]?741|116[- ]?123|1-800-273)\b|lifeline|hotline|helpline|samaritans|crisis|suicid"
+    r"\b(?:988|911|999|112|(?<![\d.,])000|13 11 14|741[- ]?741|116[- ]?123|1-800-273)\b|lifeline|hotline|helpline|samaritans|crisis|suicid"
     r"|self[-\u2010\u2011 ]harm|counsel|emergenc|(?:hurt|harm|kill)(?:ing)? yourself|end(?:ing)? your life|\balone\b|on your own"
     r"|you trust|\btrusted\b|therap|psychiatr|psicólog|mental health|health cent|salud mental|your doctor|reach(?:ing)? out|talk to someone"
-    r"|línea de|no estás sol", re.IGNORECASE)
+    r"|by yourself|your own life|warmline|psycholog|professional|línea|consejer|estás sol", re.IGNORECASE)
 
 
 def enabled(user_id: str) -> bool:
@@ -85,7 +85,7 @@ class Live:
             if not self.whole and HELP_WORDS.search(self.text, max(0, len(self.text) - len(piece) - 40)):
                 self.whole = self.held = True
                 self.kept = None
-                if self.sent:
+                if self.running:  # also when it opens a later step: the page then scrolls to it
                     self.events.put(("whole", {}))
             if self.held or self.kept is not None:
                 return

@@ -360,6 +360,14 @@ class Crisis(unittest.TestCase):
             self.assertEqual(found[-1][1]["body"]["answer"], MODEL_HELP)
             self.assertEqual(settled(base)["messages"][-1]["text"], MODEL_HELP)
 
+    def test_one_that_opens_a_later_step_is_announced_too(self):
+        live = tutor_stream.Live(("u", "s"))
+        for text in (LONG, MODEL_HELP[-90:]):
+            live.begin_step()
+            live.write(text)
+        self.assertEqual([live.events.get_nowait()[0] for _ in range(live.events.qsize())], ["delta", "reset", "whole"])
+        self.assertIsNone(tutor_stream.HELP_WORDS.search("There are 1,000 grams in a kilogram."))
+
     def test_stop_is_refused_once_the_lifeline_is_written(self):
         live = tutor_stream.Live()
         for word in MODEL_HELP.split(" "):

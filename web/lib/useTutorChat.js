@@ -481,6 +481,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   const [retry, setRetry] = useState('');
   const unanswered = messages.at(-1)?.role === 'user' ? messages.at(-1).text : null;
   const cutHere = cut && cut.question === unanswered ? cut : null;
+  useEffect(() => { if (unanswered === null) setCut(null); }, [unanswered]);
   useEffect(() => onStudentReset(() => { live.current.begin(); setCut(null); setRetry(''); }), []);
   // The thread follows its newest line, and that includes a pending or unsent message and the standing 988 reply under them
   // (H2b: on a phone they were added below the fold, where the student could not see them).
