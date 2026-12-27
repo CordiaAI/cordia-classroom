@@ -75,6 +75,7 @@ test('half-written formatting never shows its marks', () => {
   assert.equal(drawable('See [the page](https://a.b'), 'See ');
   assert.equal(drawable('See [the page](https://a.b) now'), 'See [the page](https://a.b) now');
   assert.equal(drawable('Look:\n```mermaid\ngraph'), 'Look:\n');
+  assert.equal(drawable('**Key '), '**Key**');
   assert.equal(drawable('Look:\n```mermaid\ngraph\n```\nThen'), 'Look:\n\nThen');
   assert.equal(drawable('Look:\n```mer'), 'Look:');
   assert.equal(drawable('Run:\n```python\nx = [1'), 'Run:\n```python\nx = [1\n```');

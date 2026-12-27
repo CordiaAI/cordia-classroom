@@ -104,7 +104,7 @@ export function drawable(text) {
   if ((shown.match(/^\s*```/gm) || []).length % 2) return `${shown}\n\`\`\``;
   shown = shown.replace(/\[[^\]\n]*(?:\](?:\([^)\n]*)?)?$/, '').replace(/\n\|[^\n]*$/, '').replace(/(^|[^*])\*$/, '$1');
   const line = shown.slice(shown.lastIndexOf('\n') + 1);
-  if ((line.match(/\*\*/g) || []).length % 2) shown = line.endsWith('**') ? shown.slice(0, -2) : `${shown}**`;
+  if ((line.match(/\*\*/g) || []).length % 2) shown = /\*\*\s*$/.test(line) ? shown.replace(/\*\*\s*$/, '') : `${shown.trimEnd()}**`;
   return shown;
 }
 

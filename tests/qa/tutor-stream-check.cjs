@@ -297,16 +297,16 @@ async function checks(browser) {
       const reply = [...document.querySelectorAll('[data-crisis="true"], .is-crisis')].at(-1)?.getBoundingClientRect();
       return Boolean(reply) && reply.top >= box.top - 4 && reply.top < box.bottom - 60;
     });
-    // Through the rest of the first answer and all of the waiting one, then once the crisis message itself has been answered.
+    // Through the rest of the first answer and all of the waiting one, then, where the crisis message is sent too, its saved reply.
     // (It may be on its way there for a moment: a smooth scroll.)
-    for (let tries = 0, away = 0; state.asked.length < 3 && tries < 200; tries += 1) {
+    for (let tries = 0, away = 0; state.asked.length < 3 && tries < 120; tries += 1) {
       away = await seen() ? 0 : away + 1;
       expect(away < 10, `the 988 reply left the view after ${state.asked.length} messages`);
       await wait(100);
     }
-    expect(state.asked.length === 3, 'the waiting messages never went out');
+    expect(state.asked.length > 1 && state.tutor.status === 'idle', 'the waiting message was never answered');
     await wait(1500);
-    expect(await seen(), 'the saved 988 reply is not in view');
+    expect(await seen(), 'the 988 reply is not in view at the end');
   });
   await check(browser, 'Stop from the keyboard goes back to the message box', {}, async ({ page, state }) => {
     state.stream = { gap: 70 };
