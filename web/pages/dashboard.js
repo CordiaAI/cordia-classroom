@@ -279,7 +279,7 @@ export default function Today() {
       <header className="c-page-head">
         <div>
           <h1 className="c-title">Today</h1>
-          <p className="c-meta today-date">{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+          <p className="c-meta today-line today-date">{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</p>
         </div>
         <button type="button" className="c-btn c-btn--secondary" onClick={togglePlan} data-agent-target="today.plan"><CalendarCheck size={18} strokeWidth={1.75} aria-hidden="true" />{weekOpen ? 'Close planner' : 'Plan my week'}</button>
       </header>
@@ -314,7 +314,7 @@ export default function Today() {
         </div>
         {deadlinesFailed && (
           <div className="today-failed" role="alert">
-            <span>Your deadlines didn’t load.</span>
+            <span className="today-line">Your deadlines didn’t load.</span>
             <button type="button" className="c-btn c-btn--secondary" onClick={refresh}>Retry</button>
           </div>
         )}
@@ -335,7 +335,7 @@ export default function Today() {
             ))}
           </div>
         ) : deadlinesFailed ? null : calendar?.connected || data?.canvas?.connected ? (
-          <p className="c-meta today-none">Nothing due in the next few days.</p>
+          <p className="c-meta today-line today-none">Nothing due in the next few days.</p>
         ) : (
           <CanvasConnectButton card className="c-btn c-btn--secondary" spot="canvas-connect" />
         )}
@@ -360,6 +360,8 @@ export default function Today() {
         .today-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 18px; border-radius:var(--r-card); background: var(--error-bg); color: var(--error); font-weight:600; }
         .today-none, .today-date { margin: 0; }
         :global([data-bg='own']) .today-date { margin-top: 4px; } /* the title and the date each have a pane there */
+        /* Words that sit straight on the page (styles/glass.css gives them a pane over an own photo). */
+        :global([data-bg='own'] .today-line) { --olive-ink: var(--card-olive-ink); --error: var(--card-error); }
         .today-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
         .today-due { gap: 14px; }
         .today-due .c-meta { flex: none; white-space: nowrap; }

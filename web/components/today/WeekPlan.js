@@ -46,7 +46,7 @@ export default function WeekPlan({ slides = false, week, onReload, onSteps }) {
       <h2 id="wp-title" ref={heading} tabIndex={-1} className="c-section-title wp-title">Plan my week</h2>
       {week === undefined ? <SectionLoader height={3 * 61} label="Loading your week" /> : week === null ? (
         <div className="wp-actions" role="alert">
-          <span>Your week didn’t load.</span>
+          <span className="today-line">Your week didn’t load.</span>
           <button type="button" className="c-btn c-btn--secondary" onClick={onReload}>Retry</button>
         </div>
       ) : due.length ? (
@@ -72,9 +72,9 @@ export default function WeekPlan({ slides = false, week, onReload, onSteps }) {
             <button type="button" className="c-btn c-btn--primary" onClick={plan} data-agent-target="week.plan" disabled={busy || !keys.length}>{busy ? 'Planning…' : keys.length ? `Find time for ${keys.length} item${keys.length === 1 ? '' : 's'}` : 'Find time'}</button>
           </div>
         </>
-      ) : <p className="c-meta wp-none">Nothing due in the next 7 days.</p>}
-      {notice && <p className="cn-notice" role="status">{notice} <Link href="/calendar" data-agent-target="week.calendar">Open calendar</Link></p>}
-      {error && <p className="cn-error" role="alert">{error}</p>}
+      ) : <p className="c-meta today-line wp-none">Nothing due in the next 7 days.</p>}
+      {notice && <p className="cn-notice today-line" role="status">{notice} <Link href="/calendar" data-agent-target="week.calendar">Open calendar</Link></p>}
+      {error && <p className="cn-error today-line" role="alert">{error}</p>}
       <style jsx>{`
         .wp-slides { animation: wp-in 200ms cubic-bezier(0.32, 0.72, 0, 1); }
         @keyframes wp-in { from { opacity: 0; transform: translateY(8px); } }
