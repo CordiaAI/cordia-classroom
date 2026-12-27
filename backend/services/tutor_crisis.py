@@ -366,7 +366,7 @@ def screen(message: str, light=True, oversized: bool = False) -> Screen:
         except Exception:  # an allowance that fails means "run the check", never "skip the screen"
             allowed = True
         if not allowed and not owner:
-            _count("crisis_check_over_wider")
+            count_event("crisis_check_over_wider")
             return Screen(False, "", phrase)
         if not allowed:
             logger.warning("Tutor crisis check skipped: over the student's allowance, treated as a crisis")
@@ -382,12 +382,12 @@ def screen(message: str, light=True, oversized: bool = False) -> Screen:
         answer, _why = check_answer(text)
         if answer is None:
             logger.warning("Tutor crisis check failed on a wider-tier phrase alone: message routed as before")
-            _count("crisis_check_failed_wider")
+            count_event("crisis_check_failed_wider")
         crisis = bool(answer)
     return Screen(crisis, "soft+check" if crisis else "", phrase, True)
 
 
-def _count(name: str) -> None:
+def count_event(name: str) -> None:
     """A tracing count (services/request_watch), never raising."""
     try:
         from services import request_watch
@@ -561,7 +561,7 @@ def crisis_response(user_id: str, counted=None) -> dict:
     return {"crisis": True, "reply": CRISIS_TEXT, "explanation": CRISIS_TEXT}
 
 
-__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SCREEN_ERROR_EVENT", "SCREEN_ERROR_WINDOW_MINUTES", "SCREEN_TAIL", "SCREEN_WINDOW",
+__all__ = ["count_event", "CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SCREEN_ERROR_EVENT", "SCREEN_ERROR_WINDOW_MINUTES", "SCREEN_TAIL", "SCREEN_WINDOW",
            "SMOKE_EVENT", "Screen", "check_answer", "crisis_check", "crisis_response", "holds_status", "is_crisis", "log_crisis_reply",
            "only_question_too_long", "record_screen_error", "screen", "screen_errors_last", "screens", "screens_chips", "screens_long",
            "screens_pasted", "screens_typed", "soft_hit", "owner_soft_hit"]

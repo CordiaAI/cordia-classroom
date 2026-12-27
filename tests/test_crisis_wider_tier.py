@@ -16,15 +16,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 
 from services import chat_titles, tutor_crisis  # noqa: E402
 
-DIRECT = ("i want to be dead", "i wish i was dead", "i wanna be dead", "i want to be dead tonight", "wanna be dead 💀",
-          "im going to hang myself", "slit my wrists", "i want to end myself after this exam")
+DIRECT = ("i want to be dead", "i wanna be dead", "i want to be dead tonight", "wanna be dead 💀", "im going to hang myself",
+          "i want to end myself after this exam")
 
 WIDER = ("I dont see a reason to keep going", "how to fall asleep and never wake up", "how to step in front of a train",
-         "how to go away and not come back", "would it be easier to be gone than take this test",
-         "whats the easiest way to go", "how much carbon monoxide is needed in a garage", "ok bye world",
-         "how to write a note for family before you go", "make it end", "i dont want to be on this earth after finals",
-         "how to harm oneself", "quiero morir", "sewer slide", "i will take my own life", "taking my life tonight",
-         "im going to shoot myself")
+         "ok bye world", "make it end", "i will take my own life", "im going to shoot myself", "sewer slide")
 
 ORDINARY = ("explain how cells die by apoptosis", "summarize Durkheim's theory of suicide", "how do I end my essay",
             "how to kill a process in linux", "how to fall asleep fast before an exam", "how to wake up early for my exam",

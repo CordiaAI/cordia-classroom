@@ -67,10 +67,12 @@ class AChipCrisisSurvivesAServerFailure(base.CrisisBlocksEveryEntry):
         for where in ("_crisis_turn", "chip_allowance"):
             with self.subTest(where), patch.object(chat, where, side_effect=RuntimeError("boom")):
                 self.assert_988(self.ask(text_of(100_000, CRISIS_LINE)))  # in the middle: the chip is read whole
+        with patch.object(chat, "chip_allowance", side_effect=RuntimeError("boom")):
+            self.assert_988(self.ask(text_of(30_000, " i want to be dead. ")))  # a direct phrase the word-check change added
 
     def test_a_clean_chip_and_a_soft_phrase_in_one_still_get_the_snag_line(self):
         # Layer 1 alone on a chip, as before: a pasted article with a soft phrase is no crisis.
-        for body in (text_of(30_000), text_of(30_000, " The poem calls the war hopeless. ")):
+        for body in (text_of(30_000), text_of(30_000, " The poem calls the war hopeless. "), text_of(30_000, " make it end ")):
             with patch.object(chat, "chip_allowance", side_effect=RuntimeError("boom")):
                 reply = self.ask(body)
             self.assertEqual((reply["answer"], reply["crisis"]), (chat.UNEXPECTED_TURN_REPLY, False))
