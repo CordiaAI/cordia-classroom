@@ -2,6 +2,7 @@
 // x/y scaling, pinch press/release with debounce, no false pinch from a resting thumb or depth,
 // no tail when the pinch opens, middle-finger erase, the start anchor and the open-palm clear.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { AIR_CONFIG, OneEuroFilter, cameraToBoard, createGestureTracker, drawStroke } from '../lib/airDraw.mjs';
 
 const BOARD = { width: 800, height: 600, aspect: 1 };
@@ -172,6 +173,15 @@ function run(frames, { start = 0, board = BOARD, tracker = createGestureTracker(
   drawStroke(context, { tool: 'pen', color: '--draw-ink', size: 3, points: [{ x: 0, y: 0 }, { x: 10, y: 5 }, { x: 20, y: 0 }, { x: 30, y: 8 }] }, 'black');
   assert.equal(calls.filter(name => name === 'quadraticCurveTo').length, 2);
   console.log('ok   strokes use quadratic curves');
+}
+
+// The hand model's engine comes from jsDelivr at the version of the installed library: an npm update moves both.
+{
+  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const version = JSON.parse(read('../package.json')).dependencies['@mediapipe/tasks-vision'];
+  assert.match(version, /^\d+\.\d+\.\d+$/, 'an exact version, so the address can match it');
+  assert.ok(read('../components/AirDraw.js').includes(`/npm/@mediapipe/tasks-vision@${version}/wasm'`), `WASM_URL in AirDraw.js must load ${version}`);
+  console.log('ok   the engine address matches the installed version');
 }
 
 console.log('air drawing ok');
