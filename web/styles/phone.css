@@ -436,6 +436,45 @@
   :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-symbols { grid-template-columns: repeat(4, 44px); }
 }
 
+/* ---------- Library, Calendar and Settings with the new shell's switch on ---------- */
+@media (max-width: 767px) {
+  /* One title size on every page, the class page's. */
+  :root[data-shell='new'] .main-content .c-page > .c-page-head h1.c-title, :root[data-shell='new'] .cal-head h1.cal-title { font-size: 1.75rem !important; }
+
+  /* Library: the names lead. Stars, menus and folds are always shown on a phone, so they are quiet, side by side, and
+     the count is plain words. */
+  :root:root[data-shell='new'] .library .lib-group :is(.c-icon-btn, .c-star):not([aria-expanded='true'].is-open) { background: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  :root[data-shell='new'] .library .lib-row { gap: 0; padding: 2px 4px 2px 12px; }
+  :root[data-shell='new'] .library .lib-row > :first-child { margin-right: 12px; }
+  :root[data-shell='new'] .library .lib-group-head { padding-right: 4px; gap: 4px; }
+  :root[data-shell='new'] .library .lib-group-name { overflow: visible; font-size: 1.0625rem; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+  :root[data-shell='new'] .library .lib-group-count { padding: 0; background: transparent; color: var(--muted); font-weight: 500; }
+
+  /* Calendar: the week under the title beside Plan my week, then the arrows beside Show done. */
+  :root[data-shell='new'] .cal-head { display: grid; grid-template: "title plan" auto "range plan" auto "nav done" auto / minmax(0, 1fr) auto; gap: 0 8px; align-items: center; }
+  :root[data-shell='new'] .cal-head > :is(.cal-head-main, .cal-head-actions) { display: contents; }
+  :root[data-shell='new'] .cal-head .cal-title { grid-area: title; }
+  :root[data-shell='new'] .cal-head .cal-range { grid-area: range; font-size: 0.9375rem; }
+  :root[data-shell='new'] .cal-head .cal-nav { grid-area: nav; margin-top: 12px; }
+  :root[data-shell='new'] .cal-head .cal-plan { grid-area: plan; width: auto; }
+  :root[data-shell='new'] .cal-head .c-toggle { grid-area: done; justify-self: end; margin-top: 12px; }
+  :root[data-shell='new'][data-bg='own'] .cal-head .cal-range { justify-self: start; margin-top: 6px; }
+  /* An item's action sits beside it, so a day takes half the height. */
+  :root[data-shell='new'] .ag .ag-row { grid-template: "icon main action" auto "icon time action" auto / 2.75rem minmax(0, 1fr) auto; gap: 0.125rem 0.75rem; align-items: center; }
+  :root[data-shell='new'] .ag .ag-row .ag-main { align-self: end; }
+  :root[data-shell='new'] .ag .ag-row .ag-time { align-self: start; }
+  :root[data-shell='new'] .ag .ag-row .ag-act { padding-inline: 14px; }
+  :root[data-shell='new'] .ag .ag-row .ag-act > .lucide { display: none; }
+
+  /* Settings: a row's button beside its name, the explanation under both. */
+  :root[data-shell='new'] .settings-row:has(> .setting-text):has(> .c-btn) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; }
+  :root[data-shell='new'] .settings-row:has(> .c-btn) > .setting-text { display: contents; }
+  :root[data-shell='new'] .settings-row:has(> .c-btn) > .setting-text > .c-section-title { font-size: 1.0625rem !important; }
+  :root[data-shell='new'] .settings-row:has(> .setting-text) > .c-btn { grid-area: 1 / 3; width: auto; }
+  :root[data-shell='new'] .settings-row:has(> .c-btn) > .setting-text > .c-meta { grid-column: 1 / -1; }
+  :root[data-shell='new'] .settings-row:has(> .c-btn) > .settings-export-note { grid-column: 1 / -1; }
+}
+
 /* ---------- A class (components/ClassProject.js, the new shell's switch on) ----------
    The same page as on a wide screen, in one column. Its header is one line of cover, name and ⋯ with sharing under the
    name, and its four study tools are one row, so the tabs show without scrolling. */
