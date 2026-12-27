@@ -334,7 +334,7 @@ class FactSheetTests(unittest.TestCase):
         self.assertIn("quiz scores", text("pages/progress.js"))
         self.assertIn("study blocks and lecture to-dos always, plus", text("pages/calendar.js"))
         self.assertIn("every Canvas deadline once Canvas is connected", text("pages/calendar.js"))
-        self.assertIn("Plan my week", text("pages/week.js"))
+        self.assertIn("Plan my week", text("components/today/WeekPlan.js"))
         self.assertIn("study blocks in the student's free time", (ROOT / "backend" / "routers" / "plans.py").read_text(encoding="utf-8"))
         self.assertIn("where the student's own notes live", text("components/OutlineEditor.js").replace("also where the", "where the"))
 

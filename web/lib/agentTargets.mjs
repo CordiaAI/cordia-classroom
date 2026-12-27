@@ -11,7 +11,7 @@
 // or leave for the Chrome Web Store (components/ConnectorsSettings.js, the connectors panel of pages/settings.js);
 // web/tests/agent-targets.test.mjs asserts they carry no id.
 
-import { NAV_ITEMS } from './navItems.mjs';
+import { NAV_ITEMS, navLayout } from './navItems.mjs';
 
 // Ids written in the source (as data-agent-target="…" or a component's target="…"): { id, file, what }. file is
 // relative to web/.
@@ -83,9 +83,10 @@ export const AGENT_TARGETS = [
   { id: 'quiz.count.more', file: 'pages/quiz/[guideId].js', what: 'More questions' },
   { id: 'quiz.count.recommended', file: 'pages/quiz/[guideId].js', what: 'Use recommended' },
   { id: 'quiz.start', file: 'pages/quiz/[guideId].js', what: 'Start' },
-  { id: 'week.back', file: 'pages/week.js', what: 'Back to the Dashboard' },
-  { id: 'week.plan', file: 'pages/week.js', what: 'Plan my week' },
-  { id: 'week.calendar', file: 'pages/week.js', what: 'Open calendar after planning' },
+  { id: 'today.study', file: 'components/today/TodayTasks.js', what: 'Today: Study now' },
+  { id: 'today.plan', file: 'pages/dashboard.js', what: 'Today: Plan my week (opens and closes the planner)' },
+  { id: 'week.plan', file: 'components/today/WeekPlan.js', what: 'Plan my week' },
+  { id: 'week.calendar', file: 'components/today/WeekPlan.js', what: 'Open calendar after planning' },
   { id: 'create.back', file: 'pages/create.js', what: 'Back' },
   { id: 'create.save', file: 'pages/create.js', what: 'Save the set' },
   { id: 'create.import', file: 'pages/create.js', what: 'Import from Quizlet' },
@@ -125,7 +126,10 @@ export const AGENT_TARGETS = [
   { id: 'settings.phone', file: 'components/PhoneSettings.js', what: 'Add or change phone' },
   // TU4a: the shell's own places, so the cursor can walk to the opens the Tutor does today (lib/agentPaths.mjs).
   { id: 'composer.input', file: 'components/Composer.js', what: 'The message box (where the cursor starts and ends)' },
-  { id: 'chat.back', file: 'pages/home.js', what: 'Phones: Back to the home from a full-screen chat (the cursor leaves the chat before it walks)' },
+  { id: 'phone.menu', file: 'components/PhoneMenu.js', what: 'Phones: open the menu (the top bar, and a chat\'s own header)' },
+  { id: 'phone.new', file: 'components/LegacySidebar.js', what: 'Phone top bar: New' },
+  { id: 'menu.more', file: 'components/PhoneMenu.js', what: 'Phone menu: More (shows its other tools)' },
+  { id: 'menu.edit', file: 'components/PhoneMenu.js', what: "Phone menu, More: Edit sidebar… (opens the panel with each item's switch)" },
   { id: 'tutor.close', file: 'components/CursorPrompt.js', what: "The Tutor prompt's own Close (phones: the cursor closes the full-screen Tutor before it walks)" },
   { id: 'nav.new', file: 'components/LegacySidebar.js', what: "Today's navigation, wide windows: New" },
   { id: 'tabbar.new', file: 'components/LegacySidebar.js', what: 'Phone tab bar: New' },
@@ -165,8 +169,8 @@ export const AGENT_TARGET_PATTERNS = [
   { pattern: 'library.class:<id>', file: 'pages/library.js', source: 'library.class:${folder.id}', what: 'Library: open a class' },
   { pattern: 'library.class-toggle:<id>', file: 'pages/library.js', source: 'library.class-toggle:${id}', what: 'Library: fold or open a class group' },
   { pattern: 'library.class-more:<id>', file: 'pages/library.js', source: 'library.class-more:${folder.id}', what: "Library: a class's ⋯ menu (its Delete and share items carry no id)" },
-  { pattern: 'week.pick:<id>', file: 'pages/week.js', source: 'week.pick:${item.id}', what: 'Plan my week: pick a due item' },
-  { pattern: 'week.steps:<id>', file: 'pages/week.js', source: 'week.steps:${item.id}', what: "Plan my week: an item's steps" },
+  { pattern: 'week.pick:<id>', file: 'components/today/WeekPlan.js', source: 'week.pick:${item.id}', what: 'Plan my week: pick a due item' },
+  { pattern: 'week.steps:<id>', file: 'components/today/WeekPlan.js', source: 'week.steps:${item.id}', what: "Plan my week: an item's steps" },
   { pattern: 'create.term-photo.clear:<n>', file: 'pages/create.js', source: 'create.term-photo.clear:${index}', what: "Write cards: remove a term's photo (form only; nothing saved or deleted until Save)" },
   { pattern: 'create.definition-photo.clear:<n>', file: 'pages/create.js', source: 'create.definition-photo.clear:${index}', what: "Write cards: remove a definition's photo (form only)" },
   { pattern: 'create.term:<n>', file: 'pages/create.js', source: 'create.term:${index}', what: 'Write cards: a term' },
@@ -185,6 +189,8 @@ export const AGENT_TARGET_PATTERNS = [
   { pattern: 'guide.row:<id>', file: 'components/ClassProject.js', source: "'guide.row:' + guide.id", what: "Class page › Guides: open a guide's row" },
   { pattern: 'nav.<place>', file: 'components/LegacySidebar.js', source: "'nav.' + item.key", keys: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], what: "Today's navigation, wide windows: a place" },
   { pattern: 'tabbar.<place>', file: 'components/LegacySidebar.js', source: "'tabbar.' + item.key", keys: ['dashboard', 'library', 'calendar', 'assistant'], what: 'Phone tab bar: a place' },
+  { pattern: 'menu.<item>', file: 'components/PhoneMenu.js', source: "'menu.' + item.key", keys: navLayout(null, { discover: true, nursing: true, phone: true }).all.map(item => item.key), what: 'Phone menu: an item, on a tile or under its More, wherever the student keeps it (lib/navItems.mjs)' },
+  { pattern: 'menu.class:<id>', file: 'components/PhoneMenu.js', source: "'menu.class:' + item.id", what: 'Phone menu: open a class' },
   { pattern: 'newsheet.mode:<mode>', file: 'components/NewSheet.js', source: "'newsheet.mode:' + option.mode", keys: ['upload', 'paste', 'link', 'record'], what: 'The New sheet: Upload, Paste, Link or Record' },
   { pattern: 'record.start', file: 'components/LectureRecorder.js', source: "'record.start'", keys: [''], what: 'Record lecture: Record (no id while it would open the upgrade, or while it reads "Allow the microphone"; never the consent or the browser prompt)' },
 ];

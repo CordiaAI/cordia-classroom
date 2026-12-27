@@ -11,7 +11,7 @@ export default {
   description: 'How to study with AI in college: capture your material, build a guide, test yourself, review on a schedule and plan back from the exam, with the research.',
   author: AUTHOR,
   datePublished: '2026-11-11',
-  dateModified: '2026-11-11',
+  dateModified: '2026-12-24',
   draft: false,
   sources: [
     { title: 'Roediger & Karpicke (2006), "Test-Enhanced Learning", Psychological Science 17(3)', url: 'https://doi.org/10.1111/j.1467-9280.2006.01693.x', supports: 'The testing effect: recall tests beat restudying on delayed tests (2 days, 1 week), though restudying raised confidence.' },
@@ -144,7 +144,7 @@ Good ways to use a tutor while studying:
 - Ask it to quiz you, one question at a time, and answer before it reveals anything.
 - Ask where an answer came from, and read that part of your material.
 
-Cordia's Tutor answers from the material you pick, a guide, a note, attached files or the page the extension read. It treats that material as the authority, labels any extra context it adds, shows which material each reply was based on, and doesn't search the web.
+On the Cordia website, the Tutor answers from your own material first. It looks for the guide, lecture or note that fits your question, or uses a guide or note you choose or files you attach. In the Chrome extension, it answers from one course page at a time. In both places it is told to treat that material as the authority and to say when it goes beyond it. On the website, a label shows which material a reply used. The Tutor never searches the web.
 
 ## Is it safe and allowed to study with AI?
 

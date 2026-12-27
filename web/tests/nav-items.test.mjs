@@ -7,7 +7,7 @@ import { NAV_ITEMS, navLayout, withMoved, withShown } from '../lib/navItems.mjs'
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const keys = list => list.map(item => item.key);
 const all = { discover: true, nursing: true };
-const TODAY = ['make', 'search', 'dashboard', 'library', 'calendar', 'week', 'progress'];
+const TODAY = ['make', 'search', 'dashboard', 'library', 'calendar', 'progress'];
 
 test('with nothing chosen it is the layout everyone has; Discover and NCLEX only where they apply', () => {
   assert.deepEqual(keys(navLayout(null).shown), TODAY);
@@ -23,6 +23,17 @@ test('every item is in exactly one place, whatever the choice', () => {
   }
 });
 
+test('a phone leaves out only what its top bar has, and keeps the same choice and order', () => {
+  const choice = { show: { make: false, calendar: false, assistant: true }, order: ['assistant', ...keys(NAV_ITEMS).filter(key => key !== 'assistant')] };
+  const [wide, phone] = [navLayout(choice, all), navLayout(choice, { ...all, phone: true })];
+  for (const part of ['all', 'shown', 'more']) assert.deepEqual(keys(phone[part]), keys(wide[part]).filter(key => key !== 'make' && key !== 'search'), part);
+  // Moved on a phone, an item passes the two that are not listed there, and they stay in the sidebar.
+  const visible = keys(navLayout(null, { phone: true }).all);
+  assert.deepEqual(keys(navLayout(withMoved(null, 'library', 0, visible)).shown).slice(0, 4), ['make', 'search', 'library', 'dashboard']);
+  assert.match(read('components/PhoneMenu.js'), /navLayout\(useProgress\(\)\.nav, \{[^\n]*phone: true/);
+  assert.match(read('components/LegacySidebar.js'), /data-search-button[^]*c-new-btn/, 'Search and New are in the phone top bar');
+});
+
 test('a switch keeps only what differs from the default, and switching back leaves nothing', () => {
   const off = withShown(null, 'calendar', false);
   assert.deepEqual(off, { show: { calendar: false } });
@@ -33,11 +44,18 @@ test('a switch keeps only what differs from the default, and switching back leav
 test('a moved item lands where the student sees it, past items that do not apply to them', () => {
   const visible = keys(navLayout(null).all); // no Discover, no NCLEX
   const moved = withMoved(null, 'progress', visible.indexOf('write'), visible);
-  assert.deepEqual(keys(navLayout(moved).all).slice(6, 8), ['write', 'progress']);
+  assert.deepEqual(keys(navLayout(moved).all).slice(5, 7), ['write', 'progress']);
   assert.deepEqual(keys(navLayout(withMoved(null, 'assistant', 0, visible)).all)[0], 'assistant');
   assert.equal(withMoved(withMoved(null, 'make', 1, visible), 'make', 0, visible), null, 'back in place is the default again');
   assert.equal(withMoved(null, 'make', 0, visible), null);
-  assert.deepEqual(withMoved({ show: { week: false } }, 'search', 0, visible).show, { week: false }, 'the switches stay');
+  assert.deepEqual(withMoved({ show: { calendar: false } }, 'search', 0, visible).show, { calendar: false }, 'the switches stay');
+});
+
+test('a choice saved while Plan my week was an item still works; Plan my week is on Today now', () => {
+  const now = navLayout({ show: { week: false, calendar: false }, order: ['week', 'search', 'make', ...keys(NAV_ITEMS).slice(2)] });
+  assert.deepEqual(keys(now.shown).slice(0, 2), ['search', 'make']);
+  assert.ok(![...keys(now.shown), ...keys(now.more)].includes('week'));
+  assert.equal(withShown({ show: { week: false, calendar: false } }, 'calendar', true), null);
 });
 
 test('an item added after the student saved an order goes after the one it follows by default', () => {

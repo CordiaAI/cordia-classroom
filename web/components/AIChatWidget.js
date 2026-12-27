@@ -40,6 +40,13 @@ export default function AIChatWidget({ prompt = false, bar = null, focusBox = 0,
   const expecting = Boolean(busy || held || queued?.length);
   useEffect(() => { onExpecting?.(expecting); }, [expecting]);
 
+  // A phone's "Ask the Tutor" with Past chats open: back to the conversation (components/PhoneMenu.js).
+  useEffect(() => {
+    const show = () => setChatsOpen(false);
+    window.addEventListener('cordia:tutor-show-chat', show);
+    return () => window.removeEventListener('cordia:tutor-show-chat', show);
+  }, [setChatsOpen]);
+
   return (
     <section ref={rootRef} className="cordia-tutor" aria-label="Cordia tutor">
       <header className="cordia-tutor-header">

@@ -9,9 +9,10 @@ const homeOf = dialog => dialog.querySelector('[data-dialog-start]') || dialog;
 // and when it closes focus returns to what opened it (if that is still on the page). With two dialogs open,
 // only the topmost one acts. `active` is for a dialog that stays mounted while closed: pass whether it is open.
 // Options: `alsoRef`, an element outside the dialog whose controls Tab also visits (Make it yours' Undo toast);
-// `returnFocus: false` for a dialog that puts focus back itself (Make it yours knows its opener better).
+// `returnFocus: false` for a dialog that puts focus back itself (Make it yours knows its opener better);
+// `ownEscape`, a selector for controls inside that use Escape themselves (a title being edited): it goes to them.
 // Outside clicks: a dialog closes on a click on its own backdrop only while isTopDialog(dialog) (lib/dialogFocus.mjs).
-export default function useDialogFocus(dialogRef, onClose, active = true, { alsoRef = null, returnFocus = true } = {}) {
+export default function useDialogFocus(dialogRef, onClose, active = true, { alsoRef = null, returnFocus = true, ownEscape = '' } = {}) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -27,6 +28,7 @@ export default function useDialogFocus(dialogRef, onClose, active = true, { also
     // listener of a dialog beneath it (stacked or not: a guide's sheet, Search, a settings form) also closes or
     // pulls focus back on the same press. Every other key goes on as usual.
     const onKey = event => {
+      if (ownEscape && event.key === 'Escape' && isTopDialog(dialog) && document.activeElement?.closest(ownEscape)) return;
       if (!isTopDialog(dialog) || (event.key !== 'Escape' && event.key !== 'Tab')) return;
       event.stopPropagation();
       if (event.key === 'Escape') {
@@ -53,7 +55,7 @@ export default function useDialogFocus(dialogRef, onClose, active = true, { also
       const target = returnTarget(opener instanceof HTMLElement ? opener : null, beneath, homeOf);
       if (target) target.focus({ preventScroll: true });
     };
-  }, [dialogRef, active, alsoRef, returnFocus]);
+  }, [dialogRef, active, alsoRef, returnFocus, ownEscape]);
 }
 
 // For a form that asks something unprompted (UsernameClaim, AgeGate): `wanted` says it has something to ask; it shows

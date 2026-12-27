@@ -27,3 +27,11 @@ test('the floor stays glass: the photo still comes through', () => {
   assert.ok(Number(lightRule.match(/--side-floor, (\d+)%/)[1]) <= 70);
   assert.ok(Number(darkRule.match(/--side-floor: (\d+)%/)[1]) <= 80);
 });
+
+// The thinned floor counts on a blur and on see-through being wanted: without either the sidebar is solid.
+test('with less transparency asked for, or no blur, the sidebar is solid', () => {
+  const solid = ":root[data-bg='own']:not([data-look], [data-glass='solid']) .c-side { background: var(--glass-solid) !important;";
+  for (const query of ['@media (prefers-reduced-transparency: reduce) {', '@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {']) {
+    assert.ok(css.replace(/\n\s*/g, ' ').includes(`${query} ${solid}`), query);
+  }
+});

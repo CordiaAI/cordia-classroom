@@ -27,7 +27,7 @@ body { font: 500 var(--fs-15)/var(--lh-body) var(--font-sans); color: var(--ink)
 :is(.c-title, .pricing-title, .guide-title-btn, .guide-title-input, main h1:not(.sr-only), .public-main h1) { font-size: var(--fs-40) !important; }
 :is(.c-sheet .c-title, .c-sheet h2.c-title) { font-size: var(--fs-28) !important; }
 :is(.c-section-title, .public-main h2, .mission-page h2) { font-size: var(--fs-20) !important; }
-:is(.today-continue-title, .lib-row-title, .folder-row-title, .sn-card-title, .recap-class, .me-names strong, .extension-install-step h2, .public-main h3, .mission-page h3,
+:is(.lib-row-title, .folder-row-title, .sn-card-title, .recap-class, .me-names strong, .extension-install-step h2, .public-main h3, .mission-page h3,
   .today .c-list-row > .c-grow, .calendar-item strong) { font-family: var(--font-sans) !important; font-weight: 600 !important; font-size: var(--fs-17) !important; letter-spacing: -0.01em; line-height: var(--lh-title); }
 /* Section titles, questions and card faces: Quicksand 600. */
 :is(.c-section-title, .quiz-question-text, .practice-prompt, .fc-face p, .today-counts strong) {
@@ -128,7 +128,6 @@ strong, b { font-weight: 600; }
 
 /* Card padding: 20px (rows 16px 20px; the reading page keeps its 40px page margins). */
 .grove-card, .pricing-card, .focus-card, .insights-card, .learn, .recap, .grove-grid, .heat { padding: 20px !important; }
-.today-continue { padding: 16px 20px !important; border-radius: var(--r-row) !important; }
 
 
 /* Lecture quotes read as quotes: italic. */

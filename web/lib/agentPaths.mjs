@@ -19,6 +19,7 @@
 // bottom tab bar). T9 redoes the phone layout and updates the phone rows here.
 
 import { navLayout } from './navItems.mjs';
+import { movedHref } from './moved.mjs';
 import { paneFromLink, paneHref, PANE_TOOLS } from './toolPane.mjs';
 
 // Ids the cursor may never step on: a chat message's tool card and the pane's own controls. The rule above in code.
@@ -26,9 +27,10 @@ export const CHAT_AND_PANE_IDS = /^(pane\.|tool-card|chat\.card|toolpane\.)/;
 
 const GUIDE_TOOLS = ['learn', 'flashcards', 'quiz', 'practice'];
 const TOOL_NAMES = { learn: 'Learn', flashcards: 'Flashcards', quiz: 'Quiz', practice: 'Practice', outline: 'Outline', week: 'Plan my week' };
-const PAGE_NAMES = { library: 'Library', calendar: 'Calendar', progress: 'Progress', dashboard: 'Dashboard', assistant: 'Assistant', settings: 'Settings', canvas: 'Canvas', week: 'Plan my week' };
-// The pages the Tutor opens by name (backend/routers/chat.py PAGES) plus Plan my week.
-const PAGE_PATHS = { '/library': 'library', '/calendar': 'calendar', '/progress': 'progress', '/dashboard': 'dashboard', '/assistant': 'assistant', '/settings': 'settings', '/canvas': 'canvas', '/week': 'week' };
+const PAGE_NAMES = { library: 'Library', calendar: 'Calendar', progress: 'Progress', dashboard: 'Today', assistant: 'Assistant', settings: 'Settings', week: 'Plan my week' };
+// The pages the Tutor opens by name (backend/routers/chat.py PAGES) (/canvas opens its place in
+// Settings now, lib/moved.mjs). Plan my week is on Today: paneFromLink reads its link.
+const PAGE_PATHS = { '/library': 'library', '/calendar': 'calendar', '/progress': 'progress', '/dashboard': 'dashboard', '/assistant': 'assistant', '/settings': 'settings' };
 
 export const MAX_CAPTION = 32;
 
@@ -65,6 +67,7 @@ export const pageForPane = pane => paneHref(pane);
 
 export function destinationFromHref(href, classId = '') {
   if (typeof href !== 'string' || !href.startsWith('/') || href.startsWith('//')) return null;
+  href = movedHref(href);
   const tool = paneFromLink(href);
   if (tool && tool.tool === 'week') return { kind: 'page', page: 'week', href };
   if (tool && tool.tool === 'outline') return { kind: 'guide', guideId: tool.guideId, classId: String(classId || ''), href };
@@ -94,7 +97,7 @@ export function destinationLabel(destination) {
 
 // The chat's line when the student stopped a walk (any stop by them, their turn included), or null: none when they
 // did their turn (reason 'turn') or a new reply took over ('superseded').
-const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(/^Starting /, 'started ').replace(/^Closing /, 'closed ').replace(/^Leaving /, 'left ');
+const past = text => String(text || '').replace(/^Opening /, 'opened ').replace(/^Starting /, 'started ').replace(/^Closing /, 'closed ');
 export function stopNote(result, destination) {
   if (!result || result.status !== 'stopped' || ['turn', 'superseded'].includes(result.reason)) return null;
   const done = result.done?.length ? ' Done: ' + result.done.map(past).join(', ') + '.' : ' Nothing was opened yet.';
@@ -123,7 +126,7 @@ export function alreadyThere(destination, state) {
     case 'tool': return state.pathname === TOOL_ROUTES[destination.tool] && guide === destination.guideId;
     case 'guide': return state.pathname === '/guide/[id]' && guide === destination.guideId;
     case 'class': return state.pathname === '/folder/[id]' && String(one(state.query?.id) || '') === destination.classId;
-    case 'page': return state.pathname === '/' + destination.page;
+    case 'page': return destination.page === 'week' ? state.pathname === '/dashboard' && one(state.query?.plan) === 'week' : state.pathname === '/' + destination.page;
     default: return false;
   }
 }
@@ -134,20 +137,26 @@ const step = (target, text, extra = {}) => ({ target, caption: caption(text), ..
 
 // The new shell's sidebar holds what the student keeps in it (Edit sidebar…, lib/navItems.mjs); the rest is in More, so
 // the walk opens More first and presses the item there.
-const SHELL_PAGES = ['dashboard', 'library', 'calendar', 'progress', 'week', 'assistant'];
+const SHELL_PAGES = ['dashboard', 'library', 'calendar', 'progress', 'assistant'];
 const DEFAULT_SHOWN = navLayout(null).shown.map(item => item.key);
 function sidebarSteps(key, text, shown = DEFAULT_SHOWN) {
   return [...(shown.includes(key) ? [] : [step('sidebar.more', 'Opening More')]), step('sidebar.' + key, text)];
 }
+// The phone menu follows the same choice: a tile, or under its own More.
+function menuSteps(key, text, shown = DEFAULT_SHOWN) {
+  return [step('phone.menu', 'Opening the menu'), ...(shown.includes(key) ? [] : [step('menu.more', 'Opening More')]), step('menu.' + key, text)];
+}
 
 // Where the shell, legacy navigation and phone open their top-level places.
-function placeSteps(page, { layout, sidebarItems }) {
-  if (layout === 'shell') return SHELL_PAGES.includes(page) ? sidebarSteps(page, 'Opening ' + PAGE_NAMES[page], sidebarItems) : null;
+function placeSteps(page, state) {
+  const { layout, sidebarItems } = state;
+  const text = 'Opening ' + PAGE_NAMES[page];
+  if (layout === 'shell') return SHELL_PAGES.includes(page) ? sidebarSteps(page, text, sidebarItems) : null;
+  if (layout === 'phone' && state.phoneMenu) return SHELL_PAGES.includes(page) ? menuSteps(page, text, sidebarItems) : null;
   const bar = layout === 'phone' ? 'tabbar.' : 'nav.';
-  // Phones have Dashboard, Library, Calendar and Assistant in the tab bar; the wide legacy nav has Progress too.
+  // Phones have Today, Library, Calendar and Assistant in the tab bar; the wide legacy nav has Progress too.
   const there = layout === 'phone' ? ['dashboard', 'library', 'calendar', 'assistant'] : ['dashboard', 'library', 'calendar', 'progress', 'assistant'];
   if (there.includes(page)) return [step(bar + page, 'Opening ' + PAGE_NAMES[page])];
-  if (page === 'week') return [step(bar + 'calendar', 'Opening Calendar'), step('calendar.week', 'Opening Plan my week')];
   return null;
 }
 
@@ -156,6 +165,8 @@ function placeSteps(page, { layout, sidebarItems }) {
 function classSteps(classId, state) {
   const layout = state.layout;
   if (layout === 'shell' && (state.sidebarClassIds || []).includes(classId)) return [step('sidebar.class:' + classId, 'Opening your class')];
+  // The phone menu lists every class.
+  if (layout === 'phone' && state.phoneMenu) return [step('phone.menu', 'Opening the menu'), step('menu.class:' + classId, 'Opening your class')];
   const library = placeSteps('library', state) || [];
   return [...(state.pathname === '/library' ? [] : library), step('library.class:' + classId, 'Opening your class')];
 }
@@ -186,8 +197,9 @@ function guideSteps(destination, state) {
 export const LIBRARY_UNFILED_WAYS = ['library.misc', 'library.class-toggle:none'];
 
 // resolvePath(destination, state) -> { steps: [{ target, caption, turn? }], direct: bool, reason }
-// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, sidebarItems, folded, tutorOpen, chatOpen }
-// (sidebarItems: the keys of lib/navItems.mjs that are in the sidebar now; without it, today's layout)
+// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, sidebarItems, folded, tutorOpen, phoneMenu }
+// (sidebarItems: the keys of lib/navItems.mjs that are in the sidebar, or on the phone menu's tiles, now; without it,
+// today's layout)
 // `direct` (no steps): open it without the cursor (already there, or no path through the UI yet).
 // A folded sidebar keeps its places and class icons (styles/system.css), so a fold changes no row here. An open
 // pane changes nothing either: the walk leaves the chat for the real page whatever the pane shows.
@@ -198,10 +210,6 @@ export function resolvePath(destination, state = {}) {
   if (!plan.direct && state.tutorOpen && (state.layout || 'shell') === 'phone') {
     return { ...plan, steps: [step('tutor.close', 'Closing the Tutor'), ...plan.steps] };
   }
-  // A phone's chat page is full screen too, with no tab bar: its own Back first, to the home, which has the bar.
-  if (!plan.direct && state.chatOpen && (state.layout || 'shell') === 'phone') {
-    return { ...plan, steps: [step('chat.back', 'Leaving the chat'), ...plan.steps] };
-  }
   return plan;
 }
 
@@ -211,7 +219,7 @@ export function resolvePath(destination, state = {}) {
 export function arrivalTargets(destination, layout = 'shell') {
   if (!destination) return [];
   // The place's own button in the navigation, where it has one (the sidebar, the wide nav, the phone tab bar).
-  const navs = { shell: ['dashboard', 'library', 'calendar', 'progress', 'week'], legacy: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], phone: ['dashboard', 'library', 'calendar', 'assistant'] };
+  const navs = { shell: ['dashboard', 'library', 'calendar', 'progress'], legacy: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], phone: ['dashboard', 'library', 'calendar', 'assistant'] };
   // In the shell a page the student took out of the sidebar is in More: that is what lights, so the ring lands there.
   const nav = page => ((navs[layout] || []).includes(page) ? [(layout === 'shell' ? 'sidebar.' : layout === 'phone' ? 'tabbar.' : 'nav.') + page, ...(layout === 'shell' ? ['sidebar.more'] : [])] : []);
   switch (destination.kind) {
@@ -225,7 +233,7 @@ export function arrivalTargets(destination, layout = 'shell') {
     case 'page': {
       // Settings rings the tab it opens on (?section=tutor), else Account.
       const section = String(destination.href || '').match(/[?&]section=([a-z]+)/)?.[1] || 'account';
-      const own = { library: ['library.search'], calendar: ['calendar.week'], week: ['week.plan'], settings: ['settings.tab.' + section] }[destination.page] || [];
+      const own = { library: ['library.search'], calendar: ['calendar.week'], week: ['week.plan', 'today.plan'], settings: ['settings.tab.' + section] }[destination.page] || [];
       return [...own, ...nav(destination.page)];
     }
     default: return [];
@@ -261,12 +269,15 @@ function resolveSteps(destination, state = {}) {
       return { steps: classSteps(destination.classId, ctx), direct: false };
     }
     case 'page': {
+      // Plan my week is a button on Today.
+      if (destination.page === 'week') return { steps: [...(ctx.pathname === '/dashboard' ? [] : placeSteps('dashboard', ctx)), step('today.plan', 'Opening Plan my week')], direct: false };
       const steps = placeSteps(destination.page, ctx);
       return steps ? { steps, direct: false } : none('no path to ' + destination.page);
     }
     case 'record': {
       const start = step('record.start', 'Starting the recording', { turn: ['wait.record.consent.check', 'wait.record.consent', 'wait.record.mic', 'wait.upgrade.record'] });
       if (layout === 'shell') return { steps: [...sidebarSteps('record', 'Opening Record lecture', ctx.sidebarItems), start], direct: false };
+      if (layout === 'phone' && ctx.phoneMenu) return { steps: [...menuSteps('record', 'Opening Record lecture', ctx.sidebarItems), start], direct: false };
       const open = layout === 'phone' ? 'tabbar.new' : 'nav.new';
       return { steps: [step(open, 'Opening New'), step('newsheet.mode:record', 'Opening Record lecture'), start], direct: false };
     }

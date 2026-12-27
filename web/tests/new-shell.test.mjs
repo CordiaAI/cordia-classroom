@@ -141,10 +141,10 @@ test('Layout renders the new shell or today\'s navigation, and only the new shel
   assert.match(layout, /<LegacySidebar /);
   assert.match(layout, /\{shell && focus && <StudyTabs \/>\}/);
   assert.match(layout, /OWNS_TUTOR = \['\/tutor', '\/home'\]/);
-  // Today's navigation is main's sidebar, unchanged: Dashboard, Library, Calendar, Progress, the
+  // Today's navigation is main's sidebar, unchanged: Today, Library, Calendar, Progress, the
   // Assistant, and New opening the New sheet.
   const legacy = read('components/LegacySidebar.js');
-  assert.match(legacy, /label: 'Dashboard', href: '\/dashboard'/);
+  assert.match(legacy, /label: 'Today', href: '\/dashboard'/);
   assert.match(legacy, /className="c-btn c-btn--primary c-side-new" data-spot="new" onClick=\{\(\) => openNewSheet\(\)\}/);
   assert.match(legacy, /<nav className="c-tabbar" aria-label="Primary">/);
   // Its wide-screen styles apply only with the switch off; the new shell's only with it on.
@@ -152,10 +152,10 @@ test('Layout renders the new shell or today\'s navigation, and only the new shel
   assert.match(read('styles/system.css'), /:where\(:root\[data-shell='new'\]\) \{/);
 });
 
-test('signed-in students land on the home only with the switch on and a wide window, asked first', () => {
+test('signed-in students land on the home only with the switch on, asked first', () => {
   const runtime = read('lib/useNewShell.js');
   assert.match(runtime, /return shellFlag\(\) && window\.matchMedia\(WIDE_QUERY\)\.matches;/);
-  assert.match(runtime, /shellActive\(\) \? HOME_ROUTE : '\/dashboard'/);
+  assert.match(runtime, /shellFlag\(\) \? HOME_ROUTE : '\/dashboard'/);
   assert.match(runtime, /export async function landingRoute\(\) \{\n  await Promise\.race\(\[refreshShell\(\)/);
   // Only a verified answer is kept, for the account that asked.
   assert.match(runtime, /typeof body\?\.newShell === 'boolean' && getUserId\(\) === userId/);

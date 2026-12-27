@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { CalendarDays, ChartNoAxesColumn, CircleHelp, CreditCard, Ellipsis, FolderPlus, House, Library, Link2, LogOut, MessageCircle, Megaphone, Palette, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, User, Users } from 'lucide-react';
+import { CalendarDays, ChartNoAxesColumn, CircleHelp, CreditCard, Ellipsis, FolderPlus, Library, Link2, LogOut, MessageCircle, Megaphone, Palette, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, User, Users } from 'lucide-react';
 import { apiFetch, cacheUserIdentity, getUserEmail, getUserName } from '../lib/api';
+import { useHomeRoute } from '../lib/useNewShell';
 import { signOut as signOutCarefully } from '../lib/signOut';
 import FeedbackModal from './FeedbackModal';
 import AcademicInfinityMark from './AcademicInfinityMark';
@@ -14,6 +15,8 @@ import ShortcutsSheet from './ShortcutsSheet';
 import StudyTimer from './StudyTimer';
 import ChatToast from './ChatToast';
 import NotificationBell from './NotificationBell';
+import PhoneSky from './PhoneSky';
+import PhoneMenu, { PhoneMenuButton } from './PhoneMenu';
 import { loadSocialSummary, onSocialSummary } from '../lib/social';
 import { openNewSheet } from '../lib/newSheet';
 import { walkthroughEvent } from '../lib/walkthrough';
@@ -34,10 +37,10 @@ import AvatarPhoto from './AvatarPhoto';
 //
 // The sidebar (wide screens), top to bottom: New, Search, the main places, your classes, the
 // Assistant, then the account row with its menu. Study modes (guides, Learn, lectures, flashcards,
-// practice) are Library filters and guide tabs; Canvas is in Settings › Connectors and on the
-// Dashboard. The Tutor is the glass button in the corner, or ⌘/ (CursorPrompt).
+// practice) are Library filters and guide tabs; Canvas is in Settings › Connectors and on
+// Today. The Tutor is the glass button in the corner, or ⌘/ (CursorPrompt).
 const navItems = [
-  { key: 'dashboard', label: 'Dashboard', href: '/dashboard', icon: House, spot: 'nav-today' },
+  { key: 'dashboard', label: 'Today', href: '/dashboard', icon: Sun, spot: 'nav-today' },
   { key: 'library', label: 'Library', href: '/library', icon: Library, spot: 'nav-library' },
   { key: 'calendar', label: 'Calendar', href: '/calendar', icon: CalendarDays, spot: 'nav-calendar', tip: 'calendar' },
   { key: 'progress', label: 'Progress', href: '/progress', icon: ChartNoAxesColumn, spot: 'nav-progress' },
@@ -45,9 +48,9 @@ const navItems = [
 // Cordia Assistant has its own page (pages/assistant.js); it sits under the classes.
 const assistantItem = { key: 'assistant', label: 'Assistant', href: '/assistant', icon: MessageCircle, spot: 'nav-assistant' };
 
-// The phone tab bar keeps its five: Dashboard, Library, New (between them), Calendar, Assistant.
+// The phone tab bar keeps its five: Today, Library, New (between them), Calendar, Assistant.
 const tabItems = [
-  { key: 'dashboard', label: 'Dashboard', href: '/dashboard', icon: House, spot: 'nav-today' },
+  { key: 'dashboard', label: 'Today', href: '/dashboard', icon: Sun, spot: 'nav-today' },
   { key: 'library', label: 'Library', href: '/library', icon: Library, spot: 'nav-library' },
   { key: 'calendar', label: 'Calendar', href: '/calendar', icon: CalendarDays, spot: 'nav-calendar' },
   { key: 'assistant', label: 'Assistant', href: '/assistant', icon: MessageCircle, spot: 'nav-assistant' },
@@ -69,8 +72,7 @@ export function activeNavHref(pathname, section = '') {
   if (pathname === '/dashboard') return '/dashboard';
   if (pathname === '/assistant') return '/assistant';
   if (LIBRARY_PATHS.some(path => pathname === path || pathname.startsWith(path + '/'))) return '/library';
-  if (pathname.startsWith('/calendar') || pathname === '/week') return '/calendar';
-  if (pathname.startsWith('/canvas')) return '/canvas';
+  if (pathname.startsWith('/calendar')) return '/calendar';
   return '';
 }
 
@@ -89,6 +91,7 @@ function isMac() {
 }
 
 export default function Sidebar({ timerState, setTimerState }) {
+  const home = useHomeRoute();
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -262,7 +265,7 @@ export default function Sidebar({ timerState, setTimerState }) {
       {/* Wide screens: the sidebar. Every item has a label; folded, the label shows on hover. */}
       <aside className={'c-side' + (collapsed ? ' is-collapsed' : '')} aria-label="Sidebar">
         <div className="c-side-head">
-          <Link className="c-side-brand" href="/dashboard" aria-label="Cordia Classroom, Dashboard">
+          <Link className="c-side-brand" href="/dashboard" aria-label="Cordia Classroom, Today">
             <AcademicInfinityMark className="top-navigation-mark" title="" />
             <span className="c-side-label"><BrandName /></span>
           </Link>
@@ -318,9 +321,12 @@ export default function Sidebar({ timerState, setTimerState }) {
         </div>
       </aside>
 
-      {/* Phones: brand, search and account on top; the tab bar below. */}
+      {/* Phones: brand, search and account on top; the tab bar below. With the new shell's switch on, the menu button
+          takes the place of the tab bar and the account button (styles/phone.css, by data-shell on <html>). */}
+      <div className="phone-top-fade" aria-hidden="true"><PhoneSky /></div>
       <header className="c-topbar">
-        <Link className="c-brand" href="/dashboard" aria-label="Cordia Classroom, Dashboard">
+        <PhoneMenuButton />
+        <Link className="c-brand" href={home} aria-label={home === '/dashboard' ? 'Cordia Classroom, Today' : 'Cordia Classroom, home'}>
           <AcademicInfinityMark className="top-navigation-mark" title="" />
           <span><BrandName /></span>
         </Link>
@@ -340,8 +346,8 @@ export default function Sidebar({ timerState, setTimerState }) {
             <Search size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <NotificationBell variant="top" />
-          <button type="button" className="c-btn c-btn--primary c-new-btn" data-spot="new" onClick={() => openNewSheet()}>
-            <Plus size={20} strokeWidth={1.75} aria-hidden="true" />New
+          <button type="button" className="c-btn c-btn--primary c-new-btn" data-spot="new" data-agent-target="phone.new" aria-label="New" onClick={() => openNewSheet()}>
+            <Plus size={20} strokeWidth={1.75} aria-hidden="true" /><span>New</span>
           </button>
           <div className="c-menu-wrap">
             <button ref={avatarRef} type="button" className={'c-avatar' + (onProfile ? ' is-active' : '')} onClick={() => toggleMenu('top')} aria-expanded={menuOpen && menuFrom === 'top'} aria-haspopup="menu" aria-label={initials ? `${initials} account menu` : 'Account menu'}>
@@ -371,6 +377,7 @@ export default function Sidebar({ timerState, setTimerState }) {
           </Link>
         ))}
       </nav>
+      <PhoneMenu account={{ items: accountItems, name: displayName, detail: name ? email : '', badge: requests, avatar: <AvatarPhoto>{initials || <User size={18} strokeWidth={1.75} />}</AvatarPhoto> }} />
       <ChatToast />
 
       {showSearch && <SearchModal onClose={() => setShowSearch(false)} />}

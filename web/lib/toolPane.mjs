@@ -2,6 +2,8 @@
 // Nothing opens beside or over the chat: a tool card is a link (components/ToolCard.js). Pure, so the rules
 // can be tested in Node (web/tests/tool-pane.test.mjs).
 
+import { WEEK_HREF } from './moved.mjs';
+
 // The tools a reply can point at. `icon` names a lucide icon (components/ToolCard.js maps it).
 export const PANE_TOOLS = {
   learn: { label: 'Learn', icon: 'GraduationCap', guide: true },
@@ -24,7 +26,8 @@ function keep(tool, params) {
 }
 
 // The pane a link in the app opens, or null: the tool's own page on a guide (/learn/<id>, /quiz/<id>,
-// /flashcards/study?guideId=<id>, /practice/<id>, /guide/<id> for its Outline) or /week. This is how a reply
+// /flashcards/study?guideId=<id>, /practice/<id>, /guide/<id> for its Outline) or the week's
+// planner on Today (/dashboard?plan=week, once /week). This is how a reply
 // from the backend that is live now (a link and no pane) still gets its tool card.
 export function paneFromLink(href) {
   if (typeof href !== 'string' || !href.startsWith('/') || href.startsWith('//')) return null;
@@ -32,7 +35,7 @@ export function paneFromLink(href) {
   try { url = new URL(href, 'https://cordia.local'); } catch { return null; }
   const parts = url.pathname.split('/').filter(Boolean).map(part => { try { return decodeURIComponent(part); } catch { return part; } });
   const params = url.searchParams;
-  if (parts.length === 1 && parts[0] === 'week') return { tool: 'week', guideId: '', query: {} };
+  if (parts.length === 1 && (parts[0] === 'week' || (parts[0] === 'dashboard' && params.get('plan') === 'week'))) return { tool: 'week', guideId: '', query: {} };
   if (parts.length === 2 && parts[0] === 'flashcards' && parts[1] === 'study') {
     const guideId = params.get('guideId') || '';
     return guideId ? { tool: 'flashcards', guideId, query: {} } : null;
@@ -84,7 +87,7 @@ export function paneHref(pane) {
     case 'practice': return id ? withQuery(`/practice/${id}`) : '';
     case 'flashcards': return id ? `/flashcards/study?guideId=${id}` : '';
     case 'outline': return id ? withQuery(`/guide/${id}`) : '';
-    case 'week': return '/week';
+    case 'week': return WEEK_HREF;
     default: return '';
   }
 }
