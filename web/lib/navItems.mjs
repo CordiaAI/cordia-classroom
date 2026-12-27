@@ -10,10 +10,9 @@
 export const NAV_ITEMS = [
   { key: 'make', label: 'Make guide', icon: 'FilePlus', meta: 'From notes, files or a link' },
   { key: 'search', label: 'Search', icon: 'Search', meta: 'Guides, cards, notes and lectures' },
-  { key: 'dashboard', label: 'Dashboard', icon: 'House', meta: 'What is due and what to study', href: '/dashboard' },
+  { key: 'dashboard', label: 'Today', icon: 'Sun', meta: 'What is due and what to study', href: '/dashboard' },
   { key: 'library', label: 'Library', icon: 'BookOpen', meta: 'Every guide and class', href: '/library' },
   { key: 'calendar', label: 'Calendar', icon: 'Calendar', meta: 'Exams and deadlines', href: '/calendar' },
-  { key: 'week', label: 'Plan my week', icon: 'CalendarCheck', meta: 'Study times for what is due', href: '/week' },
   { key: 'progress', label: 'Progress', icon: 'ChartLine', meta: 'Study time and streak', href: '/progress' },
   { key: 'discover', label: 'Discover', icon: 'Compass', meta: 'Public sets from other students', href: '/explore', flag: 'discover' },
   { key: 'write', label: 'Write cards', icon: 'PenLine', meta: 'Your own cards, or import a set', href: '/create', more: true },

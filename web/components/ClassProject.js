@@ -38,10 +38,11 @@ import AddToClassroom from './AddToClassroom';
 import ClassCoverSheet from './ClassCoverSheet';
 import AssignmentSheet from './AssignmentSheet';
 import { lastInputWasKey } from '../lib/lastInput';
+import { CANVAS_HREF } from '../lib/moved.mjs';
 import ClassGrades from './ClassGrades';
 import CourseClassrooms from './CourseClassrooms';
 import { ClassDeadlines, ClassSets } from './ClassSets';
-import { CourseFiles } from './CanvasClasses';
+import { CourseFiles } from './CourseFiles';
 import ClassExamCard from './ClassExamCard';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
@@ -855,7 +856,7 @@ export default function ClassProject() {
         <div className="cls-files-head">
           <span className="c-meta">{data.lastSynced ? `Synced from Canvas ${syncAgo(data.lastSynced)}` : 'From Canvas'}</span>
           <span className="cls-files-actions">
-            <Link href="/canvas" className="c-btn c-btn--quiet cls-small-btn">Canvas settings</Link>
+            <Link href={CANVAS_HREF} className="c-btn c-btn--quiet cls-small-btn">Canvas settings</Link>
             <button type="button" className="c-btn c-btn--secondary cls-small-btn" onClick={syncNow} disabled={syncing}><RefreshCw {...SMALL} />{syncing ? 'Syncing…' : 'Sync now'}</button>
           </span>
         </div>
