@@ -98,7 +98,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
     <BodyPortal>
       <div className={'mx' + (bare ? ' is-bare' : '')} ref={rootRef} role="dialog" aria-modal="true" aria-label={`${spec.title || 'Model'}, full screen`}>
         <div className="mx-stage">
-          <Scene3D scene={spec.scene} label={label} theme={theme} onPart={setPart} fill />
+          <Scene3D scene={spec.scene} label={label} theme={theme} onPart={setPart} part={part} fill />
         </div>
         <header className="mx-top">
           <p className="mx-title">{spec.title || 'Model'}</p>

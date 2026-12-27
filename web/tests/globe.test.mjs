@@ -91,7 +91,7 @@ test('a cut globe names its layers in a column, each with a dot on its own band,
   assert.match(scene, /const placeColumns = /);
   assert.match(scene, /onOwnFace\(cut, \[x, y\], width, height\)/); // a dot shows only on its own band of the cut face
   assert.match(scene, /if \(column\.has\(item\.i\)\) continue;/); // column names never also placed as loose labels
-  assert.match(scene, /camera\.setViewOffset\(width, height, view\.shift, 0, width, height\)/); // the body moves aside for the column
+  assert.match(scene, /camera\.setViewOffset\(width, height, shift, 0, width, height\)/); // the body moves aside for the column
   const css = readFileSync(new URL('../styles/globals.css', import.meta.url), 'utf8');
   assert.match(css, /\.cv-3d-leaders circle \{/);
 });

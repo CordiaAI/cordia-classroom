@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { prefersReducedMotion, visualPalette } from './palette';
 import { ELEMENTS } from '../../lib/molecule.mjs';
+import { Assembly, howItOpens, isNew, markSeen } from '../../lib/physics/assemble.mjs';
 import { CHECK_FRAMES, drawVerdict, paintedShare, tooManyLosses } from '../../lib/drawCheck.mjs';
 
 // A spec color: a palette role (follows the theme) or an element's CPK color (el-O, el-H...).
@@ -22,8 +23,9 @@ const colorOf = (role, palette) => palette[role] || ELEMENTS[String(role).slice(
 // writing it, `scene` grows: new parts are added to the same scene (each grows in) and the view
 // widens to fit them, so the model builds in front of the student.
 // onPart(name): a part's label or the part itself was clicked (the model explorer opens on it).
+// part: the part open in the explorer; the model opens to it (lib/physics/assemble.mjs).
 // fill: the model fills its box (the full-screen explorer) instead of keeping the card's shape.
-export default function Scene3D({ scene, label, theme, onPart = null, fill = false }) {
+export default function Scene3D({ scene, label, theme, onPart = null, part = '', fill = false }) {
   const host = useRef(null);
   const labelsRef = useRef(null);
   const api = useRef(null);
@@ -31,6 +33,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
   latest.current = scene;
   const partClick = useRef(onPart);
   partClick.current = onPart;
+  const picked = useRef(part);
+  picked.current = part;
   const labelText = useRef(label);
   labelText.current = label;
   const [failed, setFailed] = useState(false);
@@ -295,6 +299,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       const upward = new THREE.Vector3(0, 1, 0);
       const named = new Map(); // a part's id (never shown) -> its mesh, for the parts joined to it
       const growing = [];
+      let build = null; // how the model comes together and opens to a part (lib/physics/assemble.mjs), once all of it is here
       const toRad = THREE.MathUtils.degToRad;
       const still = prefersReducedMotion();
       // A part added while the model is being built grows in; the first build and reduced motion just appear.
@@ -546,10 +551,12 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       // The frame is drawn shifted sideways by view.shift px (room for the column), the orbit still about the model.
       const applyShift = () => {
         const { width, height } = canvas.getBoundingClientRect();
-        if (view.shift && width && height) camera.setViewOffset(width, height, view.shift, 0, width, height);
+        const shift = view.shift * (1 - (build?.middle.x || 0));
+        if (shift && width && height) camera.setViewOffset(width, height, shift, 0, width, height);
         else camera.clearViewOffset();
       };
       const fit = () => {
+        build?.lift(); // measured as the finished model, wherever its parts are just now
         const bounds = new THREE.Box3().setFromObject(group);
         if (bounds.isEmpty()) return;
         const center = bounds.getCenter(new THREE.Vector3());
@@ -626,6 +633,20 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       const added = { objects: 0, links: 0, tags: 0 };
       let controls = null;
       let moved = false;
+      const roomBeside = () => Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * view.distance * camera.aspect; // from the middle to the frame's edge
+      // The whole model is here: it comes together if it hasn't been watched doing so, and can open to a part.
+      const assemble = (next, made) => {
+        const kind = still ? '' : howItOpens(next);
+        if (!kind) return;
+        const parts = next.objects.map((item, i) => ({ item, mesh: made[i], root: made[i].parent === group ? made[i] : made[i].parent }));
+        build = new Assembly({
+          THREE, group, kind, cuts, made: parts, joined: new Set(joins.map(join => join.mesh)), moves: moving.length + joins.length > 0,
+          extras: { eye: () => camera.position.clone(), wall: item => { const role = item.surface ? 'tan' : item.color; return paint(new THREE.MeshStandardMaterial({ color: color(role), roughness: 0.9, side: THREE.DoubleSide }), role); } },
+        });
+        if (fill || !isNew(next)) return;
+        made.slice(parts.length).forEach(object => build.add(object));
+        build.begin(roomBeside());
+      };
       // Adds the parts of `next` not drawn yet. Returns whether anything was added.
       const sync = (next, animate) => {
         // A part drawn while the model streamed in can come back in another color once the model is whole (its real color).
@@ -650,6 +671,9 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         clipFeatures(); // a body cut open may come before or after the features on it
         placeJoins(); // in place before the view is measured
         fit(); // measured at full size, before the new parts start small
+        if (!animate && partClick.current) assemble(next, made);
+        else { build?.lift(); build?.stop(); build = null; }
+        markSeen(next);
         made.forEach(object => { if (!joins.some(join => join.mesh === object)) grow(object, animate); }); // a joined part's length is its ends'
         return true;
       };
@@ -1094,7 +1118,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         Object.assign(check, { settled: 0, attempt: 0 });
       };
       const verify = () => {
-        if (check.drawn || growing.length || !group.children.some(child => child.isMesh || child.children.length)) return;
+        if (check.drawn || growing.length || build?.built === false || !group.children.some(child => child.isMesh || child.children.length)) return;
         check.settled += 1;
         if (check.settled !== CHECK_FRAMES[check.attempt]) return;
         let share = 0;
@@ -1121,6 +1145,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         if (!visible || disposed) return;
         timer.update(time);
         const elapsed = timer.getElapsed();
+        build?.lift();
         if (!still) {
           for (const item of moving) {
             const turn = ((elapsed / item.seconds) + item.phase) % 1;
@@ -1136,7 +1161,10 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
             item.mesh.position.set(item.center[0] + x, item.center[1] + z * Math.sin(tilt), item.center[2] + z * Math.cos(tilt));
           }
         }
+        build?.place();
+        if (view.shift && build && build.middle.x !== build.middle.was) { build.middle.was = build.middle.x; applyShift(); }
         placeJoins(); // joined parts follow their ends, with reduced motion too
+        build?.thicken();
         if (growing.length) {
           const at = performance.now();
           for (let i = growing.length - 1; i >= 0; i -= 1) {
@@ -1164,8 +1192,9 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       };
       const viewObserver = new IntersectionObserver(([entry]) => {
         visible = entry.isIntersecting;
+        if (entry.intersectionRatio > 0.3 || (visible && entry.intersectionRect.height > window.innerHeight * 0.3)) build?.start(); // it comes together where it can be watched
         if (visible && !frame) frame = requestAnimationFrame(draw);
-      });
+      }, { threshold: [0, 0.31, 0.6] });
       viewObserver.observe(canvasHost);
       frame = requestAnimationFrame(draw);
 
@@ -1173,6 +1202,17 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       api.current = {
         recolor,
         describe,
+        // The view steps back a little while the model stands open, unless the student has placed it.
+        open: name => {
+          if (!build || build.kind === 'orbits') { build?.pick(name); return; }
+          const steps = moved ? 1 : camera.aspect < 1.1 ? 1.4 : 1.16;
+          build.pick(name, roomBeside() * steps - (globeBody?.radius || build.radius || 0) - 0.1);
+          if (moved) return;
+          const opens = [...build.shells.map(shell => shell.open), ...build.pieces.flatMap(piece => piece.out || [])].some(spring => spring.t);
+          view.distance = home.position.distanceTo(home.target) * (opens ? steps : 1);
+          build.middle.to(opens && camera.aspect < 1.1 ? 1 : 0); // a phone has no room for the open halves and the names side by side
+          view.moving = true;
+        },
         sync: next => {
           // The finished spec can turn the spin off, and its camera may have come after the parts.
           if (!moved) controls.autoRotate = next.spin && !still;
@@ -1201,9 +1241,11 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       };
       // Parts that arrived while three.js was loading.
       api.current.sync(latest.current);
+      if (picked.current) api.current.open(picked.current);
 
       cleanup = () => {
         cancelAnimationFrame(frame);
+        build?.stop();
         sizeObserver.disconnect();
         viewObserver.disconnect();
         canvas.removeEventListener('keydown', onKey);
@@ -1235,6 +1277,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
   useEffect(() => { api.current?.sync(scene); }, [scene]);
   useEffect(() => { api.current?.describe(label); }, [label]);
   useEffect(() => { api.current?.recolor(); }, [theme]);
+  useEffect(() => { api.current?.open(part); }, [part]);
 
   if (failed) {
     return (
