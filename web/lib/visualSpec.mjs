@@ -705,7 +705,8 @@ const textAfter = (source, from) => {
   return source.slice(from, end < 0 ? source.length : end);
 };
 
-const CLOSED = new Set(['rect', 'circle', 'ellipse', 'polygon']);
+// (Not polygons: an unpainted one is as often a small arrowhead, which a faint box would hide.)
+const CLOSED = new Set(['rect', 'circle', 'ellipse']);
 
 // The narrowest a drawing may get before its smallest words fall under 11 px: a frame at least that wide shows it
 // whole, fitted to the width; a narrower one (a phone) scrolls sideways instead of shrinking the words further.

@@ -75,7 +75,7 @@ test('a shape whose raw color was dropped draws as a soft box, not solid black',
   const raw = cleanSvgSource('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect x="20" y="40" width="160" height="80" fill="#2F7D6D"/><polygon points="0,0 10,0 5,8"/><rect class="dash" x="1" y="1" width="5" height="5"/><rect class="solid-c1" x="220" y="40" width="160" height="80"/><text x="300" y="86">Nucleus</text></svg>');
   const out = readableSvg(raw, LIGHT);
   assert.match(out, /<rect class="box" x="20"/);
-  assert.match(out, /<polygon class="box" points/);
+  assert.match(out, /<polygon points/); // an arrowhead keeps its default fill
   assert.match(out, /<rect class="dash box" x="1"/);
   assert.match(out, /<rect class="solid-c1" x="220"/);
 });

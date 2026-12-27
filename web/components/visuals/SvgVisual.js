@@ -67,7 +67,7 @@ export function buildSvg(source, palette, { id = 'cv', label = '', sizes = null 
 
 const SvgVisual = forwardRef(function SvgVisual({ svg, label, theme, onError }, ref) {
   const host = useRef(null);
-  const more = useScrollMore(host);
+  const more = useScrollMore(host, svg);
   const id = useRef('');
   if (!id.current) { instance += 1; id.current = `cv${instance}`; }
 
@@ -80,6 +80,7 @@ const SvgVisual = forwardRef(function SvgVisual({ svg, label, theme, onError }, 
     // As narrow as the frame allows while the smallest words stay readable; past that it scrolls sideways.
     const fit = built ? fitWidth(Number(built.getAttribute('viewBox').split(/[\s,]+/)[2]), sizes.smallest) : 0;
     if (fit) built.style.minWidth = `${fit}px`;
+    if (built && host.current.clientWidth < Number(built.getAttribute('viewBox').split(/[\s,]+/)[2])) built.style.maxHeight = 'none';
     host.current.replaceChildren(...(built ? [built] : []));
     if (!built) onError?.();
     more.refresh();

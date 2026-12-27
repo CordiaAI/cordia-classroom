@@ -94,7 +94,7 @@ export function mermaidConfig(theme = currentTheme(), tone = '') {
 export default function MermaidDiagram({ code, label = 'Diagram', className = 'study-aid-diagram', tone = '', onRendered, onError }) {
   const ref = useRef(null);
   const [error, setError] = useState(false);
-  const more = useScrollMore(ref);
+  const more = useScrollMore(ref, `${error}:${code}`);
   const [theme, setTheme] = useState(currentTheme);
   // Whether the frame is narrow (a phone): a long sideways flowchart is then drawn top to bottom (fitFlow).
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < NARROW_FRAME);
@@ -132,6 +132,8 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
       const natural = drawn ? Number((drawn.getAttribute('viewBox') || '').split(/\s+/)[2]) : 0;
       const fit = fitWidth(natural, tone === 'visual' ? 15 : 16);
       if (fit) drawn.style.minWidth = `${fit}px`;
+      // In a frame narrower than the drawing (a phone) its height is free, so the height cap can't shrink the words.
+      if (natural && ref.current.clientWidth < natural) drawn.style.maxHeight = 'none';
       // Wider than the frame: a mind map opens on its centre idea, a top-down flowchart on its first box, others at their start.
       if (drawn && opensOnCentre(drawnCode)) {
         const frame = ref.current;
