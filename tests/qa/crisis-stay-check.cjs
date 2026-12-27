@@ -86,7 +86,7 @@ async function open(browser, surface, { voice = false } = {}) {
   if (surface.docked) { await wait(2000); await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle'))); }
   await until(() => page.evaluate(() => [...document.querySelectorAll('textarea')].some(box => box.offsetParent && !box.disabled && !box.closest('[inert]'))), 'a message box');
   await wait(500);
-  return { context, page, control };
+  return { context, page, control, state };
 }
 const box = async page => page.locator('textarea:not([disabled])').filter({ visible: true }).last();
 async function say(page, text) { const field = await box(page); await field.fill(text); await field.press('Enter'); }
@@ -509,6 +509,33 @@ for (const surface of SURFACES) {
     await wait(1200);
     await say(page, OPEN);
     await until(() => at(page) === '/calendar', 'the calendar');
+  });
+  // An older chat of the class, opened (Forward, a link) and still loading when the student writes: it never takes the place of what they started.
+  if (surface.name === 'class page, desktop') for (const back of [false, true]) for (const fails of [false, true]) each(`a chat that loads late${fails ? ', and fails,' : ''} leaves the 988 reply${back ? ', after Back' : ''}`, async ({ context, page, state }) => {
+    const id = 'c0000000-0000-4000-8000-0000000000bc';
+    const now = new Date().toISOString();
+    state.chatsApi = 'full';
+    state.liveId = 'c0000000-0000-4000-8000-0000000000aa';
+    state.live = { created_at: now };
+    state.chats = [{ id, title: 'Cell membranes', created_at: now, updated_at: now, guide_id: null, class_id: surface.url.split('/').pop(), messages: [{ role: 'user', text: 'What is a cell membrane?' }, { role: 'assistant', text: 'A thin layer around a cell.' }] }];
+    await page.reload();
+    await wait(1500);
+    let arrive = null;
+    await context.route(url => url.pathname === `/chats/${id}`, async route => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await new Promise(resolve => { arrive = resolve; });
+      return fails ? route.fulfill({ status: 500, headers: ALLOW, json: { detail: 'down' } }) : route.fallback();
+    });
+    await page.evaluate(href => { window.next.router.push(href); }, `${surface.url}?chat=${id}`);
+    await until(() => Boolean(arrive), 'the older chat to be loading');
+    if (back) { await page.goBack(); await wait(500); }
+    await say(page, CRISIS_LINE);
+    await until(async () => await replies(page) >= 1, 'the 988 reply');
+    const address = page.url();
+    arrive();
+    await stays(page, at(page));
+    expect(page.url() === address, `the address changed to ${page.url()}`);
+    expect(!(await page.evaluate(() => document.querySelector('main').innerText)).includes('A thin layer'), 'the older chat took its place');
   });
   each('an ordinary second message does not stop the first from opening', async ({ page, control }) => {
     control.hold = 1;

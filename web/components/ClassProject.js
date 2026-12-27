@@ -151,6 +151,7 @@ export default function ClassProject() {
   const routeChatRef = useRef(routeChat);
   routeChatRef.current = routeChat;
   const firstSend = useRef(false);
+  const restoring = useRef(''); // the ?chat= being read, '' once it is open or given up
 
   function showChatRoute(chatId) {
     if (routeChatRef.current === chatId) return;
@@ -163,12 +164,23 @@ export default function ClassProject() {
     if (pushedChat.current) { pushedChat.current = false; router.back(); return; }
     router.replace({ pathname: router.pathname, query: { id } }, undefined, { shallow: true, scroll: false });
   }
+  // The student spoke or wrote while another chat was still loading: this conversation is the one they are in, so the late chat
+  // never takes its place (the answer, or a 988 reply, would go with it).
+  function stayHere() {
+    if (!restoring.current) return;
+    restoring.current = '';
+    setRestore('');
+    if (chatRef.current) { pushedChat.current = false; showChatRoute(chatRef.current.id); } // else startNew gives the address
+  }
 
   async function startNew({ session, material, question }) {
     // The scope the composer's picker shows (S1): a guide goes alone, else the class.
     const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: tutor.scopeGuideId ? null : classId || null });
     if (!alive.current) return { ok: false };
-    if (!result.ok) return { ok: false, message: result.reason === 'limit' ? '' : result.message };
+    if (!result.ok) {
+      if (!chatRef.current) leaveChatRoute(); // the address of a chat that stayHere gave up
+      return { ok: false, message: result.reason === 'limit' ? '' : result.message };
+    }
     firstSend.current = true;
     // Filed once, as the server filed it (the class of this first message); the picker moves only the scope after it.
     const next = { ...result.chat, class_id: result.chat.class_id || null, here: true, started: true };
@@ -197,13 +209,15 @@ export default function ClassProject() {
     leaveChatRoute();
   }, []);
   const starting = !chat ? startNew : !chat.live && !chat.here ? openSaved : null;
-  const tutor = useTutorChat({
+  const conversation = useTutorChat({
     freshOnSend: true, scopeClassId: classId, chatContext, startWith: starting,
     realChat: { id: chat?.id || '', loaded: restore !== 'loading', from: chat?.from || '', started: Boolean(chat?.started) },
     startMessages: starting === openSaved ? chat?.messages || [] : [], onSendFailed,
     // After a crisis reply in a full chat, the next message starts a new chat in this class (lib/useTutorChat.js carryOn).
     startNewChat: startNew,
   });
+  const sends = send => (...args) => { stayHere(); return send(...args); };
+  const tutor = { ...conversation, sendMessage: sends(conversation.sendMessage), sendVoice: sends(conversation.sendVoice), ask: sends(conversation.ask) };
   useEffect(() => { if (tutor.messages.some(message => message.role !== 'user')) firstSend.current = false; }, [tutor.messages]);
 
   // Voice mode is drawn here, not in a composer: the first spoken message swaps the class's composer for the chat's, and
@@ -215,16 +229,18 @@ export default function ClassProject() {
   // The chat view was closed (Back): it stays closed until a message is sent or a chat is opened again.
   const [closed, setClosed] = useState(false);
   // ?chat=<id> on arrival (a reload): open that chat here, as the chat page does (pages/home.js loadChat).
-  const restoring = useRef('');
   useEffect(() => {
+    if (restoring.current && restoring.current !== routeChat) { restoring.current = ''; setRestore(''); } // Back, or another chat
     if (!ready || !routeChat || chatRef.current?.id === routeChat || restoring.current === routeChat) return;
     restoring.current = routeChat;
     setVoiceOpen(false); // a different chat (Forward, a link): voice mode never carries into it
     setRestore('loading');
     (async () => {
+      const current = () => alive.current && restoring.current === routeChat;
       let result = await getChat(routeChat);
+      if (!current()) return;
       if (result.ok && result.mustOpen) result = await openChat(routeChat, {});
-      if (!alive.current) return;
+      if (!current()) return;
       restoring.current = '';
       if (!result.ok) {
         setRestore('failed');
