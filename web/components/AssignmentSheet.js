@@ -134,7 +134,7 @@ export default function AssignmentSheet({ item, onClose }) {
                   </button>
                 )}
                 <Link href={tutorHref} className="c-btn c-btn--secondary"><MessageCircle {...ICON} />Ask Tutor</Link>
-                <button type="button" className="c-btn c-btn--quiet" onClick={() => askDelete({ title: 'Start over?', item: { icon: ListChecks, name: deadlineTitle(item) }, message: "The steps and their study time go. This can't be undone.", verb: 'start over', done: 'Cleared', onConfirm: startOver })} disabled={Boolean(busy)}>Start over</button>
+                <button type="button" className="c-btn c-btn--quiet" onClick={() => askDelete({ title: 'Start over?', item: { icon: ListChecks, name: deadlineTitle(item) }, message: "The steps and their study time go. This can't be undone.", verb: 'start over', doing: 'Clearing…', onConfirm: startOver })} disabled={Boolean(busy)}>Start over</button>
               </div>
             </>
           )}

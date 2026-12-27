@@ -513,7 +513,7 @@ export function createLectureLibrary({ env = process.env, fetch: fetchImpl = glo
     if (!userId) return signInProblem(authorization);
     if (!UUID.test(id || '')) return { status: 404, body: { detail: 'Lecture not found.' } };
     const response = await db(`/lectures?id=eq.${id}&user_id=eq.${userId}`, { method: 'DELETE' }).catch(() => null);
-    return response?.ok ? { status: 200, body: { deleted: true } } : { status: 404, body: { detail: 'Lecture not found.' } };
+    return response?.ok ? { status: 200, body: { deleted: true } } : { status: 502, body: { detail: "That lecture wasn't deleted. Try again." } };
   }
 
   // Confirm, dismiss, mark done or change the date of a to-do.

@@ -143,7 +143,8 @@ export default function LecturePage() {
   }
 
   async function remove() {
-    await deleteLecture(id);
+    const result = await deleteLecture(id);
+    if (!result.ok) { toasts.problem(result.message); return; }
     router.push('/library?tab=lectures');
   }
 

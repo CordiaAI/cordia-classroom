@@ -1,4 +1,4 @@
-import { apiFetch, authHeaders, authOnlyHeaders } from './api';
+import { apiErrorMessage, apiFetch, authHeaders, authOnlyHeaders } from './api';
 
 // Browser side of the Lectures section (/api/lectures/*, lib/server/lectureLibrary.mjs).
 
@@ -32,7 +32,11 @@ export const saveLecture = body => call('save', { method: 'POST', body, timeoutM
 export const listLectures = () => call('list');
 export const getLecture = id => call(`get?id=${encodeURIComponent(id)}`);
 export const updateLecture = body => call('update', { method: 'POST', body });
-export const deleteLecture = id => call('delete', { method: 'POST', body: { id }, keepalive: true });
+// { ok } or { ok: false, message }: only the server's own "deleted" counts, so no answer at all is a failure too.
+export async function deleteLecture(id) {
+  const result = await call('delete', { method: 'POST', body: { id }, keepalive: true });
+  return result?.deleted ? { ok: true } : { ok: false, message: apiErrorMessage(result?.detail, "That lecture wasn't deleted. Check your connection, then try again.") };
+}
 export const mergeLectures = ids => call('merge', { method: 'POST', body: { ids }, timeoutMs: 65000 });
 export const updateTodo = body => call('todo', { method: 'POST', body });
 export const confirmedTodos = () => call('todos');

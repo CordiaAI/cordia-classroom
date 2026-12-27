@@ -41,7 +41,7 @@ export default function MemorySettings() {
     title: 'Clear everything Cordia remembers?',
     item: { icon: Brain, name: memories.length === 1 ? '1 memory' : `${memories.length} memories` },
     message: `${memories.some(memory => memory.source === 'assistant') ? 'This includes what your Assistant remembers. ' : ''}This can't be undone.`,
-    verb: 'clear', done: 'Cleared', onConfirm: forgetAll,
+    verb: 'clear', doing: 'Clearing…', onConfirm: forgetAll,
   });
   return (
     <div className="c-card settings-card mem">
@@ -60,7 +60,7 @@ export default function MemorySettings() {
               <li key={memory.id} className="mem-row">
                 <span className="mem-icon" aria-hidden="true"><from.icon size={20} strokeWidth={1.75} /></span>
                 <span className="mem-text">{memory.value}<span className="c-meta mem-from">{from.label}</span></span>
-                <button type="button" className="c-icon-btn mem-forget" disabled={busy === memory.id} onClick={() => askDelete({ title: 'Forget this?', item: { icon: Brain, name: memory.value }, message: "This can't be undone.", verb: 'forget', done: 'Forgotten', onConfirm: () => forget(memory) })} aria-label={`Forget: ${memory.value}`}><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+                <button type="button" className="c-icon-btn mem-forget" disabled={busy === memory.id} onClick={() => askDelete({ title: 'Forget this?', item: { icon: Brain, name: memory.value }, message: "This can't be undone.", verb: 'forget', doing: 'Forgetting…', onConfirm: () => forget(memory) })} aria-label={`Forget: ${memory.value}`}><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>
               </li>
             );
           })}

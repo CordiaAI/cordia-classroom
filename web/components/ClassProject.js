@@ -484,7 +484,7 @@ export default function ClassProject() {
       message: "This can't be undone.",
       onConfirm: async () => {
         const result = await deleteLecture(lecture.id);
-        if (result?.detail) { toasts.problem(apiErrorMessage(result.detail, 'Lecture not deleted.')); focusRow(key); return; }
+        if (!result.ok) { toasts.problem(result.message); focusRow(key); return; }
         update(current => ({ lectures: current.lectures.filter(item => item.id !== lecture.id) }));
         toasts.say('Deleted');
         focusRow(next);

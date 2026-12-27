@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import BodyPortal from './BodyPortal';
 import HighlightMenu, { useTextSelection } from './HighlightMenu';
 import { ArrowDown, ArrowUp, GripVertical, Layers, Maximize2, MessageCircle, Shapes, Trash2, X } from 'lucide-react';
-import { authOnlyHeaders } from '../lib/api';
+import { apiErrorMessage, authOnlyHeaders } from '../lib/api';
+import { toasts } from '../lib/toasts';
 import { readUserValue, writeUserValue } from '../lib/userStore';
 import { walkthroughEvent } from '../lib/walkthrough';
 import NapkinVisual from './NapkinVisual';
@@ -20,6 +21,8 @@ export const MIN_WIDTH = 30;
 export function useGuideVisuals(guideId) {
   const [visuals, setVisuals] = useState([]);
   const [stored, setStored] = useState(true);
+  const shownGuide = useRef(guideId);
+  useEffect(() => { shownGuide.current = guideId; }, [guideId]);
 
   useEffect(() => {
     if (!guideId) return undefined;
@@ -61,20 +64,25 @@ export function useGuideVisuals(guideId) {
     walkthroughEvent('visual-added');
   }, [guideId, stored, saveLocal]);
 
+  // Gone at once; if the server could not remove it, it comes back where it was and the student is told.
   const remove = useCallback(async visual => {
+    let place = 0;
     setVisuals(current => {
+      place = current.findIndex(item => item.id === visual.id);
       const next = current.filter(item => item.id !== visual.id);
       saveLocal(next);
       return next;
     });
-    if (!visual.local) {
-      await fetch('/api/guide-visuals', {
-        method: 'DELETE',
-        keepalive: true,
-        headers: { ...authOnlyHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ guideId, id: visual.id }),
-      }).catch(() => null);
-    }
+    if (visual.local) return;
+    const data = await fetch('/api/guide-visuals', {
+      method: 'DELETE',
+      keepalive: true,
+      headers: { ...authOnlyHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ guideId, id: visual.id }),
+    }).then(response => response.json()).catch(() => null);
+    if (data?.removed) return;
+    toasts.problem(apiErrorMessage(data?.detail, "That visual wasn't deleted. Check your connection, then try again."));
+    if (shownGuide.current === guideId) setVisuals(current => (current.some(item => item.id === visual.id) ? current : [...current.slice(0, place), visual, ...current.slice(place)]));
   }, [guideId, saveLocal]);
 
   // Moves a visual to another line ({ anchor, section }) and/or resizes it ({ width }, % of the column).

@@ -10,7 +10,8 @@ import BodyPortal from './BodyPortal';
 //   title            the question: "Delete this guide?"
 //   item             { icon, name, note? }: what goes, shown as a row
 //   message          what else goes with it, or that it can't be undone; leave it out where an Undo follows
-//   verb, done       'delete', 'Deleted' unless told otherwise
+//   verb, doing      'delete', 'Deleting…' unless told otherwise. Never 'Deleted': the server has not answered yet, and
+//                    onConfirm says how it went
 //   onConfirm()      does the delete. Called once, after the row is gone and the dialog has closed, and only
 //                    for the account that was asked.
 export function useDeleteDialog() {
@@ -24,7 +25,7 @@ export function useDeleteDialog() {
 // The red button is held to delete: the row crumples as the button fills, opens out again if it is let go early, and
 // drops into the button at the end (lib/physics/holdDelete.mjs). Enter, Space and a screen reader's press do it at once:
 // the dialog opens on Cancel, so that is always a second step. With reduced motion the button is simply pressed.
-function DeleteDialog({ title, message = '', item, verb = 'delete', done = 'Deleted', onConfirm, onCancel }) {
+function DeleteDialog({ title, message = '', item, verb = 'delete', doing = 'Deleting…', onConfirm, onCancel }) {
   const [phase, setPhase] = useState('hold');
   const dialog = useRef(null);
   const cancel = useRef(null);
@@ -51,7 +52,7 @@ function DeleteDialog({ title, message = '', item, verb = 'delete', done = 'Dele
 
   const gone = phase === 'gone';
   const [plain] = useState(still);
-  const words = gone ? done : phase === 'keep' ? 'Keep holding' : plain ? verb[0].toUpperCase() + verb.slice(1) : `Hold to ${verb}`;
+  const words = gone ? doing : phase === 'keep' ? 'Keep holding' : plain ? verb[0].toUpperCase() + verb.slice(1) : `Hold to ${verb}`;
   const face = <span className="hold-btn-face"><Bin /><span className="hold-btn-words">{words}</span></span>;
   const Icon = item.icon;
   return (

@@ -43,7 +43,7 @@ export default function AssistantData({ view, setView, onDeleted, toast }) {
                   <strong className="asst-row-title">{fact.value}</strong>
                   <span className="c-meta">{fact.key.replace(/_/g, ' ')}</span>
                 </span>
-                <button type="button" className="c-icon-btn" aria-label={`Forget ${fact.value}`} onClick={() => askDelete({ title: 'Forget this?', item: { icon: Brain, name: fact.value }, message: "This can't be undone.", verb: 'forget', done: 'Forgotten', onConfirm: () => forget(fact) })}><X {...ICON} /></button>
+                <button type="button" className="c-icon-btn" aria-label={`Forget ${fact.value}`} onClick={() => askDelete({ title: 'Forget this?', item: { icon: Brain, name: fact.value }, message: "This can't be undone.", verb: 'forget', doing: 'Forgetting…', onConfirm: () => forget(fact) })}><X {...ICON} /></button>
               </div>
             ))}
           </div>
