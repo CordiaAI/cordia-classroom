@@ -70,6 +70,7 @@ export function useGuideVisuals(guideId) {
     if (!visual.local) {
       await fetch('/api/guide-visuals', {
         method: 'DELETE',
+        keepalive: true,
         headers: { ...authOnlyHeaders(), 'Content-Type': 'application/json' },
         body: JSON.stringify({ guideId, id: visual.id }),
       }).catch(() => null);
