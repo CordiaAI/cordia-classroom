@@ -413,6 +413,7 @@ async function assertNotMarked(page) {
         });
         await page.goto(BASE + `/practice/${GUIDE}`);
         await page.waitForSelector('#practice-answer-input', { timeout: 30000 });
+        await page.click('[data-agent-target="practice.tool.type"]');
         await page.fill('#practice-answer-input', '2 cm per second');
         await page.click('[data-agent-target="practice.check"]');
         await page.waitForSelector('.practice-evaluation');

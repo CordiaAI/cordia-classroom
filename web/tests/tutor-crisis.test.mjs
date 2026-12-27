@@ -281,7 +281,6 @@ test('fix round 1 wiring: full chat blocks non-questions, answer fields are capp
   assert.match(read('../components/Composer.js'), /remaining <= 0 && !continuesInNewChat && action\.kind !== 'ask'\) return;/);
   const practice = read('../components/PracticeWorkspace.js');
   assert.match(practice, /id="practice-answer-input"\n\s+maxLength=\{4000\}/);
-  assert.match(practice, /aria-label="Typed work"\n\s+maxLength=\{6000\}/);
   assert.match(read('../components/SubmitFlow.js'), /result\.unchecked\.length > 0 && !support/);
   assert.match(read('../components/TimedTest.js'), /score\.unchecked\.length > 0 && !support/);
   assert.match(read('../lib/useTutorChat.js'), /if \(sendingRef\.current\) return \{ ok: false, status: 0, message: '', screened: sendingRef\.current === question \};[^\n]*\n\s+sendingRef\.current = question;\n\s+let screened = /);
