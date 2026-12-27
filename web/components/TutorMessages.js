@@ -218,14 +218,14 @@ export default function TutorMessages({ tutor, avatar = false, cursorNote = true
         <UsingChip message={message} openSource={openSource} />
         {mine ? <TutorMessageText text={message.text} plain /> : (
           <div className="cordia-tutor-body" ref={element => { if (element) answerRefs.current.set(index, element); else answerRefs.current.delete(index); }}>
-            {crisis ? <CrisisText text={message.text} /> : <TutorMessageText text={visualLine(message, visualPhase[`${chatKey}:${index}`])} />}
+            {crisis ? <CrisisText text={message.text} /> : <TutorMessageText text={visualLine(message, visualPhase[`${chatKey}:${index}:${message.visual?.text}`])} />}
           </div>
         )}
         {/* A visual the student described: the Tutor wrote its text, Claude picks how to show it, 3D included
             (cached, so reopening is free). */}
         {!crisis && message.visual?.text && (
           <div className="cordia-tutor-visual">
-            <NapkinVisual key={message.visual.spec ? JSON.stringify(message.visual.spec) : message.visual.text} spec={message.visual.spec || null} text={message.visual.text} context={message.visual.title || ''} detail={message.visual.detail === 'detailed' ? 'detailed' : 'basic'} request={message.visual.request || (index === messages.length - 1 ? askedBefore(messages, index) : '')} allow3d auto onAsk={tutor.ask} onPhase={phase => setVisualPhase(current => (current[`${chatKey}:${index}`] === phase ? current : { ...current, [`${chatKey}:${index}`]: phase }))} name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
+            <NapkinVisual key={message.visual.spec ? JSON.stringify(message.visual.spec) : message.visual.text} spec={message.visual.spec || null} text={message.visual.text} context={message.visual.title || ''} detail={message.visual.detail === 'detailed' ? 'detailed' : 'basic'} request={message.visual.request || (index === messages.length - 1 ? askedBefore(messages, index) : '')} allow3d auto onAsk={tutor.ask} onPhase={phase => setVisualPhase(current => (current[`${chatKey}:${index}:${message.visual?.text}`] === phase ? current : { ...current, [`${chatKey}:${index}:${message.visual?.text}`]: phase }))} name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
           </div>
         )}
         {/* A study plan's buttons come straight after it: they are the next step. */}

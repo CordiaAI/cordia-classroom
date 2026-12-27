@@ -62,7 +62,8 @@ function cleanMindmap(source) {
     const [, indent, body] = /^(\s*)(.*)$/.exec(line);
     if (!at || !body || /^(::icon\(|:::|%%)/.test(body)) return line;
     const shaped = MIND_SHAPE.exec(body);
-    // The root is the first node (comments and blank lines aside); a later node at no indent is one too, as Mermaid reads it.
+    // The root is the first node (comments and blank lines aside); a later line at no indent is named root too, which Mermaid
+    // refuses either way (one root only).
     const root = !rooted || !indent;
     rooted = true;
     if (shaped) {
@@ -72,7 +73,7 @@ function cleanMindmap(source) {
     }
     const words = unquote(body);
     return words ? `${indent}${root ? 'root' : `n${(count += 1)}`}(${label(words)})` : line;
-  }).join('\n');
+  }).filter(line => line.trim()).join('\n'); // a blank line stops Mermaid's mind map parser
 }
 
 // The SVG elements and attributes a visual may use. Anything else (scripts, links, images, styles,

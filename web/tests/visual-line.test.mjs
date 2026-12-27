@@ -21,8 +21,13 @@ test("the Tutor's \"Here's a visual\" line shows only once the visual is drawn",
   assert.equal(visualLine(around, 'loading'), 'The crust is thin.\n\nNote: from your notes.');
   assert.equal(visualLine(around, 'fallback'), "The crust is thin.\n\nI couldn't make that visual.\n\nNote: from your notes.");
   assert.equal(visualLine(around, 'ready'), around.text);
+  // The Tutor's own sentence that starts the same way stays; the tool's line ending a sentence is still found.
+  const own = { ...made, text: "Here's a visual of how they stack.\n\nHere's a visual: Earth's Layers." };
+  assert.equal(visualLine(own, 'loading'), "Here's a visual of how they stack.");
+  assert.equal(visualLine({ ...made, text: "The crust is thin. Here's a visual: Earth's Layers." }, 'loading'), 'The crust is thin.');
+  assert.equal(visualLine({ ...made, text: "Here's a visual." }, 'loading'), '');
   const page = readFileSync(new URL('../components/TutorMessages.js', import.meta.url), 'utf8');
-  assert.match(page, /visualLine\(message, visualPhase\[`\$\{chatKey\}:\$\{index\}`\]\)/); // keyed by place, so two alike never mix
+  assert.match(page, /visualLine\(message, visualPhase\[`\$\{chatKey\}:\$\{index\}:\$\{message\.visual\?\.text\}`\]\)/); // keyed by place, so two alike never mix
   assert.match(page, /onPhase=\{phase =>/);
 });
 
@@ -39,6 +44,7 @@ test('a mind map shows its labels without quote marks, each in a rounded box, th
   // A quote inside a label, and comments (even before the root), never break it.
   const tricky = cleanMermaid('mindmap\n  %% a note\n  root((Traits))\n    "The "Big Five""\n    %% branch');
   assert.deepEqual(tricky.split('\n'), ['mindmap', '  %% a note', '  root(("`Traits`"))', '    n1("`The \'Big Five\'`")', '    %% branch']);
+  assert.equal(cleanMermaid('mindmap\n\n  root((A))\n\n    B'), 'mindmap\n  root(("`A`"))\n    n1("`B`")');
   // Other kinds are untouched.
   assert.equal(cleanMermaid('flowchart TD\n  A["One"] --> B["Two"]'), 'flowchart TD\n  A["One"] --> B["Two"]');
 });
