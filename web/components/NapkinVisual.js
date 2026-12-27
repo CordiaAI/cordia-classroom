@@ -196,7 +196,7 @@ async function download(visual, format, name, drawn = '') {
 // onAsk(text): sends a message to the Tutor (the model explorer's Make flashcards, Quiz me, Model this part).
 // spec: a visual the server already built (the Tutor's progress share card, built from the student's own figures with no
 // model): shown as it is, with nothing to draw, regenerate or charge.
-export default function NapkinVisual({ text, context = '', request = '', detail = 'basic', allow3d = false, fallback, auto = false, onUse, useLabel = 'Use this', name = 'cordia-visual', onAsk = null, spec: given = null }) {
+export default function NapkinVisual({ text, context = '', request = '', detail = 'basic', allow3d = false, fallback, auto = false, onUse, useLabel = 'Use this', name = 'cordia-visual', onAsk = null, spec: given = null, onPhase = null }) {
   // The full-screen model explorer: null, or { part } (the part it opens on; '' for the parts list).
   const [explore, setExplore] = useState(null);
   const usage = useVisualUsage();
@@ -204,6 +204,8 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
   const built = given ? cleanSpec(given, KINDS_2D) : null;
   const [state, setState] = useState(() => (built ? { phase: 'ready', fixed: true, visuals: [{ key: 'card-0', spec: built, detail: 'basic' }], alt: built.alt, redraws: 0 } : { phase: 'idle' })); // idle | loading | ready | fallback | limit
   const [index, setIndex] = useState(0);
+  // Tells the page where the visual is (the Tutor shows its "Here's a visual" line only once it is drawn).
+  useEffect(() => { onPhase?.(state.phase); }, [state.phase]);
   const [used, setUsed] = useState(false);
   const disabled = usage?.enabled === false;
   const autoStarted = useRef('');
@@ -329,6 +331,7 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
     : live?.kind ? 'Drawing the diagram…'
     : state.slow ? 'Still drawing. Detailed visuals can take a minute.'
     : state.redraw ? 'Drawing a new version…'
+    : context && onPhase ? `Making ${context}…`
     : allow3d ? 'Working out the best way to show this…' : 'Drawing your visual…';
   // A finished 3D model keeps the line (still, no pulse), so the model doesn't jump up when it's done.
   const readyModel = state.phase === 'ready' && visual?.spec?.kind === 'scene3d' ? visual.spec.scene : null;
