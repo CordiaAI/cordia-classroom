@@ -17,6 +17,7 @@ import { generateAndSave, newRequestId } from '../../lib/guideCreate';
 import { analyzeLecture, clock, deleteLecture, dueLabel, getLecture, updateLecture, updateTodo } from '../../lib/lectures';
 import { outlineHtml } from '../../lib/lectureOutline.mjs';
 import { collapseLoops } from '../../lib/lectureText.mjs';
+import DateField from '../../components/DateField';
 import { sayKept, toasts } from '../../lib/toasts';
 import { mayLeave } from '../../lib/crisisStay.mjs';
 
@@ -278,7 +279,7 @@ export default function LecturePage() {
                 <div className="lecture-todo-row">
                   <label className="lecture-due">
                     <span className="c-meta">Due{todo.said ? ` (said: ${todo.said})` : ''}</span>
-                    <input className="c-input" type="date" value={todo.due_at ? todo.due_at.slice(0, 10) : ''} onChange={event => changeTodo(todo, { due_date: event.target.value })} aria-label={`Due date for ${todo.title}`} />
+                    <DateField label={`Due date for ${todo.title}`} value={todo.due_at ? todo.due_at.slice(0, 10) : ''} onChange={date => changeTodo(todo, { due_date: date })} />
                   </label>
                   <span className="c-spacer" />
                   {todo.status === 'suggested' && (
@@ -374,7 +375,7 @@ export default function LecturePage() {
         .lecture-time { justify-self: start; font-variant-numeric: tabular-nums; }
         .lecture-todo-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
         .lecture-due { display: grid; gap: 4px; }
-        .lecture-due .c-input { width: 180px; }
+        .lecture-due :global(.c-input) { width: 180px; }
         .lecture-on-cal { display: inline-flex; align-items: center; gap: 4px; }
         .lecture-todo.is-done strong { text-decoration: line-through; color: var(--muted); }
         .lecture-outline-section { display: grid; gap: 8px; }

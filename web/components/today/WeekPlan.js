@@ -85,8 +85,8 @@ export default function WeekPlan({ slides = false, week, onReload, onSteps }) {
         .wp-pick { display: flex; flex: 1; align-items: center; gap: 14px; min-width: 0; cursor: pointer; }
         .wp-pick input { flex: none; width: 20px; height: 20px; accent-color: var(--olive); }
         .wp-pick .c-grow { display: grid; gap: 2px; min-width: 0; }
-        .wp-name { color: var(--ink); font: 600 0.9375rem/1.4 var(--font-sans); }
-        .wp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
+        .wp-name { color: var(--ink); font: 600 var(--fs-15)/1.4 var(--font-sans); }
+        .wp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: 12px; }
         .wp-none { margin: 0; }
         .wp-note { margin: 0; padding: 12px 14px 8px; }
       `}</style>

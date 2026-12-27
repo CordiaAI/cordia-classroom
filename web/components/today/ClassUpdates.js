@@ -91,15 +91,15 @@ export default function ClassUpdates({ updates, busy, onAccept, onReview, onDism
       {updates.length > SHOWN && <button type="button" className="c-btn c-btn--quiet c-btn--sm cu-more" aria-expanded={all} onClick={() => setAll(value => !value)}>{all ? 'Show fewer' : `Show all ${updates.length}`}</button>}
       <style jsx>{`
         .cu-more { justify-self: start; }
-        .cu-flag { margin-left: 8px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--olive-tint); color: var(--olive-ink); font: 600 0.75rem/1.4 var(--font-sans); }
-        .today-alert { gap: 12px; }
+        .cu-flag { margin-left: 8px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--olive-tint); color: var(--olive-ink); font: 600 var(--fs-12)/1.4 var(--font-sans); }
+        .today-alert { gap: var(--space-3); }
         .today-alert .c-grow { display: grid; gap: 2px; min-width: 0; }
-        .today-alert-title { font: 600 0.9375rem/1.4 var(--font-sans); color: var(--ink); }
+        .today-alert-title { font: 600 var(--fs-15)/1.4 var(--font-sans); color: var(--ink); }
         .today-alert.is-grade_drop .today-alert-title, .today-alert.is-missing .today-alert-title { color: var(--error); }
         .today-alert.is-date_change .today-alert-title { font-variant-numeric: tabular-nums; }
         /* Phones: the text and its dismiss share the first line; the action drops under the text. */
         @media (max-width: 480px) {
-          .today-alert { flex-wrap: wrap; row-gap: 8px; }
+          .today-alert { flex-wrap: wrap; row-gap: var(--space-2); }
           .today-alert .c-grow { flex-basis: calc(100% - 56px); }
           .today-alert :global(.c-icon-btn) { order: 1; }
           .today-alert :global(.c-btn) { order: 2; }

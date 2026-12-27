@@ -5,6 +5,7 @@ import { Check, ClipboardPaste, Copy, ExternalLink, KeyRound, X } from 'lucide-r
 import { apiErrorMessage } from '../lib/api';
 import { canvasHost, connectCanvas, schoolPolicy, termEndDate } from '../lib/canvas';
 import CanvasCourseList from './CanvasCourseList';
+import DateField from './DateField';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -113,7 +114,7 @@ export default function CanvasConnectSheet({ school = '', initialDomain = '', on
                 <div className="c-step-body">
                   <CopyValue label="Purpose" value="Cordia" />
                   <CopyValue label="Expires" value={expires}>
-                    <input className="ccs-date" type="date" value={expires} onChange={event => setExpires(event.target.value)} aria-label="Expires" />
+                    <DateField className="ccs-date" label="Expires" value={expires} onChange={setExpires} />
                   </CopyValue>
                 </div>
               </li>
@@ -151,8 +152,8 @@ export default function CanvasConnectSheet({ school = '', initialDomain = '', on
           .ccs-how strong { font-weight: 600; }
           .ccs-value { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 4px 0 14px; border-radius: 12px; background: var(--field); border: 1px solid var(--line); }
           .ccs-value .c-meta { min-width: 64px; }
-          .ccs-date { flex: 1; min-width: 0; height: 40px; border: 0; background: transparent; color: var(--ink); font: 600 0.9375rem/1.2 var(--font-sans); font-variant-numeric: tabular-nums; }
-          .ccs-date:focus-visible { outline: 2px solid var(--olive); border-radius: 8px; }
+          .ccs-value :global(button.ccs-date) { flex: 1; min-width: 0; height: 40px; padding: 0; border: 0; background: transparent; color: var(--ink); font: 600 0.9375rem/1.2 var(--font-sans); font-variant-numeric: tabular-nums; }
+          .ccs-value :global(button.ccs-date:focus-visible) { outline: 2px solid var(--olive); border-radius: 8px; }
           .ccs-value strong { flex: 1; font: 600 0.9375rem/1.2 var(--font-sans); font-variant-numeric: tabular-nums; }
           .ccs-notice { margin: 0; font: 600 0.9375rem/1.45 var(--font-sans); color: var(--ink); }
           .ccs-check { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font: 600 0.9375rem/1 var(--font-sans); cursor: pointer; }

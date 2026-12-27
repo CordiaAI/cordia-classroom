@@ -70,6 +70,10 @@ const DELETE_FAILED = {
 //   404 "Class not found" / "Guide not found" (the class or material was deleted)  -> missing
 //   409 "Wait for Cordia Tutor to finish..." / "Cordia Tutor is already working..." -> busy
 //   409 "Tutor conversation changed. Refresh and try again."                       -> moved
+//   409 "Tutor response could not be synchronized" (the reply lost to another write) -> moved
+// Any other 409 POST /chat can give (a Retain question for another guide, a skill that is not available, a browser
+// action) is not about another tab: an ordinary error, never the moved-on banner. A 409 with no words stays 'moved'.
+const CHANGED = /conversation changed|response could not be synchronized/i;
 const BUSY = /wait for cordia tutor|already working on a request|received another request first/i;
 const MISSING = /^(class|guide) not found/i;
 export function outcome(response) {
@@ -79,7 +83,8 @@ export function outcome(response) {
   if (status >= 200 && status < 300) return 'ok';
   if (status === 404 && MISSING.test(detail)) return 'missing';
   if (status === 404 || status === 400) return 'gone';
-  if (status === 409) return BUSY.test(detail) ? 'busy' : 'moved';
+  if (status === 409 && BUSY.test(detail)) return 'busy';
+  if (status === 409 && (!detail || CHANGED.test(detail))) return 'moved';
   if (status === 402) return 'limit';
   if (status === 503 && response.code === 'chats_not_available') return 'unavailable';
   return 'error';

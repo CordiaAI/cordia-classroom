@@ -650,3 +650,20 @@ test('every name a page takes from the chat store exists there (a removed one br
   for (const name of names) assert.ok(exported.includes(name), name);
   assert.match(home, /olderChats \? store\.chats\?\.length : LIST_LIMIT/, 'the phone menu starts with the newest chats');
 });
+
+// B6: only the server saying the conversation changed reads as "moved on in another tab".
+test('a 409 that no other tab caused is never the moved-on banner', async () => {
+  const { outcome } = await import('../lib/chatStore.mjs');
+  const at = detail => outcome({ httpStatus: 409, detail });
+  assert.equal(at('Tutor conversation changed. Refresh and try again.'), 'moved');
+  assert.equal(at('Tutor response could not be synchronized'), 'moved');
+  assert.equal(at('Cordia Tutor is already working on a request.'), 'busy');
+  for (const detail of ['This Retain question no longer matches the selected guide', 'Practice is not available yet', 'Browser command could not be queued']) {
+    assert.equal(at(detail), 'error', String(detail));
+  }
+});
+
+test('a chat made here starts with nothing remembered from the one shown before it', () => {
+  const home = readFileSync(new URL('../pages/home.js', import.meta.url), 'utf8');
+  assert.match(home.slice(home.indexOf('async function startNew'), home.indexOf('async function openSaved')), /seen\.current = null;/);
+});

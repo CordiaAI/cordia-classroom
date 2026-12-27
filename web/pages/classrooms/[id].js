@@ -22,6 +22,7 @@ import {
 import { dueCards, learnIdeas } from '../../lib/studyQueue';
 import SegmentedControl from '../../components/SegmentedControl';
 import { toasts } from '../../lib/toasts';
+import DateField from '../../components/DateField';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -259,10 +260,10 @@ function MilestoneForm({ room, item, onDone }) {
   return (
     <form className="crm" onSubmit={save}>
       <input className="c-input" aria-label="Milestone" value={label} maxLength={120} onChange={event => setLabel(event.target.value)} placeholder="Unit 2 quiz" />
-      <input className="c-input" aria-label="Milestone date" type="date" value={when} onChange={event => setWhen(event.target.value)} />
+      <DateField label="Milestone date" value={when} onChange={setWhen} />
       <button type="submit" className="c-btn c-btn--primary c-btn--sm">Save</button>
       <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => onDone(false)}>Cancel</button>
-      <style jsx>{`.crm { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; } .crm .c-input { flex: 1 1 160px; min-width: 0; }`}</style>
+      <style jsx>{`.crm { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; } .crm :global(.c-input) { flex: 1 1 160px; min-width: 0; }`}</style>
     </form>
   );
 }
@@ -466,7 +467,7 @@ function StudyTab({ room, onToast }) {
       <section className="c-card crst-date">
         <label className="crst-field">
           <span>Test date</span>
-          <input className="c-input" type="date" value={ownDate} onChange={event => saveDate(event.target.value)} />
+          <DateField label="Test date" value={ownDate} onChange={saveDate} />
         </label>
         <p className="c-meta">
           {testDate

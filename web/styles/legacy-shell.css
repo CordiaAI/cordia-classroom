@@ -60,7 +60,7 @@
     /* Classes: a label with its + (add a class), then up to five classes as colour dot + course code. */
     .c-side-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin: 12px 0 6px; }
     .c-side-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; padding: 0 4px 0 12px; }
-    .c-side-heading { margin: 0; color: var(--muted); font: 600 0.8125rem/1.6 var(--font-sans); }
+    .c-side-heading { margin: 0; color: var(--muted); font: 600 var(--fs-12)/1.6 var(--font-sans); }
     .c-side-add { display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-pill); color: var(--muted); text-decoration: none; }
     @media (hover: hover) { .c-side-add:hover { background: var(--lift-pane); box-shadow: var(--glass-inner-shadow); text-decoration: none; } }
     .c-side-classes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }

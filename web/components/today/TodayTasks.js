@@ -47,17 +47,17 @@ export default function TodayTasks({ tasks, onPlan, quiet = false }) {
         })}
       </ul>
       <style jsx>{`
-        .tt { display: grid; gap: 8px; padding: 16px 12px 12px; }
-        .tt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 0 4px 0 12px; }
-        .tt-title { margin: 0; color: var(--ink); font: 600 1.0625rem/1.3 var(--font-sans); font-variant-numeric: tabular-nums; }
+        .tt { display: grid; gap: var(--space-2); padding: var(--space-4) var(--space-3) var(--space-3); }
+        .tt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: 0 var(--space-1) 0 var(--space-3); }
+        .tt-title { margin: 0; color: var(--ink); font: 600 var(--fs-17)/1.3 var(--font-sans); font-variant-numeric: tabular-nums; }
         .tt-rows { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
         .tt-row { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; border-radius: var(--r-input); transition: background-color 150ms var(--ease); }
-        .tt-row :global(.tt-main) { display: flex; flex: 1 1 14rem; align-items: center; gap: 14px; min-width: 0; min-height: 60px; padding: 8px 12px; border: 0; border-radius: inherit; background: none; color: var(--ink); text-align: left; text-decoration: none; cursor: pointer; }
-        .tt-icon { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--olive-tint); color: var(--olive-ink); }
+        .tt-row :global(.tt-main) { display: flex; flex: 1 1 14rem; align-items: center; gap: 14px; min-width: 0; min-height: 60px; padding: var(--space-2) var(--space-3); border: 0; border-radius: inherit; background: none; color: var(--ink); text-align: left; text-decoration: none; cursor: pointer; }
+        .tt-icon { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: var(--r-input); background: var(--olive-tint); color: var(--olive-ink); }
         .tt-text { display: grid; gap: 2px; min-width: 0; }
-        .tt-name { overflow: hidden; font: 600 0.9375rem/1.35 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
+        .tt-name { overflow: hidden; font: 600 var(--fs-15)/1.35 var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
         .tt-meta { font-variant-numeric: tabular-nums; }
-        .tt-tools { display: flex; gap: 4px; padding-right: 8px; }
+        .tt-tools { display: flex; gap: var(--space-1); padding-right: var(--space-2); }
         .tt-row:has(> :global(.tt-main):active) { background: var(--lift-pane); }
         @media (hover: hover) { .tt-row:hover { background: var(--lift-pane); } }
         @media (prefers-reduced-motion: reduce) { .tt-row { transition: none; } }

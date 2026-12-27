@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 import { SectionLoader } from './CordiaLoader';
 import { addItem, listClassrooms } from '../lib/classrooms';
+import DateField from './DateField';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -77,7 +78,7 @@ export default function AddToClassroom({ item, onClose, onAdded }) {
                 <div className="atc-milestone">
                   <label className="atc-label" htmlFor="atc-label">Milestone (optional)</label>
                   <input id="atc-label" className="c-input" value={label} maxLength={120} onChange={event => setLabel(event.target.value)} placeholder="Unit 2 quiz" />
-                  <input aria-label="Milestone date" className="c-input" type="date" value={when} onChange={event => setWhen(event.target.value)} />
+                  <DateField label="Milestone date" value={when} onChange={setWhen} />
                 </div>
               )}
               {note && <p className="atc-note">{note}</p>}

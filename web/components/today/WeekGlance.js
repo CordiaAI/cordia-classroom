@@ -38,7 +38,7 @@ export default function WeekGlance({ streak, minutes, week, onOpen }) {
         </ul>
       )}
       <style jsx>{`
-        .wg :global(.wg-card) { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; color: var(--ink); text-decoration: none; }
+        .wg :global(.wg-card) { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: 16px 20px; color: var(--ink); text-decoration: none; }
         .wg-stats { display: flex; flex-wrap: wrap; gap: 16px 40px; min-width: 0; }
         .wg-stat { display: grid; gap: 2px; }
         .wg-stat strong { display: inline-flex; align-items: center; gap: 6px; font: 600 1.125rem/1.3 var(--font-sans); font-variant-numeric: tabular-nums; }
