@@ -48,7 +48,7 @@ Most of these need a signed-in test account to check.
 - **Sheets and dialogs readable at Clear glass** (GLASS-FINISH · #459): New, Record lecture, Search and the others keep a dense frost over a busy photo.
 - **44 px tap areas on touch** (P1-B · #461): Small shared buttons, chips and toggles, with no change to how they look.
 - **Long waits say what's happening** (P1-I · #462): A short line after 3 seconds.
-- **Browser checks stay off the live database** (#464): Tests only. They were sending about 40,000 refused requests a day.
+- **Browser checks stay off the live database** (#464): Tests only.
 
 **Merged Dec 23**
 
@@ -150,6 +150,10 @@ Most of these need a signed-in test account to check.
 **Crisis safety**
 
 - **A 988 reply that can show on any page** (high · new): A short plan and its own table for Jude first, before any code.
+
+**Phones**
+
+- **The rest of the phone redesign** (MOBILE1 · P1 · high): Home, guides, Library and the pickers, the class page, the study tools, Calendar, Settings and the sheets. The shared fixes and the slide-in menu are merged.
 
 **Audit follow-ups**
 
