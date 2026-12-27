@@ -5,7 +5,7 @@ description: Map of the Cordia Classroom repo. Use when a task needs the test co
 
 # Cordia Classroom orientation
 
-`CLAUDE.md` owns the rules and `docs/CORDIA-HANDOFF.md` owns how work ships. This file is the map. Read only the reference that matches the task.
+`CLAUDE.md` owns the rules and `docs/CORDIA-HANDOFF.md` owns how work ships. This file is the map. Read only the reference that matches the task. The references are dated notes: when one disagrees with the code or `docs/CORDIA-HANDOFF.md`, the note is out of date, so fix it.
 
 | Task touches | Read |
 | :- | :- |
@@ -19,10 +19,10 @@ description: Map of the Cordia Classroom repo. Use when a task needs the test co
 
 When you learn something durable, add it to the matching reference, not here.
 
-## Talking to the owner (Jackson)
-- Jackson doesn't write code or use git terms; Claude/Codex write the code, Jackson prompts and tests. Explain in plain language: "the live version" not "main", "saved changes" not "commits", "old draft copies" not "stale branches".
+## Talking to the owners
+- They don't write the code; Claude does, and they prompt and test. Explain in plain language: "the live version" not "main", "saved changes" not "commits", "old draft copies" not "stale branches".
 - Say what it means for the product and what decision is needed, not the git mechanics.
-- Jackson's model: code gets pushed to GitHub, then goes live (Vercel does it automatically; the backends need a manual deploy).
+- Their picture of it: the owner clicks Merge in GitHub, then the website and the backend go live by themselves once checks pass.
 
 ## Verify before every push (mirrors `.github/workflows/release-checks.yml`, which runs on PRs)
 ```sh
