@@ -419,7 +419,7 @@ class RouteTalkTests(DBTest):
         super().setUp()
         self.client = TestClient(app)
         for item in (patch("routers.chat.get_user_id", return_value=ME), patch("routers.chat.require"),
-                     patch("routers.chat.learning_guidance", return_value=""), patch("services.student_memory.learn_from_tutor")):
+                     patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat.style_instruction", new=lambda *a, **k: ""), patch("services.student_memory.learn_from_tutor")):
             item.start()
             self.addCleanup(item.stop)
         self.record = patch("routers.chat.record").start()
@@ -537,7 +537,7 @@ class RouteTalkTests(DBTest):
 class PromptTests(DBTest):
     def test_four_blocks_in_order_and_the_persona_has_every_rule(self):
         body = chat.ChatRequest(question="q", content="", class_id=BIO, rich_text=True)
-        with patch("routers.chat.learning_guidance", return_value="Start with recall."), patch("routers.chat._remembered", return_value=[
+        with patch("routers.chat.learning_guidance", return_value="Start with recall."), patch("routers.chat.style_instruction", new=lambda *a, **k: ""), patch("routers.chat._remembered", return_value=[
                 {"value": "Wants to be a nurse"}]):
             system, class_chat = chat.agent_system(body, ME, self.selected(MINE), "explain", TODAY)
         self.assertTrue(class_chat)
@@ -663,7 +663,7 @@ class PromptTests(DBTest):
             text_ = tutor_snapshot.build_snapshot("someone-new", TODAY)
         self.assertEqual(text_, "Nothing on record yet: no upcoming exams or deadlines, quiz results or study sessions.")
         body = chat.ChatRequest(question="q", content="")
-        with patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat._remembered", return_value=[]), \
+        with patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat.style_instruction", new=lambda *a, **k: ""), patch("routers.chat._remembered", return_value=[]), \
              patch("services.tutor_snapshot.snapshot", return_value=text_):
             system, _ = chat.agent_system(body, "someone-new", chat.Material(""), "explain", TODAY)
         self.assertEqual(system[3], "")
