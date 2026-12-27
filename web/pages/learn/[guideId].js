@@ -134,7 +134,7 @@ function FlipCard({ card, question, guideId, onResult, onNext }) {
             <small>Question</small>
             <span className="learn-flip-text">{question.question}</span>
             <CardPicture src={question.picture?.src} dark={question.picture?.dark} size="question" />
-            <span className="c-meta">Think of the answer, then flip · <kbd>Space</kbd></span>
+            <span className="c-meta">Think of the answer, then flip<span className="learn-key-hint"> · <kbd>Space</kbd></span></span>
           </span>
           <span className="learn-flip-face learn-flip-back" aria-hidden={!flipped}>
             <small>Answer</small>

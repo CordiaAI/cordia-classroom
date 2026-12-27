@@ -344,7 +344,7 @@
 /* ---------- The study tools: Learn, Flashcards, Quiz and Practice ---------- */
 @media (max-width: 767px) {
   /* A phone has no keys to press. */
-  .main-content .c-btn kbd { display: none; }
+  :root[data-shell='new'] .main-content :is(.c-btn kbd, .learn-key-hint) { display: none; }
 
   /* One heading for all four: the tool's name beside Back, the guide's name right under it. */
   :root[data-shell='new'] :is(.learn-page, .quiz-page, .practice-page) > .c-page-head h1.c-title { font-size: 1.75rem !important; }
@@ -356,35 +356,37 @@
 
   :root[data-shell='new'] .quiz-page { gap: 16px; } /* Start stays on the first screen, clear of the bar */
   :root[data-shell='new'] .quiz-page > .quiz-guide { margin-top: -22px !important; }
+  :root[data-shell='new'] .quiz-page > .c-page-head:has([data-agent-target='quiz.skip']) + .quiz-guide { margin: 0 !important; } /* Skip to reading takes the line under the title */
+
   /* The four counts share one line, each number over its word. */
-  .learn-page .learn-legend { display: grid !important; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 6px !important; }
-  .learn-page .learn-legend li { display: grid !important; grid-template-columns: auto 1fr; gap: 2px 6px !important; font-size: 0.8125rem; }
-  .learn-page .learn-legend .learn-dot { grid-area: 1 / 1; align-self: center; }
-  .learn-page .learn-legend strong { grid-area: 1 / 2; font-size: 1rem; }
-  .learn-page .learn-legend .learn-legend-word { grid-area: 2 / 1 / 3 / 3; }
+  :root[data-shell='new'] .learn-page .learn-legend { display: grid !important; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 6px !important; }
+  :root[data-shell='new'] .learn-page .learn-legend li { display: grid !important; grid-template-columns: auto 1fr; gap: 2px 6px !important; font-size: 0.8125rem; }
+  :root[data-shell='new'] .learn-page .learn-legend .learn-dot { grid-area: 1 / 1; align-self: center; }
+  :root[data-shell='new'] .learn-page .learn-legend strong { grid-area: 1 / 2; font-size: 1rem; }
+  :root[data-shell='new'] .learn-page .learn-legend .learn-legend-word { grid-area: 2 / 1 / 3 / 3; }
 
   /* A set's name has a line of its own: beside four buttons only its first letters showed. */
-  .fc > .fc-bar { flex-wrap: wrap; border-radius: 28px; }
-  .fc > .fc-bar > .fc-name { order: 1; flex: 1 0 100%; padding: 2px 12px 8px; box-sizing: border-box; }
-  .fc > .fc-bar > .c-icon-btn:first-child { margin-right: auto; }
+  :root[data-shell='new'] .fc > .fc-bar { flex-wrap: wrap; border-radius: 28px; }
+  :root[data-shell='new'] .fc > .fc-bar > .fc-name { order: 1; flex: 1 0 100%; padding: 2px 12px 8px; box-sizing: border-box; }
+  :root[data-shell='new'] .fc > .fc-bar > .c-icon-btn:first-child { margin-right: auto; }
 
   /* How sure: the question, then its three answers side by side. */
-  .main-content .retain-sure { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .main-content .retain-sure > .c-meta { grid-column: 1 / -1; margin: 0; }
-  .main-content .retain-sure > .c-btn { width: 100%; padding-inline: 8px; }
+  :root[data-shell='new'] .main-content .retain-sure { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  :root[data-shell='new'] .main-content .retain-sure > .c-meta { grid-column: 1 / -1; margin: 0; }
+  :root[data-shell='new'] .main-content .retain-sure > .c-btn { width: 100%; padding-inline: 8px; }
 
   /* After a miss: Next has the full width, the ways to get help share the line above it. */
-  .main-content :is(div, form):has(> .quiz-next) { display: flex; flex-wrap: wrap; gap: 8px; }
-  .main-content :is(div, form):has(> .quiz-next) > .c-btn { flex: 1 1 auto; gap: 6px; padding-inline: 10px !important; font-size: 0.875rem; }
-  .main-content :is(div, form):has(> .quiz-next) > .quiz-next { order: 1; flex-basis: 100%; }
+  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next) { display: flex; flex-wrap: wrap; gap: 8px; }
+  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next) > .c-btn { flex: 1 1 auto; gap: 6px; padding-inline: 10px !important; font-size: 0.875rem; }
+  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next) > .quiz-next { order: 1; flex-basis: 100%; }
 
   /* Over the student's own photo, at every glass level: the lines with no pane of their own take the one glass.css gives
      them at Clear, and the guide's name sits clear of the tool's. */
-  :root[data-bg='own']:not([data-look]) .main-content :is(.quiz-count, .fb-label, .quiz-note, .learn-ways > p.c-meta, .fc-progress):not(.c-card *, .c-glass *, .c-sheet *) {
+  :root[data-shell='new'][data-bg='own']:not([data-look]) .main-content :is(.quiz-count, .fb-label, .quiz-note, .learn-ways > p.c-meta, .tp-empty, .fc-progress):not(.c-card *, .c-glass *, .c-sheet *) {
     padding: 6px 14px; border-radius: 22px; background: var(--glass-sheen), var(--photo-fill); box-shadow: var(--glass-shadow-rest); text-shadow: none; --olive-ink: var(--card-olive-ink); --warning: var(--card-warning);
     -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost);
   }
-  :root[data-bg='own']:not([data-look]) .main-content :is(.quiz-count, .fb-label, .quiz-note, .learn-ways > p.c-meta):not(.c-card *, .c-glass *, .c-sheet *) { width: fit-content; max-width: 100%; box-sizing: border-box; }
+  :root[data-shell='new'][data-bg='own']:not([data-look]) .main-content :is(.quiz-count, .fb-label, .quiz-note, .learn-how, .learn-ways > p.c-meta):not(.c-card *, .c-glass *, .c-sheet *) { width: fit-content; max-width: 100%; box-sizing: border-box; }
   :root[data-shell='new'][data-bg='own'] .learn-page > .learn-guide { margin-top: -18px !important; }
   :root[data-shell='new'][data-bg='own'] .quiz-page > .quiz-guide { margin-top: -10px !important; }
   :root[data-shell='new'][data-bg='own'] .practice-page .practice-source-name { margin-top: 6px; }
@@ -396,12 +398,13 @@
   :root[data-shell='new'] .practice-stage.is-floating { padding-bottom: calc(var(--bar-h) + 76px); }
   :root[data-shell='new'] .practice-stage.is-floating .practice-board { min-height: 320px; }
   :root[data-shell='new'] .practice-stage.is-floating > .practice-toolbar { left: 8px; right: 8px; flex-direction: column; align-items: stretch; gap: 8px; }
-  :root[data-shell='new'] .practice-stage.is-floating .practice-tools { justify-content: space-between; gap: 0; width: 100%; padding: 8px; }
+  :root[data-shell='new'] .practice-stage.is-floating .practice-tools { justify-content: space-between; gap: 0; width: 100%; padding: 8px 4px; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-tools .c-seg { padding: 4px; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-tidy { height: 44px; min-height: 44px; justify-content: center; }
-  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop { width: 100%; }
+  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop { width: 100%; padding-inline: 6px; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-symbols { display: grid; grid-template-columns: repeat(6, 44px); justify-content: space-between; }
-  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-swatches { display: grid; grid-template-columns: repeat(8, 36px); justify-content: space-between; flex-basis: 100%; gap: 0; }
+  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-swatches { display: grid; grid-template-columns: repeat(8, 32px); justify-content: space-between; flex-basis: 100%; gap: 0; }
+  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-swatch { margin: 2px; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-size { flex: 1; margin: 0; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-size input { flex: 1; min-width: 0; width: auto; }
 }

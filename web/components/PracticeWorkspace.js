@@ -436,6 +436,7 @@ export default function PracticeWorkspace() {
   function beginDraw(event) {
     if (tool !== 'pen' && tool !== 'eraser') return;
     if (live.current) return;
+    if (phone && moreOpen) return; // this tap closes the tray
     drawing.current = true;
     event.currentTarget.setPointerCapture(event.pointerId);
     startStroke(tool === 'eraser' ? 'eraser' : 'pen', point(event));
@@ -462,7 +463,10 @@ export default function PracticeWorkspace() {
   }
 
   function addSymbol(symbol, kind = 'symbol') {
-    const next = { id: Date.now() + Math.random(), kind, value: symbol, x: 48 + currentTokens.length * 12, y: 54 + currentTokens.length * 10 };
+    const count = currentTokens.length;
+    // On a phone the open tray covers the board's lower part, so tiles line up along its top.
+    const place = phone ? { x: 16 + (count % 6) * 46, y: 16 + Math.floor(count / 6) * 46 } : { x: 48 + count * 12, y: 54 + count * 10 };
+    const next = { id: Date.now() + Math.random(), kind, value: symbol, ...place };
     setTokens(all => ({ ...all, [problemIndex]: [...(all[problemIndex] || []), next] }));
   }
 
@@ -751,7 +755,7 @@ export default function PracticeWorkspace() {
               <div
                 key={token.id}
                 className={`practice-token practice-token-${token.kind || 'symbol'}`}
-                style={{ left: token.x, top: token.y }}
+                style={{ left: token.x, top: `min(${token.y}px, calc(100% - 44px))` }}
                 onPointerDown={event => beginTokenDrag(event, token)}
                 onPointerMove={event => moveToken(event, token)}
                 onPointerUp={() => { drag.current = null; }}
