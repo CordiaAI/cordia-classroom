@@ -210,6 +210,7 @@ export default function ClassProject() {
   // voice mode has to keep listening through that (what the student says next may need the 988 reply).
   const [voiceOpen, setVoiceOpen] = useState(false);
   const voice = { open: voiceOpen, setOpen: setVoiceOpen };
+  useEffect(() => { setVoiceOpen(false); }, [id]); // another class
 
   // The chat view was closed (Back): it stays closed until a message is sent or a chat is opened again.
   const [closed, setClosed] = useState(false);
@@ -218,6 +219,7 @@ export default function ClassProject() {
   useEffect(() => {
     if (!ready || !routeChat || chatRef.current?.id === routeChat || restoring.current === routeChat) return;
     restoring.current = routeChat;
+    setVoiceOpen(false); // a different chat (Forward, a link): voice mode never carries into it
     setRestore('loading');
     (async () => {
       let result = await getChat(routeChat);
