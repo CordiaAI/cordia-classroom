@@ -5,6 +5,7 @@ phrase in the crisis tests that the server's own screen or its soft list catches
 """
 import ast
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -18,12 +19,23 @@ sys.path.insert(0, str(ROOT / "backend"))
 from services import tutor_crisis  # noqa: E402
 
 
+def _written(text):
+    """A phrase as typed, and with letters doubled the ways the screen still reads."""
+    yield text
+    yield re.sub(r"([a-z])", r"\1\1", text, flags=re.I)
+    yield re.sub(r"([aeiou])", r"\1\1", text, flags=re.I)
+    yield re.sub(r"([a-z])\b", r"\1\1\1", text, flags=re.I)
+    yield text + " after this exam"
+    yield "explain why " + text
+
+
 def _phrases():
     found = set(tutor_crisis.SOFT_SIGNALS)
     for path in (ROOT / "tests").glob("test_*crisis*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and 0 < len(node.value) <= 240:
                 found.add(node.value)
+    found = {way for text in found for way in _written(text) if len(way) <= 240}
     return sorted(text for text in found if tutor_crisis.is_crisis(text) or tutor_crisis.soft_hit(text))
 
 

@@ -82,7 +82,7 @@ export class PagesMotion extends Mover {
   }
   // row: the guide's own row, just put into a list on screen. It waits for the pile, open but empty.
   land(row) {
-    if (this.row || still() || !inView(row.getBoundingClientRect())) return false;
+    if (this.row || this.done || still() || !inView(row.getBoundingClientRect())) return false;
     this.row = row;
     this.size = { w: row.offsetWidth, h: row.offsetHeight };
     this.room = this.spring(0, 0.46, 0.8, 0.002);
@@ -176,6 +176,7 @@ export class PagesMotion extends Mover {
     sheet.lastChild.style.opacity = smooth(0.25, 0.7, t);
     if (book.gone.x > 0.99) this.clear();
   }
+  broke() { this.stop(); this.layer.canvas.style.visibility = 'hidden'; this.note.style.transform = ''; this.onLeave?.(); }
   stop() { super.stop(); this.clear(); }
 }
 

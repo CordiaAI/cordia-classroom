@@ -14,19 +14,28 @@ const TIGHT = 27; // px between box and bubble when the neck lets go
 
 // Nothing playful plays on a message that may be about someone's safety. This decides only whether a message moves: what
 // is a crisis, and what the student then sees, is decided by the server's screen as always. A message left still costs
-// nothing, so the doubt goes that way: words that weigh anything are still, and so is anyone writing about themselves
-// unless it is plainly about their course. Once a 988 reply has shown, nothing rises any more (quiet, below).
-const HEAVY = /\b(?:988|911|suicid\w*|self[- ]?harm\w*|kill\w*|kil|kms|kys|die[ds]?|dying|dead|death|fatal\w*|lethal\w*|hurt\w*|harm\w*|overdos\w*|od|pills?|tablets?|tylenol|bottles? of|meds?|medications?|medicine|cut(?:ting)? (?:my|me)\w*|wrists?|blades?|razors?|bleed\w*|hang(?:ing|ed)?|noose|ropes?|guns?|shoot\w*|shot|jump\w*|bridge|drown\w*|poison\w*|abus\w*|assault\w*|rap(?:e|ed|ist)|hit(?:s|ting)? me|unsafe|emergency|crisis|hopeless\w*|worthless|pointless|meaningless|numb|empty|lonely|alone|depress\w*|anxi\w*|panic\w*|scared|afraid|terrified|cry(?:ing)?|sad\w*|miserable|goodbye|burden|disappear\w*|vanish\w*|exist(?:ing)?|alive|unalive\w*|living|miss me|without me|cares?|nobody|no ?one|anymore|any more|nothing left|give up|giving up|giv(?:e|ing) (?:my|away)|be over|end(?:ing)? (?:it|my|me|things)|(?:cant|cannot|can not|dont want|do not want|wanna|want to) (?:go on|do this|take|keep|live|be here|be around|wake|leave|sleep|go away)\w*|not (?:worth|be here)|no (?:point|reason|way out)|hate\w*|better off|better place|too much|is over|the point|want out|sleep forever|tired of|matar\w*|morir\w*|muer\w*|suicidar\w*|desaparec\w*|vivir|mourir|morrer|sterben)\b/;
-const MYSELF = /\b(?:i|im|ive|id|ill|me|my|mine|myself|imma|yo|mi|quiero|puedo)\b/;
-const COURSE = /\b(?:quiz|test|exams?|midterms?|finals?|study\w*|chapters?|lectures?|notes?|slides?|guides?|flashcards?|class|course|homework|assignments?|essays?|labs?|explain\w*|understand\w*|definitions?|define|examples?|difference|summar\w*|practice|solve|calculate|equations?|formulas?|diagrams?|topics?|units?|terms?|problems?|questions?)\b/;
-// The words as they are meant, whatever they are written with: accents, invisible characters, looong letters.
-const flat = words => words.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, '').replace(/['’‘`´ʹʼ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// nothing, so every doubt goes that way. One moves only when it is plainly a study request, with no word that could weigh
+// anything and nothing the student says about themselves. Once a 988 reply has shown, nothing rises any more (quiet, below).
+const HEAVY = String.raw`988|911|suicid\w*|self ?harm\w*|kill\w*|kms|kys|die[ds]?|dying|dead\w*|death|fatal\w*|lethal\w*|toxic\w*|hurt\w*|harm\w*|pain\w*|overdos\w*|od|dos(?:e|es|age)|pills?|tablets?|drugs?|tylenol|advil|aspirin|benadryl|ibuprofen|acetaminophen|paracetamol|xanax|opioids?|fentanyl|bleach|bottles?|meds?|medications?|swallow\w*|drunk|cut(?:ting)? (?:my|me)\w*|wrists?|knife|knives|blades?|razors?|bleed\w*|hang(?:ing|ed)?|noose|ropes?|guns?|shoot\w*|shot|jump\w*|bridges?|roof|traffic|drown\w*|chok\w*|suffocat\w*|poison\w*|starv\w*|burn\w*|abus\w*|assault\w*|rap(?:e|ed|ist)|beats?|beaten|beating|hit(?:s|ting)?|unsafe|emergency|crisis|hopeless\w*|worthless|pointless|meaningless|numb|empty|lonely|alone|depress\w*|anxi\w*|panic\w*|scared|afraid|terrified|cry(?:ing)?|sad\w*|miserable|farewell|funeral|goodbye|goodnight|forever|tonight|burden|disappear\w*|vanish\w*|exist(?:ing)?|alive|unalive\w*|living|miss me|without me|cares?|nobody|no ?one|anymore|any more|nothing|give up|giving up|giv(?:e|ing) away|over|the point|end(?:ing)? (?:it|things|every\w*|all)|(?:cant|cannot|can not|dont want|do not want|wanna|want to)|person take|people take|too m(?:any|uch)|not (?:worth|be here)|no (?:point|reason|way out)|hate\w*|better (?:off|place)|sleep\w*|tired|matar\w*|morir\w*|muer\w*|desaparec\w*|vivir|mourir|morrer|sterben`;
+const ABOUT = 'i|im|ive|id|ill|me|my|mine|myself|imma|yo|mi|quiero|puedo';
+// Doubled letters are read as one too ("kiill"), against the same words with theirs taken together.
+const once = text => text.replace(/([a-z])\1+/g, '$1');
+const [heavy, about] = [HEAVY, ABOUT].map(list => [new RegExp(`\\b(?:${list})\\b`), new RegExp(`\\b(?:${once(list)})\\b`)]);
+const weighs = ([plain, short], said) => plain.test(said) || short.test(once(said));
+// The set ways a student is in a study request.
+const ASKS_ME = /\b(?:(?:show|tell|teach|give|quiz|walk|ask) me|help me (?:understand|study|review|with (?:this|that|it|chapter|slide|question|problem))|i (?:dont|do not|still dont) (?:understand|get) (?:it|this|that|chapter|slide|question|problem|the)|(?:how|where|what|when) (?:do|should|would) i (?:solve|find|calculate|cite|write|study|review|remember|use|know|start with)|check my (?:work|answer|essay|notes|math)|(?:war|part|type|chapter|unit|phase|act) i|to me)\b/g;
+const OPENS = /^(?:(?:and|so|ok|okay|but|then|please|hey|hi|also|now|wait) )*(?:what|whats|why|how|hows|when|where|which|who|whose|is|are|was|were|does|do|did|can|could|would|should|explain|define|describe|compare|contrast|summari[sz]e|show|list|name|quiz|help|make|create|draw|solve|find|calculate|check|review|go|give|tell|teach|walk|test|translate|outline|simplify|shorten|rewrite|another|next|more|continue)\b/;
+const LOOKS = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '!': 'i', '|': 'i', '@': 'a', $: 's' };
+// The words as they are meant, whatever they are written with: accents, invisible characters, digits for letters.
+const flat = words => words.replace(/['’‘`´ʹʼ]/g, '').normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, '').toLowerCase();
+const spaced = words => words.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export function mayRise(words) {
   if (!words || words.length > LONGEST || words.split('\n').length > 4) return false;
-  const said = flat(words).replace(/\b(?:show|tell|teach|give|quiz|remind|walk) me\b/g, 'show');
-  if (/\p{M}/u.test(words.normalize('NFKD')) || !/^[a-z0-9 ]+$/.test(said) || /\b[a-z]( [a-z]){2}\b/.test(said) || /[a-z]\d+[a-z]/.test(said)) return false; // written so that the words can't be read here
-  if ([said, said.replace(/(.)\1{2,}/g, '$1'), said.replace(/(.)\1{2,}/g, '$1$1')].some(each => HEAVY.test(each))) return false;
-  return !MYSELF.test(said) || COURSE.test(said);
+  const raw = flat(words);
+  const said = spaced(raw).replace(ASKS_ME, 'show');
+  if (!/^[a-z0-9 ]+$/.test(said) || /\b[a-z]( [a-z]){2}\b/.test(said) || /[a-z][*#_][a-z]/.test(raw)) return false; // written so that the words can't be read here
+  if (weighs(heavy, said) || weighs(about, said) || weighs(heavy, spaced(raw.replace(/[013457!|@$](?=[a-z])|(?<=[a-z])[013457|@$]/g, sign => LOOKS[sign])))) return false;
+  return OPENS.test(said) || said === 'show' || /^show\b/.test(said) || said.split(' ').length <= 3;
 }
 
 const rgba = text => { const [r = 0, g = 0, b = 0, a = 1] = (text.match(/[\d.]+(?:e-?\d+)?/g) || []).map(Number); const top = /^color\(/.test(text) ? 1 : 255; return [r / top, g / top, b / top, a]; };

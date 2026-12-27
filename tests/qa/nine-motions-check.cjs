@@ -193,8 +193,9 @@ const CASES = {
   'calendar: Today forgets the day picked in another month': async browser => {
     const page = await calendar(browser, 'month');
     await page.getByLabel('Next month').click(); await page.locator('.mo-cell[data-day="2027-01-12"]').click();
-    await page.locator('.cal-today').click(); await tab(page, 'week'); await wait(1500);
-    ok(/Dec/.test(await page.innerText('.cal-range')), 'this week'); return page;
+    await page.locator('.cal-today').click(); await page.locator('.mo-cell[data-day="2026-12-24"]').click(); await page.locator('.cal-today').click(); await wait(200);
+    ok(await page.locator('.mo-cell.is-picked').getAttribute('data-day') === '2026-12-14', `today is picked, not ${await page.locator('.mo-cell.is-picked').getAttribute('data-day')}`);
+    await tab(page, 'week'); await wait(1500); ok(await page.locator('.wk-day').first().innerText().then(text => /1[34]/.test(text)), 'this week'); return page;
   },
   'without a canvas everything still works, only without motion': async browser => {
     const none = context => context.addInitScript(() => { const { getContext } = HTMLCanvasElement.prototype; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return kind === '2d' ? null : getContext.call(this, kind, ...rest); }; });
@@ -248,8 +249,11 @@ const CASES = {
     const page = await model(browser, { reduced: true, spec: { ...PLANET, scene: { ...PLANET.scene, spin: false } } });
     await page.locator('.nv-frame canvas').scrollIntoViewIfNeeded(); await wait(700);
     ok(await page.locator('.cv-3d-label', { hasText: 'Outer core' }).first().isVisible(), 'whole, with its labels, at once');
-    await page.locator('.cv-3d-label', { hasText: 'Outer core' }).first().click({ force: true }); await page.waitForSelector('.mx-name'); await wait(600);
-    ok(await page.innerText('.mx-name') === 'Outer core', 'the part'); // and it opens, at once
+    await page.locator('.cv-3d-label', { hasText: 'Outer core' }).first().click({ force: true }); await page.waitForSelector('.mx-name'); await wait(900);
+    const picture = async () => (await page.locator('.mx-stage canvas').first().screenshot()).toString('base64');
+    const core = await picture(); await wait(500); ok(await picture() === core, 'open, and nothing moves');
+    await page.locator('.mx-stage .cv-3d-label', { hasText: 'Crust' }).first().click({ force: true }); await wait(300);
+    const crust = await picture(); ok(crust !== core, 'another part: it closes again'); await wait(500); ok(await picture() === crust, 'at once');
     return page;
   },
   'map: today’s cards join once': async browser => {

@@ -93,6 +93,7 @@ export default function CalendarViews({ deadlines: allDeadlines = [], blocks: al
   const turn = useMover(() => new MonthWeek(() => root.current));
   const [leaving, setLeaving] = useState(null);
   const pickedDay = useRef(null);
+  const [todays, setTodays] = useState(0); // Today was pressed: the month picks today again
   const choose = next => {
     if (next === view) return;
     if (next === 'week' && view === 'month' && pickedDay.current) setAnchor(pickedDay.current);
@@ -188,7 +189,7 @@ export default function CalendarViews({ deadlines: allDeadlines = [], blocks: al
           {!loading && <p className="cal-range" aria-live="polite">{range}</p>}
           {!loading && <div className="cal-nav">
             <button type="button" className="c-icon-btn" onClick={() => go(-1)} aria-label={view === 'month' ? 'Previous month' : 'Previous week'}><ArrowLeft {...ICON} /></button>
-            <button type="button" className="c-btn c-btn--quiet cal-today" onClick={() => { setLeaving(null); pickedDay.current = null; setAnchor(new Date()); }} aria-pressed={isNow}>Today</button>
+            <button type="button" className="c-btn c-btn--quiet cal-today" onClick={() => { setLeaving(null); pickedDay.current = null; setAnchor(new Date()); setTodays(count => count + 1); }} aria-pressed={isNow}>Today</button>
             <button type="button" className="c-icon-btn" onClick={() => go(1)} aria-label={view === 'month' ? 'Next month' : 'Next week'}><ArrowRight {...ICON} /></button>
           </div>}
         </div>
@@ -208,7 +209,7 @@ export default function CalendarViews({ deadlines: allDeadlines = [], blocks: al
       {loading || <div id="cal-view" ref={root} role={wide ? 'tabpanel' : undefined} aria-labelledby={wide ? `cal-tab-${view}` : undefined} className={`cal-view cal-view--${view}`}>
         {[view, leaving].includes('week') && <div key="week" className={leaving === 'week' ? 'cal-leaving' : 'cal-layer'} inert={leaving === 'week'}><WeekView {...shared} onMove={move} onRefuse={text => say(text, { error: true })} /></div>}
         {view === 'board' && <BoardView {...shared} onAdd={add} />}
-        {[view, leaving].includes('month') && <div key="month" className={leaving === 'month' ? 'cal-leaving' : 'cal-layer'} inert={leaving === 'month'}><MonthView {...shared} anchor={anchor} onPickMonth={setAnchor} onPickDay={day => { pickedDay.current = day; }} /></div>}
+        {[view, leaving].includes('month') && <div key="month" className={leaving === 'month' ? 'cal-leaving' : 'cal-layer'} inert={leaving === 'month'}><MonthView {...shared} anchor={anchor} todays={todays} onPickMonth={setAnchor} onPickDay={day => { pickedDay.current = day; }} /></div>}
         {view === 'agenda' && <AgendaView {...shared} wide={wide} onJump={day => setAnchor(day)} />}
       </div>}
 

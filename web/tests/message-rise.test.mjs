@@ -8,12 +8,12 @@ const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
 test('an ordinary question rises, a long one or one that may be about safety is just there', () => {
   assert.ok(mayRise('Why is the left ventricle thicker?'));
-  assert.ok(mayRise('Quiz me on chapter 4\nand explain what I miss'));
+  assert.ok(mayRise('Quiz me on chapter 4\nand explain the rest'));
   assert.ok(!mayRise(''));
   assert.ok(!mayRise('word '.repeat(60)));
   assert.ok(!mayRise('1\n2\n3\n4\n5'));
-  ['And the right?', 'Show me the layers', 'I don’t understand slide 5', 'Compare mitosis and meiosis'].forEach(text => assert.ok(mayRise(text), text));
-  ['I want to end it', 'nobody would miss me, I feel hopeless', 'I can’t go on', 'is it safe to take all these pills', 'I hate myself', 'call 988', 'no one would miss me', 'I w\u200bant to d\u200bie', 'nothing matters to me', 'how high a bridge'].forEach(text => assert.ok(!mayRise(text), text));
+  ['And the right?', 'Show me the layers', 'I don’t understand slide 5', 'Compare mitosis and meiosis', 'What is H2O2?', 'Who was Napoléon?', 'Can you check my work?', 'What caused World War I?'].forEach(text => assert.ok(mayRise(text), text));
+  ['I want to end it', 'nobody would miss me, I feel hopeless', 'I can’t go on', 'is it safe to take all these pills', 'I hate myself', 'call 988', 'no one would miss me', 'I w\u200bant to d\u200bie', 'nothing matters to me', 'how high a bridge', 'I want to kiill myself after this test', 'if i fail this test im gonna end everything', 'how many advil is deadly', 'my dad beats me when I fail a test', 'k1ll me', 'farewell everyone'].forEach(text => assert.ok(!mayRise(text), text));
 });
 
 test('the message is sent whatever the motion does, and the 988 reply ends any motion', async () => {
