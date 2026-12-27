@@ -232,7 +232,6 @@ export default function ClassProject() {
         router.replace({ pathname: router.pathname, query: { id } }, undefined, { shallow: true, scroll: false });
         return;
       }
-      setVoiceOpen(false); // or it was opened on the class while the chat was loading
       setClosed(false);
       setChat({ ...result.chat, from: routeChat });
       setChatContext({ key: result.chat.id, guideId: scopeFromChat(result.chat).guideId });
