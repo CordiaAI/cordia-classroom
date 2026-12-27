@@ -1,7 +1,9 @@
 // /guides/source-grounded-ai-tutoring. Outside facts link to sources whose abstracts were
-// read (listed in `sources`). The Cordia section matches backend/routers/chat.py,
-// backend/services/llm.py (Tutor prompts), backend/services/guide_tutor.py and
-// web/components/AIChatWidget.js; the PR lists the lines.
+// read (listed in `sources`). The Cordia section matches backend/services/tutor_agent.py (what
+// the Tutor is told), backend/services/tutor_reading.py and backend/routers/chat.py (what it reads,
+// and the "Using" label), backend/services/guide_tutor.py (shared guides) and
+// web/lib/useTutorChat.js (attached files), and for the extension extension/popup.js and
+// backend/services/llm.py (answer_question). When one of those changes, check this section.
 import { AUTHOR } from './author.mjs';
 
 export default {
@@ -12,7 +14,7 @@ export default {
   description: 'Source-grounded AI tutoring answers from your own course material instead of the open web. How it works, why it cuts made-up answers, and how to check a tool.',
   author: AUTHOR,
   datePublished: '2026-11-11',
-  dateModified: '2026-11-11',
+  dateModified: '2026-12-24',
   draft: false,
   sources: [
     { title: 'Lewis et al. (2020), "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks", arXiv:2005.11401', url: 'https://arxiv.org/abs/2005.11401', supports: 'Defines retrieval-augmented generation; RAG models produced more specific and factual language than a model answering from its parameters alone.' },
@@ -62,7 +64,7 @@ Test it the way you would test a classmate who says they did the reading.
 - **Give it a wrong premise.** Ask "why does X cause Y?" when your notes say it doesn't. A grounded tool should correct you from the source rather than invent a reason.
 - **Read its documentation.** Look for plain statements about whether it searches the web, which material it reads, and how much of a long document it can take in.
 
-I threw a lot at Cordia's Tutor while building it. I asked it questions that were answered in the guide, questions that weren't in the guide at all, and trick questions with a wrong premise to see if it would just go along. The biggest catch was that when an answer wasn't in the material, it would sometimes answer from general knowledge without saying so. A student couldn't tell what came from their class and what didn't, so we fixed that.
+I threw a lot at Cordia's Tutor while building it. I asked it questions that were answered in the guide, questions that weren't in the guide at all, and trick questions with a wrong premise to see if it would just go along. The biggest catch was that when an answer wasn't in the material, it would sometimes answer from general knowledge without saying so. A student couldn't tell what came from their class and what didn't, so now the Tutor is told to say when it goes beyond the material, and the website labels replies that used yours.
 
 ## What are the limits of source-grounded tutoring?
 
@@ -78,18 +80,18 @@ So treat a grounded answer as a strong lead, then check the parts that matter ag
 
 ## How does Cordia's Tutor use my own material?
 
-Cordia's Tutor answers from the material you pick: one of your study guides or notes, files you attach (up to five), or the page the Cordia Chrome extension read. Whatever material is on screen is picked automatically, and you can switch to another.
+You don't have to pick anything first. On the Cordia website, the Tutor can look through your study guides, lectures and notes and read the ones that seem to fit your question. You can also choose a guide, a note or a class yourself, or attach up to five files. In the Cordia Chrome extension, the Tutor answers from one page at a time: the one you had open when you first asked, or the last one you made a guide from. It doesn't read your saved guides. To ask about a different page, close the side panel and open it again there, which also starts a new chat.
 
-Its instructions treat that material as the authority for what the course teaches. It can use reliable general knowledge to clarify a definition, a mechanism or a step of reasoning, or to give an analogy, but it is told not to contradict the source and to say clearly when extra context goes beyond what your guide states. Each reply names the material it was based on, and for a guide, a note or a captured page you can open that material from the reply to check it.
+Its instructions treat that material as the authority for what the course teaches. It can add general knowledge to make something clearer, but it is told not to contradict your material and to say so when it goes beyond it. On the website, when a reply uses your material, a label names what it used, such as "Using Week 6 notes". If the label names a guide, a lecture, a note or a class, choose it to open that material and check the answer. The extension doesn't show this label.
 
-A few more details, as the Tutor works today:
+More details:
 
-- **It doesn't search the web.** Cordia uses the material you added, not search results.
-- **It reads up to 25,000 characters of the selected material**, so with a very long document, the end may not be included.
-- **With no material selected**, it answers from general knowledge, says when it is unsure or when the answer depends on how your course defines something, and suggests choosing a study guide.
+- **It doesn't search the web.**
+- **On the website, long guides, lectures and notes are read in parts.** The Tutor can go to a later part when your question is about it. Attached files are different: it reads up to 25,000 characters in total, shared between them, so part of a long file may be left out. In the extension, the limit is 25,000 characters of the page.
+- **When nothing you've added fits**, it still answers from general knowledge. On the website, that reply has no "Using" label. The Tutor there is told not to state a name, number or date as settled when it is unsure.
 - **On a guide someone shared with you**, the Tutor answers only from that guide and says "This guide doesn't cover that." when the answer isn't there.
 
-Refusing felt like the wrong way to help a student. If you're stuck at midnight and the tool just says "that's not in your guide," you leave and go ask something that won't tell you where its answer came from. Labeling it gets you the help and still tells you clearly which part goes beyond your course material, so you know what to double-check with your class. You get the help and you know exactly what to trust.
+Refusing felt like the wrong way to help a student. If you're stuck at midnight and the tool just says "that's not in your guide," you leave and go ask something that won't tell you where its answer came from. So the Tutor still helps, and it is told to say when it goes beyond your course material. It can miss that, so check anything important against your notes or with your class.
 
 If you're deciding whether any AI study tool is safe to use with your class materials, the [guide to AI tutor safety](/guides/are-ai-tutors-safe-for-students) covers privacy, accuracy and academic integrity, with a checklist you can use on any tool.
 

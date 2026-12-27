@@ -7,6 +7,7 @@ import { isTopDialog } from '../lib/dialogFocus.mjs';
 import useDialogFocus from '../lib/useDialogFocus';
 import { EDIT_SIDEBAR_EVENT, navLayout, withMoved, withShown } from '../lib/navItems.mjs';
 import { createTilt } from '../lib/dragTilt';
+import { WIDE_QUERY } from '../lib/newShell.mjs';
 import { prefersReducedMotion } from '../lib/motion';
 import { rubberBand } from '../lib/motionMath.mjs';
 import { updateProgress, useProgress } from '../lib/progress';
@@ -42,7 +43,7 @@ export default function EditSidebarHost() {
 function Panel({ leaving, onClose }) {
   const progress = useProgress();
   const whatsNew = useWhatsNew();
-  const { all, shown } = navLayout(progress.nav, { discover: DISCOVER, nursing: Boolean(whatsNew.user?.nursing) });
+  const { all, shown } = navLayout(progress.nav, { discover: DISCOVER, nursing: Boolean(whatsNew.user?.nursing), phone: !window.matchMedia(WIDE_QUERY).matches });
   const keys = all.map(item => item.key);
   const dialogRef = useRef(null);
   const listRef = useRef(null);

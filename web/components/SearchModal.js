@@ -6,7 +6,7 @@ import { matchesMakeItYours, openMakeItYours } from '../lib/makeItYours.mjs';
 import { featureRows } from '../lib/appFeatures.mjs';
 import { openNewSheet } from '../lib/newSheet';
 import { openEditSidebar } from '../lib/navItems.mjs';
-import { useNewShell } from '../lib/useNewShell';
+import { shellFlag } from '../lib/useNewShell';
 import { CLASSROOMS_ON } from '../lib/featureFlags';
 import { apiFetch } from '../lib/api';
 import { onStudentReset } from '../lib/browserStore.mjs';
@@ -42,7 +42,7 @@ const PUBLIC_ASK = 6;
 // instant: opened from the keyboard, so it shows on the next frame with no fade or rise (DESIGN-SPEC 6.1).
 export default function SearchModal({ onClose, instant = false }) {
   const router = useRouter();
-  const shell = Boolean(useNewShell()); // Edit sidebar is listed only where there is that sidebar
+  const shell = shellFlag(); // Edit sidebar is listed only with the new shell: its sidebar, or a phone's menu
   const [query, setQuery] = useState('');
   // The last answer, with the query it was for: another query's rows are never read as this one's.
   // found is null when the older search answered (the migration behind the shared one is not applied yet).

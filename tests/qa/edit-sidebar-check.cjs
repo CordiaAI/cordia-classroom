@@ -11,6 +11,10 @@ const ok = (value, what) => { if (!value) throw new Error(what); };
 
 const TODAY = ['make', 'search', 'dashboard', 'library', 'calendar', 'week', 'progress'];
 const TOOLS = ['write', 'record', 'nclex', 'study', 'assistant'];
+const PHONE = [...TODAY.slice(2), ...TOOLS];
+const openMenu = async page => { await page.tap('[data-agent-target="phone.menu"]'); await page.waitForSelector('.phone-menu'); await page.waitForTimeout(400); };
+const targets = selector => page => page.$$eval(selector, list => list.map(el => el.dataset.agentTarget.replace('menu.', '')));
+const [tiles, under] = [targets('.phone-menu-places [data-agent-target]'), targets('.phone-menu-more [data-agent-target]')];
 const items = page => page.$$eval('.c-side [data-nav-item]', list => list.filter(el => el.getClientRects().length).map(el => el.dataset.navItem));
 const more = page => page.$$eval('.c-shell-menu [role="menuitem"]', list => list.map(el => el.dataset.agentTarget.replace('sidebar.', '')));
 const openMore = async page => { await page.click('[data-agent-target="sidebar.more"]'); await page.waitForSelector('.c-shell-menu.is-open'); };
@@ -183,9 +187,60 @@ const CASES = {
     const box = await (await page.$('.es-panel')).boundingBox();
     ok(box.x === 0 && box.width === 390 && Math.abs(box.y + box.height - 844) < 1, 'it is a sheet from the bottom');
     ok((await page.$$eval('.es-row .c-toggle', list => list.every(el => el.getBoundingClientRect().height >= 44))), '44px');
+    same(await rows(page), PHONE, 'Make guide and Search are in the top bar, so they are not listed');
     await page.tap('.es-row[data-key="library"] .c-toggle');
     await page.waitForTimeout(1900);
     same(state.meta.cordia.nav, { show: { library: false } }, 'saved');
+    return { page, context };
+  },
+  'a phone\'s menu: today\'s tiles, More with the rest, and Edit sidebar changes them': async browser => {
+    const { page, context } = await open(browser, { width: 390, height: 844 });
+    await openMenu(page);
+    same(await tiles(page), ['dashboard', 'library', 'calendar', 'week', 'progress', 'more'], 'tiles');
+    await page.tap('[data-agent-target="menu.more"]');
+    same(await under(page), [...TOOLS, 'edit'], 'More');
+    ok(await page.$$eval('.phone-menu-places > li > *, .phone-menu-more .c-side-item', list => list.every(el => el.getBoundingClientRect().height >= 44)), '44px');
+    await page.tap('[data-agent-target="menu.edit"]');
+    await page.waitForSelector('.es-panel'); await page.waitForTimeout(500);
+    ok(!(await page.$('.phone-menu')), 'the menu has gone');
+    await page.tap('.es-row[data-key="calendar"] .c-toggle'); await page.tap('.es-row[data-key="record"] .c-toggle');
+    await page.focus('[aria-label="Move Progress"]'); await page.keyboard.press('Home');
+    await page.tap('.es-panel [aria-label="Close"]'); await page.waitForTimeout(400);
+    await openMenu(page);
+    same(await tiles(page), ['progress', 'dashboard', 'library', 'week', 'record', 'more'], 'tiles after');
+    await page.tap('[data-agent-target="menu.more"]');
+    same(await under(page), ['calendar', 'write', 'nclex', 'study', 'assistant', 'edit'], 'More after');
+    await page.tap('[data-agent-target="menu.calendar"]'); await page.waitForURL('**/calendar'); await page.waitForTimeout(500);
+    await openMenu(page);
+    same(await page.$eval('[data-agent-target="menu.more"]', el => [el.getAttribute('aria-label'), el.getAttribute('aria-current')]), ['More, Calendar is open', 'page'], 'More is lit');
+    await page.tap('[data-agent-target="menu.record"]'); await page.waitForSelector('[role="dialog"] >> text=Record');
+    return { page, context };
+  },
+  'a phone with everything switched off: every item is still under More': async browser => {
+    const { page, context } = await open(browser, { width: 390, height: 844, nav: { show: Object.fromEntries(TODAY.map(key => [key, false])) } });
+    await openMenu(page);
+    same(await tiles(page), ['more'], 'tiles');
+    await page.tap('[data-agent-target="menu.more"]');
+    same(await under(page), [...PHONE, 'edit'], 'More');
+    return { page, context };
+  },
+  'a phone: the cursor opens More in the menu for a hidden page, and presses a tile for one that was added': async browser => {
+    const { page, context } = await open(browser, { width: 390, height: 844, nav: { show: { calendar: false, assistant: true } } });
+    await page.evaluate(() => { window.__clicks = []; document.addEventListener('click', event => { const t = event.target.closest?.('[data-agent-target]'); if (t) window.__clicks.push(t.dataset.agentTarget); }, true); });
+    for (const [name, clicks] of [['calendar', ['phone.menu', 'menu.more', 'menu.calendar']], ['assistant', ['phone.menu', 'menu.assistant']]]) {
+      await page.evaluate(key => { window.__clicks = []; window.cordiaCursor.walk({ kind: 'page', page: key, href: '/' + key }, '/' + key); }, name);
+      await page.waitForURL('**/' + name, { timeout: 20000 });
+      same(await page.evaluate(() => window.__clicks), clicks, name);
+      await page.waitForTimeout(1500);
+    }
+    return { page, context };
+  },
+  'a phone: Search finds Edit sidebar': async browser => {
+    const { page, context } = await open(browser, { width: 390, height: 844 });
+    await page.tap('.c-topbar [data-search-button]');
+    await page.keyboard.type('edit sidebar');
+    await page.tap('[role="option"]:has-text("Edit sidebar"), .cmdk-row:has-text("Edit sidebar")');
+    await page.waitForSelector('.es-panel');
     return { page, context };
   },
 };
