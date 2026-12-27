@@ -2,6 +2,8 @@
 but it is loud: an ERROR line with the request id, a count in the tracing, a counts-only usage_events row that every Fly
 machine shares, a smoke-account-only read of the last 65 minutes' count, and step j of scripts/smoke_tutor.py, which fails
 the scheduled run when the count is above zero. No paid model: the model, database and sign-in are all stand-ins."""
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -332,9 +334,13 @@ class TheSmokeFailsWhenTheScreenErrored(unittest.TestCase):
                 response = MagicMock(status_code=200, headers={})
                 response.json.return_value = {"crisis_screen_errors_last_25m": count}
                 smoke_tutor.FAILED.clear()
-                with patch.object(smoke_tutor, "call", return_value=(response, 0.1, "")):
+                out = io.StringIO()
+                with patch.object(smoke_tutor, "call", return_value=(response, 0.1, "")), contextlib.redirect_stdout(out):
                     smoke_tutor.check_screen_errors(None, "http://x", {})
                 self.assertEqual(smoke_tutor.FAILED, failed)
+                # it says which window it really read: 25 minutes is too short for a 30-minute timer
+                self.assertIn("WARN j crisis screen errors: this server counts only the last 25 minutes", out.getvalue())
+                self.assertNotIn("65", out.getvalue())
         smoke_tutor.FAILED.clear()
 
     def test_the_workflow_runs_the_script_so_a_failure_is_the_runs_failure(self):

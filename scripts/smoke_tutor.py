@@ -244,15 +244,19 @@ def check_screen_errors(client, api, auth):
     route (404: the server is older than L1b), on 503 and on no answer: a count that can't be read is not zero."""
     response, seconds, error = call(client, "GET", api + "/tutor/crisis-screen-errors", 20, overall=False, headers=auth)
     request_id = response.headers.get("x-request-id", "") if response is not None else ""
-    count = None
+    count, minutes = None, 65
     if response is not None and response.status_code == 200:
         try:
             body = response.json()
-            # a list or a string is no count. last_25m is the name before 2026-12-27: a server not deployed yet, or rolled back
-            value = body.get("crisis_screen_errors_last_65m", body.get("crisis_screen_errors_last_25m")) if isinstance(body, dict) else None
+            if isinstance(body, dict) and "crisis_screen_errors_last_65m" not in body and "crisis_screen_errors_last_25m" in body:
+                minutes = 25  # the window before 2026-12-27: a server not deployed yet, or rolled back
+            value = body.get(f"crisis_screen_errors_last_{minutes}m") if isinstance(body, dict) else None  # a list or a string is no count
             count = value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
         except ValueError:
             count = None
+    if minutes == 25:
+        print("WARN j crisis screen errors: this server counts only the last 25 minutes, so the smoke timer must run every "
+              "10 minutes, not 30 (ops/smoke-timer/README.md)", flush=True)
     if count is None:
         missing = " (404: the server has no /tutor/crisis-screen-errors yet, or CORDIA_SMOKE_USER_ID is not set on it)" \
             if response is not None and response.status_code == 404 else ""
@@ -260,10 +264,10 @@ def check_screen_errors(client, api, auth):
                seconds, request_id)
     elif count > 0:
         report("j crisis screen errors", False,
-               f"the crisis screen failed {count} time(s) in the last 65 minutes: messages went through UNSCREENED "
+               f"the crisis screen failed {count} time(s) in the last {minutes} minutes: messages went through UNSCREENED "
                "(fly logs: 'Tutor crisis screen failed request_id=')", seconds, request_id)
     else:
-        report("j crisis screen errors", True, "crisis_screen_errors_last_65m=0", seconds, request_id)
+        report("j crisis screen errors", True, f"crisis_screen_errors_last_{minutes}m=0", seconds, request_id)
 
 
 def chat_ids(client, api, auth):

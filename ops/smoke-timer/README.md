@@ -32,7 +32,9 @@ A dispatched run's failure email goes to the token's owner, so the token should 
 ## After a change to run.sh
 
 Merging does not deploy this app. From `main`: `cd ~/cordia-classroom && git pull -q && cd ops/smoke-timer && fly deploy -a cordia-smoke-timer --ha=false`.
-Deploy the backend first when the crisis-error window grew with the interval.
+Before a longer interval goes out, open the latest "Tutor smoke test" run: step j must say `crisis_screen_errors_last_65m=0`.
+If it warns that the server counts only 25 minutes, the backend is on older code: deploy the backend first, or errors
+between two runs go unseen. After rolling the backend back that far, set `INTERVAL_SECONDS=600` and deploy the timer again.
 
 ## When the token expires
 
