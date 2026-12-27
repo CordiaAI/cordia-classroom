@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { BookOpen, Trash2 } from 'lucide-react';
 import NapkinVisual from './NapkinVisual';
 import MermaidDiagram from './MermaidDiagram';
@@ -154,6 +154,20 @@ function UsingChip({ message, openSource }) {
     : <span className="cordia-tutor-source is-plain">{words}</span>;
 }
 
+// The Tutor's button for deleting a guide, once it is known that the guide is still there (useTutorChat canDeleteGuide).
+function DeleteOffer({ confirm, tutor, disabled, onPress }) {
+  const there = tutor.canDeleteGuide(confirm.guide_id);
+  const check = useRef(null);
+  check.current = tutor.checkGuide;
+  useEffect(() => { if (there === undefined) check.current(confirm.guide_id); }, [there, confirm.guide_id]);
+  if (!there) return null;
+  return (
+    <button type="button" className="c-btn c-btn--secondary cordia-tutor-confirm is-danger" onClick={onPress} disabled={disabled}>
+      <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />Delete {confirm.title}
+    </button>
+  );
+}
+
 export default function TutorMessages({ tutor, avatar = false, cursorNote = true }) {
   // The queue (lib/tutorQueue.mjs) hands over only what belongs in this thread: the open conversation's waiting messages, and every
   // "Didn't send" message whose chat cannot be confirmed (or is this one).
@@ -252,9 +266,7 @@ export default function TutorMessages({ tutor, avatar = false, cursorNote = true
         )}
         {/* Last in the message, so when it lands a moment after the answer nothing above it moves. */}
         {!crisis && message.confirm?.kind === 'delete_guide' && index === messages.length - 1 && (
-          <button type="button" className="c-btn c-btn--secondary cordia-tutor-confirm is-danger" onClick={() => askDelete({ title: 'Delete this guide?', item: { icon: BookOpen, name: message.confirm.title }, message: "This can't be undone.", onConfirm: () => deleteFromTutor(message.confirm) })} disabled={busy}>
-            <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />Delete {message.confirm.title}
-          </button>
+          <DeleteOffer confirm={message.confirm} tutor={tutor} disabled={busy} onPress={() => askDelete({ title: 'Delete this guide?', item: { icon: BookOpen, name: message.confirm.title }, message: "This can't be undone.", onConfirm: () => deleteFromTutor(message.confirm) })} />
         )}
       </div>
       {mine && words && <UserActions index={index} text={words} canEdit={Boolean(tutor.ask)} onEdit={() => { setRefocus(null); setEditing({ index, text: words, original: words }); }} focusEdit={refocus === index} />}

@@ -134,6 +134,29 @@ const CASES = {
     ok(await isOpen(), 'and again');
     return page;
   },
+  'delete in the Tutor, for good: its button does not come back with a refresh or a reload, nor for a guide deleted elsewhere': async browser => {
+    const page = await open(browser, '/library', { wait: '.library' });
+    const state = page.state;
+    const OTHER = state.guides.find(guide => guide.id !== GUIDE).id;
+    const offer = id => { state.chatReply = () => ({ answer: "Delete it? This can't be undone.", confirm: { kind: 'delete_guide', guide_id: id, title: 'The guide' } }); };
+    const ask = async () => { await page.fill('#cordia-tutor-drawer .cordia-tutor textarea', 'Delete this guide'); await page.click('#cordia-tutor-drawer .cordia-tutor-send'); };
+    const button = page.locator('#cordia-tutor-drawer .cordia-tutor-confirm');
+    const said = count => page.waitForFunction(n => [...document.querySelectorAll('#cordia-tutor-drawer .cordia-tutor-message')].filter(el => /Deleted The guide\./.test(el.textContent)).length === n, count);
+    const toggle = () => page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
+    await toggle();
+    offer(GUIDE); await ask(); await button.click(); await holdDelete(page);
+    await said(1); ok(!await button.count(), 'gone once the guide is');
+    state.tutor = { ...state.tutor, updated_at: new Date(Date.now() + 1000).toISOString(), conversation_version: state.tutor.conversation_version + 1 }; // the server's copy still has the button
+    await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); });
+    await page.waitForTimeout(3500); ok(!await button.count(), 'a refresh does not bring it back');
+    const reload = async () => { await page.reload(); await page.waitForSelector('.library'); if (await page.$eval('#cordia-tutor-drawer', el => el.inert)) await toggle(); await page.waitForSelector('#cordia-tutor-drawer .cordia-tutor-message.user'); };
+    await reload(); await said(1); ok(!await button.count(), 'nor does a reload');
+    offer(OTHER); await ask(); await button.waitFor();
+    await reload(); await button.waitFor(); // still there, so still offered
+    state.guides = state.guides.filter(guide => guide.id !== OTHER); // deleted on another device
+    await reload(); await said(1); ok(!await button.count(), 'nor for a guide deleted elsewhere');
+    return page;
+  },
   'delete that fails: a lecture stays on its page and in its class, a visual comes back to its outline, and each says so': async browser => {
     const LOST = route => route.abort();
     const REFUSED = route => route.fulfill({ status: 502, json: { detail: "That lecture wasn't deleted. Try again." } });

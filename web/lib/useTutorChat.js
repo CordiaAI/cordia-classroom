@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/router';
 import { apiErrorMessage, apiFetch, authOnlyHeaders, getUserId, responseJson } from './api';
 import { loadFolders } from './folders';
-import { GUIDES_ORGANIZED, deleteGuide, guidesReorganized } from './guideActions';
+import { GUIDES_ORGANIZED, deleteGuide, guidesReorganized, request } from './guideActions';
 import { lastGuide } from './userStore';
 import { walkthroughEvent } from './walkthrough';
 import { tutorMode } from './tutorPrefs';
@@ -22,7 +22,7 @@ import { requestClass, scopedKey } from './chatScope.mjs';
 import { CRISIS_TEXT, END, FULL_CHAT_MESSAGE, NEXT_CHAT, addTurn, anchorFor, continuesInNewChat, dropTurns, isUnsavedCrisisReply, loadTurns, needsScreen, saveSettled, settleTurns, takeNextTurns, turnFits, withCrisisLine, withTurns } from './tutorCrisis.mjs';
 import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
-import { isCrisisReply, sourceHref } from './tutorFormat.mjs';
+import { isCrisisReply, sourceHref, withGuidesGone } from './tutorFormat.mjs';
 import { isCrisisSpoken } from './voiceMode.mjs';
 import { NEVER_LEAVE, crisisMark, crisisShown, onCrisisShown, unscreenedShown, whileScreening } from './crisisStay.mjs';
 import { QUEUE_FULL, createSendQueue, nextRefused, screenWhileBusy, showsStandingReply, withRestored, withoutSent } from './tutorQueue.mjs';
@@ -103,6 +103,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   useEffect(() => { setWorking(assignment); }, [assignment?.key]);
   const router = useRouter();
   const [loadedGuides, setLoadedGuides] = useState([]);
+  const [guideThere, setGuideThere] = useState({}); // by guide id, for the Tutor's delete button: false once it is deleted
   const [guidesLoaded, setGuidesLoaded] = useState(Boolean(providedGuides));
   const [notes, setNotes] = useState([]);
   const [classes, setClasses] = useState([]);
@@ -251,6 +252,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     function onOrganized(event) {
       const { ids = [], folderId, deleted, classDeleted } = event.detail || {};
       if (!ids.length && !classDeleted) { loadMaterials(); return; }
+      if (deleted) setGuideThere(current => ({ ...current, ...Object.fromEntries(ids.map(id => [id, false])) }));
       if (providedGuides) return;
       setLoadedGuides(current => current
         .filter(guide => !(deleted && ids.includes(guide.id)))
@@ -470,7 +472,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     }).map(turn => ({ ...turn, for: openedKey || session?.id || '', convo: crisisConvo.current })));
   }, [turnsUser, session?.id, openedKey, turnsStamp]);
   const savedMessages = session?.messages || [];
-  const messages = withTurns(savedMessages, crisisTurns);
+  const shown = list => withGuidesGone(withTurns(list, crisisTurns), guideThere);
+  const messages = shown(savedMessages);
   // The thread follows its newest line, and that includes a pending or unsent message and the standing 988 reply under them
   // (H2b: on a phone they were added below the fold, where the student could not see them).
   const lastLength = useRef(0);
@@ -1161,15 +1164,19 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     else setChatsError(done?.detail || `Could not delete “${chat.title || 'Tutor chat'}”.`);
   }
 
+  // The delete button is offered only for a guide that is known to be there: in the list, or else asked for once
+  // (after a reload the chat still holds the button of a guide deleted long ago, maybe on another device).
+  const canDeleteGuide = id => guideThere[id] ?? (guides.some(guide => guide.id === id) || undefined);
+  async function checkGuide(id) {
+    const data = await request(`/guides/${encodeURIComponent(id)}?fields=meta`, { cache: 'no-store' });
+    setGuideThere(current => ({ ...current, [id]: current[id] ?? data?.httpStatus !== 404 }));
+  }
+
   async function deleteFromTutor(confirm) {
     const done = await deleteGuide(confirm.guide_id);
     if (!done.ok) { setLocalError(done.message || `Could not delete ${confirm.title}.`); return; }
     setLoadedGuides(current => current.filter(item => item.id !== confirm.guide_id));
     if (contextKey === `guide:${confirm.guide_id}`) setContextKey('none');
-    setSession(current => ({
-      ...current,
-      messages: (current?.messages || []).map(message => (message.confirm?.guide_id === confirm.guide_id ? { ...message, confirm: null, text: `Deleted ${confirm.title}.` } : message)),
-    }));
     if (router.asPath.startsWith(`/guide/${confirm.guide_id}`)) router.push('/library');
   }
 
@@ -1188,7 +1195,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
     hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued: waiting.queued, unsent: waiting.failed, unscreened: Boolean(refused), restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
     chatsOpen, setChatsOpen, savedChats, chatsError, deleteSavedChat, startChat,
-    deleteFromTutor, openSource, withCrisis: list => withTurns(list, crisisTurns),
+    deleteFromTutor, openSource, withCrisis: shown, canDeleteGuide, checkGuide,
     Recognition, canSpeak, listening, interim, dictationError, toggleMic, stopDictation, speakingIndex, toggleSpeech,
   };
 }
