@@ -2,7 +2,7 @@
 // production build and the mock API. No pixel diffs: each render is checked for
 //   theme     the look under test is really the one on <html> (so the run can't silently test the default)
 //   white     no opaque near-white surface larger than a small area (Cordia's glass is never a white panel)
-//   frost     at Frosted and Clear at least one pane still has its backdrop blur
+//   frost     at Frosted and Clear every pane listed for the page (PAGES panes) still has its backdrop blur
 //   contrast  visible text against the pixels rendered behind it: 4.5:1 (3:1 for large text)
 //   overflow  no horizontal overflow
 //   console   no console or page errors
@@ -31,12 +31,13 @@ const VIEWPORT = { width: 1440, height: 900 };
 const GUIDE = 'a0000000-0000-4000-8000-000000000001';
 const WHITE_AREA = 30000; // px², about 200 x 150: bigger than any control or thumb
 
+const SIDEBAR = 'aside.c-side';
 const PAGES = [
-  { id: 'home', url: '/home', ready: '.c-side', scope: '' },
-  { id: 'library', url: '/library', ready: 'text=Cell Biology Basics', scope: '' },
-  { id: 'guide', url: `/guide/${GUIDE}`, ready: 'text=Pledge Test', scope: '' },
+  { id: 'home', url: '/home', ready: '.c-side', scope: '', panes: [SIDEBAR, 'form.composer.is-home'] },
+  { id: 'library', url: '/library', ready: 'text=Cell Biology Basics', scope: '', panes: [SIDEBAR, 'section.c-card.lib-group'] },
+  { id: 'guide', url: `/guide/${GUIDE}`, ready: 'text=Pledge Test', scope: '', panes: [SIDEBAR, 'section.c-card.guide-notes'] },
   {
-    id: 'make-it-yours', url: '/settings?section=appearance', ready: '[data-agent-target="settings.make-it-yours"]', scope: '.miy-sheet',
+    id: 'make-it-yours', url: '/settings?section=appearance', ready: '[data-agent-target="settings.make-it-yours"]', scope: '.miy-sheet', panes: [SIDEBAR, 'section.miy-sheet'],
     act: async page => { await page.click('[data-agent-target="settings.make-it-yours"]'); await page.waitForSelector('.miy-sheet'); },
   },
 ];
@@ -45,16 +46,16 @@ const lib = name => import(pathToFileURL(path.join(ROOT, 'web/lib', name)).href)
 
 async function combos() {
   const theme = await lib('themeSettings.mjs');
-  const { GLASS_TRACK_LABELS } = await lib('glassLevel.mjs');
+  const { GLASS_STOPS, GLASS_TRACK_LABELS, glassValueAt } = await lib('glassLevel.mjs');
   const out = new Map();
   for (const preset of theme.PRESETS) {
     for (const appearance of ['light', 'dark']) {
       for (const glass of GLASS_TRACK_LABELS) {
         // A look forces Solid, so its three levels are one cell.
-        const settings = theme.validateSettings({ ...theme.applyPreset({ ...theme.DEFAULT_SETTINGS }, preset.id), appearance, ...(preset.look ? {} : { glass }) });
+        // Saved as the app saves it: Frosted is the default, 'auto', with no data-glass on <html>.
+        const settings = theme.validateSettings({ ...theme.applyPreset({ ...theme.DEFAULT_SETTINGS }, preset.id), appearance, ...(preset.look ? {} : { glass: glassValueAt(GLASS_STOPS[glass]) }) });
         const id = `${preset.id}-${appearance}-${settings.glass === 'auto' ? 'frosted' : settings.glass}`;
         const cache = theme.bootCache(settings);
-        // Frosted is the default and saved as 'auto'.
         out.set(id, { id, settings, cache, appearance, glass: id.split('-').pop() });
       }
     }
@@ -63,7 +64,7 @@ async function combos() {
 }
 
 // ---------- in the page ----------
-function scanSurfaces({ minArea }) {
+function scanSurfaces({ minArea, panes }) {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
   const draw = canvas.getContext('2d', { willReadFrequently: true });
   const rgba = color => { draw.clearRect(0, 0, 1, 1); draw.fillStyle = '#000'; draw.fillStyle = color; draw.fillRect(0, 0, 1, 1); const d = draw.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
@@ -85,7 +86,7 @@ function scanSurfaces({ minArea }) {
     return alpha ? [...out.map(v => v / alpha), alpha] : null;
   };
   const name = el => el.tagName.toLowerCase() + [...el.classList].filter(c => !c.startsWith('jsx-')).slice(0, 3).map(c => '.' + c).join('');
-  const white = new Set(); let frosted = 0;
+  const white = new Set();
   for (const el of document.querySelectorAll('body *')) {
     const box = el.getBoundingClientRect();
     const width = Math.min(box.right, innerWidth) - Math.max(box.left, 0);
@@ -97,18 +98,27 @@ function scanSurfaces({ minArea }) {
     for (const pseudo of ['', '::before', '::after']) {
       const style = getComputedStyle(el, pseudo || null);
       if (pseudo && (style.content === 'none' || style.display === 'none')) continue;
-      const frost = style.backdropFilter || style.webkitBackdropFilter || 'none';
-      if (frost !== 'none' && width * height > minArea) frosted += 1;
       const area = pseudo ? (parseFloat(style.width) || 0) * (parseFloat(style.height) || 0) : width * height;
       if (area <= minArea) continue;
       const color = fill(style);
       if (color && color[3] * opacity * Number(pseudo ? style.opacity : 1) >= 0.9 && Math.min(color[0], color[1], color[2]) >= 240) white.add(name(el) + pseudo);
     }
   }
+  const blurs = (el, pseudo) => {
+    const style = getComputedStyle(el, pseudo || null);
+    if (pseudo && (style.content === 'none' || style.display === 'none')) return false;
+    return [style.backdropFilter, style.webkitBackdropFilter].some(value => value && value !== 'none');
+  };
+  const unfrosted = [];
+  for (const selector of panes) {
+    const el = document.querySelector(selector);
+    if (!el || !el.getClientRects().length) unfrosted.push(`${selector} is missing`);
+    else if (!['', '::before', '::after'].some(pseudo => blurs(el, pseudo))) unfrosted.push(`${selector} has no backdrop blur`);
+  }
   const overflow = [];
   if (document.documentElement.scrollWidth > innerWidth + 1) overflow.push(`page is ${document.documentElement.scrollWidth}px wide in a ${innerWidth}px window`);
   for (const el of document.querySelectorAll('.miy-body')) if (el.scrollWidth > el.clientWidth + 1) overflow.push(`${name(el)} scrolls sideways`);
-  return { white: [...white], frosted, overflow };
+  return { white: [...white], unfrosted, overflow };
 }
 
 function readText(scope) {
@@ -191,21 +201,27 @@ async function cell(context, combo, view) {
     await page.waitForSelector(view.ready, { state: 'visible', timeout: 30000 });
     if (view.act) await view.act(page);
     await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
-    await page.evaluate(() => document.fonts.ready);
     // Settle: the same picture every time (no half-faded panes, no caret).
     await page.addStyleTag({ content: '*, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition: none !important; caret-color: transparent !important; }' });
-    await page.waitForTimeout(700);
+    const look = { attributes: combo.cache.a, theme: combo.appearance };
+    const settled = await page.waitForFunction(({ attributes, theme }) => {
+      const root = document.documentElement;
+      return document.fonts.status === 'loaded' && root.getAttribute('data-theme') === theme
+        && ['data-accent', 'data-bg', 'data-font', 'data-glass', 'data-look'].every(name => root.getAttribute(name) === (attributes[name] || null))
+        && document.getAnimations().every(animation => animation.playState !== 'running');
+    }, look, { timeout: 10000 }).then(() => true, () => false);
     const wrong = await page.evaluate(({ attributes, theme }) => {
       const root = document.documentElement;
       return [['data-theme', theme], ...['data-accent', 'data-bg', 'data-font', 'data-glass', 'data-look'].map(name => [name, attributes[name] || null])]
         .filter(([name, want]) => root.getAttribute(name) !== want).map(([name, want]) => `${name} is ${root.getAttribute(name)}, not ${want}`);
-    }, { attributes: combo.cache.a, theme: combo.appearance });
+    }, look);
+    if (!settled && !wrong.length) fail('render', 'fonts or animations did not settle in 10s');
     for (const detail of wrong) fail('theme', detail);
     shot = await page.screenshot({ type: 'jpeg', quality: 70 });
-    const surfaces = await page.evaluate(scanSurfaces, { minArea: WHITE_AREA });
+    const surfaces = await page.evaluate(scanSurfaces, { minArea: WHITE_AREA, panes: view.panes });
     for (const detail of surfaces.white) fail('white', detail);
     for (const detail of surfaces.overflow) fail('overflow', detail);
-    if (combo.glass !== 'solid' && !surfaces.frosted) fail('frost', 'no pane has a backdrop blur');
+    if (combo.glass !== 'solid') for (const detail of surfaces.unfrosted) fail('frost', detail);
     const boxes = await page.evaluate(readText, view.scope);
     if (boxes.length < 3) fail('contrast', `only ${boxes.length} text nodes found to measure`);
     await page.addStyleTag({ content: '*, *::before, *::after { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; } ::placeholder { color: transparent !important; }' });
