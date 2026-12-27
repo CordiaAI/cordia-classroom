@@ -1,6 +1,19 @@
 import { useEffect } from 'react';
 import AcademicInfinityMark from './AcademicInfinityMark';
+import { crisisParts } from '../lib/tutorFormat.mjs';
 import { crisisShown } from '../lib/crisisStay.mjs';
+
+// The crisis reply (lib/tutorCrisis.mjs) with its numbers one tap away. The words are the server's, letter for letter: the
+// phrases it already uses open the phone or a text, and any other reply shows as it came.
+export function CrisisText({ text }) {
+  return (
+    <p className="tutor-crisis-text">
+      {crisisParts(text).map((part, index) => (part.href
+        ? <a key={index} href={part.href} className="tutor-crisis-link" aria-label={part.label}>{part.text}</a>
+        : part.text))}
+    </p>
+  );
+}
 
 // The supportive reply a grading or check page shows when the student's typed answer was a crisis message (hotfix C2:
 // POST /practice/grade, /quiz/{id}/grade, /study-aids/check answer { crisis: true, reply } instead of a grade; Learn's
@@ -14,7 +27,7 @@ export default function CrisisReply({ text }) {
   return (
     <div className="crisis-reply" role="status">
       <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>
-      <p>{text}</p>
+      <CrisisText text={text} />
     </div>
   );
 }

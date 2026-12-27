@@ -33,10 +33,13 @@ export function unscreenedShown(ids) {
 }
 
 // A message whose crisis screen is still out: nothing opens until its verdict is in. Resolves to what `promise` does.
-export function whileScreening(promise) {
-  const settled = Promise.resolve(promise).then(() => {}, () => {});
+// `limitMs`: a call that started to answer and never finishes stops holding pages after this long.
+export function whileScreening(promise, limitMs = 0) {
+  let timer;
+  const over = limitMs ? [new Promise(resolve => { timer = setTimeout(resolve, limitMs); })] : [];
+  const settled = Promise.race([Promise.resolve(promise).then(() => {}, () => {}), ...over]);
   screens.add(settled);
-  settled.then(() => screens.delete(settled));
+  settled.then(() => { clearTimeout(timer); screens.delete(settled); });
   return promise;
 }
 
@@ -44,11 +47,11 @@ export function whileScreening(promise) {
 // about to open until one of these is back, and counts its crisis reply before anything waiting can go on.
 const WORDS = /^\/(chat|tutor\/crisis-screen|practice\/grade|study-aids\/check|tutor\/voice-quiz\/(start|turn)|guides\/[^/]+\/ask|quiz\/[^/]+\/(grade|why))$/;
 export const carriesWords = (method, path) => method === 'POST' && WORDS.test(path);
-export function sendWords(call) {
+export function sendWords(call, limitMs = 0) {
   return whileScreening(Promise.resolve(call).then(result => {
     if (result?.data?.crisis === true) crisisShown();
     return result;
-  }));
+  }), limitMs);
 }
 
 export const screeningNow = () => screens.size > 0;

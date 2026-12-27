@@ -22,6 +22,8 @@ import NotionHome from './NotionHome';
 import Link from 'next/link';
 import { TRY } from '../lib/connectorGuide';
 import { openNewSheet } from '../lib/newSheet';
+import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
+import { sayKept } from '../lib/toasts';
 import { EXTRA_CONNECTORS, EXTRA_CONNECTORS_ON } from '../lib/featureFlags';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
@@ -177,6 +179,7 @@ function ImportSheet({ connector, onClose }) {
   async function pick(file) {
     if (target) { addToClass(file); return; }
     setBusy(file.id); setError(''); setFailed(null); setHub(null);
+    const since = crisisMark();
     // A page with many nested toggles is read a few calls at a time on the server, for up to 25 s: wait as long as an AI job.
     const data = await apiFetch(`/connectors/${connector.id}/import`, { method: 'POST', body: JSON.stringify({ id: file.id, title: file.title }), timeoutMs: AI_TIMEOUT_MS });
     if (!data?.text) {
@@ -185,8 +188,11 @@ function ImportSheet({ connector, onClose }) {
       else setFailed({ id: file.id, text: apiErrorMessage(data?.detail, "That didn't import. Try again.") });
       return;
     }
+    const may = await mayLeave(since);
     setBusy('');
     onClose();
+    // A 988 reply showed while the page was read: nothing opens over it (lib/crisisStay.mjs).
+    if (!may) { sayKept('Your page is ready. Import it again to use it.'); return; }
     // What was left out is said above the text, not in it: the text is only the page's own notes.
     const also = data.sub_pages?.length ? ` It also has sub-pages (${noticeNames(data.sub_pages)}). Import those one at a time.` : '';
     openNewSheet('paste', { text: data.text, title: data.title, notice: `${data.partial ? data.note || PARTIAL_NOTICE : ''}${also}`.trim() });

@@ -9,18 +9,20 @@ import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
 import { MAX_ATTACHMENTS } from '../lib/useTutorChat';
 import { openNewSheet } from '../lib/newSheet';
 import { composerAction } from '../lib/homeText.mjs';
-import { busyHint } from '../lib/tutorQueue.mjs';
+import { busyHint, withoutSent } from '../lib/tutorQueue.mjs';
+import { CRISIS_LINE, withCrisisLine } from '../lib/tutorCrisis.mjs';
 import { messageProblem } from '../lib/tutorLimits.mjs';
 
 const LINE = 25.5; // 17px at 1.5
 const PAD = 14; // 10px above the text, 4px below
 const MAX_HEIGHT = LINE * 8 + PAD;
+const CHECKING_MS = 300; // a check of the words slower than this shows on Send
 const TOOLS_LEAVE_MS = 120; // the + menu's exit (styles/system.css .composer-tools), shorter than its 170ms entrance
 
 // Hands the composer's material to the New sheet, which builds the guide exactly as its own Create
 // does (same upload, limits, errors and result): files, a link or pasted notes.
-export function buildGuideFrom(action, { files = [], folderId = '' } = {}) {
-  const options = { folderId: folderId || undefined, create: true };
+export function buildGuideFrom(action, { files = [], folderId = '', notice = '' } = {}) {
+  const options = { folderId: folderId || undefined, create: true, notice };
   if (action.mode === 'upload') openNewSheet('upload', { ...options, files });
   else if (action.mode === 'link') openNewSheet('link', { ...options, url: action.url });
   else if (action.mode === 'paste') openNewSheet('paste', { ...options, text: action.text });
@@ -46,7 +48,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
   const {
     input, setInput, attachments, setAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive, fileRef, combinedAttachments, contextKey,
-    sendMessage, session, connecting, busy, canSubmit, remaining, continuesInNewChat, Recognition, listening, interim, dictationError, toggleMic, stopDictation, localError,
+    sendMessage, screenForSheet, setLocalError, session, connecting, busy, canSubmit, remaining, continuesInNewChat, Recognition, listening, interim, dictationError, toggleMic, stopDictation, localError,
   } = tutor;
   // The picker is the chat's scope (S1): a guide it shows is dropped by picking a class or All classes.
   const scopeGuide = tutor.scopeGuide || null;
@@ -56,6 +58,11 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   const [canVoice, setCanVoice] = useState(false);
   const voiceButtonRef = useRef(null);
   const plusRef = useRef(null);
+  const checkingRef = useRef(''); // the words now being checked, or just sent to the sheet
+  const turnRef = useRef(0); // each Send is newer than the last
+  const attachedRef = useRef(attachments);
+  attachedRef.current = attachments;
+  const [checking, setChecking] = useState(false);
   const formRef = useRef(null); // the + menu opens above the whole bar, clear of the message box
   useEffect(() => {
     const recognizes = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -92,27 +99,50 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
 
   useLayoutEffect(() => { if (autoFocus) boxRef.current?.focus({ preventScroll: true }); }, [autoFocus]);
 
-  function submit() {
+  async function submit() {
     if (!hasSomething || extracting) return;
+    const words = input.trim();
+    if (words && checkingRef.current === words) return; // pressed twice: these words are already being checked
+    const turn = (turnRef.current += 1);
     const action = composerAction(input, attachments.length);
-    if (!session && action.kind !== 'ask') return; // a question goes on: it can't be sent yet, but it is screened (sendScreened)
-    if (busy && action.kind !== 'ask') return; // a new guide or sheet waits for the Tutor; a message queues
-    // A full chat takes only a typed question (it is screened, then says it is full): links, files and new sheets stay blocked as before.
-    // After a crisis reply there, the next message starts a new chat, so it takes everything a new chat does.
-    if (remaining <= 0 && !continuesInNewChat && action.kind !== 'ask') return;
-    if (action.kind === 'guide') {
-      buildGuideFrom(action, { files: attachments.map(file => file.file).filter(Boolean), folderId: classId });
-      setInput('');
-      setAttachments([]);
+    if (action.kind === 'ask') { sendMessage(); return; } // screened on its way, also when it can't be sent (sendScreened)
+    // A new guide or sheet waits for the Tutor, and a full chat takes only a typed question, unless a crisis reply there means the
+    // next message starts a new chat.
+    const held = !session || busy || (remaining <= 0 && !continuesInNewChat);
+    // Words that go to the sheet never reach the Tutor, whose screen reads every message: they are screened here first, held or
+    // not. A crisis opens nothing: the 988 reply shows and the words stay in the box.
+    const verdict = words ? await checkWords(words) : 'clear';
+    const newer = turn !== turnRef.current; // something else was sent during the check: nothing opens over what comes of it
+    if (verdict === 'crisis' || verdict === 'left' || held || newer) {
+      if (checkingRef.current === words) checkingRef.current = ''; // the words are still in the box, to send again
+      if (verdict === 'failed' && !newer) setLocalError(withCrisisLine());
       return;
     }
-    if (action.kind === 'new-sheet') {
-      openNewSheet('', { folderId: classId || undefined });
-      setInput('');
-      return;
-    }
-    if (action.kind === 'ask') sendMessage();
+    const notice = verdict === 'failed' ? CRISIS_LINE : '';
+    const files = attachments.filter(file => attachedRef.current.includes(file)); // one removed during the check stays out
+    if (action.kind === 'guide' && action.mode === 'upload' && !files.length) { checkingRef.current = ''; return; }
+    if (action.kind === 'guide') buildGuideFrom(action, { files: files.map(file => file.file).filter(Boolean), folderId: classId, notice });
+    else openNewSheet('', { folderId: classId || undefined, notice });
+    // Only what went: anything typed or attached during the check stays.
+    if (words) setInput(current => withoutSent(current, words));
+    if (action.kind === 'guide') setAttachments(current => current.filter(file => !files.includes(file)));
   }
+
+  async function checkWords(words) {
+    checkingRef.current = words;
+    const slow = setTimeout(() => setChecking(checkingRef.current === words), CHECKING_MS);
+    const verdict = await screenForSheet(words);
+    clearTimeout(slow);
+    if (checkingRef.current === words) setChecking(false);
+    return verdict;
+  }
+
+  // The words being checked are in the box until it changes: edited words can be sent at once, and words that went can't go twice.
+  useEffect(() => {
+    if (input.trim() === checkingRef.current) return;
+    checkingRef.current = '';
+    setChecking(false);
+  }, [input]);
 
   function onKeyDown(event) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -214,8 +244,8 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
           </>
         )}
         <span className="composer-spacer" />
-        <button type="submit" className={'composer-send' + (hasSomething && !cannotSend ? ' is-ready' : '')} aria-label="Send" aria-disabled={!hasSomething || cannotSend}>
-          <ArrowUp size={18} strokeWidth={1.75} aria-hidden="true" />
+        <button type="submit" className={'composer-send' + (hasSomething && !cannotSend ? ' is-ready' : '')} aria-label="Send" aria-disabled={!hasSomething || cannotSend || checking}>
+          {checking ? <CordiaLoader size={18} label="Checking your message" /> : <ArrowUp size={18} strokeWidth={1.75} aria-hidden="true" />}
         </button>
       </div>
       <DictationLine available={Boolean(Recognition)} listening={listening} interim={interim} error={dictationError} />

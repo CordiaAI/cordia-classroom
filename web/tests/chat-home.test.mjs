@@ -75,7 +75,18 @@ test('the composer reuses the Tutor client and the New sheet; plan limits keep w
   assert.match(composer, /openNewSheet\('upload', \{ \.\.\.options, files \}\)/);
   assert.match(composer, /event\.key === 'Enter' && !event\.shiftKey/);
   assert.match(composer, /const MAX_HEIGHT = LINE \* 8 \+ PAD;/);
+  // Words that go to the New sheet are screened for a crisis before it opens, also while it can't open yet.
+  const submit = composer.slice(composer.indexOf('async function submit()'), composer.indexOf('async function checkWords('));
+  const at = text => { assert.ok(submit.includes(text), text); return submit.indexOf(text); };
+  // A crisis, a page or account that is gone, a busy Tutor, or something newer sent during the check: nothing opens.
+  assert.ok(at('await checkWords(words)') < at("if (verdict === 'crisis' || verdict === 'left' || held || newer) {"));
+  assert.ok(at('held || newer') < at('buildGuideFrom(action') && at('buildGuideFrom(action') < at("openNewSheet('',"));
+  // Only the same words are held back while they are being checked: a different message is sent at once.
+  assert.ok(at('if (words && checkingRef.current === words) return;') < at("if (action.kind === 'ask') { sendMessage(); return; }"));
+  assert.match(read('components/NewSheet.js'), /\{notice && !recording && \(mode !== 'paste' \|\| status === 'building'\) && <p className="cn-warning" role="status">\{notice\}<\/p>\}/);
+  assert.match(submit, /const notice = verdict === 'failed' \? CRISIS_LINE : '';/);
   const hook = read('lib/useTutorChat.js');
+  assert.match(hook, /async function screenBeforeSheet\(question\) \{[\s\S]*?screenWhileBusy\(apiFetch, question, attachments, true, \{ light: true \}\)/);
   assert.match(hook, /apiFetch\('\/chat'/);
   assert.match(hook, /class_id: requestClass\(\{ scoped, needsTarget: needsTargetClass, targetClassId, scopeClassId, guideId: scopeGuideId, material \}\)/);
   // A 402 restores the question to the box; its detail is a message object, never rendered raw.
