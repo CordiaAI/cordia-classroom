@@ -9,6 +9,7 @@ let calm = false;
 performance.now = () => now;
 globalThis.requestAnimationFrame = () => 1;
 globalThis.window = { matchMedia: () => ({ get matches() { return calm; } }), addEventListener() {}, removeEventListener() {} };
+globalThis.document = { addEventListener() {}, removeEventListener() {} };
 const { Mover, Spring, rubber } = await import('../lib/physics/engine.mjs');
 const { TabsMotion } = await import('../lib/physics/tabs.mjs');
 const { HoldDelete } = await import('../lib/physics/holdDelete.mjs');
@@ -136,6 +137,10 @@ test('hold to delete: sliding off or losing the touch deletes nothing; the keybo
   left.made.finish(); while (!left.made.landed) run(left.made, 16);
   left.made.destroy(); left.made.destroy();
   assert.equal(left.done(), 1);
+  const shut = hold();
+  shut.made.finish(); while (!shut.made.landed) run(shut.made, 16);
+  shut.made.tell(); shut.made.destroy(); // the page closed or hidden: tell() is what those events call
+  assert.equal(shut.done(), 1);
   const early = hold();
   early.made.finish(); run(early.made, 200); early.made.destroy();
   assert.equal(early.done(), 0);

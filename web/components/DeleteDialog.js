@@ -43,8 +43,8 @@ function DeleteDialog({ title, message = '', item, verb = 'delete', done = 'Dele
   useDialogFocus(dialog, close);
   useEffect(() => { cancel.current.focus({ preventScroll: true }); }, []);
 
-  // A press with no pointer behind it, or one a phone's screen reader made up: VoiceOver's has no size, TalkBack's is a
-  // mouse that presses with no force. (A real finger can have no size on Android, so there that says nothing.)
+  // A press with no pointer behind it, or one a phone's screen reader made up: VoiceOver's touch has no size (only on
+  // Apple's does that say anything: elsewhere a real finger can have none), TalkBack's is a mouse pressing with no force.
   const madeUp = useRef(false);
   const pressed = event => { if (event.detail === 0 || madeUp.current) motion.current.finish(); };
   const noRepeat = event => { if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault(); };
@@ -67,7 +67,7 @@ function DeleteDialog({ title, message = '', item, verb = 'delete', done = 'Dele
             <div className="del-row">
               <button ref={cancel} type="button" className="c-btn c-btn--secondary" onClick={close}>Cancel</button>
               <button type="button" className="hold-btn" data-agent-wait="wait.delete.confirm" aria-disabled={gone || undefined} aria-label={gone || plain ? words : `${words}, or press Enter`}
-                onPointerDown={event => { madeUp.current = (event.pointerType === 'mouse' && event.pressure === 0) || (!event.width && !event.height && !/Android/i.test(navigator.userAgent)); }} onClick={pressed} onContextMenu={event => event.preventDefault()}>
+                onPointerDown={event => { madeUp.current = (event.pointerType === 'mouse' && event.pressure === 0) || (!event.width && !event.height && /iP|Mac/.test(navigator.platform)); }} onClick={pressed} onContextMenu={event => event.preventDefault()}>
                 {face}
                 <span className="hold-btn-red" aria-hidden="true">{face}</span>
               </button>

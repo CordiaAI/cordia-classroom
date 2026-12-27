@@ -296,6 +296,7 @@ export async function apiFetch(path, options = {}) {
   }
   // `screened`: these words had their crisis screen already, so no page waits for this call.
   const { screened, ...sent } = options;
+  if (method === 'DELETE') sent.keepalive = true; // it is still sent when the page is closed or reloaded right after
   const call = request(path, sent);
   const { data, ok } = await (carriesWords(method, path) && !screened ? sendWords(call) : call);
   if (ok && clearsCache(method, path)) clearApiCache();

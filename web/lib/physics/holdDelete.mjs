@@ -86,12 +86,16 @@ export class HoldDelete extends Mover {
     this.slosh.kick(150);
     this.say('gone');
     this.after(AFTER, () => this.tell());
+    window.addEventListener('pagehide', this.tell);
+    document.addEventListener('visibilitychange', this.tell); // nothing moves on a hidden page, this clock included
   }
-  tell() {
+  tell = () => {
     if (this.told) return;
     this.told = true;
+    window.removeEventListener('pagehide', this.tell);
+    document.removeEventListener('visibilitychange', this.tell);
     this.onDone();
-  }
+  };
   busy() { return super.busy() || (this.gone && this.out < 1); }
   step(h) {
     if (this.held) {

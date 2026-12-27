@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { BookOpenCheck, CalendarClock, ListChecks, MessageCircle, X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
@@ -32,6 +32,7 @@ export default function AssignmentSheet({ item, onClose }) {
   const [notice, setNotice] = useState('');
   const [showRubric, setShowRubric] = useState(false);
   const [askDelete, deleteDialog] = useDeleteDialog();
+  const sheetRef = useRef(null);
   const plan = data?.plan;
 
   useEffect(() => {
@@ -55,7 +56,10 @@ export default function AssignmentSheet({ item, onClose }) {
   const schedule = () => run('schedule', () => schedulePlan(item.id), result => scheduleNotice(result, {
     where: "before it's due", covered: 'Your study time already covers this.',
   }));
-  const startOver = () => run('reset', async () => ((await removePlan(item.id))?.ok ? { plan: null } : null));
+  const startOver = async () => {
+    await run('reset', async () => ((await removePlan(item.id))?.ok ? { plan: null } : null));
+    sheetRef.current?.focus(); // its button is gone
+  };
   const router = useRouter();
   // Exams: gather the class's material into one review set, then learn it paced to the exam date.
   async function reviewSet() {
@@ -75,7 +79,7 @@ export default function AssignmentSheet({ item, onClose }) {
   return (
     <BodyPortal>
       <div className="c-scrim" onClick={onClose}>
-        <div className="c-sheet as-sheet" role="dialog" aria-modal="true" aria-labelledby="as-title" onClick={event => event.stopPropagation()}>
+        <div ref={sheetRef} tabIndex={-1} className="c-sheet as-sheet" role="dialog" aria-modal="true" aria-labelledby="as-title" onClick={event => event.stopPropagation()}>
           <div className="c-sheet-head">
             <div className="as-head">
               <h2 id="as-title" className="c-section-title">{deadlineTitle(item)}</h2>

@@ -150,6 +150,22 @@ const CASES = {
     ok(await page.locator(`.library [data-row="guide:${GUIDE}"]`).count() === 0, 'and without WebGL');
     return page;
   },
+  'delete, then a reload the moment it says Deleted: it is deleted; a finger with no size only gets Keep holding': async browser => {
+    const page = await askDelete(browser);
+    // The browser's own call: what is sent while a page closes is not reported here, nor answered by the pretend server.
+    await page.evaluate(() => { const real = window.fetch; window.fetch = (url, options = {}) => { if (options.method === 'DELETE') localStorage.setItem('qaSent', `${localStorage.getItem('qaSent') || ''}${options.keepalive ? 'kept' : 'cut'} `); return real(url, options); }; });
+    const sent = () => page.evaluate(() => localStorage.getItem('qaSent') || '');
+    const [x, y] = await middle(page.locator('.hold-btn'));
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, radiusX: 0, radiusY: 0 }] });
+    await page.waitForTimeout(60); await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(1600); ok(await page.row() === 1 && !await sent() && await page.locator('.hold-btn').count() === 1, 'the tap deletes nothing');
+    await page.mouse.move(x, y); await page.mouse.down();
+    await page.waitForFunction(() => document.querySelector('.hold-btn-words')?.textContent === 'Deleted');
+    await page.reload(); await page.mouse.up();
+    ok(await sent() === 'kept ', `sent once, and not cut off by the reload: ${await sent()}`);
+    return page;
+  },
   'toggle: stretches, lands squashed, ends exactly in place, and turns round when pressed again': async browser => {
     const page = await editSidebar(browser);
     const row = '.es-row[data-key="calendar"]';
