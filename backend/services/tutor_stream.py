@@ -43,8 +43,10 @@ TICK_SECONDS = 0.04  # how often waiting text is sent: pieces that came in betwe
 PING_SECONDS = 10.0  # a comment line while a tool runs, so nothing closes a quiet stream and the web can tell it is alive
 # Words of a reply that points someone to help. Broad on purpose: a study answer that mentions one only arrives in one piece.
 HELP_WORDS = re.compile(
-    r"\b(?:988|911|999|112|741[- ]?741|116[- ]?123|1-800-273)\b|lifeline|hotline|helpline|samaritans|crisis|suicid|self[- ]harm|counsel"
-    r"|emergency|(?:hurt|harm|kill)(?:ing)? yourself|end(?:ing)? your life|not alone|someone you trust", re.IGNORECASE)
+    r"\b(?:988|911|999|112|000|13 11 14|741[- ]?741|116[- ]?123|1-800-273)\b|lifeline|hotline|helpline|samaritans|crisis|suicid"
+    r"|self[-\u2010\u2011 ]harm|counsel|emergenc|(?:hurt|harm|kill)(?:ing)? yourself|end(?:ing)? your life|\balone\b|on your own"
+    r"|you trust|\btrusted\b|therap|psychiatr|psicólog|mental health|health cent|salud mental|your doctor|reach(?:ing)? out|talk to someone"
+    r"|línea de|no estás sol", re.IGNORECASE)
 
 
 def enabled(user_id: str) -> bool:
@@ -62,6 +64,8 @@ class Live:
         self.lock = threading.Lock()
         self.text = ""  # what the current model step has written
         self.sent = 0  # how much of it the student has been sent
+        self.resets = 0  # how often the words on screen gave way to a new step's: Stop is for the ones it was pressed on
+        self.running = False  # POST /tutor/stop can find it
         self.held = False  # nothing more of this turn is sent before its reply
         self.whole = False  # it points to help: never cut
         self.kept: Optional[str] = None  # what the student had when they pressed Stop
@@ -72,6 +76,7 @@ class Live:
         with self.lock:
             if self.sent and self.kept is None:
                 self.events.put(("reset", {}))
+                self.resets += 1
             self.text, self.sent, self.closed = "", 0, False
 
     def write(self, piece: str) -> None:
@@ -88,7 +93,8 @@ class Live:
             end = max(self.text.rfind(" "), self.text.rfind("\n")) + 1
             if end <= self.sent or (not self.sent and len(self.text) < LEAD_CHARS):
                 return
-            if not self.sent:  # only now: a turn refused before its first words (another tab's 409) never takes Stop from this one
+            if not self.running:  # only now: a turn refused before its first words (another tab's 409) never takes Stop from this one
+                self.running = True
                 with _running_lock:
                     _running[self.key] = self
             self.events.put(("delta", {"text": self.text[self.sent:end]}))
@@ -98,10 +104,10 @@ class Live:
         with self.lock:
             self.held = True
 
-    def stop(self, length: int) -> bool:
+    def stop(self, length: int, step: int = 0) -> bool:
         """Keep the first `length` characters the student was sent as the answer. False when there is nothing to stop."""
         with self.lock:
-            if self.whole or self.closed or not self.sent:
+            if self.whole or self.closed or not self.sent or step != self.resets:
                 return False
             if self.kept is None:
                 self.kept = tidy(self.text[:min(self.sent, max(1, length))])
@@ -177,10 +183,10 @@ def machine() -> str:
     return os.getenv("FLY_MACHINE_ID", "")
 
 
-def stop(user_id: str, session_id: str, length: int) -> bool:
+def stop(user_id: str, session_id: str, length: int, step: int = 0) -> bool:
     with _running_lock:
         live = _running.get((user_id, session_id))
-    return bool(live and live.stop(length))
+    return bool(live and live.stop(length, step))
 
 
 def wanted(accept: str, user_id: str, session_id: Optional[str]) -> bool:

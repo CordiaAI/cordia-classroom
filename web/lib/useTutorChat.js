@@ -508,7 +508,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
       return;
     }
-    if (landed && !localError && messages.at(-1)?.role !== 'user' && !live.current.following) return; // scrolled up to read while the answer was written
+    if (landed && !localError && !standingShown && messages.at(-1)?.role !== 'user' && !live.current.following) return; // scrolled up to read while the answer was written
     container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
   }, [messages.length, loading, chatsOpen, waiting.queued.length, waiting.failed.length, standingShown, localError]);
 
@@ -555,6 +555,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     setCrisisTurns(current => current.map(turn => (mine.includes(turn) ? { ...settled.turns[mine.indexOf(turn)], for: turn.for, convo: turn.convo } : turn)));
   }); // after every render: whether the chat can be seen (its thread is on the page, the side panel is open) is not state here
   const busy = loading || freshPending || (session?.status && session.status !== 'idle');
+  const answering = busy && unanswered !== null && unanswered === live.current.question;
 
   // "Explain" and "Ask why" send at once so the Tutor explains without another tap.
   useEffect(() => {
@@ -565,10 +566,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   // Stop: what is on screen becomes the answer. When the server says there is nothing to stop, the answer goes on.
   async function stopAnswer() {
-    const { machine } = live.current;
+    const { machine, step } = live.current;
     const length = live.current.stop();
     if (!length) return;
-    const done = await apiFetch('/tutor/stop', { method: 'POST', quiet: true, body: JSON.stringify({ session_id: session?.id, length, machine }) });
+    const done = await apiFetch('/tutor/stop', { method: 'POST', quiet: true, body: JSON.stringify({ session_id: session?.id, length, step, machine }) });
     if (!done?.stopped) live.current.resume();
   }
 
@@ -873,7 +874,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     setLocalError('');
     sendingRef.current = true;
     setLoading(true);
-    live.current.begin();
+    live.current.begin(question);
     live.current.following = true;
     setCut(null);
     // The lines about the question are asked for now, beside everything else: nothing waits for them.
@@ -998,6 +999,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const arrived = live.current.arrived();
     if (!data?.session?.id && arrived && (data?.failed || data?.httpStatus === 504)) {
       setCut({ question, text: arrived });
+      live.current.begin();
       setLoading(false);
       return { ok: false, interrupted: true, status: 0, message: 'The connection was lost.' };
     }
@@ -1240,7 +1242,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     browserMaterial, session, connecting, messages, input, setInput, sendMessage, sendVoice, screenSpoken, keepSpokenCrisis, ask, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
-    hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, live: live.current, readingCrisis, cut: cutHere, canStop: busy && unanswered !== null && !standingShown, stopAnswer, retryAnswer, queued: waiting.queued, unsent: waiting.failed, unscreened: Boolean(refused), restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
+    hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, live: live.current, readingCrisis, cut: cutHere, answering, canStop: answering && !standingShown, stopAnswer, retryAnswer, queued: waiting.queued, unsent: waiting.failed, unscreened: Boolean(refused), restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
     deleteFromTutor, openSource, withCrisis: list => withTurns(list, crisisTurns),
     Recognition, canSpeak, listening, interim, dictationError, toggleMic, stopDictation, speakingIndex, toggleSpeech,

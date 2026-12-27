@@ -30,7 +30,7 @@ function useWriting(text) {
 export default function StreamingReply({ tutor, avatar, hidden, draw, children }) {
   const live = useSyncExternalStore(tutor.live.subscribe, tutor.live.snapshot, tutor.live.snapshot);
   const { cut } = tutor;
-  const text = hidden ? '' : cut?.text || live.text;
+  const text = hidden ? '' : cut?.text || (tutor.answering ? live.text : '');
   const length = useWriting(text);
   const shown = drawable(text.slice(0, cut ? undefined : length));
   const rootRef = useRef(null);
@@ -43,9 +43,9 @@ export default function StreamingReply({ tutor, avatar, hidden, draw, children }
   useEffect(() => {
     const thread = rootRef.current?.closest('.cordia-tutor-messages');
     if (!thread || tutor.readingCrisis.current) return; // a 988 reply being read stays where it is
-    const was = height.current || thread.scrollHeight;
+    const was = height.current || thread.scrollHeight - rootRef.current.offsetHeight;
     height.current = thread.scrollHeight;
-    tutor.live.following = was - thread.scrollTop - thread.clientHeight < FOLLOW_PX;
+    if (!live.whole) tutor.live.following = was - thread.scrollTop - thread.clientHeight < FOLLOW_PX;
     if (tutor.live.following) thread.scrollTop = thread.scrollHeight;
   }, [shown, cut]);
 
@@ -84,7 +84,7 @@ function Stop({ className, onStop }) {
   // It goes when it is pressed or the answer ends: a keyboard on it moves to the message box.
   useLayoutEffect(() => {
     const button = ref.current;
-    const box = button.parentElement.parentElement.querySelector('textarea');
+    const box = button.parentElement.parentElement.querySelector('[data-agent-target="composer.input"]');
     return () => { if (button.matches(':focus-visible')) box?.focus(); };
   }, []);
   return (

@@ -241,6 +241,11 @@ class Stop(unittest.TestCase):
         self.assertFalse(live.stop(10))
         live.reopen()  # a lookup: the turn goes on
         self.assertTrue(live.stop(10))
+        live = tutor_stream.Live(("u", "s"))
+        for _ in range(2):  # pressed on the first step's words, it reaches the server during the second's
+            live.begin_step()
+            live.write(LONG)
+        self.assertEqual((live.stop(10, step=0), live.stop(10, step=1)), (False, True))
 
     def test_another_tabs_refused_message_leaves_it_working(self):
         with stack(PretendClaude(LONG, gap=0.02)) as base:
@@ -309,7 +314,8 @@ class Crisis(unittest.TestCase):
 
     def test_other_ways_of_pointing_to_help_are_kept_whole_too(self):
         for words in ("Samaritans on 116 123", "the helpline at 1-800-273-8255", "your campus counseling center", "HOME to 741-741",
-                      "emergency services", "Please don't end your life"):
+                      "emergency services", "Please don't end your life", "You don't have to go through this alone", "a trusted adult",
+                      "a therapist", "self\u2011harm", "13 11 14", "Llama a la línea de ayuda"):
             live = tutor_stream.Live()
             for word in f"{WARM}{WARM}{words} today.".split(" "):
                 live.write(word + " ")

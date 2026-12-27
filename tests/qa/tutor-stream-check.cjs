@@ -208,6 +208,17 @@ async function checks(browser) {
     await page.waitForSelector('.tutor-cut', { state: 'detached', timeout: 9000 });
     expect((await last(page).innerText()).includes('practice question') && state.asked.length === 1, 'the saved answer did not come, or it was asked twice');
   });
+  await check(browser, 'what a cut answer left never shows under a question from another tab', {}, async ({ page, state }) => {
+    state.stream = { drop: 300, late: 0 };
+    await ask(page);
+    await page.waitForSelector('.tutor-cut', { state: 'detached', timeout: 9000 }).catch(() => {});
+    await page.waitForFunction(() => /practice question/.test([...document.querySelectorAll('.cordia-tutor-message.ai')].at(-1)?.innerText || ''), null, { timeout: 9000 });
+    state.tutor = { ...state.tutor, status: 'running', messages: [...state.tutor.messages, { role: 'user', text: 'What is diffusion?' }], updated_at: new Date().toISOString(), poll_version: 'other' };
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.getByText('What is diffusion?').waitFor({ timeout: 30000 });
+    await wait(500);
+    expect(await page.locator('.cordia-tutor-message[aria-busy], .is-stop').count() === 0, 'the old words show under the new question');
+  });
   await check(browser, 'Retry asks again when no answer was saved', {}, async ({ page, state }) => {
     state.stream = { drop: 300, lost: true };
     await ask(page);
@@ -287,7 +298,12 @@ async function checks(browser) {
       return Boolean(reply) && reply.top >= box.top - 4 && reply.top < box.bottom - 60;
     });
     // Through the rest of the first answer and all of the waiting one, then once the crisis message itself has been answered.
-    for (let tries = 0; state.asked.length < 3 && tries < 200; tries += 1) { expect(await seen(), `the 988 reply left the view after ${state.asked.length} messages`); await wait(100); }
+    // (It may be on its way there for a moment: a smooth scroll.)
+    for (let tries = 0, away = 0; state.asked.length < 3 && tries < 200; tries += 1) {
+      away = await seen() ? 0 : away + 1;
+      expect(away < 10, `the 988 reply left the view after ${state.asked.length} messages`);
+      await wait(100);
+    }
     expect(state.asked.length === 3, 'the waiting messages never went out');
     await wait(1500);
     expect(await seen(), 'the saved 988 reply is not in view');

@@ -21,7 +21,9 @@ export function createLiveAnswer() {
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     snapshot: () => state,
     machine: '',
-    begin() { turn += 1; received = ''; this.machine = ''; if (state !== EMPTY) { state = EMPTY; listeners.forEach(listener => listener()); } },
+    step: 0, // how many times the words gave way to new ones
+    question: '', // what it answers: it is drawn under that message only
+    begin(question = '') { turn += 1; received = ''; Object.assign(this, { machine: '', step: 0, question }); if (state !== EMPTY) { state = EMPTY; listeners.forEach(listener => listener()); } },
     // What one answer's stream writes with. After the next begin() (a new message, another account) it writes nothing.
     writer() {
       const mine = turn;
@@ -29,8 +31,8 @@ export function createLiveAnswer() {
       return { add: only(text => this.add(text)), reset: only(() => this.reset()), whole: only(() => this.whole()), from: only(id => { this.machine = id; }) };
     },
     add(text) { received += text; if (!state.stopped) set({ text: received }); },
-    reset() { received = ''; if (!state.stopped) set({ text: '' }); },
-    whole() { set({ whole: true, stopped: false, text: received }); },
+    reset() { received = ''; this.step += 1; if (!state.stopped) set({ text: '' }); },
+    whole() { this.following = true; set({ whole: true, stopped: false, text: received }); },
     // What is on screen stays as it is. Returns its length (in characters as the server counts them), 0 when there is nothing to stop.
     stop() {
       if (!state.text || state.whole || state.stopped) return 0;

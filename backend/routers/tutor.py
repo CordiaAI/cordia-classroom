@@ -314,6 +314,7 @@ def tutor_steps(request: Request, session_id: str, authorization: str = Header(d
 class StopRequest(BaseModel):
     session_id: str = Field(max_length=36)
     length: int = Field(ge=0)  # how many characters of the answer the student had when they pressed Stop
+    step: int = Field(default=0, ge=0)  # how many `reset`s its stream had sent
     machine: str = Field(default="", pattern=r"^[0-9a-z]{0,32}$")  # the Fly machine writing it, as its stream said
 
 
@@ -324,7 +325,7 @@ def stop_answer(body: StopRequest, request: Request, response: Response, authori
     require_uuid(body.session_id, "session ID")
     if body.machine and tutor_stream.machine() and body.machine != tutor_stream.machine() and "fly-replay-src" not in request.headers:
         response.headers["fly-replay"] = f"instance={body.machine}"  # Fly's proxy sends this request there instead
-    return {"stopped": tutor_stream.stop(user_id, body.session_id, body.length)}
+    return {"stopped": tutor_stream.stop(user_id, body.session_id, body.length, body.step)}
 
 
 # ---- Voice mode's cloud voice (services/tutor_speech.py) ----
