@@ -1,4 +1,4 @@
-// Desktop, the student's own photo: words that sit straight on the background get a frosted pane in both themes, from
+// The student's own photo, desktop and phones: words that sit straight on the background get a frosted pane in both themes, from
 // the fill that never thins with the Glass slider, so they hold 4.5:1 over the darkest and the brightest photo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,10 +6,9 @@ import { readFileSync } from 'node:fs';
 
 const glass = readFileSync(new URL('../styles/glass.css', import.meta.url), 'utf8');
 const tokens = readFileSync(new URL('../styles/tokens.css', import.meta.url), 'utf8');
-const block = glass.slice(glass.indexOf("/* ---------- Desktop, the student's own photo"));
+const block = glass.slice(glass.indexOf("/* ---------- The student's own photo, desktop and phones"));
 
-test('every bare text on the background is named, inside min-width 768px', () => {
-  assert.match(block, /@media \(min-width: 768px\) \{/);
+test('every bare text on the background is named', () => {
   for (const selector of ['.chat-home-top', '.chat-home-date', '.c-class-picker', '.chat-home-copy-stack', '.chat-home-pill', '.chat-home-note',
     '.guide-title-btn', '.guide-meta', '.c-section-title', '.c-btn--quiet', 'h1.c-title', '.cal-range', '.cal-tools-note', '.c-toggle',
     '.week-hint', '.week-actions > .c-meta', '.settings-links > a', '.c-empty', '.lib-empty-group', '.bd-summary', '.bd-col']) {
@@ -73,11 +72,12 @@ function topLevel(list) {
   return [...parts, list.slice(from)];
 }
 
-test('the own-photo pane rules live only on desktop, and none puts a pane inside a card, an empty state or the class pane', () => {
+test('the own-photo pane rules cover phones too, and none puts a pane inside a card, an empty state or the class pane', () => {
   const panes = rules(glass).filter((r) => r.selector.includes("data-bg='own'") && /--photo-fill/.test(r.body) && /\.main-content|\.chat-home/.test(r.selector));
   assert.ok(panes.length >= 5, `found ${panes.length} pane rules`);
   for (const r of panes) {
-    assert.ok(r.media.some((m) => m.startsWith('@media (min-width: 768px)')), `outside the desktop block: ${r.selector.slice(0, 80)}`);
+    // only the chat's padding and avatar place stay wide-only; no fill, frost or shadow does
+    if (r.media.some((m) => m.startsWith('@media (min-width: 768px)'))) assert.fail(`wide screens only: ${r.selector.slice(0, 80)}`);
     for (const part of topLevel(r.selector).filter((p) => p.includes('.main-content') && p.includes(':not('))) {
       for (const skip of ['.c-card *', '.c-glass *', '.card *', '.c-empty *', '.cls-pane *']) assert.ok(part.includes(skip), `${skip} not excluded in ${part.slice(0, 90)}`);
     }

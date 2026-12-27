@@ -5,7 +5,7 @@ import { ELEMENTS } from '../../lib/molecule.mjs';
 import { modelContents } from '../../lib/preparedModels.mjs';
 import { CHECK_FRAMES, drawVerdict, paintedShare, tooManyLosses } from '../../lib/drawCheck.mjs';
 
-const SETTLE_MS = 400; // how long a ready-made model is still drawn after its last change
+const SETTLE_FRAMES = 12; // drawn after a ready-made model's last change (frames, not time: a slow phone's frames are long)
 const FIND_MS = 400; // the view's turn to a part picked from the list
 
 // A spec color: a palette role (follows the theme) or an element's CPK color (el-O, el-H...).
@@ -651,15 +651,16 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         }
       };
       // A ready-made model: each part of its file is a mesh of its own, so it is clicked, named and lit like any part.
-      const ready = given ? { meshes: [], byName: new Map(), lit: '', over: '', woke: 0, pose: '' } : null;
+      const ready = given ? { meshes: [], byName: new Map(), lit: '', over: '', quiet: 0, pose: '' } : null;
       // A ready-made model is a hundred thousand triangles that mostly stand still: it is drawn again only for a moment after
       // something changed, and until its names have settled, so a phone isn't kept busy by a still picture.
-      const wake = () => { if (ready) ready.woke = performance.now(); };
+      const wake = () => { if (ready) ready.quiet = 0; };
       const resting = () => {
         if (!ready || !check.drawn) return false;
         const pose = [...camera.position, ...camera.quaternion, ...camera.projectionMatrix.elements].map(v => Number(v).toFixed(4)).join();
         if (pose !== ready.pose) { ready.pose = pose; wake(); }
-        return performance.now() - ready.woke > SETTLE_MS;
+        ready.quiet += 1;
+        return ready.quiet > SETTLE_FRAMES;
       };
       const nameReady = (part, weight, mesh = ready.byName.get(part)) => {
         if (!mesh || labelled.some(entry => entry.text === part)) return;
