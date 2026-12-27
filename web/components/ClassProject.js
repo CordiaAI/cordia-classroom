@@ -28,6 +28,7 @@ import { LoadingArea, Reveal, useLoadGate } from './CordiaLoader';
 import { COVER_ICON_COMPONENTS } from './CoverArt';
 import { sidebarClasses } from './Sidebar';
 import Composer, { buildGuideFrom } from './Composer';
+import VoiceMode from './VoiceMode';
 import TutorMessages, { UnsentMessages } from './TutorMessages';
 import SegmentedControl from './SegmentedControl';
 import Menu from './Menu';
@@ -205,6 +206,11 @@ export default function ClassProject() {
   });
   useEffect(() => { if (tutor.messages.some(message => message.role !== 'user')) firstSend.current = false; }, [tutor.messages]);
 
+  // Voice mode is drawn here, not in a composer: the first spoken message swaps the class's composer for the chat's, and
+  // voice mode has to keep listening through that (what the student says next may need the 988 reply).
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const voice = { open: voiceOpen, setOpen: setVoiceOpen };
+
   // The chat view was closed (Back): it stays closed until a message is sent or a chat is opened again.
   const [closed, setClosed] = useState(false);
   // ?chat=<id> on arrival (a reload): open that chat here, as the chat page does (pages/home.js loadChat).
@@ -240,6 +246,7 @@ export default function ClassProject() {
   useEffect(() => {
     if (routeChat || !chatRef.current) return;
     setClosed(true);
+    setVoiceOpen(false); // the conversation it belongs to is closed
     setChat(null);
     setChatContext(null);
     tutor.setScopeGuide('');
@@ -887,9 +894,11 @@ export default function ClassProject() {
   // The server's title (the model's, else its cleaned-up fallback) once the list has it; never the raw first message.
   const savedChat = chat ? (allChats.chats || []).find(item => item.id === chat.id) : null;
   const chatName = chat && chat.renamed && chat.title ? chat.title : savedChat?.title || (chat && !chat.here && chat.title) || chatTitle(messages);
+  const voiceMode = voiceOpen && <VoiceMode key="voice" tutor={tutor} onClose={() => setVoiceOpen(false)} />;
   const shownTutor = messages === tutor.messages ? tutor : { ...tutor, messages };
   if (chatting) {
     return (
+      <>
       <div ref={tutor.rootRef} className={'chat-home is-chat cls-chat' + (tutor.attachDropActive ? ' is-drop' : '')}>
         <Head><title>{pageTitle(name)}</title></Head>
         <header className="chat-home-top">
@@ -923,16 +932,19 @@ export default function ClassProject() {
             </div>
           </div>
           <div className="chat-home-composer">
-            <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" docked autoFocus />
+            <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass voice={voice} variant="chat" docked autoFocus />
           </div>
         </div>
         <p className="chat-home-note">The Tutor answers from your class material. Check anything that matters before you rely on it.</p>
         {overlays}
       </div>
+      {voiceMode}
+      </>
     );
   }
 
   return (
+    <>
     <Reveal phase={gate}>
       <div ref={tutor.rootRef} className={'cls-v2' + (tutor.attachDropActive ? ' is-drop' : '')} aria-busy={reading > 0 ? 'true' : undefined}>
         <Head><title>{pageTitle(name)}</title></Head>
@@ -961,7 +973,7 @@ export default function ClassProject() {
 
         <div className="cls-composer">
           <UnsentMessages tutor={tutor} />
-          <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" showError />
+          <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass voice={voice} variant="chat" showError />
           {/* The class's own study tools: each opens on this class's sets. */}
           {guides.length > 0 && (
             <nav className="cls-tools" aria-label="Study this class">
@@ -1029,6 +1041,8 @@ export default function ClassProject() {
       </div>
       <ClassProjectStyles />
     </Reveal>
+    {voiceMode}
+    </>
   );
 }
 

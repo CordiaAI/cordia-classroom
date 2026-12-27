@@ -36,11 +36,13 @@ export function buildGuideFrom(action, { files = [], folderId = '' } = {}) {
 // message (the home's centered one, a class page's) keeps the full row.
 // showError: the Tutor's last error shows here (the home before it has a chat to show it in).
 // quietBusy: the page already says the Tutor is busy (a notice), so this doesn't say it again.
+// voice: { open, setOpen } from a page that draws voice mode itself, because it swaps this composer for another while the
+// student is talking (the class page, when its first message opens the chat). Without it the composer holds its own.
 // The message box's hint (DESIGN-SPEC 4.2). A narrow chat (beside the tool pane) passes a shorter one, since a
 // textarea's hint can't end in an ellipsis and would stop mid-word.
 export const PLACEHOLDER = 'Ask the Tutor, or drop in slides, a PDF or a lecture';
 
-export default function Composer({ tutor, classes = [], classId = '', onClassChange, lockClass = false, variant = 'home', docked = false, autoFocus = false, showError = false, quietBusy = false, placeholder = PLACEHOLDER }) {
+export default function Composer({ tutor, classes = [], classId = '', onClassChange, lockClass = false, variant = 'home', docked = false, autoFocus = false, showError = false, quietBusy = false, placeholder = PLACEHOLDER, voice = null }) {
   const id = useId();
   const boxRef = useRef(null);
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
@@ -52,7 +54,9 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
   const scopeGuide = tutor.scopeGuide || null;
   const pickClass = next => { tutor.setScopeGuide?.(''); onClassChange(next); };
   // Voice mode: offered where the browser can record or recognize speech (read after mount, like the mic).
-  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [ownVoice, setOwnVoice] = useState(false);
+  const voiceOpen = voice ? voice.open : ownVoice;
+  const setVoiceOpen = voice ? voice.setOpen : setOwnVoice;
   const [canVoice, setCanVoice] = useState(false);
   const voiceButtonRef = useRef(null);
   const plusRef = useRef(null);
@@ -66,13 +70,14 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
     stopDictation();
     setVoiceOpen(true);
   }
-  function closeVoice() {
-    setVoiceOpen(false);
-    // Focus goes back to the voice button, which stays focusable while the Tutor is busy (aria-disabled, never disabled),
-    // or to the message box if it is gone: ending voice mode during Thinking never drops focus on the page.
-    // In the docked bar voice mode opens from the + menu, so focus goes back to +.
-    requestAnimationFrame(() => (voiceButtonRef.current || plusRef.current || boxRef.current)?.focus({ preventScroll: true }));
-  }
+  // Focus goes back to the voice button, which stays focusable while the Tutor is busy (aria-disabled, never disabled),
+  // or to the message box if it is gone: ending voice mode during Thinking never drops focus on the page.
+  // In the docked bar voice mode opens from the + menu, so focus goes back to +.
+  const voiceWasOpen = useRef(voiceOpen);
+  useEffect(() => {
+    if (voiceWasOpen.current && !voiceOpen) requestAnimationFrame(() => (voiceButtonRef.current || plusRef.current || boxRef.current)?.focus({ preventScroll: true }));
+    voiceWasOpen.current = voiceOpen;
+  }, [voiceOpen]);
   const minHeight = variant === 'home' ? 88 : 52;
   const hasSomething = Boolean(input.trim()) || attachments.length > 0;
   // A full chat still sends: the message is screened for a crisis first (lib/useTutorChat.js send), then says it is full.
@@ -90,7 +95,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
     box.style.overflowY = needed > MAX_HEIGHT ? 'auto' : 'hidden';
   }, [input, minHeight]);
 
-  useLayoutEffect(() => { if (autoFocus) boxRef.current?.focus({ preventScroll: true }); }, [autoFocus]);
+  useLayoutEffect(() => { if (autoFocus && !voiceOpen) boxRef.current?.focus({ preventScroll: true }); }, [autoFocus]);
 
   function submit() {
     if (!hasSomething || extracting) return;
@@ -224,7 +229,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
       )}
       {showError && localError && <p className="composer-note is-error" role="alert">{localError}</p>}
       {hint && <p className="composer-note" role="status">{hint}</p>}
-      {voiceOpen && <VoiceMode tutor={tutor} onClose={closeVoice} />}
+      {ownVoice && <VoiceMode tutor={tutor} onClose={() => setVoiceOpen(false)} />}
     </form>
   );
 }

@@ -23,6 +23,7 @@ const SURFACES = [
   { name: 'full chat, desktop', viewport: DESKTOP, url: '/tutor' },
   { name: 'home chat, desktop', viewport: DESKTOP, url: '/home', voice: true },
   { name: 'docked Tutor, desktop', viewport: DESKTOP, url: '/library', docked: true },
+  { name: 'class page, desktop', viewport: DESKTOP, url: '/folder/f0000000-0000-4000-8000-000000000001', voice: true },
   { name: 'full chat, phone', viewport: PHONE, url: '/tutor' },
   { name: 'home chat, phone', viewport: PHONE, url: '/home', voice: true },
 ];
