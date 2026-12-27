@@ -651,12 +651,11 @@ export function readableSvg(clean, palette) {
   const stack = [{ size: 16, opacity: 1, moved: false }];
   const solids = [];
   return source.replace(/<(\/?)([a-z]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/gi, (tag, closing, name, attrText, selfClosing) => {
-    if (closing) { if (name === 'g' || name === 'text' || name === 'tspan') stack.pop(); return tag; }
+    if (closing) { if (SIZED.has(name)) stack.pop(); return tag; }
     const attrs = Object.fromEntries([...attrText.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
     const parent = stack[stack.length - 1];
-    const own = parseFloat(attrs['font-size']);
     const here = {
-      size: Number.isFinite(own) ? own : parent.size,
+      size: fontSize(attrs['font-size'], parent.size),
       opacity: parent.opacity * (Number.isFinite(Number(attrs.opacity ?? 1)) ? Number(attrs.opacity ?? 1) : 1),
       moved: parent.moved || Boolean(attrs.transform),
     };
@@ -678,9 +677,21 @@ export function readableSvg(clean, palette) {
         if (under) set('class', readableOn(under.fill, palette.ink, palette.paper) === palette.paper ? 'paper' : 'ink');
       }
     }
-    if ((name === 'g' || name === 'text' || name === 'tspan') && !selfClosing) stack.push(here);
+    if (SIZED.has(name) && !selfClosing) stack.push(here);
     return out;
   });
+}
+
+// The elements whose font-size and opacity their children inherit.
+const SIZED = new Set(['svg', 'g', 'text', 'tspan']);
+
+// A font-size in user units: plain or px as written, em and % of the inherited size; anything else is left inherited.
+function fontSize(value, inherited) {
+  const match = /^\s*([\d.]+)\s*(px|em|%)?\s*$/i.exec(String(value ?? ''));
+  const number = match ? Number(match[1]) : NaN;
+  if (!Number.isFinite(number) || number <= 0) return inherited;
+  const unit = (match[2] || '').toLowerCase();
+  return unit === 'em' ? number * inherited : unit === '%' ? number * inherited / 100 : number;
 }
 
 export function svgPaint(classes, palette) {

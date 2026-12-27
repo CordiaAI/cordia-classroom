@@ -62,3 +62,11 @@ test('the size and contrast pass: small words grow, words on a solid shape read 
   assert.match(baked, /\.paper\{fill:#1E1E20\}/);
   assert.match(bakeSvg(WATER, LIGHT), /\.paper\{fill:#FBFCFB\}/);
 });
+
+test('sizes set on the drawing itself, or in em and %, count as the text size', () => {
+  const big = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" font-size="28"><text x="10" y="40">Hi</text></svg>';
+  assert.equal(readableSvg(big, LIGHT), big);
+  assert.match(readableSvg(big.replace('<text', '<text font-size="2em"'), LIGHT), /font-size="2em"/);
+  assert.match(readableSvg(big.replace('<text', '<text font-size="50%"'), LIGHT), /<text font-size="18"/);
+});
+
