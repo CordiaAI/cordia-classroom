@@ -16,8 +16,13 @@ test("the Tutor's \"Here's a visual\" line shows only once the visual is drawn",
   // Any other answer is as written, with or without a visual.
   assert.equal(visualLine({ role: 'ai', text: 'Plain answer.' }, undefined), 'Plain answer.');
   assert.equal(visualLine({ ...made, text: 'Here is how it works.' }, 'loading'), 'Here is how it works.');
+  // Only the tool's line changes: the Tutor's words before it and a note after it stay.
+  const around = { ...made, text: "The crust is thin.\n\nHere's a visual: Earth's Layers.\n\nNote: from your notes." };
+  assert.equal(visualLine(around, 'loading'), 'The crust is thin.\n\nNote: from your notes.');
+  assert.equal(visualLine(around, 'fallback'), "The crust is thin.\n\nI couldn't make that visual.\n\nNote: from your notes.");
+  assert.equal(visualLine(around, 'ready'), around.text);
   const page = readFileSync(new URL('../components/TutorMessages.js', import.meta.url), 'utf8');
-  assert.match(page, /visualLine\(message, visualPhase\[message\.visual\?\.text\]\)/);
+  assert.match(page, /visualLine\(message, visualPhase\[`\$\{chatKey\}:\$\{index\}`\]\)/); // keyed by place, so two alike never mix
   assert.match(page, /onPhase=\{phase =>/);
 });
 
@@ -31,11 +36,15 @@ test('a mind map shows its labels without quote marks, each in a rounded box, th
   assert.equal(lines[5], '      ::icon(fa fa-book)');
   assert.equal(lines[6], '    id1("`Boxed, with \'tick\'`")');
   assert.ok(!/"[^`]/.test(code.replace(/"`|`"/g, ''))); // no bare quote left to show
+  // A quote inside a label, and comments (even before the root), never break it.
+  const tricky = cleanMermaid('mindmap\n  %% a note\n  root((Traits))\n    "The "Big Five""\n    %% branch');
+  assert.deepEqual(tricky.split('\n'), ['mindmap', '  %% a note', '  root(("`Traits`"))', '    n1("`The \'Big Five\'`")', '    %% branch']);
   // Other kinds are untouched.
   assert.equal(cleanMermaid('flowchart TD\n  A["One"] --> B["Two"]'), 'flowchart TD\n  A["One"] --> B["Two"]');
 });
 
 test('words on the visuals\' colors use the paper color, so they read in both themes', () => {
   const source = readFileSync(new URL('../components/MermaidDiagram.js', import.meta.url), 'utf8');
+  assert.match(source, /if \(drawn && \/\^\\s\*mindmap\\b\/\.test\(code\)\) ref\.current\.scrollLeft/); // only a mind map opens on its middle
   assert.match(source, /`cScaleLabel\$\{at\}`, cssVar\('--draw-paper'\)/);
 });

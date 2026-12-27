@@ -55,13 +55,16 @@ export function cleanMermaid(code) {
 const MIND_SHAPE = /^([A-Za-z0-9_-]*)(\(\(|\)\)|\(-|\{\{|\(|\[|\))(.*?)(\)\)|\(\(|-\)|\}\}|\)|\]|\()$/;
 function cleanMindmap(source) {
   let count = 0;
-  const label = words => `"\`${words.replace(/`/g, "'")}\`"`;
+  const label = words => `"\`${words.replace(/[`"]/g, "'")}\`"`;
   const unquote = words => { const w = words.trim(); return (/^"`([\s\S]*)`"$/.exec(w) || /^"([\s\S]*)"$/.exec(w) || [w, w])[1].trim(); };
+  let rooted = false;
   return source.split('\n').map((line, at) => {
     const [, indent, body] = /^(\s*)(.*)$/.exec(line);
-    if (!at || !body || /^(::icon\(|:::)/.test(body)) return line;
+    if (!at || !body || /^(::icon\(|:::|%%)/.test(body)) return line;
     const shaped = MIND_SHAPE.exec(body);
-    const root = at === 1 || !indent;
+    // The root is the first node (comments and blank lines aside); a later node at no indent is one too, as Mermaid reads it.
+    const root = !rooted || !indent;
+    rooted = true;
     if (shaped) {
       const words = unquote(shaped[3]);
       if (!words) return line;

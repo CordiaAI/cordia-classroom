@@ -116,8 +116,8 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
       const drawn = tone === 'visual' && ref.current.querySelector('svg');
       const natural = drawn ? Number((drawn.getAttribute('viewBox') || '').split(/\s+/)[2]) : 0;
       if (natural) drawn.style.minWidth = `${Math.min(natural, 560)}px`;
-      // Wider than the frame: it opens on its middle (a mind map's centre idea), the sides a scroll away.
-      if (drawn) ref.current.scrollLeft = Math.max(0, (ref.current.scrollWidth - ref.current.clientWidth) / 2);
+      // A mind map wider than the frame opens on its centre idea, the sides a scroll away (others open at their start).
+      if (drawn && /^\s*mindmap\b/.test(code)) ref.current.scrollLeft = Math.max(0, (ref.current.scrollWidth - ref.current.clientWidth) / 2);
       onRendered?.(svg);
     }).catch(error => { if (active) { if (onError) console.error('[visual] Mermaid failed', error?.message || error); setError(true); onError?.(); } });
     return () => { active = false; };
