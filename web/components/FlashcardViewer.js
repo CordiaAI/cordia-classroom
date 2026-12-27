@@ -151,7 +151,8 @@ export default function FlashcardViewer({
   }, []);
 
   // Every card in the deck is one place nearer after an answer, so each starts from the place it had.
-  const place = `${current}-${queue.length}-${known.length}`;
+  // Counting the answers too, a last card sent back is a fresh card, though nothing else about the deck changed.
+  const place = `${current}-${queue.length}-${known.length}-${history.length}`;
   const placed = useRef('');
   useIsoLayoutEffect(() => {
     if (done || !deckRef.current) return undefined;

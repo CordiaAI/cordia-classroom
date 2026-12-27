@@ -151,6 +151,44 @@ const CASES = {
     await page.waitForTimeout(1800); ok(await page.locator('.fc-top').count() === 3, 'the thrown cards are gone');
     return page;
   },
+  'flashcards: the last card, sent back, is there again in its place, and can be thrown once more': async browser => {
+    const page = await open(browser, '/flashcards/study?guideId=' + GUIDE, { wait: '.fc-top' });
+    const left = async () => { const [now, all] = (await page.textContent('.fc-progress .c-meta')).match(/\d+/g).map(Number); return all - now; };
+    while (await left()) { await page.keyboard.press('Space'); await page.keyboard.press('2'); await page.waitForTimeout(60); }
+    await page.waitForTimeout(1200);
+    const [x, y] = await middle(page.locator('[data-spot=flashcard]'));
+    for (let i = 0; i < 2; i += 1) {
+      await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x - 170, y, { steps: 5 }); await page.mouse.up();
+      await page.waitForTimeout(1800);
+      const [now] = await middle(page.locator('[data-spot=flashcard]'));
+      ok(Math.abs(now - x) < 1 && await page.locator('.fc-top').count() === 1, 'back in the middle: ' + (now - x));
+    }
+    return page;
+  },
+  'menu: sizes the page set are still there once it has opened': async browser => {
+    const page = await open(browser, '/tutor', { wait: '.tutor-select-trigger' });
+    await page.click('.tutor-select-trigger'); await page.waitForSelector('.tutor-select-options'); await page.waitForTimeout(1300);
+    const size = () => page.$eval('.tutor-select-options', el => ({ width: el.style.width, high: el.style.maxHeight, moved: el.style.transform }));
+    const clicked = await size();
+    await page.keyboard.press('Escape'); await page.waitForTimeout(900);
+    await page.focus('.tutor-select-trigger'); await page.keyboard.press('Enter'); await page.waitForSelector('.tutor-select-options'); await page.waitForTimeout(200);
+    const keyed = await size();
+    ok(clicked.width.endsWith('px') && !clicked.moved && JSON.stringify(clicked) === JSON.stringify(keyed), 'the same as from the keyboard: ' + JSON.stringify([clicked, keyed]));
+    return page;
+  },
+  'toggle: a phone that sends its click late does not switch it twice': async browser => {
+    const page = await editSidebar(browser);
+    await page.evaluate(async () => {
+      const rail = document.querySelector('.es-row[data-key="calendar"] .c-toggle-track'); const box = rail.getBoundingClientRect();
+      const send = (type, x) => rail.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 7, pointerType: 'touch', button: 0, buttons: 1, clientX: box.left + x, clientY: box.top + 8 }));
+      send('pointerdown', 28); send('pointermove', 18); send('pointermove', 8); send('pointerup', 8);
+      await new Promise(done => setTimeout(done, 120));
+      rail.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    await page.waitForTimeout(500);
+    ok(!(await page.isChecked('.es-row[data-key="calendar"] input')), 'it is off');
+    return page;
+  },
   'edit sidebar: the list gives past its end with the pane, and it all settles; a dropped row stays dropped': async browser => {
     const page = await editSidebar(browser);
     const order = () => page.$$eval('.es-row', rows => rows.map(row => row.dataset.key));

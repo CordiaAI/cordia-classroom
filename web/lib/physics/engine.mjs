@@ -15,7 +15,9 @@ let last = 0;
 function loop(now) {
   const dt = Math.min(LONGEST, last ? (now - last) / 1000 : 1 / 60);
   last = now;
-  for (const mover of [...active]) mover.advance(dt);
+  for (const mover of [...active]) {
+    try { mover.advance(dt); } catch (error) { mover.stop(); console.error(error); } // one broken part must not stop the others
+  }
   frame = active.size ? requestAnimationFrame(loop) : 0;
   if (!frame) last = 0;
 }
@@ -128,8 +130,16 @@ export function track(element, { onDown, onMove, onUp }) {
   return () => { release(); element.removeEventListener('pointerdown', down); };
 }
 
+// The click may come a good moment after the finger has left (Safari on a phone), so it is waited for until the next press.
+// A click from the keyboard, a screen reader or code (detail 0) is never the one.
 export function swallowClick() {
-  const stop = event => { event.preventDefault(); event.stopPropagation(); };
-  window.addEventListener('click', stop, { capture: true, once: true });
-  setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 0);
+  const done = () => {
+    clearTimeout(timer);
+    window.removeEventListener('click', stop, true);
+    window.removeEventListener('pointerdown', done, true);
+  };
+  const stop = event => { if (!event.detail) return; event.preventDefault(); event.stopPropagation(); done(); };
+  const timer = setTimeout(done, 400);
+  window.addEventListener('click', stop, true);
+  window.addEventListener('pointerdown', done, true);
 }

@@ -8,7 +8,7 @@ import useMover from '../lib/physics/useMover';
 //   value             0 to 100 when the work knows how far it is; without it a part of the edge goes round
 //   done, doneLabel   it worked (leave both out where the button goes away when it is done)
 //   upload            the mark inside is an arrow going up that bends into the tick
-// While busy it ignores presses but stays focusable, so the keyboard keeps its place.
+// While busy it ignores presses (the done word doesn't stop the next one) but stays focusable, so the keyboard keeps its place.
 export default function ProgressButton({ busy, busyLabel, value = null, done = false, doneLabel = '', upload = false, disabled = false, className = 'c-btn c-btn--primary', type = 'button', onClick, children, ...rest }) {
   const root = useRef(null);
   const parts = useRef({});
@@ -26,7 +26,7 @@ export default function ProgressButton({ busy, busyLabel, value = null, done = f
   return (
     <button {...rest} ref={root} type={type} className={`${className} progress-btn`} data-face={face} disabled={disabled && !working && face === 'idle'}
       aria-disabled={working || undefined} aria-busy={working || undefined}
-      onClick={event => { if (working || face !== 'idle') { event.preventDefault(); return; } onClick?.(event); }}>
+      onClick={event => { if (working || disabled) { event.preventDefault(); return; } onClick?.(event); }}>
       <span ref={part('over')} className="progress-btn-over" aria-hidden="true">
         <span ref={part('face')} className={`${className} progress-btn-face`} />
         <span ref={part('tint')} className="progress-btn-tint" />
