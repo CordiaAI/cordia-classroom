@@ -16,7 +16,7 @@ import httpx
 from anthropic import NOT_GIVEN, APITimeoutError
 from postgrest.exceptions import APIError
 
-from services import ai_budget, models, request_watch
+from services import ai_budget, models, request_watch, tutor_stream
 
 logger = logging.getLogger(__name__)
 
@@ -515,10 +515,15 @@ def _agent_call(client, feature: str, *, system: list, messages: list, tools: li
             # the call counts as a timeout.
             if timeout:
                 capped = _whole_call_cap(stream, timeout)
+                live = tutor_stream.current(feature)  # the student sees this answer as it is written
+                if live:
+                    live.begin_step()
                 try:
-                    for _event in stream:
+                    for event in stream:
                         if capped.is_set():
                             break
+                        if live:
+                            tutor_stream.forward(live, event)
                 except Exception:
                     if not capped.is_set():
                         raise

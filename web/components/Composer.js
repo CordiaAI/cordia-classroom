@@ -5,6 +5,7 @@ import Menu from './Menu';
 import CordiaLoader from './CordiaLoader';
 import DictationLine from './DictationLine';
 import VoiceMode from './VoiceMode';
+import { StopButton } from './StreamingReply';
 import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
 import { MAX_ATTACHMENTS } from '../lib/useTutorChat';
 import { openNewSheet } from '../lib/newSheet';
@@ -214,6 +215,7 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
           </>
         )}
         <span className="composer-spacer" />
+        <StopButton tutor={tutor} className="composer-send is-ready" />
         <button type="submit" className={'composer-send' + (hasSomething && !cannotSend ? ' is-ready' : '')} aria-label="Send" aria-disabled={!hasSomething || cannotSend}>
           <ArrowUp size={18} strokeWidth={1.75} aria-hidden="true" />
         </button>

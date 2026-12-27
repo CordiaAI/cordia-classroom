@@ -621,3 +621,10 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .getting-started-check { flex-shrink: 0; display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--muted-ink); border-radius:50%; font-size: 0.8125rem; }
 .getting-started li.done .getting-started-check { border-color: var(--olive); background: var(--olive); color: var(--surface); }
 @media (max-width: 760px) { .getting-started ul { grid-template-columns: 1fr; } }
+
+/* The Tutor's answer while it is written (components/StreamingReply.js). */
+.is-writing > .cordia-tutor-answer > :last-child::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: var(--accent-strong); vertical-align: 0.1em; animation: tutor-writing 1.4s ease-in-out infinite; }
+@keyframes tutor-writing { 0%, 100% { opacity: 0.25; transform: scale(0.8); } 50% { opacity: 0.9; transform: scale(1); } }
+.composer-send.is-stop + .composer-send:not(.is-ready) { display: none; }
+.tutor-cut { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+@media (prefers-reduced-motion: reduce) { .is-writing > .cordia-tutor-answer > :last-child::after { animation: none; opacity: 0.6; } }

@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react';
 import NapkinVisual from './NapkinVisual';
 import MermaidDiagram from './MermaidDiagram';
 import TutorThinking from './TutorThinking';
+import StreamingReply from './StreamingReply';
 import { useCursorNoteHost, useCursorState } from '../lib/agentCursor';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
@@ -178,7 +179,7 @@ export default function TutorMessages({ tutor, avatar = false, cursorNote = true
   async function sendEdit(index, text) {
     setEditing(null);
     const result = await tutor.ask(text);
-    if (result && result.ok === false) setEditing({ index, text, original: messages[index]?.text || messages[index]?.content || '' });
+    if (result && result.ok === false && !result.interrupted) setEditing({ index, text, original: messages[index]?.text || messages[index]?.content || '' });
   }
   // This chat's identity (its first message): a different chat (or a new one) closes any edit and starts each answer's row afresh, so
   // nothing made or typed under one chat shows under another.
@@ -263,10 +264,12 @@ export default function TutorMessages({ tutor, avatar = false, cursorNote = true
     <AnswerSelectionMenu rootRef={threadRef} tutor={tutor} />
     {/* Cordia's cursor: its one line under the reply (the first time, or where a stopped run stopped). */}
     {cursorNote && noteBelongsHere(cursor.note, messages) && <p className="cordia-cursor-note" role="status">{cursor.note.text}</p>}
-    {busy && messages.at(-1)?.role === 'user' && (
-      <div className="cordia-tutor-message ai tutor-thinking">
-        <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />
-      </div>
+    {(busy || tutor.cut) && messages.at(-1)?.role === 'user' && (
+      <StreamingReply tutor={tutor} avatar={avatar} hidden={showsStandingReply(waiting, unsent, tutor.unscreened)} draw={text => <TutorMessageText text={text} />}>
+        <div className="cordia-tutor-message ai tutor-thinking">
+          <TutorThinking steps={thinking?.steps} lines={thinking?.lines} avatar={avatar} />
+        </div>
+      </StreamingReply>
     )}
     {/* H2: messages sent while the Tutor was answering wait here, in order, and go out after it (lib/tutorQueue.mjs). The queue gives only this conversation's own. */}
     {waiting.map(item => (

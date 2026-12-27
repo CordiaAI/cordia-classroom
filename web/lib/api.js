@@ -3,6 +3,7 @@ import { LOOK_KEY } from './themeBoot.mjs';
 import { authSet, clearStudentData, dropOwner, ensureOwner, resetStudentMemory } from './browserStore.mjs';
 import { clearTurns } from './tutorCrisis.mjs';
 import { carriesWords, sendWords } from './crisisStay.mjs';
+import { cutOff, isEventStream, readTutorStream, STREAM_ACCEPT } from './tutorStream.mjs';
 import { cachedRead, clearApiCache, clearsCache, isCacheable } from './apiCache.mjs';
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 export const REQUEST_TIMEOUT_MS = 15000;
@@ -303,8 +304,10 @@ export async function apiFetch(path, options = {}) {
 }
 
 // One request with the 401 refresh; resolves to { data, ok } (ok: the server answered 2xx).
-async function request(path, { reportFailure = false, quietLimit = false, withStatus = false, quiet = false, ...options } = {}) {
+// live: the Tutor's answer may come as it is written (lib/tutorStream.mjs); the resolved data is the same as without it.
+async function request(path, { reportFailure = false, quietLimit = false, withStatus = false, quiet = false, live = null, ...options } = {}) {
   try {
+    if (live) options.headers = { Accept: STREAM_ACCEPT, ...options.headers };
     let resp = await fetchWithTimeout(API + path, {
       ...options,
       headers: { ...authHeaders(), ...options.headers }
@@ -325,6 +328,10 @@ async function request(path, { reportFailure = false, quietLimit = false, withSt
       }
     }
 
+    if (live && isEventStream(resp)) {
+      resp = await readTutorStream(resp, live);
+      if (!resp) return { ok: false, data: cutOff() };
+    }
     const data = await responseJson(resp);
     if (!quietLimit) announceLimit(resp, data);
     else if (resp.status === 402 && data && typeof data === 'object') data.limit_reached = true;
