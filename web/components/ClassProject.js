@@ -168,7 +168,7 @@ export default function ClassProject() {
   // never takes its place (the answer, or a 988 reply, would go with it). Returns the chat it gave up.
   function stayHere() {
     const late = restoring.current;
-    if (!late) return '';
+    if (!late || !alive.current) return ''; // (another page by now: it is never taken back here)
     restoring.current = '';
     setRestore('');
     if (chatRef.current) { pushedChat.current = false; showChatRoute(chatRef.current.id); }
