@@ -22,7 +22,8 @@ def learning_guidance(user_id: str) -> str:
 
 
 def style_instruction(user_id: str) -> str:
-    """Tutor presentation: the chosen explanation format and the student's own words."""
+    """Tutor presentation: the chosen explanation format and the student's own words (at most 500 characters of them).
+    Callers send it whole: clipping it drops the typed words, which come after the format."""
     try:
         supabase = get_supabase()
         chosen = tutor_style_instruction(active_style(supabase, user_id))

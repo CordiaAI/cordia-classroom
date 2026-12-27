@@ -2177,7 +2177,9 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
                  open_chat: Optional[str] = None, earlier: Optional[list] = None) -> tuple[list, bool]:
     """The four cached blocks (who the Tutor is, the scope, the snapshot, memory) and whether this is a class chat. The
     scope block carries the student's library (services/library_index): the picked class's guides with their ready tools, or
-    every class under All classes, so the model chooses a guide by meaning and names it by id (H2)."""
+    every class under All classes, so the model chooses a guide by meaning and names it by id (H2). The scope block ends
+    with the student's "How should I explain things?" setting in full (guidance.style_instruction, which bounds their typed
+    words itself), after the safety policy; the snapshot does not repeat it."""
     class_name, class_guides = _class_scope(user_id, body.class_id)
     library = library_index.load(user_id)
     shown = library_index.render(user_id, library, body.class_id if class_name else None)
@@ -2192,6 +2194,7 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
                       VOICE_REPLY_STYLE if body.voice else (RICH_TEXT_FORMAT.strip() if body.rich_text else "")])
     if material.source and not content:
         scope.instructions.append(f"{material.title} is selected but has no readable content yet.")
+    scope.instructions.append(style_instruction(user_id))
     guidance = learning_guidance(user_id)
     if greeting_message(body.question):
         # Round 15 (Jude: "no deadline or task nudges in a reply to a mood/greeting"; round 5 let a greeting mention one thing due

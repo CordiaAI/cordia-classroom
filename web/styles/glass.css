@@ -704,7 +704,7 @@ textarea:not(.c-input) {
     .c-seg button, .c-seg a, .c-avatar, .c-nav a, .c-nav .c-nav-btn, .c-side-item, .c-menu [role='menuitem'], .c-card, .c-list-row, .lib-row,
     .sn-card, .calendar-item, .item-grid > *, .fc-hub-card, .fc-btn, .fc-btn-know, .fc-btn-again, .quiz-option, .quiz-explanation-btn,
     .sn-save-btn, .sn-open-btn, .cordia-tutor-attach, .cordia-tutor-evidence, .cordia-tutor-send, .tutor-dock-toggle, .account-avatar,
-    .account-menu-panel > button, .scene-tools button, .tutor-starter-actions button, .learning-style-option,
+    .account-menu-panel > button, .scene-tools button, .tutor-starter-actions button,
     .workspace-shortcuts button, .rail-create, .overview-secondary, .cn-tile, .c-tutor-bubble, .new-option, .new-make-btn, .new-sample,
     .new-drop, .learn-way, .tutor-past-chats, .tutor-chat-row, .asst-option, .class-add-trigger, .card-photo-add, .auth-google,
     .rec-start, .pricing-btn, .upgrade-intervals button, .upgrade-later, .study-aid-tab, .c-picker):is(:hover, :active, :focus-visible, :focus-within) {
@@ -723,13 +723,13 @@ textarea:not(.c-input) {
    aria-current / aria-selected / aria-checked are untouched. --current-inset lets the layer cover a 1px
    border. */
 :is(.c-chip, .tool-card, .topic-row, .sq-cell, .bg-tray-piece, .c-picker-list > :where([role='option'], [role='menuitem']), .document-thumbnails > button, .upgrade-tiers button,
-  .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
+  .miy-tile, .quiz-option, .retain-chip, .race-tile, .quiz-mode, .learn-way,
   .upgrade-intervals button, .feedback-review-list button, .create-upload-button) {
   position: relative; isolation: isolate;
   transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 :is(.c-chip, .tool-card, .topic-row, .sq-cell, .bg-tray-piece, .c-picker-list > :where([role='option'], [role='menuitem']), .document-thumbnails > button, .upgrade-tiers button,
-  .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
+  .miy-tile, .quiz-option, .retain-chip, .race-tile, .quiz-mode, .learn-way,
   .upgrade-intervals button, .feedback-review-list button, .create-upload-button)::after {
   content: ''; position: absolute; inset: var(--current-inset, 0); z-index: -1; border-radius: inherit; pointer-events: none;
   background: var(--current-sheen), var(--current-fill);
@@ -740,14 +740,14 @@ textarea:not(.c-input) {
 :is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .topic-row.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .c-picker-list > :where([aria-selected='true'], [aria-current='true'])[role],
   .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
   .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
-  .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
+  .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
   .feedback-review-list button.selected, .create-upload-button.selected) {
   transform: var(--current-lift);
 }
 :is(.c-chip:is([aria-pressed='true'], [aria-checked='true']), .topic-row.is-active, .sq-cell.is-current, .bg-tray-piece.is-selected, .c-picker-list > :where([aria-selected='true'], [aria-current='true'])[role],
   .document-thumbnails > button.active, .upgrade-tiers button.active, .miy-tile[aria-checked='true'],
   .quiz-option.selected:not(.correct, .correct-shine, .correct-glow, .wrong, .wrong-shake), .retain-chip.picked, .race-tile.is-picked,
-  .learning-style-option.selected, .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
+  .quiz-mode.is-on, .learn-way.is-on, .upgrade-intervals button:is(.active, [aria-checked='true']),
   .feedback-review-list button.selected, .create-upload-button.selected)::after {
   opacity: 1;
 }
@@ -763,7 +763,7 @@ textarea:not(.c-input) {
 .miy-sheet.is-keyed .miy-tile::after { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :is(.c-chip, .tool-card, .topic-row, .sq-cell, .bg-tray-piece, .c-picker-list > :where([role='option'], [role='menuitem']), .document-thumbnails > button, .upgrade-tiers button,
-    .miy-tile, .quiz-option, .retain-chip, .race-tile, .learning-style-option, .quiz-mode, .learn-way,
+    .miy-tile, .quiz-option, .retain-chip, .race-tile, .quiz-mode, .learn-way,
     .upgrade-intervals button, .feedback-review-list button, .create-upload-button)::after { transition: none; }
 }
 
