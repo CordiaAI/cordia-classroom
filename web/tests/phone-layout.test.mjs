@@ -150,5 +150,5 @@ test('phones: Practice keeps its tools above the guide bar, and a drawing from a
   assert.match(phone, /\.is-floating > \.practice-toolbar \{ position: sticky;[^}]*bottom: calc\(var\(--dock-bottom\) \+ var\(--dock-h\) \+ 8px\)/);
   assert.match(phone, /\.practice-problem-panel \{[^}]*overflow: clip;/, 'overflow: hidden would stop the tools from sticking');
   const practice = readFileSync(new URL('../components/PracticeWorkspace.js', import.meta.url), 'utf8');
-  assert.match(practice, /tall \* baseInk\.current <= rect\.height \? tall : rect\.height/);
+  assert.match(practice, /baseInk\.current !== null && tall > rect\.height \* 0\.8 && tall \* baseInk\.current <= rect\.height \? tall : rect\.height/);
 });

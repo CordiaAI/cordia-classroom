@@ -400,11 +400,18 @@
   /* Practice: the board comes first. Its tools are one row under the paper, the rest open from the row's last button. */
   :root[data-shell='new'] .practice-page :is(.practice-problem-panel, .practice-source-panel) { padding: 16px 12px; }
   :root[data-shell='new'] .practice-problem-panel { min-height: 0; overflow: clip; } /* clip, not hidden: the tools stick to the screen, not to the card */
-  :root[data-shell='new'] .practice-problem-heading { flex-direction: row; gap: 8px; margin-bottom: 12px; padding-inline: 4px; }
-  /* The tools stay just above the guide's bar while the paper is on screen, however long the question is. */
+  :root[data-shell='new'] .practice-problem-heading { position: relative; flex-direction: row; gap: 8px; margin-bottom: 12px; padding-inline: 4px; }
+  /* Previous and next share the line with the count, so the question has the card's full width. */
+  :root[data-shell='new'] .practice-problem-heading:has(> .c-row) > :first-child > .c-row { min-height: 44px; padding-right: 100px; }
+  :root[data-shell='new'] .practice-problem-heading > .c-row { position: absolute; top: 0; right: 0; }
+  :root[data-shell='new'] .practice-problem-heading .practice-prompt { margin-top: 4px; font-size: 1.125rem !important; }
+  /* The tools stay just above the guide's bar while the paper is on screen. For typing they wait under the paper, so no line is under them. */
   :root[data-shell='new'] .practice-stage.is-floating { padding-bottom: 8px; scroll-margin: calc(var(--dock-bottom) + var(--dock-h) + 8px) 0; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-board { min-height: 340px; }
   :root[data-shell='new'] .practice-stage.is-floating > .practice-toolbar { position: sticky; left: auto; right: auto; bottom: calc(var(--dock-bottom) + var(--dock-h) + 8px); margin: 14px 8px 0; flex-direction: column; align-items: stretch; gap: 8px; }
+  :root[data-shell='new'] .practice-stage.is-floating > .practice-board[data-tool='type'] ~ .practice-toolbar { position: relative; bottom: auto; }
+  :root[data-shell='new'] .practice-stage.is-floating > .practice-toolbar { pointer-events: none; }
+  :root[data-shell='new'] .practice-stage.is-floating > .practice-toolbar > * { pointer-events: auto; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-tools { justify-content: space-between; gap: 0; width: 100%; padding: 8px 2px; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-tools .c-seg { padding: 4px; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-tidy { height: 44px; min-height: 44px; justify-content: center; }

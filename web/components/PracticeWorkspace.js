@@ -41,8 +41,6 @@ const PEN_COLORS = [
   { token: '--draw-graphite', label: 'Graphite' },
 ];
 
-// Practice: /practice/{guideId} works from a guide. /practice works from a file picked in
-// Library › Practice (handed over in sessionStorage); without one it goes back to that filter.
 // The last row of a saved drawing that has ink, as a share of its height (1 when it can't be read).
 function inkBottom(image) {
   try {
@@ -59,6 +57,8 @@ function inkBottom(image) {
   } catch { return 1; }
 }
 
+// Practice: /practice/{guideId} works from a guide. /practice works from a file picked in
+// Library › Practice (handed over in sessionStorage); without one it goes back to that filter.
 export default function PracticeWorkspace() {
   const router = useRouter();
   const guideId = router.query.guideId || null;
@@ -119,7 +119,7 @@ export default function PracticeWorkspace() {
   const strokes = useRef([]);
   const live = useRef(null);
   const baseImage = useRef(null);
-  const baseInk = useRef(1); // how far down the saved drawing has ink, 0 to 1 (phones)
+  const baseInk = useRef(null); // phones: how far down the saved drawing has ink, 0 to 1
   const [penColor, setPenColor] = useState('--draw-ink');
   const [penSize, setPenSize] = useState(4);
   const pen = useRef({ color: penColor, size: penSize });
@@ -206,7 +206,7 @@ export default function PracticeWorkspace() {
     const snapshot = drawings.current[problemIndex] || '';
     if (snapshot) {
       const image = new Image();
-      image.onload = () => { baseImage.current = image; baseInk.current = phone ? inkBottom(image) : 1; redraw(); };
+      image.onload = () => { baseImage.current = image; baseInk.current = phone ? inkBottom(image) : null; redraw(); };
       image.src = snapshot;
     }
     const resize = () => {
@@ -256,8 +256,8 @@ export default function PracticeWorkspace() {
     return () => document.removeEventListener('pointerdown', onDown);
   }, [moreOpen, closeMore]);
   useEffect(() => { if (!floating) setMoreOpen(false); }, [floating]);
-  // On a phone the board comes fully into view with the tray, so a new symbol lands where it can be seen.
-  useEffect(() => { if (phone && moreOpen) stageRef.current?.scrollIntoView({ block: 'nearest' }); }, [phone, moreOpen]);
+  // On a phone the board comes fully into view with the tray or for typing, so a new symbol or line shows.
+  useEffect(() => { if (phone && (moreOpen || tool === 'type')) stageRef.current?.scrollIntoView({ block: 'nearest' }); }, [phone, moreOpen, tool]);
 
   const sourceTitle = upload?.title || guide?.title || 'Study material';
   const sourceText = readableText(upload?.content || guide?.study_guide || guide?.notes);
@@ -359,10 +359,11 @@ export default function PracticeWorkspace() {
     context.clearRect(0, 0, rect.width, rect.height);
     const { showBase, list } = visibleStrokes();
     if (showBase) {
-      // A drawing saved on a taller board keeps its shape when only blank paper runs past this one.
+      // On a phone, a drawing saved on a board of about this shape keeps its own, when only blank paper runs past
+      // this one. One from a wide screen fills the board, so going back there gives it its shape again.
       const image = baseImage.current;
       const tall = image.naturalHeight * rect.width / image.naturalWidth;
-      context.drawImage(image, 0, 0, rect.width, tall > rect.height && tall * baseInk.current <= rect.height ? tall : rect.height);
+      context.drawImage(image, 0, 0, rect.width, baseInk.current !== null && tall > rect.height * 0.8 && tall * baseInk.current <= rect.height ? tall : rect.height);
     }
     list.forEach(item => drawStroke(context, item, colorOf(item.color)));
   }
