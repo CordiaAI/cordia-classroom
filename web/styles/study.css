@@ -35,7 +35,6 @@
 .practice-token-text { padding: 4px 8px; }
 
 .practice-answer { display: grid; gap: 10px; margin-top: 16px; }
-.practice-answer textarea { resize: none; }
 .practice-evaluation { padding: 10px 14px; border-radius: 12px; color: var(--ink); font-size: 0.875rem; line-height: 1.5; }
 .practice-evaluation.correct { background: linear-gradient(var(--state-right-fill), var(--state-right-fill)), var(--glass-control); }
 .practice-evaluation.retry { background: linear-gradient(var(--state-wrong-fill), var(--state-wrong-fill)), var(--glass-control); }
