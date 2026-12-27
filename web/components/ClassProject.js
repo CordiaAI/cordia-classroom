@@ -17,7 +17,6 @@ import { useUndoDelete } from '../lib/undoDelete';
 import { fromKeyboard, toasts } from '../lib/toasts';
 import { GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, offerMoveUndo, removeClass, undoLine } from '../lib/guideActions';
 import { useTutorChat } from '../lib/useTutorChat';
-import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
 import { scopeFromChat } from '../lib/chatScope.mjs';
 import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onChatsChanged, openChat, renameChat, showChatMessage, startChat, useChats } from '../lib/chats';
 import { GUIDE_TABS, chatTitle, classToolHref } from '../lib/shellTools.mjs';
@@ -153,7 +152,6 @@ export default function ClassProject() {
   routeChatRef.current = routeChat;
   const firstSend = useRef(false);
   const restoring = useRef(''); // the ?chat= being read, '' once it is open or given up
-  const arriving = useRef(Boolean(routeChat)); // a reload at ?chat=: nothing is on the page yet that the chat could take the place of
 
   function showChatRoute(chatId) {
     if (routeChatRef.current === chatId) return;
@@ -227,7 +225,18 @@ export default function ClassProject() {
     forget(late);
     return result;
   };
-  const tutor = { ...conversation, sendMessage: sends(conversation.sendMessage), sendVoice: sends(conversation.sendVoice), ask: sends(conversation.ask) };
+  // Spoken words that were only screened, because voice mode closed on them: a 988 reply to them (or the line that says where to
+  // call, when the screen can't be reached) stays too.
+  const screenSpoken = async (...args) => {
+    const result = await conversation.screenSpoken(...args);
+    if (result?.crisis || result?.message) forget(stayHere());
+    return result;
+  };
+  const keepSpokenCrisis = (...args) => { conversation.keepSpokenCrisis(...args); forget(stayHere()); };
+  const tutor = {
+    ...conversation, sendMessage: sends(conversation.sendMessage), sendVoice: sends(conversation.sendVoice), ask: sends(conversation.ask),
+    screenSpoken, keepSpokenCrisis,
+  };
   useEffect(() => { if (tutor.messages.some(message => message.role !== 'user')) firstSend.current = false; }, [tutor.messages]);
 
   // Voice mode is drawn here, not in a composer: the first spoken message swaps the class's composer for the chat's, and
@@ -243,15 +252,11 @@ export default function ClassProject() {
     if (restoring.current && restoring.current !== routeChat) { restoring.current = ''; setRestore(''); } // Back, or another chat
     if (!ready || !routeChat || chatRef.current?.id === routeChat || restoring.current === routeChat) return;
     restoring.current = routeChat;
-    const mark = arriving.current ? null : crisisMark();
-    arriving.current = false;
     setVoiceOpen(false); // a different chat (Forward, a link): voice mode never carries into it
     setRestore('loading');
     (async () => {
       const current = () => alive.current && restoring.current === routeChat;
       let result = await getChat(routeChat);
-      // A 988 reply that came up meanwhile keeps the student on it, also one for words that were never sent (voice mode closed on them).
-      if (mark !== null && !(await mayLeave(mark))) { if (current()) forget(stayHere()); return; }
       if (!current()) return;
       if (result.ok && result.mustOpen) result = await openChat(routeChat, {});
       if (!current()) return;
