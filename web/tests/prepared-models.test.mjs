@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import { MODELS, modelContents, modelLines, preparedModel, readModel } from '../lib/preparedModels.mjs';
-import { modelParts, partGroups, partsNear } from '../lib/modelExplorer.mjs';
+import { modelParts, partAsks, partGroups, partsNear } from '../lib/modelExplorer.mjs';
 import { KINDS_ALL, cleanSpec, specProblem } from '../lib/visualSpec.mjs';
 import { checkVisual } from '../lib/server/visualCheck.mjs';
 import { keptParts, planProblems, planText, readPlan, visualPrompt } from '../lib/server/claudeVisual.mjs';
@@ -184,6 +184,38 @@ test('the explorer lists every bone under its region, and asks about one among i
   assert.ok(partsNear(scene, 'Left lunate').includes('Left scaphoid'));
   assert.ok(partsNear(scene, 'Left lunate').length <= 60);
   assert.equal(partGroups(spec({ id: 'human-skeleton', only: ['Pelvis'] }).scene), null, 'a few parts need no headings');
+});
+
+test('a statue has named points with a sourced fact each, a line about the work, and what the scan was made from', () => {
+  const statues = MODELS.filter(model => model.work);
+  assert.equal(statues.length, 7);
+  for (const statue of statues) {
+    const { scene, alt } = spec({ id: statue.id });
+    assert.deepEqual(modelParts(scene).sort(), statue.spots.map(item => item.name).sort(), 'the points are listed, not the scan');
+    for (const field of ['artist', 'date', 'material', 'location', 'scanOf']) assert.ok(statue.work[field], `${statue.id}: ${field}`);
+    assert.ok(alt.includes(statue.work.artist), statue.id);
+    const [{ low, high }] = files.get(statue.id);
+    const long = Math.max(...high.map((value, i) => value - low[i]));
+    for (const { name, at, note, noteSource } of statue.spots) {
+      assert.ok(note.endsWith('.') && noteSource.length && noteSource.every(url => url.startsWith('https://')), `${statue.id}: ${name}`);
+      at.forEach((value, i) => assert.ok(value > low[i] - long * 0.02 && value < high[i] + long * 0.02, `${statue.id}: ${name} is on the statue`));
+      assert.deepEqual(partAsks(name, statue.name, note).map(ask => ask.key), ['cards', 'quiz']);
+      assert.ok(partAsks(name, statue.name, note)[0].text.includes(note));
+    }
+    assert.deepEqual(cleanSpec(JSON.parse(JSON.stringify(spec({ id: statue.id, only: [statue.spots[1].name] }))), KINDS_ALL), spec({ id: statue.id, only: [statue.spots[1].name] }));
+    assert.equal(modelContents(spec({ id: statue.id, only: [statue.spots[1].name] }).scene.model).spots[0].name, statue.spots[1].name, 'the point asked about is named first');
+  }
+});
+
+test('a nude statue says so first, is loaded only after a yes, and is never offered unasked', () => {
+  const nude = MODELS.filter(model => model.notice).map(model => model.id);
+  assert.deepEqual(nude.sort(), ['greek-slave-powers', 'venus-de-milo']);
+  for (const model of MODELS) if (/^(Full|Bare to)/.test(model.work?.nudity || '')) assert.ok(model.notice, model.id);
+  assert.equal(modelLines().split('never as an example of your own choosing').length - 1, nude.length);
+  const scene = readFileSync(new URL('../components/visuals/Scene3D.js', import.meta.url), 'utf8');
+  // The one way in: without a yes the scene that loads the file is never rendered.
+  assert.match(scene, /export default function Scene3D\(props\) \{[\s\S]*if \(!model\?\.notice \|\| agreed\.has\(model\.id\)\) return <Scene \{\.\.\.props\}/);
+  assert.ok(!/export function Scene\b/.test(scene));
 });
 
 test('the file is fetched only for a ready-made model, and if it fails the student gets the parts and a way to try again', () => {

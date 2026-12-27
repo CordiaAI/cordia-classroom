@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Box, ChevronRight, EyeOff, GalleryVerticalEnd, Layers, ListChecks, Sparkles, Tag, X } from 'lucide-react';
 import BodyPortal from '../BodyPortal';
 import { authOnlyHeaders } from '../../lib/api';
-import { modelParts, partAsks, partGroups, partsNear } from '../../lib/modelExplorer.mjs';
+import { modelParts, partAsks, partGroups, partsNear, spotOf } from '../../lib/modelExplorer.mjs';
 import { preparedModel } from '../../lib/preparedModels.mjs';
 import { KINDS_ALL, cleanSpec } from '../../lib/visualSpec.mjs';
 
@@ -23,6 +23,9 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
   const ready = preparedModel(spec?.scene?.model?.id);
   const [open, setOpen] = useState('');
   const [part, setPart] = useState(start);
+  // A one-piece scan (a statue) has named points, each with a checked fact, instead of parts.
+  const spot = spotOf(spec?.scene, part);
+  const word = ready?.spots ? 'detail' : 'part';
   // Picked from the list (or opened on from the card): the model turns to it. Clicked on the model: the view stays put.
   const [find, setFind] = useState(Boolean(start));
   const pick = (name, turn) => { setFind(turn); setPart(name); const home = groups?.find(group => group.parts.includes(name)); if (home) setOpen(home.name); };
@@ -70,7 +73,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
       const response = await fetch('/api/visual-part', {
         method: 'POST',
         headers: { ...authOnlyHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: spec?.title, alt: label, request, part: name, parts: partsNear(spec?.scene, name), deeper }),
+        body: JSON.stringify({ title: spec?.title, alt: [spotOf(spec?.scene, name)?.note, label].filter(Boolean).join(' '), request, part: name, parts: partsNear(spec?.scene, name), deeper }),
       });
       const data = await response.json();
       if (response.ok) text = data?.text || '';
@@ -79,7 +82,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
     setNotes(all => ({ ...all, [name]: { ...all[name], loading: '', [key]: text, paused, error: text ? '' : paused ? "You've hit this month's AI limit. Explanations work again once it resets." : "Couldn't explain that part just now. Try again." } }));
   };
 
-  useEffect(() => { if (part) explain(part); }, [part]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (part && !spotOf(spec?.scene, part)) explain(part); }, [part]); // eslint-disable-line react-hooks/exhaustive-deps
   // The button pressed goes away with the view it was in: focus moves to the new view's heading, not the page.
   const headingRef = useRef(null);
   const opened = useRef(false);
@@ -99,7 +102,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
 
   if (!spec || spec.kind !== 'scene3d') return null;
   const note = notes[part] || {};
-  const asks = part ? partAsks(part, spec.title) : [];
+  const asks = part ? partAsks(part, spec.title, spot?.note) : [];
   const paragraphs = text => String(text || '').split(/\n\s*\n/).map(item => item.trim()).filter(Boolean);
 
   return (
@@ -123,8 +126,13 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
           <div className="mx-body" ref={panelRef} aria-live="polite">
             {!part ? (
               <>
-                <p className="mx-kicker"><Layers size={14} strokeWidth={1.75} aria-hidden="true" />{parts.length} part{parts.length === 1 ? '' : 's'}</p>
-                <p className="mx-lead" ref={headingRef} tabIndex={-1}>Pick a part or its label to learn what it does.</p>
+                <p className="mx-kicker"><Layers size={14} strokeWidth={1.75} aria-hidden="true" />{parts.length} {word}{parts.length === 1 ? '' : 's'}</p>
+                <p className="mx-lead" ref={headingRef} tabIndex={-1}>{ready?.spots ? 'Pick a detail or its label to learn about it.' : 'Pick a part or its label to learn what it does.'}</p>
+                {ready?.work ? (
+                  <dl className="mx-work">
+                    {[['Artist', ready.work.artist], ['Date', ready.work.date], ['Material', ready.work.material], ['Location', ready.work.location], ['Scanned from', ready.work.scanOf]].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
+                  </dl>
+                ) : null}
                 {groups ? groups.map((group, i) => (
                   <section key={group.name} className="mx-group">
                     <button type="button" className="mx-part mx-group-name" aria-expanded={open === group.name} aria-controls={`mx-group-${i}`} onClick={() => setOpen(now => (now === group.name ? '' : group.name))}>
@@ -142,20 +150,26 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
                 {ready ? (
                   <div className="mx-about">
                     <p>{ready.simplified}</p>
-                    <p>Model: <a href={ready.credit.sourceUrl} target="_blank" rel="noreferrer">{ready.credit.title}</a> by {ready.credit.author}, <a href={ready.credit.licenceUrl} target="_blank" rel="noreferrer">{ready.credit.licence}</a>. {ready.credit.changed}</p>
+                    <p>Model: <a href={ready.credit.sourceUrl} target="_blank" rel="noreferrer">{ready.credit.title}</a>{ready.work ? ', ' : ' by '}{ready.credit.author}, <a href={ready.credit.licenceUrl} target="_blank" rel="noreferrer">{ready.credit.licence}</a>. {ready.credit.changed}</p>
                   </div>
                 ) : null}
               </>
             ) : (
               <>
-                <button type="button" className="mx-back" onClick={() => setPart('')}><ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />All parts</button>
+                <button type="button" className="mx-back" onClick={() => setPart('')}><ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />{ready?.spots ? 'All details' : 'All parts'}</button>
                 <h2 className="mx-name" ref={headingRef} tabIndex={-1}>{part}</h2>
                 {note.loading === 'short' && !note.short ? <div className="mx-wait" aria-label="Explaining"><span /><span /><span /></div> : null}
+                {spot ? (
+                  <>
+                    <p className="mx-text">{spot.note}</p>
+                    <p className="mx-source">Source: {spot.noteSource.map((url, i) => <span key={url}>{i ? ', ' : ''}<a href={url} target="_blank" rel="noreferrer">{new URL(url).hostname.replace(/^www\./, '')}</a></span>)}</p>
+                  </>
+                ) : null}
                 {paragraphs(note.short).map((text, i) => <p key={`s${i}`} className="mx-text">{text}</p>)}
                 {note.deep ? <div className="mx-deep">{paragraphs(note.deep).map((text, i) => <p key={`d${i}`} className="mx-text">{text}</p>)}</div> : null}
                 {note.loading === 'deep' ? <div className="mx-wait" aria-label="Going deeper"><span /><span /><span /></div> : null}
-                {note.error ? <p className="mx-error" role="alert">{note.error}{!note.paused && <> <button type="button" className="mx-retry" onClick={() => explain(part, Boolean(note.short))}>Try again</button></>}</p> : null}
-                {note.short && !note.deep && !note.paused ? (
+                {note.error ? <p className="mx-error" role="alert">{note.error}{!note.paused && <> <button type="button" className="mx-retry" onClick={() => explain(part, Boolean(note.short || spot))}>Try again</button></>}</p> : null}
+                {(note.short || spot) && !note.deep && !note.paused ? (
                   <button type="button" className="c-btn c-btn--sm c-btn--primary mx-deeper" disabled={note.loading === 'deep'} onClick={() => explain(part, true)}><Sparkles aria-hidden="true" />Go deeper</button>
                 ) : null}
               </>
@@ -163,7 +177,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
           </div>
           {part && onAsk ? (
             <div className="mx-study">
-              <p className="mx-kicker">Study this part</p>
+              <p className="mx-kicker">Study this {word}</p>
               {asks.map(item => {
                 const Icon = ICONS[item.key];
                 return (
@@ -211,10 +225,15 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
         .mx-group-name[aria-expanded="true"] svg { transform: rotate(90deg); }
         .mx-count { margin-left: auto; color: var(--muted); font: 500 var(--fs-13)/1 var(--font-sans); font-variant-numeric: tabular-nums; }
         .mx-about { display: grid; gap: 6px; margin-top: 14px; color: var(--muted); font: 400 var(--fs-13)/1.5 var(--font-sans); }
-        .mx-about p { margin: 0; }
-        .mx-about a { color: var(--ink); font-weight: 500; text-decoration: none; white-space: nowrap; border-radius: 4px; transition: color 120ms var(--ease); }
-        .mx-about a:focus-visible { outline: 2px solid var(--focus-glow); outline-offset: 2px; }
-        @media (hover: hover) { .mx-about a:hover { color: var(--olive); } }
+        .mx-about p, .mx-source { margin: 0; }
+        .mx-source { color: var(--muted); font: 400 var(--fs-13)/1.5 var(--font-sans); }
+        .mx-work { display: grid; gap: 6px; margin: 0; font: 400 var(--fs-14, 0.875rem)/1.45 var(--font-sans); }
+        .mx-work div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; }
+        .mx-work dt { color: var(--muted); }
+        .mx-work dd { margin: 0; color: var(--ink); }
+        .mx-about a, .mx-source a { color: var(--ink); font-weight: 500; text-decoration: none; white-space: nowrap; border-radius: 4px; transition: color 120ms var(--ease); }
+        .mx-about a:focus-visible, .mx-source a:focus-visible { outline: 2px solid var(--focus-glow); outline-offset: 2px; }
+        @media (hover: hover) { .mx-about a:hover, .mx-source a:hover { color: var(--olive); } }
         .mx-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px 6px 8px; margin: -4px 0 0 -8px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: 500 var(--fs-13)/1.3 var(--font-sans); cursor: pointer; }
         .mx-back:hover, .mx-back:focus-visible { color: var(--ink); background: color-mix(in srgb, var(--olive) 10%, transparent); outline: none; }
         .mx-name { margin: 0; color: var(--ink); font: 650 var(--fs-20, 1.25rem)/1.25 var(--font-sans); text-wrap: balance; }
