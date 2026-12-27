@@ -278,8 +278,10 @@ const CASES = {
     const seen = (await frames).filter(Boolean);
     ok(seen[0][2] < box.width * 2.2 && seen[0][3] < box.height * 2.2, 'it starts as the button: ' + seen[0]);
     ok(seen.at(-1)[2] > 140, 'it opens'); ok(new Set(seen.map(f => Math.round(f[3]))).size > 3, 'on the way it has every size between');
-    await page.keyboard.press('Escape');
-    ok(await page.$eval('.c-menu.is-floating', menu => menu.inert).catch(() => true), 'closing, it takes no clicks');
+    const back = watch(page, 700, () => { const menu = document.querySelector('.c-menu.is-floating'); return menu && [Math.round(menu.getBoundingClientRect().height), menu.inert]; });
+    await button.click();
+    const shut = (await back).filter(f => f && f[1]);
+    ok(new Set(shut.map(f => f[0])).size > 1, 'it runs back into its button, and takes no clicks on the way: ' + shut.map(f => f[0]));
     await page.waitForSelector('.c-menu.is-floating', { state: 'detached' });
     ok(await button.evaluate(el => el === document.activeElement), 'the button has the focus');
     await page.keyboard.press('Enter'); await page.waitForSelector('.c-menu.is-floating');
