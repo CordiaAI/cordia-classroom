@@ -123,19 +123,16 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
   cursor: pointer; text-decoration: none; text-align: center;
 }
 .c-seg [aria-selected='true'], .c-seg .is-active { background: var(--card); box-shadow: var(--shadow); }
-/* SegmentedControl: one pill of selected glass slides under the chosen segment, raised over the
-   sunken track; the segments themselves stay clear. The slide is a state change (DESIGN-SPEC 6.1):
-   180ms on --ease with no overshoot. Its width eases on the same curve and clock as the transform,
-   so the pill never lags behind its own move between segments of different widths. A change made
-   from the keyboard (.is-keyed, set by SegmentedControl.js) shows on the next frame, and with
-   reduced motion the pill jumps. */
+/* SegmentedControl: one drop of selected glass travels under the segments, raised over the sunken track; the segments
+   themselves stay clear. Its two edges are springs (lib/physics/tabs.mjs), so it stretches on the way and gathers
+   itself on arrival, and the words light up (--lit) and swell as it passes under them. A change made from the keyboard
+   shows on the next frame, and with reduced motion the drop is simply there. */
 .c-seg.has-pill { position: relative; isolation: isolate; }
-.c-seg-pill { position: absolute; top: 0; left: 0; z-index: 0; border-radius: var(--r-pill); background: var(--seg-pill-bg); box-shadow: var(--seg-pill-shadow); pointer-events: none; will-change: transform; }
-.c-seg.is-ready .c-seg-pill { transition: transform var(--seg-dur) var(--seg-ease), width var(--seg-dur) var(--seg-ease), height var(--seg-dur) var(--seg-ease); }
-.c-seg.is-ready.is-keyed .c-seg-pill { transition: none; }
+.c-seg-pill { position: absolute; top: 0; left: 0; z-index: 0; overflow: hidden; border-radius: var(--r-pill); background: var(--seg-pill-bg); box-shadow: var(--seg-pill-shadow); pointer-events: none; }
+.c-seg-pill > i { position: absolute; inset: 0 -30%; background: linear-gradient(100deg, transparent 34%, var(--sheen) 50%, transparent 66%); }
+.c-seg.c-seg.c-seg[data-moving] > :is(button, a) { color: color-mix(in srgb, var(--ink) calc(var(--lit, 0) * 100%), var(--muted)) !important; transition: none; }
 .c-seg.has-pill > :is(button, a) { position: relative; z-index: 1; }
 .c-seg.has-pill.has-pill > :is(button, a):is([aria-selected='true'], [aria-checked='true'], [aria-pressed='true'], .is-active) { background: transparent !important; box-shadow: none !important; border-color: transparent !important; }
-@media (prefers-reduced-motion: reduce) { .c-seg.is-ready .c-seg-pill { transition: none; } }
 .c-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .c-chip {
   display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px;
@@ -245,7 +242,7 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 /* Above the toast layer: a menu the student opens is never under a toast (it keeps clear of the stack when it can). */
 .c-menu.is-floating { position: fixed; z-index: calc(var(--z-toast, 2200) + 10); width: max-content; min-width: 220px; max-width: min(340px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); overflow-y: auto; }
 .c-menu-text { display: grid; gap: 2px; min-width: 0; }
-.c-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
 .c-menu [role='menuitem'].has-meta { height: auto; min-height: 52px; padding-top: 8px; padding-bottom: 8px; }
 .c-menu-meta { font: 500 0.8125rem/1.2 var(--font-sans); color: var(--muted); }
 .c-menu [role='menuitem'].c-menu-back { height: 40px; gap: 6px; color: var(--muted); font-size: 0.875rem; border-bottom: 1px solid var(--line); border-radius: var(--r-input) var(--r-input) 0 0; margin-bottom: 4px; }
@@ -782,12 +779,17 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 .c-toggle.is-disabled { opacity: .5; cursor: default; }
 .c-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .c-toggle-track { position: relative; flex: 0 0 auto; width: 44px; height: 26px; border-radius: var(--r-pill); background: var(--line); border: 1px solid var(--toggle-edge); transition: background var(--dur) var(--ease); }
-.c-toggle-track span { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--on-olive); box-shadow: var(--shadow-sm); transition: transform var(--dur) var(--ease), scale 120ms var(--ease); }
-.c-toggle:not(.is-disabled):active .c-toggle-track span { scale: 0.95; }
+.c-toggle-track span { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--on-olive); box-shadow: var(--shadow-sm); transition: transform var(--dur) var(--ease); }
 .c-toggle input:checked + .c-toggle-track { background: var(--olive); border-color: var(--olive); }
 .c-toggle input:checked + .c-toggle-track span { transform: translateX(18px); }
+/* While it moves (components/Toggle.js), the olive spreads out from under the thumb instead of fading in. */
+.c-toggle-track::before { content: none; position: absolute; inset: -1px; border-radius: inherit; background: var(--olive); clip-path: circle(var(--fill, 0px) at var(--at, 0px) 50%); }
+.c-toggle .c-toggle-track[data-moving]::before { content: ''; }
+.c-toggle.c-toggle .c-toggle-track[data-moving][data-moving] { background: var(--line); border-color: var(--toggle-edge); transition: none; }
+.c-toggle.c-toggle .c-toggle-track[data-moving] > span { left: 0; top: 0; border-radius: var(--r-pill); transition: none; }
+.c-toggle:not(.is-disabled) .c-toggle-track { touch-action: pan-y; }
 .c-toggle input:focus-visible + .c-toggle-track { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .c-toggle-track, .c-toggle-track span { transition: none; } .c-toggle:active .c-toggle-track span { scale: none !important; } }
+@media (prefers-reduced-motion: reduce) { .c-toggle-track, .c-toggle-track span { transition: none; } }
 /* A setting row: the label and what it does on the left, the switch on the right. */
 .c-toggle-text { display: grid; gap: 0.125rem; min-width: 0; }
 .c-toggle-desc { margin: 0; font-weight: 500; }
@@ -1179,10 +1181,7 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
 
 /* Menus beside the shell (More tools, the folded Recent chats): components/ShellMenu.js. */
 .c-shell-menu { position: fixed; z-index: 400; width: 300px; box-sizing: border-box; max-width: calc(100vw - 32px); max-height: calc(100vh - 24px); overflow-y: auto; }
-.c-shell-menu.is-open { animation: c-shell-in-left 150ms var(--ease) both; }
-.c-shell-menu.is-right.is-open { animation-name: c-shell-in-right; }
-.c-shell-menu.is-instant.is-open { animation: none; }
-.c-shell-menu.is-closing { animation: c-fade-out 100ms var(--ease-exit) both; pointer-events: none; }
+.c-shell-menu.is-closing { pointer-events: none; }
 .c-shell-menu [role='menuitem'] .c-menu-label, .c-shell-menu .c-menu-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c-shell-menu [role='menuitem'] .lucide { color: var(--muted); }
 .c-shell-menu [role='menuitem'][aria-current='page'] { background: var(--selected-glass); box-shadow: var(--selected-glass-shadow); }
@@ -1195,11 +1194,13 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
 /* A short window scrolls the items; the title, Close and Reset stay. */
 .es-list { flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0; }
 .es-row { position: relative; display: flex; align-items: center; height: 44px; padding-right: 12px; border-radius: var(--r-input); }
-.es-list.is-sorting { user-select: none; -webkit-user-select: none; }
-.es-list.is-sorting .es-row:not(.is-held) { transition: transform var(--dur) var(--ease); }
-.es-row.is-held { z-index: 1; background: var(--menu-frost-dense); box-shadow: var(--glass-inner-shadow); }
+.es-list[data-moving] { user-select: none; -webkit-user-select: none; }
+.es-list[data-whole] { overflow: visible; }
+/* The held row hangs from its handle, so it leans from there (lib/physics/reorder.mjs). */
+.es-row { transform-origin: 20px 50%; }
+.es-row[data-held] { z-index: 1; background: linear-gradient(170deg, var(--lifted-top), var(--lifted-foot)); box-shadow: var(--glass-inner-shadow), 0 calc(var(--up, 0) * 10px) calc(var(--up, 0) * 22px) calc(var(--up, 0) * -6px) rgba(var(--cast-rgb), 0.3); }
 .es-grip { flex: none; display: grid; place-items: center; width: 40px; height: 44px; padding: 0; border: 0; border-radius: var(--r-input); background: none; color: var(--muted); cursor: grab; touch-action: none; }
-.es-row.is-held .es-grip { cursor: grabbing; color: var(--ink); }
+.es-row[data-held] .es-grip { cursor: grabbing; color: var(--ink); }
 .es-grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -4px; }
 @media (hover: hover) { .es-grip:hover { color: var(--ink); } }
 .es-row .c-toggle { flex: 1 1 auto; justify-content: space-between; }
@@ -1211,7 +1212,7 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
   .es-panel { width: 360px; padding-bottom: 12px; animation: c-shell-in-right 200ms var(--ease) both; }
   .es-scrim { background: none; place-items: center start; padding-left: calc(var(--side-w) + var(--side-gap) * 2); }
 }
-@media (prefers-reduced-motion: reduce) { .es-list.is-sorting .es-row { transition: none; } .es-panel, .es-scrim, .es-scrim.is-leaving { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .es-panel, .es-scrim, .es-scrim.is-leaving { animation: none; } }
 
 @keyframes c-shell-in-left { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: none; } }
 @keyframes c-shell-in-right { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }

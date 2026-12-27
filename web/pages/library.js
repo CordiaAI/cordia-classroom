@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LoadingArea, Reveal, useLoadGate } from '../components/CordiaLoader';
+import { closeClass } from '../lib/physics/classcard.mjs';
+import { useIsoLayoutEffect } from '../lib/physics/useMover';
 import DuplicateBanner from '../components/DuplicateBanner';
 import { GUIDES_CHANGED } from '../lib/duplicates';
+import { useGuideJobs } from '../lib/guideJobs';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
-  ArrowUpDown, ArrowUpRight, AudioLines, BookOpen, ChevronDown, FileText, FolderInput, FolderPlus, ImageIcon, Layers, Mic, NotebookPen, Pencil, PencilRuler, Plus, Search, Star, Target, Trash2, Upload, X,
+  ArrowUp, ArrowUpDown, ArrowUpRight, AudioLines, BookOpen, ChevronDown, FileText, FolderInput, FolderPlus, ImageIcon, Layers, Mic, NotebookPen, Pencil, PencilRuler, Plus, Search, Star, Target, Trash2, X,
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
@@ -15,6 +18,9 @@ import { useUndoDelete } from '../lib/undoDelete';
 import { sayKept, toasts } from '../lib/toasts';
 import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndReport, moveGuide, offerMoveUndo, removeClass, takeNotice } from '../lib/guideActions';
 import ProgressRing from '../components/ProgressRing';
+import LiquidIcon from '../components/LiquidIcon';
+import ProgressButton from '../components/ProgressButton';
+import { carryRow } from '../lib/physics/carry.mjs';
 import Menu from '../components/Menu';
 import ConfirmDialog from '../components/ConfirmDialog';
 import AddClass from '../components/AddClass';
@@ -217,6 +223,15 @@ export default function LibraryPage() {
     return () => window.removeEventListener(GUIDES_CHANGED, reload);
   }, []);
 
+  // Coming back from a class: its page draws in to its card (lib/physics/classcard.mjs), once, when the cards are there.
+  const cards = useRef(null);
+  const drawnBack = useRef(false);
+  useIsoLayoutEffect(() => {
+    if (drawnBack.current || !cards.current) return;
+    drawnBack.current = true;
+    closeClass(cards.current);
+  });
+
   // A guide was moved or deleted from the Tutor or another page: read the lists again behind this one.
   // Moves and deletes made here (source 'library') are already in the lists, so they cost no reload.
   useEffect(() => {
@@ -224,6 +239,16 @@ export default function LibraryPage() {
     window.addEventListener(GUIDES_ORGANIZED, reload);
     return () => window.removeEventListener(GUIDES_ORGANIZED, reload);
   }, []);
+
+  // A guide made in the background is ready: it takes its place in the list behind the page.
+  const madeKey = useGuideJobs().filter(job => job.status === 'done').map(job => job.guideId).join(',');
+  const madeSeen = useRef(madeKey);
+  useEffect(() => {
+    if (madeKey === madeSeen.current) return;
+    const added = madeKey.length > madeSeen.current.length;
+    madeSeen.current = madeKey;
+    if (added && ready) loadData({ quiet: true });
+  }, [madeKey, ready]);
 
   // How many reads of the lists are out: the page says aria-busy meanwhile (assistive tech and the browser checks
   // wait on it rather than on a fixed time).
@@ -311,7 +336,8 @@ export default function LibraryPage() {
     setGuides(current => current.map(item => (item.id === guide.id ? { ...item, is_bookmarked: !item.is_bookmarked } : item)));
     const data = await apiFetch('/guides/' + guide.id + '/bookmark', { method: 'PATCH' });
     if (data && typeof data.is_bookmarked === 'boolean') {
-      setGuides(current => current.map(item => (item.id === guide.id ? { ...item, is_bookmarked: data.is_bookmarked } : item)));
+      // The same answer changes nothing, so a long list isn't drawn again while the star is still filling.
+      setGuides(current => (current.some(item => item.id === guide.id && item.is_bookmarked !== data.is_bookmarked) ? current.map(item => (item.id === guide.id ? { ...item, is_bookmarked: data.is_bookmarked } : item)) : current));
     }
   }
 
@@ -406,6 +432,7 @@ export default function LibraryPage() {
 
   function dropProps(folderId) {
     return {
+      'data-dropzone': '',
       onDragOver: event => { if (!dragId) return; event.preventDefault(); setDropId(folderId || 'none'); },
       onDragLeave: () => setDropId(current => (current === (folderId || 'none') ? null : current)),
       onDrop: event => {
@@ -439,7 +466,7 @@ export default function LibraryPage() {
         data-row={item.kind + ':' + item.id}
         className={'lib-row' + (dragId === item.id ? ' is-dragging' : '')}
         draggable={movable && !editing}
-        onDragStart={event => { setDragId(item.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); }}
+        onDragStart={event => { carryRow(event, 'library'); setDragId(item.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); }}
         onDragEnd={() => { setDragId(null); setDropId(null); }}
       >
         {/* A guide shows how far it was read; one never opened shows its page icon, as the class page does. */}
@@ -464,7 +491,7 @@ export default function LibraryPage() {
         {item.kind === 'learn' && <Link href={item.href} className="c-btn c-btn--secondary" data-agent-target={`library.learn:${item.id}`}>Learn</Link>}
         {item.kind === 'guide' && (
           <button type="button" className={'c-icon-btn c-star lib-star ig-star' + (item.starred ? ' is-on' : '')} onClick={() => toggleStar(item.guide)} data-agent-target={`library.star:${item.id}`} aria-pressed={item.starred} aria-label={item.starred ? 'Unstar' : 'Star'}>
-            <Star size={20} strokeWidth={1.75} aria-hidden="true" fill={item.starred ? 'currentColor' : 'none'} />
+            <LiquidIcon filled={item.starred} />
           </button>
         )}
         {item.kind === 'guide' && (
@@ -537,7 +564,7 @@ export default function LibraryPage() {
       : filter === 'practice'
         ? <>
             <input ref={practiceFileRef} type="file" hidden accept={UPLOAD_ACCEPT} onChange={event => practiceFromFile(event.target.files?.[0])} />
-            <button type="button" className="c-btn c-btn--primary" disabled={readingFile} onClick={() => practiceFileRef.current?.click()}><Upload size={20} strokeWidth={1.75} aria-hidden="true" />{readingFile ? 'Reading…' : 'Practice from a file'}</button>
+            <ProgressButton upload busy={readingFile} busyLabel="Reading your file" onClick={() => practiceFileRef.current?.click()}><ArrowUp size={20} strokeWidth={2.1} aria-hidden="true" />Practice from a file</ProgressButton>
           </>
         : <button type="button" className="c-btn c-btn--primary" onClick={() => openNewSheet()} data-agent-target="library.new"><Plus size={20} strokeWidth={1.75} aria-hidden="true" />New</button>;
 
@@ -604,7 +631,7 @@ export default function LibraryPage() {
       ) : (
         <div className="c-stack" data-spot={filter === 'practice' ? 'practice-picker' : undefined}>
           {view === 'cards' && !narrowed && (groups.length > 0 || looseClasses.length > 0 || unfiled.length > 0) && (
-            <div className="lib-cards">
+            <div className="lib-cards" ref={cards}>
               {groups.map(({ folder, list }) => (
                 <ClassCard key={folder.id} folder={folder} name={folder.name} href={'/folder/' + folder.id} agentTarget={`library.class:${folder.id}`} count={list.length} titles={classTitles(folder.id)}
                   menuItems={classMenu(folder)} dropProps={dropProps(folder.id)} isDrop={dropId === folder.id} />

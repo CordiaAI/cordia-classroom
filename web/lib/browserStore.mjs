@@ -57,6 +57,7 @@ export const STORE_KEYS = [
   { name: 'cordiaCalendarReminders', area: 'local', kind: 'student', what: 'Due-today reminders on, per account' },
   { name: 'cordiaCalendarNotified', area: 'local', kind: 'student', what: 'A due-today reminder already shown (user, item, day)' },
   { name: 'cordiaCalendarCache', area: 'local', kind: 'student', what: 'The last calendar feed, per account' },
+  { name: 'cordiaMapShown', area: 'local', kind: 'student', what: 'Progress: which of today\'s cards have already been shown joining the knowledge map, per account: cordiaMapShown:<user> { day, cards }' },
   { name: 'cordiaActivity', area: 'local', kind: 'student', what: 'Study log per account (days studied); the server keeps the record' },
   { name: 'cordiaDuplicatesSeen', area: 'local', kind: 'student', what: 'Duplicate sets already shown, per account' },
   { name: 'cordiaWhatsNew', area: 'local', kind: 'student', what: 'What\'s new items seen, per account' },

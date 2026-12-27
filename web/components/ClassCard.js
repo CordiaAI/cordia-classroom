@@ -3,6 +3,7 @@ import Menu from './Menu';
 import CoverArt, { coverTintStyle } from './CoverArt';
 import { classLabel } from '../lib/classLabel';
 import { coverFor } from '../lib/coverDesign.mjs';
+import { openClass } from '../lib/physics/classcard.mjs';
 
 // A class in Library's card view: its cover (colour and subject icons), name, and how much is in
 // it. The whole card opens the class; the menu holds the rest.
@@ -22,9 +23,14 @@ export default function ClassCard({ folder, name, href, onOpen, open, count, met
       </span>
     </>
   );
+  // The card opens into its page (lib/physics/classcard.mjs). From the keyboard, or into another tab, it just goes.
+  const opening = event => {
+    if (!event.detail || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    openClass(event.currentTarget.closest('.cc-card'), folder?.id);
+  };
   return (
     <article className={'c-card cc cc-card' + (isDrop ? ' is-drop' : '')} style={coverTintStyle(cover.color)} {...dropProps} aria-label={name}>
-      {href ? <Link href={href} className="cc-link" data-agent-target={agentTarget}>{body}</Link>
+      {href ? <Link href={href} className="cc-link" onClick={folder ? opening : undefined} data-agent-target={agentTarget}>{body}</Link>
         : onOpen ? <button type="button" className="cc-link cc-open" onClick={onOpen} aria-expanded={Boolean(open)} data-agent-target={agentTarget}>{body}</button>
           : <div className="cc-link">{body}</div>}
       {menuItems?.length > 0 && <div className="cc-menu"><Menu label={`More for ${name}`} items={menuItems} /></div>}

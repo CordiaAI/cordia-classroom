@@ -40,6 +40,7 @@ import AssignmentSheet from './AssignmentSheet';
 import { lastInputWasKey } from '../lib/lastInput';
 import { CANVAS_HREF } from '../lib/moved.mjs';
 import ClassGrades from './ClassGrades';
+import useClassOpen from '../lib/physics/useClassOpen';
 import CourseClassrooms from './CourseClassrooms';
 import { ClassDeadlines, ClassSets } from './ClassSets';
 import { CourseFiles } from './CourseFiles';
@@ -64,7 +65,7 @@ function canFocusComposer(query) {
   if (query.rename || query.chat || query.tab || lastInputWasKey()) return false;
   const active = document.activeElement;
   if (active && active !== document.body && active.matches('input, textarea, select, [contenteditable="true"], [role="dialog"] *')) return false;
-  return !document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"]');
+  return !document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"]:not([data-leaving])');
 }
 
 // Focus after the row that had it leaves or changes (F3): run once React has drawn the change.
@@ -312,6 +313,7 @@ export default function ClassProject() {
 
   // Chat first: the composer takes focus once per visit to a class, when the class has drawn.
   const drawn = gate !== 'waiting' && gate !== 'loader' ? folderId : '';
+  useClassOpen(folderId, Boolean(drawn), tutor.rootRef);
   useEffect(() => {
     if (!drawn) return;
     setEveryChat(false);
@@ -937,7 +939,7 @@ export default function ClassProject() {
       <div ref={tutor.rootRef} className={'cls-v2' + (tutor.attachDropActive ? ' is-drop' : '')} aria-busy={reading > 0 ? 'true' : undefined}>
         <Head><title>{pageTitle(name)}</title></Head>
         <header className="cls-head">
-          <button type="button" className="cls-cover" style={{ '--cv': `var(--cover-${tone})`, '--cv-ink': `var(--cover-ink-${tone})` }} onClick={() => setCoverOpen(true)} aria-label={`Change cover for ${name}`}>
+          <button type="button" className="cls-cover" data-open="cover" data-cover="" style={{ '--cv': `var(--cover-${tone})`, '--cv-ink': `var(--cover-ink-${tone})` }} onClick={() => setCoverOpen(true)} aria-label={`Change cover for ${name}`}>
             <CoverIcon size={28} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <div className="cls-head-text">
@@ -945,10 +947,10 @@ export default function ClassProject() {
               <form onSubmit={saveName}>
                 <input className="c-input cls-name-input" value={renaming} maxLength={100} onChange={event => setRenaming(event.target.value)} onBlur={saveName} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setRenaming(null); focusSoon(() => classMenuButton.current); } }} aria-label="Class name" autoFocus />
               </form>
-            ) : <h1 className="cls-name">{name}</h1>}
-            {meta && <span className="c-meta cls-head-meta">{meta}</span>}
+            ) : <h1 className="cls-name"><span data-open="name">{name}</span></h1>}
+            {meta && <span className="c-meta cls-head-meta" data-open="code">{meta}</span>}
           </div>
-          <div className="cls-head-actions">
+          <div className="cls-head-actions" data-open="rest">
             <Menu
               label={`Sharing: ${shared ? `shared with ${code}` : 'private'}`}
               items={shareItems}
@@ -961,10 +963,10 @@ export default function ClassProject() {
 
         <div className="cls-composer">
           <UnsentMessages tutor={tutor} />
-          <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" showError />
+          <div className="cls-ask" data-open="rest"><Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" showError /></div>
           {/* The class's own study tools: each opens on this class's sets. */}
           {guides.length > 0 && (
-            <nav className="cls-tools" aria-label="Study this class">
+            <nav className="cls-tools" aria-label="Study this class" data-open="tools">
               {GUIDE_TABS.filter(tool => CLASS_TOOL_ICONS[tool.key]).map(tool => {
                 const Icon = CLASS_TOOL_ICONS[tool.key];
                 return <Link key={tool.key} className="c-btn c-btn--secondary c-btn--sm" href={classToolHref(tool.key, classId)} data-agent-target={'class.tool.' + tool.key}><Icon {...SMALL} />{tool.label}</Link>;
@@ -974,11 +976,11 @@ export default function ClassProject() {
         </div>
 
         <div className="cls-cols">
-          <section className="cls-main" aria-label="Class material">
+          <section className="cls-main" aria-label="Class material" data-open="rest">
             <SegmentedControl kind="tabs" label="Class sections" className="cls-tabs" scroller>
               {classTabs(Boolean(course)).map(item => (
                 <button key={item.key} id={'cls-tab-' + item.key} type="button" role="tab" aria-selected={tab === item.key} aria-controls="cls-panel" className={tab === item.key ? 'is-active' : ''} data-agent-target={'class.tab.' + item.key} onClick={() => setTab(item.key)}>
-                  {item.label}{item.key === 'guides' && <span className="cls-count">{guides.length + others.length}</span>}
+                  {item.label}{item.key === 'guides' && <span className="cls-count" data-open="count">{guides.length + others.length}</span>}
                 </button>
               ))}
             </SegmentedControl>
@@ -988,7 +990,7 @@ export default function ClassProject() {
           </section>
 
           {(showExam || showDue) && (
-            <aside className="cls-aside" aria-label="Exam and deadlines">
+            <aside className="cls-aside" data-open="rest" aria-label="Exam and deadlines">
               {showExam && <ClassExamCard exam={exam} folderId={folder.id} className={name} hasGuides={data.guides.length > 0} onPlan={setPlanning} openLearn={guides[0] ? `/learn/${encodeURIComponent(guides[0].id)}` : undefined} />}
               {showDue && (
                 <section className="cls-pane cls-due" aria-labelledby="cls-due-title" tabIndex={-1}>
@@ -1054,6 +1056,7 @@ function ClassProjectStyles() {
       .cls-cover:active { transform: var(--press); }
       .cls-head-text { flex: 1 1 280px; display: grid; gap: 4px; min-width: 0; }
       .cls-head h1.cls-name { margin: 0; color: var(--ink); font: 600 2.5rem/1.12 var(--font-display) !important; letter-spacing: -0.015em !important; text-wrap: balance; overflow-wrap: anywhere; }
+      .cls-name > span { display: inline-block; max-width: 100%; text-wrap: balance; }
       .cls-head .cls-name-input { height: 52px; width: min(640px, 100%); font: 600 1.75rem/1.15 var(--font-display); }
       .cls-head-meta { font-variant-numeric: tabular-nums; }
       .cls-head-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
@@ -1061,6 +1064,7 @@ function ClassProjectStyles() {
       .cls-head-actions .cls-share .lucide { color: var(--muted); }
 
       .cls-composer { display: grid; gap: 12px; min-width: 0; }
+      .cls-ask { min-width: 0; }
       .cls-chats-all { align-self: flex-start; }
       .cls-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 

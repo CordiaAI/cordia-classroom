@@ -21,11 +21,14 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **Voice mode upgrades** (VOICE-UI · VOICE): The new look and the mute button are merged. Next, the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.
 - **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER · #474): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely.
 - **Buttons, fields, menus and glass finish** (GLASS-FINISH · P1-B · P1-C · #466): One button, icon button and field; one main action per screen; One dialog, toast, empty state, date field and page header (empty state and date field are in #466); Glass circles on arrow buttons, no ring on click (FB2-3, FB2-4); "Study now" and "+ New" in accent-tinted glass; Subtle raised 3D icons and text on buttons; Dark "Clouds" tile matches what it draws (#466); No false "moved on in another tab" banner in Tutor chats (#466); Search box draws a second box inside itself.
-- **Real 3D skeleton and skull** (VISUALS · new): A ready-made model. Click a bone to learn it, then get quizzed.
+- **A real 3D skeleton and skull** (VIS-MODELS · VISUALS): Asking for a skeleton, a skull or one bone shows an accurate ready-made model: every bone is named, clickable and quizzable. The same part takes other ready-made models (museum statues next).
 - **Famous statues in 3D** (VISUALS · new): From museum scans we're allowed to use. Research and test models come first.
 - **Lighter instructions for Claude** (#476): Less for Claude to load at the start of each session. No app code changes.
 - **Leftover audit fixes** (P1-L): One Practice answer box. Then any open smaller audit items.
 - **Scale and Canvas** (SCALE1 · S2): 100k-concurrent readiness: turning on the shared rate limits, job queue, staging, Canvas LTI. The load test, the Canvas plan and the server move are done. No spending and no production change without Jude's OK.
+- **Nine control motions** (MOTION-10 · #477): toggles squash, tabs stretch and can be thrown, a menu is its button opening, Save, Merge and Upload turn into their own progress, the Plan skeleton writes its own lines, transcript and class file search unroll, flashcards and Library rows swing from where they're held, lists and sliders pull like elastic, and the star fills like a glass. One engine: `web/lib/physics/`; check: `tests/qa/controls-motion-check.cjs`.
+- **Nine larger motions** (MOTION-11 · #492, after #477 and #483): a guide's pages stack while it is made, today's cards join the knowledge map, merged lectures flow into one, planned study time lands on its day with weight, the month opens into its week, a class card opens into its page, highlighted words peel off into a flashcard, a 3D model comes together and opens to a part, and a Tutor message rises out of the box. Same engine, plus `canvas.mjs` for drawing above the page; check: `tests/qa/nine-motions-check.cjs`.
+- **Hold to delete** (MOTION-DEL): its own pull request, once the smoother version is picked. Every delete will ask.
 
 ### Merged, verifying live
 Most of these need a signed-in test account to check.

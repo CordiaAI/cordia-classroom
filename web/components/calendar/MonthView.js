@@ -48,7 +48,7 @@ function firstPick(anchor, now) {
 // count; today outlined. Picking a day (click, or arrow keys) shows its deadlines and its timeline
 // in the panel at the right, with study time before 8 AM or after 10 PM as "N earlier" / "N later"
 // above and below the timeline, as in Week.
-export default function MonthView({ deadlines, blocks, readiness, now, anchor, onOpen, onPickMonth }) {
+export default function MonthView({ deadlines, blocks, readiness, now, anchor, todays = 0, onOpen, onPickMonth, onPickDay }) {
   const [picked, setPicked] = useState(() => firstPick(anchor, now));
   const grid = useRef(null);
   const card = useRef(null);
@@ -71,6 +71,7 @@ export default function MonthView({ deadlines, blocks, readiness, now, anchor, o
   useEffect(() => {
     setPicked(current => (current.getMonth() === anchor.getMonth() && current.getFullYear() === anchor.getFullYear() ? current : firstPick(anchor, now)));
   }, [anchor.getFullYear(), anchor.getMonth()]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (todays) setPicked(firstPick(anchor, now)); }, [todays]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!focusNext.current) return;
     focusNext.current = false;
@@ -83,6 +84,7 @@ export default function MonthView({ deadlines, blocks, readiness, now, anchor, o
   function pick(day, { focus = false } = {}) {
     focusNext.current = focus;
     setPicked(day);
+    onPickDay?.(day);
     if (day.getMonth() !== month || day.getFullYear() !== anchor.getFullYear()) onPickMonth(new Date(day.getFullYear(), day.getMonth(), 1));
   }
 

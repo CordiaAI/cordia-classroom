@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CalendarCheck, Flag, GripVertical, Plus } from 'lucide-react';
 import { clock, dayEntries, dueBy, dueSoon, dueWhen, hoursLabel, plannedHours, roomOn, sameDay, span, startOfDay, weekDays } from '../../lib/calendarViews.mjs';
 import { dayKey } from '../../lib/learnEngine.mjs';
+import { carryRow } from '../../lib/physics/carry.mjs';
+import { Weight } from '../../lib/physics/weight.mjs';
+import useMover, { useIsoLayoutEffect } from '../../lib/physics/useMover';
 import { ClassTag, EmptyRing, ICON, MenuButton, ReadyRing, SMALL_ICON, toneStyle } from './parts';
 
 const DRAG_TYPE = 'application/x-cordia-deadline';
+const SAG = 6; // px a day hangs lower for each hour of study
 const NO_SET = 'No review set yet';
 const longDay = day => day.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
@@ -28,6 +32,10 @@ export default function BoardView({ deadlines, blocks, doneThisWeek, needs, read
 
   // Deadlines a day's study time can go to: not done, not a lecture to-do, with room that day
   // before they're due (on the due day itself, only when there is time left before the deadline).
+  const root = useRef(null);
+  const weight = useMover(() => new Weight(root.current, { sag: SAG }));
+  useIsoLayoutEffect(() => { weight().settle(dayKey(weekStart)); }, [blocks, needs, deadlines, dayKey(weekStart)]);
+
   const forDay = day => deadlines.filter(entry => !entry.done && !entry.internal && dueBy(entry) > now && roomOn(day, entry, now))
     .slice(0, 12);
   const dayChoices = entry => days.filter(day => open(day) && roomOn(day, entry, now));
@@ -40,13 +48,13 @@ export default function BoardView({ deadlines, blocks, doneThisWeek, needs, read
     setDragging('');
     const id = event.dataTransfer.getData(DRAG_TYPE);
     const entry = deadlines.find(item => item.id === id);
-    if (entry && open(day) && roomOn(day, entry, now)) onAdd(entry, day);
+    if (entry && open(day) && roomOn(day, entry, now)) { weight().dropped = entry.id; onAdd(entry, day); }
   }
 
   function card(entry) {
     if (entry.kind === 'study') {
       return (
-        <li key={entry.key}>
+        <li key={entry.key} data-lands={entry.key} data-item={entry.itemKey} data-hours={(entry.end - entry.start) / 36e5} data-still={entry.done ? '' : undefined}>
           <button type="button" data-block={entry.id} className={`bd-card bd-study${entry.done ? ' is-done' : ''}${saving.has(entry.id) ? ' is-saving' : ''}`} style={toneStyle(entry.cls)} onClick={() => onOpen(entry)}
             aria-label={`${entry.fullTitle}${entry.cls ? `, ${entry.cls.code}` : ''}, ${span(entry.start, entry.end)}${entry.done ? ', done' : ''}`}>
             <span className="bd-when">{span(entry.start, entry.end)}</span>
@@ -94,7 +102,7 @@ export default function BoardView({ deadlines, blocks, doneThisWeek, needs, read
   }
 
   return (
-    <div className="bd">
+    <div className="bd" ref={root}>
       <p className="bd-summary">
         <span><strong>{weekDue.filter(entry => !entry.done).length + doneCount}</strong> due this week · <strong>{doneCount}</strong> done</span>
         <span><strong>{hoursLabel(totalHours)}</strong> of study planned</span>
@@ -109,7 +117,7 @@ export default function BoardView({ deadlines, blocks, doneThisWeek, needs, read
         {needs.length > 0 && (
           <ul className="bd-tray-items">
             {needs.map(entry => (
-              <li key={entry.key} style={toneStyle(entry.cls)}>
+              <li key={entry.key} data-from={entry.id} style={toneStyle(entry.cls)}>
                 <MenuButton
                   className={`bd-tray-item${dragging === entry.id ? ' is-dragging' : ''}${saving.has(entry.id) ? ' is-saving' : ''}`}
                   label={<><GripVertical size={16} strokeWidth={1.75} aria-hidden="true" /><ClassTag cls={entry.cls} /><span className="bd-tray-name">{entry.title}</span><span className="bd-tray-when">{dueWhen(entry.at, now)}</span></>}
@@ -121,7 +129,7 @@ export default function BoardView({ deadlines, blocks, doneThisWeek, needs, read
                   triggerProps={{
                     draggable: true,
                     'aria-label': `${entry.title}${entry.cls ? `, ${entry.cls.code}` : ''}, due ${dueWhen(entry.at, now)}. Drag onto a day, or open to pick one.`,
-                    onDragStart: event => { event.dataTransfer.setData(DRAG_TYPE, entry.id); event.dataTransfer.setData('text/plain', entry.title); event.dataTransfer.effectAllowed = 'copy'; setDragging(entry.id); },
+                    onDragStart: event => { carryRow(event, 'bd-tray'); event.dataTransfer.setData(DRAG_TYPE, entry.id); event.dataTransfer.setData('text/plain', entry.title); event.dataTransfer.effectAllowed = 'copy'; setDragging(entry.id); },
                     onDragEnd: () => { setDragging(''); setOver(''); },
                   }}
                 />
@@ -130,7 +138,7 @@ export default function BoardView({ deadlines, blocks, doneThisWeek, needs, read
           </ul>
         )}
         {needs.length > 0 && (
-          <button type="button" className="c-btn c-btn--secondary bd-find" onClick={() => onFind(needs)} disabled={finding}>
+          <button type="button" data-from="" className="c-btn c-btn--secondary bd-find" onClick={() => onFind(needs)} disabled={finding}>
             <CalendarCheck {...ICON} />{finding ? 'Finding time…' : 'Find time'}
           </button>
         )}
@@ -142,12 +150,13 @@ export default function BoardView({ deadlines, blocks, doneThisWeek, needs, read
           const entries = dayEntries(day, deadlines, blocks);
           const canDrop = takes(day);
           return (
-            <section key={dayKey(day)} className={`bd-col${isToday ? ' is-today' : ''}${over === dayKey(day) ? ' is-over' : ''}${dragging && canDrop ? ' is-target' : ''}${open(day) ? '' : ' is-past'}`}
+            <section key={dayKey(day)} className={`bd-col${isToday ? ' is-today' : ''}${over === dayKey(day) ? ' is-over' : ''}${dragging && canDrop ? ' is-target' : ''}${open(day) ? '' : ' is-past'}`} data-dropzone={canDrop ? '' : undefined} data-weigh={dayKey(day)} data-hours={hours[index]}
               aria-label={`${isToday ? 'Today, ' : ''}${longDay(day)}: ${hoursLabel(hours[index])} of study planned`}
               onDragOver={event => { if (canDrop && event.dataTransfer.types.includes(DRAG_TYPE)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
               onDragEnter={event => { if (canDrop && event.dataTransfer.types.includes(DRAG_TYPE)) setOver(dayKey(day)); }}
               onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOver(current => (current === dayKey(day) ? '' : current)); }}
               onDrop={event => drop(event, day)}>
+              <span className="bd-cords" aria-hidden="true" />
               <header className="bd-head">
                 <h3 className="bd-day"><span className="bd-day-name">{isToday ? 'Today' : day.toLocaleDateString('en-US', { weekday: 'short' })}</span><span className="bd-day-num">{day.getDate()}</span></h3>
                 <span className="bd-bar" aria-hidden="true"><span className="bd-bar-fill" style={{ width: `${(hours[index] / scale) * 100}%` }} /></span>
@@ -188,8 +197,11 @@ export default function BoardView({ deadlines, blocks, doneThisWeek, needs, read
         .bd-tray :global(.bd-tray-when) { color: var(--muted); font-weight: 500; font-size: 0.875rem; white-space: nowrap; }
         .bd-tray :global(.bd-find) { margin-left: auto; min-height: 2.75rem; }
 
-        .bd-cols { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.625rem; align-items: start; }
-        .bd-col { display: grid; gap: 0.5rem; min-width: 0; padding: 0.625rem 0.5rem 0.5rem; border-radius: var(--r-card); background: var(--glass-inner); box-shadow: inset 0 0 0 0.0625rem var(--hairline); transition: box-shadow 180ms var(--ease), background-color 180ms var(--ease); }
+        .bd-cols { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.625rem; align-items: start; position: relative; padding: 1rem 0 2rem; }
+        /* Every day hangs from the rail, lower the more study it holds (lib/physics/weight.mjs). */
+        .bd-cols::before { content: ''; position: absolute; top: 0; right: 0; left: 0; height: 0.1875rem; border-radius: var(--r-pill); background: color-mix(in srgb, var(--ink) 22%, transparent); }
+        .bd-cords { position: absolute; right: 0.875rem; bottom: 100%; left: 0.875rem; height: calc(0.875rem + var(--sag, 0) * 1px); background: linear-gradient(currentColor, currentColor) left / 1px 100% no-repeat, linear-gradient(currentColor, currentColor) right / 1px 100% no-repeat; color: color-mix(in srgb, var(--ink) 30%, transparent); pointer-events: none; }
+        .bd-col { position: relative; transform: translateY(calc(var(--sag, 0) * 1px)); transform-origin: 50% 0; display: grid; gap: 0.5rem; min-width: 0; padding: 0.625rem 0.5rem 0.5rem; border-radius: var(--r-card); background: var(--glass-inner); box-shadow: inset 0 0 0 0.0625rem var(--hairline); transition: box-shadow 180ms var(--ease), background-color 180ms var(--ease); }
         .bd-col.is-today { background: var(--selected-glass); box-shadow: inset 0 0 0 0.125rem var(--olive), var(--selected-glass-shadow); }
         .bd-col.is-target { box-shadow: inset 0 0 0 0.0625rem var(--olive); }
         .bd-col.is-over { box-shadow: inset 0 0 0 0.1875rem var(--olive), var(--glass-shadow-lift); }

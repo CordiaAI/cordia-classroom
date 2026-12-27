@@ -56,6 +56,12 @@
   --ink: #171B18;
   --muted: rgba(23, 27, 24, 0.64);
   --muted-strong: rgba(23, 27, 24, 0.74);   /* small text straight on the bright clouds (the chat's footnote): 4.5:1 there */
+  --bone: rgba(23, 27, 24, 0.17);          /* a skeleton's bars (components/Handoff.js) */
+  --cast-rgb: 16, 24, 16;                  /* the shadow under something lifted off the page (lib/physics) */
+  /* What the drawn motions are made of (lib/physics/canvas.mjs): a sheet of dense glass, a drop, the map's globe. */
+  --sheet-top: #f5f8f3; --sheet-low: #e6ece3; --sheet-back: #dbe3d7; --sheet-edge: rgba(70, 80, 70, .24); --sheet-line: rgba(23, 27, 24, .16);
+  --drop-base: #eef3ea; --shine-rgb: 255, 255, 255;
+  --globe-lit: rgba(246, 249, 246, .72); --globe-mid: rgba(226, 234, 226, .5); --globe-rim: rgba(226, 234, 226, 0); --globe-ring: rgba(40, 52, 40, .13); --globe-tag: rgba(236, 241, 235, .82);
   --canvas: #EDF2F4;                       /* 1 backdrop */
   --surface-card: rgba(255, 255, 252, 0.55); /* 2 glass card */
   --surface-raised: rgba(255, 255, 252, 0.86); /* 3 raised glass: nav, sheets, menus, Tutor */
@@ -226,6 +232,7 @@
   /* Solid glass: what every pane, control and field fills with when the device asks for less
      transparency or can't frost (end of this file). Opaque, so nothing behind shows through. */
   --glass-solid: #F7F9F6;
+  --lifted-top: #F3F6F1; --lifted-foot: #E4EAE1;  /* glass in the hand: opaque, since no frost can hide what it passes over (a card or a row being dragged) */
   --glass-inner-solid: #FAFBF9;            /* --glass-inner laid over --glass-solid */
   --seg-track-solid: #E8E9E8;              /* --seg-track laid over --glass-solid */
   --glass-grain-opacity: 0.06;
@@ -509,8 +516,6 @@
      bright as the chosen pill. */
   --seg-hover: rgba(255, 255, 255, 0.24);
   /* The pill moves like every other state change (DESIGN-SPEC 6.1): 180ms, no overshoot. */
-  --seg-ease: var(--ease);
-  --seg-dur: var(--dur);
   --lg-shadow: var(--lg-depth);
   --hover-wash: var(--wash);
   --hover-edge: rgba(23, 27, 24, 0.16);
@@ -587,6 +592,10 @@
 @media (max-width: 767px) { :root { --settings-pad: 1.25rem; } }
 
 [data-theme='dark'] {
+  --sheet-top: #48484b; --sheet-low: #38383b; --sheet-back: #2d2d30; --sheet-edge: rgba(255, 255, 255, .17); --sheet-line: rgba(255, 255, 255, .18);
+  --drop-base: #3a3b38;
+  --globe-lit: rgba(255, 255, 255, .09); --globe-mid: rgba(255, 255, 255, .035); --globe-rim: rgba(255, 255, 255, 0); --globe-ring: rgba(255, 255, 255, .10); --globe-tag: rgba(48, 48, 51, .82);
+  --bone: rgba(255, 255, 255, 0.22);
   --cursor-tint-mix: #FFFFFF;
   --cursor-tint-amount: 16%;
   --cursor-alpha: 46%;
@@ -663,6 +672,7 @@
   --glass-shadow-depth-rest: 0 1px 6px rgba(0, 0, 0, 0.24), 0 18px 44px -20px rgba(0, 0, 0, 0.42);
   --glass-shadow-lift: var(--glass-shadow-edge), 0 4px 12px rgba(0, 0, 0, 0.36), 0 30px 64px -18px rgba(0, 0, 0, 0.66);
   --glass-solid: #232325;                  /* raised surface laid over the dark canvas, opaque */
+  --lifted-top: #414144; --lifted-foot: #343437;
   --glass-inner-solid: #2E2E30;            /* --glass-inner laid over --glass-solid */
   --seg-track-solid: #1B1B1D;              /* --seg-track laid over --glass-solid */
   --seg-track: rgba(0, 0, 0, 0.22);
@@ -1186,7 +1196,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   --olive-tint: rgba(31, 30, 29, 0.06);
   /* Surfaces: canvas (below), sidebar, raised (composer, cards, menus), hover and pressed. */
   --surface-card: #FFFFFF; --surface-raised: #FFFFFF; --surface-sidebar: #F5F4ED;
-  --glass-fill: #FFFFFF; --glass-fill-strong: #FFFFFF; --glass-solid: #FFFFFF; --glass-control: #FFFFFF;
+  --glass-fill: #FFFFFF; --glass-fill-strong: #FFFFFF; --glass-solid: #FFFFFF; --glass-control: #FFFFFF; --lifted-top: #FFFFFF; --lifted-foot: #F7F6F1;
   --lg-fill-menu: #FFFFFF; --lg-fill-field: #FFFFFF;
   --glass-inner: #F0EEE6; --glass-inner-solid: #F0EEE6; --lg-press: #E8E6DC;
   --seg-track: #F0EEE6; --seg-track-solid: #F0EEE6; --seg-track-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
@@ -1245,7 +1255,7 @@ html[data-size='largest'] { font-size: 135.3%; --text-scale: 1.353; }
   --wash: rgba(250, 249, 245, 0.05);
   --olive-tint: rgba(250, 249, 245, 0.04);  /* no lighter than the hover fill, so muted text on a tinted block holds 4.5:1 */
   --surface-card: #30302E; --surface-raised: #30302E; --surface-sidebar: #1F1E1D;
-  --glass-fill: #30302E; --glass-fill-strong: #30302E; --glass-solid: #30302E; --glass-control: #30302E;
+  --glass-fill: #30302E; --glass-fill-strong: #30302E; --glass-solid: #30302E; --glass-control: #30302E; --lifted-top: #3A3A38; --lifted-foot: #30302E;
   --lg-fill-menu: #30302E; --lg-fill-field: #30302E;
   --glass-inner: #3A3936; --glass-inner-solid: #3A3936; --lg-press: #45443F;
   --seg-track: #262624; --seg-track-solid: #262624; --seg-track-shadow: 0 0 0 0 rgba(0, 0, 0, 0);

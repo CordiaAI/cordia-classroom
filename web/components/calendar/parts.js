@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Flag, GraduationCap } from 'lucide-react';
 import ProgressRing from '../ProgressRing';
+import useMenuMorph from '../../lib/physics/useMenuMorph';
 import { DAY_END_HOUR, DAY_START_HOUR, dueClock, span } from '../../lib/calendarViews.mjs';
 
 // Pieces the four Calendar views share: class colours, the flag for anything due, the exam
@@ -116,6 +117,7 @@ function placeMenu(menu, button, placement) {
 // items: [{ key, label, detail?, onSelect, disabled? }]
 export function MenuButton({ label, className = 'c-btn c-btn--quiet', icon = null, items, heading, empty = 'Nothing to pick', disabled = false, align = 'start', placement = 'auto', menuLabel, triggerProps = {} }) {
   const [open, setOpen] = useState(false);
+  const [instant, setInstant] = useState(false); // opened or closed by a key
   const wrap = useRef(null);
   const trigger = useRef(null);
   const list = useRef(null);
@@ -128,8 +130,9 @@ export function MenuButton({ label, className = 'c-btn c-btn--quiet', icon = nul
     document.addEventListener('pointerdown', away);
     return () => document.removeEventListener('pointerdown', away);
   }, [open, placement]);
+  const [phase] = useMenuMorph({ open, instant, menuRef: list, buttonRef: trigger });
   function onKeyDown(event) {
-    if (event.key === 'Escape') { event.preventDefault(); setOpen(false); trigger.current?.focus(); return; }
+    if (event.key === 'Escape') { event.preventDefault(); setInstant(true); setOpen(false); trigger.current?.focus(); return; }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
     const all = [...(list.current?.querySelectorAll('[role="menuitem"]') || [])];
@@ -138,15 +141,15 @@ export function MenuButton({ label, className = 'c-btn c-btn--quiet', icon = nul
   }
   return (
     <span className="cal-menu-wrap" ref={wrap} onKeyDown={onKeyDown}>
-      <button ref={trigger} type="button" className={className} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen(value => !value)} {...triggerProps}>
+      <button ref={trigger} type="button" className={className} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={event => { setInstant(event.detail === 0); setOpen(value => !value); }} {...triggerProps}>
         {icon}{label}
       </button>
-      {open && (
-        <div ref={list} className={`c-menu cal-menu cal-menu--${align}`} role="menu" aria-label={menuLabel || (typeof label === 'string' ? label : undefined)}>
+      {phase !== 'closed' && (
+        <div ref={list} inert={phase === 'closing' || undefined} className={`c-menu cal-menu cal-menu--${align}`} role="menu" aria-label={menuLabel || (typeof label === 'string' ? label : undefined)}>
           {heading && <p className="cal-menu-head">{heading}</p>}
           {items.length ? items.map(item => (
             <button key={item.key} type="button" role="menuitem" tabIndex={-1} aria-disabled={item.disabled || undefined}
-              onClick={() => { if (item.disabled) return; setOpen(false); trigger.current?.focus(); item.onSelect(); }}>
+              onClick={event => { if (item.disabled) return; setInstant(event.detail === 0); setOpen(false); trigger.current?.focus(); item.onSelect(); }}>
               <span className="cal-menu-label">{item.label}</span>
               {item.detail && <span className="cal-menu-detail">{item.detail}</span>}
             </button>

@@ -10,6 +10,7 @@ import { MAX_ATTACHMENTS } from '../lib/useTutorChat';
 import { openNewSheet } from '../lib/newSheet';
 import { composerAction } from '../lib/homeText.mjs';
 import { busyHint } from '../lib/tutorQueue.mjs';
+import { leave } from '../lib/physics/rise.mjs';
 import { messageProblem } from '../lib/tutorLimits.mjs';
 
 const LINE = 25.5; // 17px at 1.5
@@ -111,7 +112,10 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
       setInput('');
       return;
     }
-    if (action.kind === 'ask') sendMessage();
+    if (action.kind !== 'ask') return;
+    // In a chat the message rises out of this box into its place; sent while the Tutor is busy it waits in the thread instead.
+    if (docked && !busy && canSubmit && !messageProblem(input)) leave(formRef.current, boxRef.current, input.trim());
+    sendMessage();
   }
 
   function onKeyDown(event) {

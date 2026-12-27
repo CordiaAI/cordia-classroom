@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Head from 'next/head';
 import { pageTitle } from '../lib/pageTitle';
 import { LoadingArea, Reveal, useLoadGate } from './CordiaLoader';
@@ -27,6 +27,7 @@ import { CLASSROOMS_ON } from '../lib/featureFlags';
 import CourseClassrooms from './CourseClassrooms';
 import AddToClassroom from './AddToClassroom';
 import SegmentedControl from './SegmentedControl';
+import useClassOpen from '../lib/physics/useClassOpen';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
@@ -65,6 +66,7 @@ export default function ClassPageLegacy() {
   const tabs = TABS.filter(([, , needs]) => !needs || course);
   const tab = tabs.some(([key]) => key === router.query.tab) ? router.query.tab : 'material';
   const tabsRef = useScrollerTabs(tab);
+  const page = useRef(null);
   const gate = useLoadGate(Boolean(folder) || Boolean(loadError));
 
   useEffect(() => { if (ready && id) loadData(); }, [ready, id]);
@@ -168,6 +170,8 @@ export default function ClassPageLegacy() {
     });
   }
 
+  useClassOpen(id, Boolean(folder) && gate !== 'waiting' && gate !== 'loader', page);
+
   if (loadError && !folder) return (
     <div className="c-empty" role="alert">
       <h1 className="c-title">Class unavailable</h1>
@@ -200,11 +204,11 @@ export default function ClassPageLegacy() {
 
   return (
     <Reveal phase={gate}>
-    <div className="c-page cls-page" aria-busy={reading > 0 ? 'true' : undefined}>
+    <div ref={page} className="c-page cls-page" aria-busy={reading > 0 ? 'true' : undefined}>
       {confirm && <ConfirmDialog title={confirm.title} confirmLabel="Delete" onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}
       <header className="c-page-head">
         <div className="c-row cls-title-row">
-          <Link href="/library" className="c-icon-btn" aria-label="Library"><ArrowLeft {...ICON} /></Link>
+          <Link href="/library" className="c-icon-btn" aria-label="Library" data-open="cover"><ArrowLeft {...ICON} /></Link>
           <Head><title>{pageTitle(folder.name)}</title></Head>
           <div className="cls-title">
             {renaming !== null ? (
@@ -212,14 +216,14 @@ export default function ClassPageLegacy() {
                 <input className="c-input cls-name-input" value={renaming} maxLength={100} onChange={event => setRenaming(event.target.value)} onBlur={saveName} onKeyDown={event => { if (event.key === 'Escape') setRenaming(null); }} aria-label="Class name" autoFocus />
               </form>
             ) : (
-              <h1 className="c-title"><button type="button" className="cls-name-btn" onClick={() => setRenaming(folder.name)} title="Rename class">{folder.name}</button></h1>
+              <h1 className="c-title"><button type="button" className="cls-name-btn" data-open="name" onClick={() => setRenaming(folder.name)} title="Rename class">{folder.name}</button></h1>
             )}
             <span className="c-meta">
               {[cls?.code && cls.code !== folder.name ? cls.code : '', cls?.school, folder.class_id && deadlines ? `${upcoming} upcoming deadline${upcoming === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}
             </span>
           </div>
         </div>
-        <div className="c-row">
+        <div className="c-row" data-open="rest">
           {/* One mixed review round across this folder's guides (session.js), a few from each. */}
           {items.some(item => item.kind === 'guide') && (
             <Link href={UUID.test(folder.id) ? '/session?scope=folder&id=' + folder.id : '/library'} className="c-btn c-btn--secondary"><Play {...ICON} />Study this folder</Link>
@@ -229,7 +233,7 @@ export default function ClassPageLegacy() {
         </div>
       </header>
 
-      <div className="cls-tabs-row">
+      <div className="cls-tabs-row" data-open="rest">
         <SegmentedControl kind="tabs" label="Class" className="cls-tabs" scroller innerRef={tabsRef}>
           {tabs.map(([key, label]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-active' : ''} data-agent-target={key === 'material' ? 'class.tab.guides' : undefined} onClick={() => setTab(key)}>{label}</button>
@@ -242,7 +246,7 @@ export default function ClassPageLegacy() {
         items.length === 0 ? (
           <div className="c-empty"><BookOpen size={32} strokeWidth={1.75} aria-hidden="true" /><span className="c-section-title">Nothing here yet</span></div>
         ) : (
-          <div className={view === 'cards' ? 'item-grid' : 'c-card c-list'}>
+          <div className={view === 'cards' ? 'item-grid' : 'c-card c-list'} data-open="rest">
             {items.map(item => (
               <div key={item.kind + item.id} className="c-list-row">
                 {/* A guide shows how far it's been read; one not opened yet shows its page icon, not an empty ring (F3). */}
