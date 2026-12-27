@@ -195,9 +195,9 @@ function guideSteps(destination, state) {
 export const LIBRARY_UNFILED_WAYS = ['library.misc', 'library.class-toggle:none'];
 
 // resolvePath(destination, state) -> { steps: [{ target, caption, turn? }], direct: bool, reason }
-// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, sidebarItems, folded, tutorOpen, phoneMenu }
+// state: { pathname, query, layout: 'shell' | 'legacy' | 'phone', sidebarClassIds, sidebarItems, folded, tutorOpen, phoneMenu, guideTabs }
 // (sidebarItems: the keys of lib/navItems.mjs that are in the sidebar, or on the phone menu's tiles, now; without it,
-// today's layout)
+// today's layout; guideTabs: a phone with the new shell's switch on, where a guide's tools are a bar at the bottom)
 // `direct` (no steps): open it without the cursor (already there, or no path through the UI yet).
 // A folded sidebar keeps its places and class icons (styles/system.css), so a fold changes no row here. An open
 // pane changes nothing either: the walk leaves the chat for the real page whatever the pane shows.
@@ -250,14 +250,16 @@ function resolveSteps(destination, state = {}) {
       const name = 'Opening ' + TOOL_NAMES[destination.tool];
       const guide = pageGuide(ctx);
       const tab = step('guide.tab.' + destination.tool, name);
-      // In the shell every study screen of a guide carries the guide's tabs (components/GuideTabs.js), Quiz included.
-      if (layout === 'shell' && guide === destination.guideId) return { steps: [tab], direct: false };
+      // With the new shell's switch on, a guide and every study screen of it carry the guide's tabs, Quiz included
+      // (components/GuideTabs.js: across the top, or a phone's bar at the bottom).
+      const tabs = layout === 'shell' || (layout === 'phone' && Boolean(ctx.guideTabs));
+      if (tabs && guide === destination.guideId) return { steps: [tab], direct: false };
       // Elsewhere the guide's page has a tab for Learn, Flashcards and Practice, and none for Quiz (round 5: it only
       // shows in a walkthrough, so the walk missed it): Quiz is Learn's "Test yourself › Quiz".
-      const finish = destination.tool !== 'quiz' || layout === 'shell' ? [tab]
+      const finish = destination.tool !== 'quiz' || tabs ? [tab]
           : ctx.pathname === '/learn/[guideId]' && guide === destination.guideId ? [step('learn.quiz', name)]
             : [step('guide.tab.learn', 'Opening Learn'), step('learn.quiz', name)];
-      if (destination.tool === 'quiz' && layout !== 'shell' && ctx.pathname === '/learn/[guideId]' && guide === destination.guideId) return { steps: finish, direct: false };
+      if (destination.tool === 'quiz' && !tabs && ctx.pathname === '/learn/[guideId]' && guide === destination.guideId) return { steps: finish, direct: false };
       if (ctx.pathname === '/guide/[id]' && guide === destination.guideId) return { steps: finish, direct: false };
       return { steps: [...guideSteps(destination, ctx), ...finish], direct: false };
     }

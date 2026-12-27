@@ -9,7 +9,7 @@
   :root { --phone-frost: 82%; --phone-frost-blur: blur(28px) saturate(130%); }
   :root[data-shell='new'] { --phone-frost: 54%; --phone-frost-blur: blur(44px) saturate(180%); }
   :root[data-shell='new'][data-theme='dark'] { --phone-frost: 72%; --phone-frost-blur: blur(44px) saturate(130%); }
-  :root:not([data-look]):not([data-glass='solid']) :is(.c-topbar, .c-tabbar, .chat-home.is-chat .chat-home-top, .c-tutor-bubble) {
+  :root:not([data-look]):not([data-glass='solid']) :is(.c-topbar, .c-tabbar, .chat-home.is-chat .chat-home-top, .c-tutor-bubble, .guide-dock) {
     background: linear-gradient(color-mix(in srgb, var(--lg-fill-menu) var(--phone-frost), transparent), color-mix(in srgb, var(--lg-fill-menu) var(--phone-frost), transparent)) !important;
     -webkit-backdrop-filter: var(--phone-frost-blur);
     backdrop-filter: var(--phone-frost-blur);
@@ -49,7 +49,7 @@
   .app-shell:is(.is-chat-route, :has(.chat-home.is-chat)) :is(.c-topbar, .c-tabbar) { display: none; }
 }
 @media (max-width: 767px) and (prefers-reduced-transparency: reduce) {
-  :root:root:not([data-look]):not([data-glass='solid']) :is(.c-topbar, .c-tabbar, .phone-menu, .chat-home.is-chat .chat-home-top, .c-tutor-bubble) { background: var(--lg-menu) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root:root:not([data-look]):not([data-glass='solid']) :is(.c-topbar, .c-tabbar, .phone-menu, .chat-home.is-chat .chat-home-top, .c-tutor-bubble, .guide-dock) { background: var(--lg-menu) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .phone-menu .phone-sky { display: none !important; }
 }
 
@@ -255,6 +255,48 @@
   :root[data-theme='dark'][data-bg='own'] .practice-title-row .practice-source-name { flex: 0 1 auto; }
   :root[data-theme='dark'][data-bg='own'] .chat-home-thread .msg-actions.is-user { margin: -8px 0 0; border-radius: 22px; }
   :root[data-bg='own'] .chat-home :is(.chat-home-pill, .chat-home-assignment, .chat-home-top .c-class-picker) { background: var(--glass-sheen), var(--glass-fill-strong) !important; text-shadow: none; }
+}
+
+/* ---------- A guide's tools with the new shell's switch on: a glass bar at the bottom, the Tutor's button beside it ---------- */
+@media (max-width: 767px) {
+  :root { --dock-h: 60px; --dock-gap: 16px; --dock-bottom: max(12px, calc(env(safe-area-inset-bottom) - 8px)); }
+  .guide-dock.c-glass {
+    position: fixed; z-index: 94; bottom: var(--dock-bottom); left: max(var(--dock-gap), env(safe-area-inset-left)); right: calc(max(var(--dock-gap), env(safe-area-inset-right)) + var(--dock-h) + 8px);
+    box-sizing: border-box; height: var(--dock-h); border-radius: calc(var(--dock-h) / 2);
+  }
+  /* No line of the page shows cut off under the bar: the background lies over it, as at the top (.phone-top-fade). */
+  .guide-dock-fade {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 93; height: calc(var(--dock-bottom) + var(--dock-h) / 2 + 24px); pointer-events: none;
+    -webkit-mask-image: linear-gradient(to top, var(--ink) calc(var(--dock-bottom) + 8px), transparent); mask-image: linear-gradient(to top, var(--ink) calc(var(--dock-bottom) + 8px), transparent);
+  }
+  .guide-dock .c-seg.c-seg {
+    display: flex; gap: 0; box-sizing: border-box; width: 100%; height: 100%; padding: 4px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+    border: 0; border-radius: inherit; background: none; box-shadow: none;
+  }
+  .guide-dock .c-seg::-webkit-scrollbar { display: none; }
+  .guide-dock .c-seg > :is(a, button) {
+    display: flex; flex: 1 0 auto; flex-direction: column; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; min-width: 44px; height: 100%; padding: 0 2px; line-height: 1; color: var(--muted-strong);
+  }
+  .guide-dock .c-seg > .is-active > .lucide { color: var(--olive-ink); }
+  .guide-dock .guide-dock-label { font-size: 0.75rem; line-height: 1.1; white-space: nowrap; }
+  .guide-dock .guide-strip-count { color: inherit; }
+  :root:root[data-shell='new']:has(.guide-dock) .c-tutor-bubble { right: max(var(--dock-gap), env(safe-area-inset-right)); bottom: var(--dock-bottom); width: var(--dock-h); min-width: var(--dock-h); height: var(--dock-h); padding: 0; }
+  :root:root[data-shell='new']:has(.guide-dock) .c-tutor-bubble-label { display: none; }
+  /* The page ends, and messages sit, clear of the bar. */
+  :root:has(.guide-dock) .app-shell .main-content { padding-bottom: calc(var(--dock-bottom) + var(--dock-h) + 24px) !important; }
+  :root:has(.guide-dock) :is(.c-toast, .wt-resume) { bottom: calc(var(--dock-bottom) + var(--dock-h) + 12px); }
+
+  /* The guide's own header: Study now shares the row with Back, the star and the menu, and the title has the next one. */
+  :root[data-shell='new'] .guide-head { row-gap: 14px; }
+  :root[data-shell='new'] .guide-head .guide-study-now { order: 1; width: auto; }
+  :root[data-shell='new'] .guide-head > :is(.c-star, .c-menu-wrap) { order: 2; }
+  /* Quiz's Start is on the first screen, above the bar. */
+  :root[data-shell='new'] .quiz-modes .quiz-mode { min-height: 88px; }
+}
+@media (max-width: 767px) and (max-width: 359px) {
+  :root { --dock-gap: 12px; }
+  :root[data-shell='new'] .c-topbar .c-brand > span { display: none; } /* the butterfly alone: the name ran under Search */
+  :root[data-shell='new'] .guide-head .guide-study-now { gap: 6px; padding: 0 14px; }
 }
 
 /* ---------- Learn ---------- */

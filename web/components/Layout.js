@@ -14,7 +14,7 @@ import UsernameClaim from './UsernameClaim';
 import AgeGate from './AgeGate';
 import { useFileDragging } from '../lib/fileDrop';
 import { FOCUS_ROUTES } from '../lib/featureReleases';
-import { useNewShell } from '../lib/useNewShell';
+import { useNewShell, usePhoneShell } from '../lib/useNewShell';
 import { WhatsNewWatcher } from './WhatsNew';
 import MakeItYoursHost from './MakeItYours';
 import EditSidebarHost from './EditSidebar';
@@ -35,6 +35,7 @@ export default function Layout({ children, timerState, setTimerState }) {
   // The new shell (the sidebar) or today's navigation, by the switch in lib/newShell.mjs
   // and the window's width; null while the page hydrates (lib/useNewShell.js).
   const shell = useNewShell();
+  const phone = usePhoneShell();
   // The Tutor page and the home show the Tutor full size, so the side panel stays out of the way there.
   // So does a chat, and a class page in the new shell: its own composer talks to the Tutor (components/ClassProject.js).
   const pageOwnsTutor = OWNS_TUTOR.includes(router.pathname) || CHAT_ROUTES.includes(router.pathname)
@@ -61,6 +62,7 @@ export default function Layout({ children, timerState, setTimerState }) {
       </>}
       <main id="classroom-main" className="main-content" tabIndex={-1}>
         {shell && focus && <StudyTabs />}
+        {phone && focus && <StudyTabs dock />}
         <div key={routeKey} className={'workspace-route' + (WIDE.includes(router.pathname) && !(router.pathname === '/smartnotes' && !router.query.id) ? ' is-wide' : '')}>
           {children}
         </div>

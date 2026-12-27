@@ -118,6 +118,11 @@ export function useHomeRoute() {
   return useSyncExternalStore(subscribe, homeRoute, () => '/dashboard');
 }
 
+// The same for a phone with the switch on (shellOnPhone); null while the server renders and the page hydrates.
+export function usePhoneShell() {
+  return useSyncExternalStore(subscribe, shellOnPhone, () => null);
+}
+
 // true or false in the browser; null while the server renders and while the page hydrates (the
 // server can't know who is signed in, so it renders today's navigation and the stylesheet hides
 // it for anyone on the new shell until this turns true, before the next paint).

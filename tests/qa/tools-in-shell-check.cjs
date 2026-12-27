@@ -332,18 +332,20 @@ const shellState = page => page.evaluate(() => {
     await dark.context.close();
   }
 
-  // Phones keep today's layout: no sidebar, no guide tabs, the study screens full screen as before.
+  // Phones: no sidebar and no tabs across the top. A guide's study screens have the same tabs in a bar at the bottom.
   const phone = await session(browser, { width: 390, height: 844 });
   for (const item of [...STUDY, ...OTHER]) {
-    await check(`${item.name} at 390px: today's phone layout, nothing sideways`, async () => {
+    await check(`${item.name} at 390px: the phone layout, nothing sideways`, async () => {
       await phone.page.goto(BASE + item.url, { waitUntil: 'domcontentloaded' });
       await phone.page.waitForFunction(() => document.querySelector('#classroom-main .workspace-route')?.innerText.trim().length > 20, null, { timeout: 60000 });
       await phone.page.waitForTimeout(500);
       const s = await phone.page.evaluate(() => ({
         side: Boolean(document.querySelector('.c-side')?.offsetParent), strip: Boolean(document.querySelector('.guide-strip')?.offsetParent),
+        dock: document.querySelector('.guide-dock [aria-current]')?.dataset.agentTarget || '',
         scrollW: document.documentElement.scrollWidth, shellTop: Boolean(document.querySelector('.learn-shell-top')),
       }));
-      expect(!s.side && !s.strip, 'sidebar or guide tabs showing on a phone');
+      expect(!s.side && !s.strip, 'sidebar or top tabs showing on a phone');
+      expect(s.dock === (item.tab ? 'guide.tab.' + item.tab : ''), `the bottom bar's current tab is "${s.dock}", wanted ${item.tab || 'none'}`);
       expect(s.scrollW <= 390, `sideways scroll ${s.scrollW}px`);
       await shot(phone.page, `${slug(item.name)}-390`);
     });

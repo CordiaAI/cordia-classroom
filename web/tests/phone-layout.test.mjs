@@ -25,6 +25,14 @@ test('the bars and menus keep their frost at Clear glass, and are solid when tra
   }
 });
 
+test('a guide\'s bottom bar: finger-sized tabs on their own frost, outside the page, and room under every page for it', () => {
+  const bar = read('components/GuideTabs.js');
+  assert.match(bar, /return dock \? createPortal\(.*\{strip\}<\/>, document\.body\) : strip/);
+  assert.match(phone, /\.guide-dock \.c-seg > :is\(a, button\) \{[^}]*min-width: 44px/);
+  assert.match(phone, /:is\(\.c-topbar, [^)]*\.guide-dock\) \{\s*background: linear-gradient/);
+  assert.match(phone, /:has\(\.guide-dock\) \.app-shell \.main-content \{ padding-bottom: calc\(var\(--dock-bottom\) \+ var\(--dock-h\)/);
+});
+
 test('the page is hidden behind the top bar and the menu by the background itself, not by a blur', () => {
   assert.match(phone, /--phone-frost-blur: blur\(\d+px\)/);
   assert.match(phone, /\.phone-top-fade \{[^}]*z-index: 89/);
