@@ -64,7 +64,7 @@ export default function LevelSlider({
     if (disabled || (event.pointerType === 'mouse' && event.button !== 0)) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    event.currentTarget.querySelector('[role="slider"]')?.focus({ preventScroll: true });
+    event.currentTarget.querySelector('[role="slider"]')?.focus({ preventScroll: true, focusVisible: false });
     dragging.current = true;
     dragBox.current = trackRef.current.getBoundingClientRect();
     moved.current = false;
@@ -173,6 +173,7 @@ export default function LevelSlider({
           box-shadow: inset 0 0 0 1px var(--slider-lens-edge), var(--slider-lens-shadow);
         }
         .c-slider-lens::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim); -webkit-mask: var(--glass-rim-mask-webkit); -webkit-mask-composite: xor; mask: var(--glass-rim-mask); pointer-events: none; }
+        .c-slider .c-slider-thumb.c-slider-thumb:focus-visible { outline: none; }
         .c-slider-thumb:focus-visible .c-slider-lens { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
         .c-slider-stops { position: relative; height: 1.25rem; margin: 18px calc(var(--slider-lens) / 2) 0; font: 600 0.8125rem/1.25 var(--font-sans); color: var(--muted); }
         .c-slider-stop { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; transition: color var(--dur) var(--ease); }

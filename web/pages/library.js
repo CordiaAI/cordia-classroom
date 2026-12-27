@@ -314,7 +314,8 @@ export default function LibraryPage() {
     setGuides(current => current.map(item => (item.id === guide.id ? { ...item, is_bookmarked: !item.is_bookmarked } : item)));
     const data = await apiFetch('/guides/' + guide.id + '/bookmark', { method: 'PATCH' });
     if (data && typeof data.is_bookmarked === 'boolean') {
-      setGuides(current => current.map(item => (item.id === guide.id ? { ...item, is_bookmarked: data.is_bookmarked } : item)));
+      // The same answer changes nothing, so a long list isn't drawn again while the star is still filling.
+      setGuides(current => (current.some(item => item.id === guide.id && item.is_bookmarked !== data.is_bookmarked) ? current.map(item => (item.id === guide.id ? { ...item, is_bookmarked: data.is_bookmarked } : item)) : current));
     }
   }
 
