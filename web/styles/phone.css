@@ -248,9 +248,9 @@
   :root[data-theme='dark'][data-bg='own'] .chat-home.is-chat .chat-home-note { margin: 0 16px; padding: 4px 12px; border-radius: 14px; }
   :root[data-theme='dark'][data-bg='own'] .library .c-page-head h1.c-title { padding: 4px 16px; border-radius: 22px; }
   /* The same for the words and quiet buttons that sit between a page's cards, and the actions under a student's message. */
-  :root[data-theme='dark'][data-bg='own'] .main-content :is(.c-section-title, .c-btn--quiet, h1.c-title):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *),
+  :root[data-theme='dark'][data-bg='own'] .main-content :is(.c-section-title, .c-btn--quiet, h1.c-title, .today-date):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *),
   :root[data-theme='dark'][data-bg='own'] .chat-home-thread .msg-actions.is-user { background: var(--glass-sheen), var(--glass-fill-strong) !important; box-shadow: var(--glass-shadow-rest); text-shadow: none; }
-  :root[data-theme='dark'][data-bg='own'] .main-content :is(.c-section-title, h1.c-title):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *) { width: fit-content !important; padding: 4px 16px; border-radius: 22px; }
+  :root[data-theme='dark'][data-bg='own'] .main-content :is(.c-section-title, h1.c-title, .today-date):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *) { width: fit-content !important; padding: 4px 16px; border-radius: 22px; }
   :root[data-theme='dark'][data-bg='own'] .practice-title-row .practice-source-name { flex: 0 1 auto; }
   :root[data-theme='dark'][data-bg='own'] .chat-home-thread .msg-actions.is-user { margin: -8px 0 0; border-radius: 22px; }
   :root[data-bg='own'] .chat-home :is(.chat-home-pill, .chat-home-assignment, .chat-home-top .c-class-picker) { background: var(--glass-sheen), var(--glass-fill-strong) !important; text-shadow: none; }

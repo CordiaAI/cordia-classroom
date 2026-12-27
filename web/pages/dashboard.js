@@ -359,6 +359,7 @@ export default function Today() {
       <style jsx>{`
         .today-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 18px; border-radius:var(--r-card); background: var(--error-bg); color: var(--error); font-weight:600; }
         .today-none, .today-date { margin: 0; }
+        :global([data-bg='own']) .today-date { margin-top: 4px; } /* the title and the date each have a pane there */
         .today-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
         .today-due { gap: 14px; }
         .today-due .c-meta { flex: none; white-space: nowrap; }
