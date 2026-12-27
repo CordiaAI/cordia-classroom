@@ -565,11 +565,11 @@ async function main() {
       expect(!flags.kept && !flags.keep && !flags.draft, JSON.stringify(flags));
     } finally { await context.close(); }
   });
-  // L-a and L-c: a walk started from the keyboard ends with a visible focus on the page's heading; one started with a
-  // pointer ends with no ring. Chromium and WebKit.
+  // L-a and L-c: a walk ends with focus on the page's heading, so a screen reader starts there. A title is not a control, so
+  // it draws no ring, however the walk was started (styles/system.css). Chromium and WebKit.
   for (const engine of ['chromium', 'webkit']) {
     for (const how of ['keyboard', 'pointer']) {
-      await check(`L-a/L-c ${engine}: a walk started with the ${how} lands on the page heading${how === 'keyboard' ? ' with a visible focus' : ' with no ring'}`, async () => {
+      await check(`L-a/L-c ${engine}: a walk started with the ${how} lands on the page heading, with no ring`, async () => {
         const pw = require(path.join(__dirname, '../../node_modules/playwright'));
         const own = engine === 'chromium' ? null : await pw.webkit.launch();
         const { context, page } = await session(own || browser);
@@ -596,15 +596,17 @@ async function main() {
           numbers.arrivalFocus = { ...(numbers.arrivalFocus || {}), [`${engine}:${how}`]: got };
           expect(got.tag === 'H1' && got.arrival?.focused === 'heading', `not on the heading: ${JSON.stringify(got)}`);
           expect(/^Cordia: opened /.test(got.live || ''), `live: ${got.live}`);
-          if (how === 'keyboard') expect(got.outline !== 'none' && !got.quiet, `no visible focus: ${JSON.stringify(got)}`);
-          else expect(got.outline === 'none' && !got.focusVisible, `a ring after a pointer walk: ${JSON.stringify(got)}`);
+          expect(got.outline === 'none', `a ring on the title: ${JSON.stringify(got)}`);
+          // The next Tab from there must show its ring after a keyboard walk: only a pointer's walk quiets it.
+          if (how === 'keyboard') expect(!got.quiet, `focus rings are off after a keyboard walk: ${JSON.stringify(got)}`);
+          else expect(!got.focusVisible, `a pointer walk left keyboard focus: ${JSON.stringify(got)}`);
         } finally { await context.close(); if (own) await own.close(); }
       });
     }
   }
   // Round 6, L-3: a touch laptop (a touch screen and a trackpad): a tap into the box, then typing and Enter on the real
-  // keyboard ends with a visible focus, as a keyboard walk does.
-  await check('round 6 L-3: a touch laptop: tap the box, type and press Enter on the keyboard: the walk ends with a visible focus', async () => {
+  // keyboard ends as a keyboard walk does: on the title, with focus rings on for the next Tab.
+  await check('round 6 L-3: a touch laptop: tap the box, type and press Enter on the keyboard: the walk ends as a keyboard walk does', async () => {
     const { context, page } = await session(browser, { touch: true, mobile: false });
     // Headless Chromium with touch reports no fine pointer; a touch laptop has its trackpad: say so, as the laptop would.
     await context.addInitScript(() => {
@@ -628,7 +630,7 @@ async function main() {
       const got = await page.evaluate(() => { const a = document.activeElement; const st = a ? getComputedStyle(a) : null; return { tag: a?.tagName, focusVisible: a?.matches(':focus-visible'), outline: st && (st.outlineStyle === 'none' || parseFloat(st.outlineWidth) === 0) ? 'none' : `${st?.outlineStyle} ${st?.outlineWidth}`, quiet: document.documentElement.hasAttribute('data-cursor-focus') }; });
       numbers.touchLaptop = { fine, ...got };
       expect(fine, 'this context has a fine pointer (a touch laptop)');
-      expect(got.tag === 'H1' && got.outline !== 'none' && !got.quiet, `no visible focus after tap then keyboard: ${JSON.stringify(got)}`);
+      expect(got.tag === 'H1' && got.focusVisible && got.outline === 'none' && !got.quiet, `not a keyboard arrival after tap then keyboard: ${JSON.stringify(got)}`);
     } finally { await context.close(); }
   });
   // L-d: the pill keeps its blur while it fades (the fade is on the pill, not on a parent).
