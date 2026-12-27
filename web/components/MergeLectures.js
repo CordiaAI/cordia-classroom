@@ -3,7 +3,7 @@ import { Check, Merge } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 import { crisisMark } from '../lib/crisisStay.mjs';
 import { listLectures, mergeLectures } from '../lib/lectures';
-import { still } from '../lib/physics/engine.mjs';
+import { guard, still } from '../lib/physics/engine.mjs';
 import { MergeMotion } from '../lib/physics/merge.mjs';
 import useMover from '../lib/physics/useMover';
 
@@ -24,6 +24,10 @@ export default function MergeLectures({ lecture, folders = [], onMerged, onCance
   const canvasRef = useRef(null);
   const drops = useMover(() => new MergeMotion(canvasRef.current));
   const [poured, setPoured] = useState(false); // the drops stand in for the list
+  // Left while it was merging: the merged lecture is in the Library, and nothing takes the student there any more.
+  const gone = useRef(false);
+  const letGo = useRef(null);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; letGo.current?.(); }; }, []);
   const folderName = id => folders.find(folder => folder.id === id)?.name || '';
 
   useEffect(() => {
@@ -65,24 +69,25 @@ export default function MergeLectures({ lecture, folders = [], onMerged, onCance
 
   async function merge() {
     const since = crisisMark();
-    const moving = !still();
+    const moving = !still() && Boolean(guard(() => { pour(); return true; }));
     setBusy(true);
     setError('');
-    if (moving) pour();
     const result = await mergeLectures([lecture.id, ...picked]);
+    if (gone.current) return;
     if (!result?.lecture?.id) {
       setBusy(false);
-      if (moving) drops().part(() => setPoured(false));
+      if (moving) guard(() => drops().part(() => setPoured(false)), () => setPoured(false));
       setError(result?.detail || "These lectures weren't merged. Try again.");
       return;
     }
     if (!moving) { onMerged(result.lecture, since); return; }
     // It is saved. A click or a key goes straight to it.
     let left = false;
-    const leave = () => { if (left) return; left = true; window.removeEventListener('pointerdown', leave, true); window.removeEventListener('keydown', leave, true); onMerged(result.lecture, since); };
+    const leave = () => { if (left) return; left = true; letGo.current(); onMerged(result.lecture, since); };
+    letGo.current = () => { window.removeEventListener('pointerdown', leave, true); window.removeEventListener('keydown', leave, true); };
     window.addEventListener('pointerdown', leave, true);
     window.addEventListener('keydown', leave, true);
-    drops().merge(result.lecture.title || lecture.title, minutes(result.lecture), leave);
+    guard(() => drops().merge(result.lecture.title || lecture.title, minutes(result.lecture), leave), leave);
   }
 
   return (

@@ -1,4 +1,4 @@
-import { Mover, clamp, mix, smooth } from './engine.mjs';
+import { Mover, clamp, guard, mix, smooth } from './engine.mjs';
 
 // A month opens into a week, and a week draws back into its month. The week's row is stretched open and its hours were
 // inside it all along: the dates climb out to head their columns, each deadline glides up to the Due strip, study time
@@ -10,12 +10,13 @@ export class MonthWeek extends Mover {
   constructor(find) { super(); this.find = find; this.open = this.spring(0, 0.56, 0.86, 0.002); this.rows = []; this.goods = []; }
   // to: the view that is wanted, "week" or "month". week: a day (its key) in the row that opens. Called before paint, both
   // views laid out.
-  go(to, week, done) {
+  go(to, week, done) { guard(() => this.start(to, week, done), () => this.finish()); }
+  start(to, week, done) {
+    this.done = done;
     this.root = this.find();
     const month = this.root.querySelector('.mo');
     const page = this.root.querySelector('.wk');
     const row = month?.querySelector(`[data-day="${week}"]`)?.closest('.mo-row');
-    this.done = done;
     if (!page || !row) { this.finish(); return; }
     const goal = to === 'week' ? 1 : 0;
     if (!this.live || this.week !== week) { this.clear(); this.measure(month, page, row); this.open.set(1 - goal); this.week = week; this.live = true; for (const each of [...this.rows, ...this.goods]) each.at.set(1 - goal); }
@@ -111,7 +112,7 @@ export class MonthWeek extends Mover {
   clear() {
     if (!this.live) return;
     const plain = node => { for (const name of ['transform', 'transform-origin', 'opacity', 'clip-path']) node?.style.removeProperty(name); };
-    [this.page, this.row, this.panel, this.month.querySelector('.mo-head'), ...this.lines, ...this.quiet, this.late, ...this.labels.map(each => each.node), ...this.rows.map(each => each.node), ...this.goods.flatMap(each => [each.node, ...each.inside])].forEach(plain);
+    [this.page, this.row, this.panel, this.month?.querySelector('.mo-head'), ...this.lines, ...this.quiet, this.late, ...this.labels.map(each => each.node), ...this.rows.map(each => each.node), ...this.goods.flatMap(each => [each.node, ...each.inside])].forEach(plain);
     this.springs = [this.open];
     this.rows = [];
     this.goods = [];
@@ -120,5 +121,6 @@ export class MonthWeek extends Mover {
   }
   finish() { this.clear(); const { done } = this; this.done = null; done?.(); }
   rest() { this.finish(); }
+  broke() { this.finish(); }
   stop() { super.stop(); this.clear(); }
 }

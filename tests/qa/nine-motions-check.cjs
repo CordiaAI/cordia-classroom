@@ -25,7 +25,7 @@ async function open(browser, path, { state = createState(true), reduced = false,
     window.seen = { layers: 0, moving: 0 };
     const look = () => {
       window.seen.layers = Math.max(window.seen.layers, document.querySelectorAll('.motion-overlay').length);
-      window.seen.moving = Math.max(window.seen.moving, document.querySelectorAll('[data-moving], [data-rising], .cc-opening, .cal-leaving').length);
+      window.seen.moving = Math.max(window.seen.moving, document.querySelectorAll('[data-moving], [data-rising], .cc-opening, .cal-leaving, .merge-stage.is-poured').length);
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
@@ -63,6 +63,7 @@ const lectures = options => async browser => {
   const make = (id, title, day) => ({ id, title, lecture_date: `2026-12-${day}`, created_at: `2026-12-${day}`, duration_ms: 1800000, folder_id: 'f0000000-0000-4000-8000-000000000001', source: 'recorded' });
   const list = [make('l1', 'Kidneys, part 1', '09'), make('l2', 'Kidneys, part 2', '10'), make('l3', 'Heart sounds', '04')];
   const page = await open(browser, '/lecture/l1', { ...options, ready: '.lecture-title', routes: async context => {
+    await options?.none?.(context);
     await context.route(/\/api\/lectures\/get/, route => route.fulfill({ json: { lecture: { ...list[0], transcript: 'x', analysis: { analyzed: true, summary: ['Kidneys filter blood.'] }, segments: [{ start_ms: 0, text: 'Kidneys filter blood.' }] }, todos: [] } }));
     await context.route(/\/api\/lectures\/list/, route => route.fulfill({ json: { lectures: list } }));
     await context.route(/\/api\/lectures\/merge/, async route => { await wait(500); return options?.fail ? route.fulfill({ status: 500, json: { detail: "These lectures weren't merged. Try again." } }) : route.fulfill({ json: { lecture: { ...list[0], id: 'l9', title: 'Kidneys' }, merged: 2 } }); });
@@ -151,7 +152,7 @@ const CASES = {
     await page.keyboard.type('And the right?'); ok(await page.inputValue('.composer-box') === 'And the right?', 'typing works during it');
     await wait(300); ok((await seen(page)).layers === 2, 'it moves');
     await page.keyboard.press('Enter'); await calm(page, 'chat'); ok(await said(page) === 3, 'both are there');
-    await send(page, 'I feel hopeless'); await wait(400); ok((await seen(page)).layers < 2 || !(await layers(page)), 'a heavy message has no motion');
+    await seen(page); await send(page, 'I feel hopeless'); await wait(400); const heavy = await seen(page); ok(!heavy.layers && !heavy.moving, 'a heavy message has no motion');
     return page;
   },
   'chat: reduced motion': async browser => {
@@ -173,7 +174,13 @@ const CASES = {
   },
   'lectures: reduced motion': async browser => {
     const page = await lectures({ reduced: true })(browser);
-    await page.waitForURL('**/lecture/l9'); ok((await seen(page)).layers === 0, 'no layer'); return page;
+    await page.waitForURL('**/lecture/l9'); ok((await seen(page)).moving === 0, 'no drops'); return page;
+  },
+  'lectures: left while they merge, nothing takes the student back': async browser => {
+    const page = await lectures()(browser);
+    await page.waitForSelector('.merge-stage.is-poured'); await page.evaluate(() => window.next.router.push('/library')); await page.waitForSelector('.library');
+    await wait(900); await page.keyboard.press('Shift'); await page.mouse.click(5, 5); await wait(700);
+    ok(new URL(page.url()).pathname === '/library', 'still in the Library'); return page;
   },
   'calendar: the month opens into its week and back, also when switched mid-way': async browser => {
     const page = await calendar(browser, 'month');
@@ -181,6 +188,22 @@ const CASES = {
     ok((await seen(page)).moving > 0, 'it moves');
     await tab(page, 'month'); await wait(120); await tab(page, 'week'); await wait(120); await tab(page, 'month'); await calm(page, 'month');
     await wait(1500); ok(await page.locator('.mo-cell').count() > 27 && !(await page.locator('#cal-view [style*="transform"]').count()), 'the month is there, plain');
+    return page;
+  },
+  'calendar: Today forgets the day picked in another month': async browser => {
+    const page = await calendar(browser, 'month');
+    await page.getByLabel('Next month').click(); await page.locator('.mo-cell[data-day="2027-01-12"]').click();
+    await page.locator('.cal-today').click(); await tab(page, 'week'); await wait(1500);
+    ok(/Dec/.test(await page.innerText('.cal-range')), 'this week'); return page;
+  },
+  'without a canvas everything still works, only without motion': async browser => {
+    const none = context => context.addInitScript(() => { const { getContext } = HTMLCanvasElement.prototype; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return kind === '2d' ? null : getContext.call(this, kind, ...rest); }; });
+    const page = await chat(browser, { routes: none });
+    await send(page, 'Why is the left ventricle thicker?'); await calm(page, 'chat'); ok(await said(page) === 2, 'the message is there');
+    const made = await card(browser, { routes: none });
+    await made.waitForSelector('#make-card-front'); await calm(made, 'card'); ok(!made.problems.length, 'the card opens'); await made.context().close();
+    const merged = await lectures({ none })(browser);
+    await merged.waitForURL('**/lecture/l9'); ok(!merged.problems.length, 'the merge goes through'); await merged.context().close();
     return page;
   },
   'calendar: reduced motion': async browser => {
@@ -225,15 +248,17 @@ const CASES = {
     const page = await model(browser, { reduced: true, spec: { ...PLANET, scene: { ...PLANET.scene, spin: false } } });
     await page.locator('.nv-frame canvas').scrollIntoViewIfNeeded(); await wait(700);
     ok(await page.locator('.cv-3d-label', { hasText: 'Outer core' }).first().isVisible(), 'whole, with its labels, at once');
+    await page.locator('.cv-3d-label', { hasText: 'Outer core' }).first().click({ force: true }); await page.waitForSelector('.mx-name'); await wait(600);
+    ok(await page.innerText('.mx-name') === 'Outer core', 'the part'); // and it opens, at once
     return page;
   },
   'map: today’s cards join once': async browser => {
     const page = await map(browser); await wait(5000);
     const once = await page.evaluate(() => Object.keys(localStorage).filter(key => /MapShown/.test(key)).length); ok(once === 1, 'remembered as shown');
-    await calm(page, 'map'); return page;
+    return page;
   },
   'making a guide: its pages stack, and it says when it is ready': async browser => {
-    const page = await making(browser); await wait(2500); ok(await page.locator('.guide-job canvas, .guide-job svg').count() > 0, 'the pages');
+    const page = await making(browser); await wait(2500); ok(await page.locator('canvas.guide-pages').first().evaluate(canvas => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some(Boolean)), 'the pages');
     page.job.status = 'done'; await page.waitForSelector('.guide-job-done', { timeout: 20000 }); return page;
   },
 };

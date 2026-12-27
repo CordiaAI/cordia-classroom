@@ -805,10 +805,10 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
       const added = { objects: 0, links: 0, tags: 0 };
       let controls = null;
       let moved = false;
-      const roomBeside = () => Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * view.distance * camera.aspect; // from the middle to the frame's edge
+      const roomBeside = (distance = view.distance) => Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * distance * camera.aspect; // from the middle to the frame's edge
       // The whole model is here: it comes together if it hasn't been watched doing so, and can open to a part.
       const assemble = (next, made) => {
-        const kind = still ? '' : ready ? (ready.meshes.length > 3 ? 'gather' : '') : howItOpens(next);
+        const kind = ready ? (ready.meshes.length > 3 ? 'gather' : '') : howItOpens(next);
         if (!kind) return;
         const parts = ready ? ready.meshes.map(mesh => ({ item: { size: [0] }, mesh, root: mesh })) : next.objects.map((item, i) => ({ item, mesh: made[i], root: made[i].parent === group ? made[i] : made[i].parent }));
         build = new Assembly({
@@ -816,7 +816,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
           unit: ready ? ready.meshes[0].parent.scale.x : 1,
           extras: { eye: () => camera.position.clone(), wall: item => { const role = item.surface ? 'tan' : item.color; return paint(new THREE.MeshStandardMaterial({ color: color(role), roughness: 0.9, side: THREE.DoubleSide }), role); } },
         });
-        if (fill || !isNew(next)) return;
+        if (fill || still || !isNew(next)) return;
         made.slice(next.objects.length).forEach(object => build.add(object));
         build.begin(roomBeside());
       };
@@ -1537,8 +1537,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         if (view.moving) {
           // Ease towards the wider view; spin carries on around the new center.
           const spun = camera.position.clone().sub(controls.target);
-          controls.target.lerp(view.target, 0.12);
-          const length = THREE.MathUtils.lerp(spun.length(), view.distance, 0.12);
+          controls.target.lerp(view.target, still ? 1 : 0.12);
+          const length = THREE.MathUtils.lerp(spun.length(), view.distance, still ? 1 : 0.12);
           camera.position.copy(controls.target.clone().add(spun.setLength(length)));
           if (Math.abs(length - view.distance) < 0.01 && controls.target.distanceTo(view.target) < 0.01) { view.moving = false; limits(); }
         }
@@ -1574,7 +1574,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
           if (ready) { light(name, picked.current.find); return; }
           if (!build || build.kind === 'orbits') { build?.pick(name); return; }
           const steps = moved ? 1 : camera.aspect < 1.1 ? 1.4 : 1.16;
-          build.pick(name, roomBeside() * steps - (globeBody?.radius || build.radius || 0) - 0.1);
+          build.pick(name, roomBeside(moved ? camera.position.distanceTo(controls.target) : home.position.distanceTo(home.target) * steps) - (globeBody?.radius || build.radius || 0) - 0.1);
           if (moved) return;
           const opens = [...build.shells.map(shell => shell.open), ...build.pieces.flatMap(piece => piece.out || [])].some(spring => spring.t);
           view.distance = home.position.distanceTo(home.target) * (opens ? steps : 1);

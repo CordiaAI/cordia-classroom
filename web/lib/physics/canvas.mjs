@@ -46,7 +46,10 @@ const sharpness = () => Math.min(2, window.devicePixelRatio || 1);
 
 // A canvas w by h page pixels, with `out` more on every side so nothing is cut off at its edge.
 export class Layer {
-  constructor(canvas, out = 0) { this.canvas = canvas; this.out = out; this.x = canvas.getContext('2d'); this.w = 0; this.h = 0; }
+  constructor(canvas, out = 0) {
+    this.canvas = canvas; this.out = out; this.x = canvas.getContext('2d'); this.w = 0; this.h = 0;
+    if (!this.x) { if (canvas.classList.contains('motion-overlay')) canvas.remove(); throw new Error('No canvas to draw on'); } // Safari, out of canvas memory
+  }
   size(w, h) {
     const k = sharpness();
     if (w === this.w && h === this.h && k === this.k) return;

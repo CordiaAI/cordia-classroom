@@ -1,4 +1,4 @@
-import { Mover, clamp, mix, smooth, still } from './engine.mjs';
+import { Mover, clamp, guard, mix, smooth, still } from './engine.mjs';
 import { Layer, card, colours, overlay, picture, round, wrapWords } from './canvas.mjs';
 
 // Highlighted words peel off the page and become a flashcard. "Make card" lifts them as a thin sheet: one corner first,
@@ -62,8 +62,6 @@ class Peel extends Mover {
     this.loose = this.h * 1.02 + 30;
     this.d.to(this.loose);
     this.after(WAIT, () => { if (!this.box) this.gone.to(1); });
-    this.draw();
-    this.wake();
   }
   // The Front box it goes to. It keeps moving while its window opens, so it is looked up on every frame.
   into(box) { this.box = box; box.dataset.landing = ''; box.dataset.peeled = ''; this.wake(); }
@@ -169,6 +167,7 @@ class Peel extends Mover {
     this.lines.forEach((line, i) => x.fillText(line, -wide / 2 + this.type.x, -tall / 2 + this.type.y + (i + 0.5) * this.type.line + 1));
   }
   rest() { if (this.gone.x > 0.9) this.finish(); }
+  broke() { this.finish(); }
   finish() { this.land(); this.stop(); this.layer?.canvas.remove(); if (sheet === this) sheet = null; }
 }
 
@@ -208,8 +207,6 @@ class Drop extends Mover {
       this.y.tune(0.54, 0.92).to(at.y);
       this.k.to(0.07);
     });
-    this.draw();
-    this.wake();
   }
   seat() { const at = this.tab.getBoundingClientRect(); return { x: at.left + at.width / 2, y: at.top + at.height / 2 }; }
   limit() { if (this.k.x < 0.13 && !this.in) { this.in = true; this.finish(); knock(this.tab); } }
@@ -230,6 +227,7 @@ class Drop extends Mover {
     this.lines.forEach((line, i) => x.fillText(line, 0, (i - (this.lines.length - 1) / 2) * this.size * 1.24));
   }
   rest() { this.finish(); }
+  broke() { this.finish(); }
   finish() { this.stop(); this.layer.canvas.remove(); if (flying === this) flying = null; const { done } = this; this.done = null; done?.(); }
 }
 
@@ -243,20 +241,29 @@ const knock = node => { if (node.isConnected) new Knock(node); };
 
 // Make card was pressed with these words marked.
 export function peelWords(range) {
-  sheet?.finish();
-  if (still()) return;
-  sheet = new Peel(range);
-  if (!sheet.ok) sheet = null;
+  guard(() => {
+    sheet?.finish();
+    if (still()) return;
+    const made = new Peel(range);
+    if (!made.ok) return;
+    sheet = made;
+    sheet.draw();
+    sheet.wake();
+  }, () => sheet?.finish());
 }
 // The new card's Front box is on the page. Before paint; does nothing if no words were lifted.
-export function peelInto(box) { if (sheet && box) sheet.into(box); }
+export function peelInto(box) { if (sheet && box) guard(() => sheet.into(box), () => sheet?.finish()); }
 // Someone types in the Front box, or its window closed: the words are simply there.
-export function peelDone() { sheet?.finish(); }
+export function peelDone() { guard(() => sheet?.finish()); }
 // The card is saved, and its window is about to close. done: it is in the tab. Returns false if nothing will move.
 export function dropCard(from, tab, text, done) {
-  flying?.finish();
-  const at = tab?.getBoundingClientRect();
-  if (still() || !from || !at?.width || at.bottom < 0 || at.top > window.innerHeight || !String(text || '').trim()) return false;
-  flying = new Drop(from.getBoundingClientRect(), tab, text, done);
-  return true;
+  return Boolean(guard(() => {
+    flying?.finish();
+    const at = tab?.getBoundingClientRect();
+    if (still() || !from || !at?.width || at.bottom < 0 || at.top > window.innerHeight || !String(text || '').trim()) return false;
+    flying = new Drop(from.getBoundingClientRect(), tab, text, done);
+    flying.draw();
+    flying.wake();
+    return true;
+  }, () => { if (!flying) return; flying.done = null; flying.finish(); }));
 }

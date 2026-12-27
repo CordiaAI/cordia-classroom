@@ -1,4 +1,4 @@
-import { Mover, clamp, mix, smooth, still } from './engine.mjs';
+import { Mover, clamp, guard, mix, smooth, still } from './engine.mjs';
 
 // A class card opens into its page, and the page draws back into its card. The card's own glass is pulled out to the
 // edges of the page and moves its neighbours aside; the big icon rolls up into the header's cover, the name grows into
@@ -259,6 +259,7 @@ class ClassOpen extends Mover {
     for (const part of this.parts) part.draw();
   }
   rest() { if (!this.closing && !this.landed) return; this.finish(); }
+  broke() { this.finish(); }
   finish() {
     this.stop();
     this.host.remove();
@@ -289,41 +290,51 @@ function readPage(page, off = at => at) {
 }
 
 const clear = () => { moving?.finish(); moving = null; };
+// One of these failed: no glass is left over the page, and the cards show.
+const drop = () => { document.querySelectorAll('.cc-opening').forEach(node => node.remove()); clear(); };
 
 // A class card was clicked; its link is opening the page.
 export function openClass(card, id) {
-  clear();
-  left = null;
-  if (still() || !document.getElementById('classroom-main') || !card.querySelector('.cc-cover')) return;
-  moving = new ClassOpen(id, card);
-  moving.open(card);
+  guard(() => {
+    clear();
+    left = null;
+    if (still() || !document.getElementById('classroom-main') || !card.querySelector('.cc-cover')) return;
+    moving = new ClassOpen(id, card);
+    moving.open(card);
+  }, drop);
 }
 // The class page is drawn. Called before paint; does nothing unless its card was just clicked.
 export function landClass(id, page) {
-  if (!moving || moving.closing) return;
-  if (moving.id === id && page) moving.land(page); else clear();
+  guard(() => {
+    if (!moving || moving.closing) return;
+    if (moving.id === id && page) moving.land(page); else clear();
+  }, drop);
 }
 // The class page is going.
 export function leaveClass(id, page) {
-  if (moving && !moving.closing && moving.landed) clear();
-  const seats = page?.isConnected && !still() ? readPage(page) : null;
-  left = seats && seats.name.y > -40 ? { id, at: Date.now(), seats } : null;
+  guard(() => {
+    if (moving && !moving.closing && moving.landed) clear();
+    const seats = page?.isConnected && !still() ? readPage(page) : null;
+    left = seats && seats.name.y > -40 ? { id, at: Date.now(), seats } : null;
+  }, drop);
 }
 // Library's cards are drawn: if a class was just left, it draws in to its card.
 export function closeClass(grid) {
-  const from = left;
-  left = null;
-  if (moving && !moving.landed) return;
-  if (!from || Date.now() - from.at > RECENT || still()) return;
-  const card = [...grid.querySelectorAll('.cc-card')].find(node => node.querySelector(`a[href="/folder/${from.id}"]`));
-  if (!card) return;
-  clear();
-  calm(grid);
-  const at = box(card);
-  if (at.y > window.innerHeight - 40 || at.y + at.h < 40) return;
-  moving = new ClassOpen(from.id, card);
-  const { off } = moving;
-  const move = seat => (seat ? { ...off.call(moving, { cx: 0, cy: 0, ...seat }), size: seat.size, w: seat.w } : null);
-  const { seats } = from;
-  moving.close(card, { ...seats, cover: move(seats.cover), name: move(seats.name), code: move(seats.code), count: move(seats.count), tools: seats.tools.map(move) });
+  guard(() => {
+    const from = left;
+    left = null;
+    if (moving && !moving.landed) return;
+    if (!from || Date.now() - from.at > RECENT || still()) return;
+    const card = [...grid.querySelectorAll('.cc-card')].find(node => node.querySelector(`a[href="/folder/${from.id}"]`));
+    if (!card) return;
+    clear();
+    calm(grid);
+    const at = box(card);
+    if (at.y > window.innerHeight - 40 || at.y + at.h < 40) return;
+    moving = new ClassOpen(from.id, card);
+    const { off } = moving;
+    const move = seat => (seat ? { ...off.call(moving, { cx: 0, cy: 0, ...seat }), size: seat.size, w: seat.w } : null);
+    const { seats } = from;
+    moving.close(card, { ...seats, cover: move(seats.cover), name: move(seats.name), code: move(seats.code), count: move(seats.count), tools: seats.tools.map(move) });
+  }, drop);
 }

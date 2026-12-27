@@ -1,5 +1,5 @@
 import { Layer, overlay, round } from './canvas.mjs';
-import { Mover, clamp, mix, smooth, still } from './engine.mjs';
+import { Mover, clamp, guard, mix, smooth, still } from './engine.mjs';
 import { liquid } from './glass.mjs';
 import { onCrisisShown } from '../crisisStay.mjs';
 
@@ -13,10 +13,21 @@ const LONGEST = 240; // characters: a longer message is just there, as with redu
 const TIGHT = 27; // px between box and bubble when the neck lets go
 
 // Nothing playful plays on a message that may be about someone's safety. This decides only whether a message moves: what
-// is a crisis, and what the student then sees, is decided by the server's screen as always. Broad on purpose, since a
-// message left still costs nothing.
-const HEAVY = /\b(?:988|911|suicid\w*|self[- ]?harm\w*|kill\w*|die[ds]?|dying|dead|death|hurt\w*|harm\w*|overdos\w*|pills?|cut(?:ting)? (?:my|me)\w*|bleed\w*|abus\w*|assault\w*|rap(?:e|ed|ist)|unsafe|emergency|crisis|hopeless|worthless|pointless|numb|lonely|alone|depress\w*|panic\w*|scared|afraid|terrified|cry(?:ing)?|goodbye|burden|disappear\w*|give up|giving up|end(?:ing)? (?:it|my|me|things)|(?:can.?t|cannot|don.?t want to|do not want to|wanna) (?:go on|do this|take|keep|live|be here|wake)\w*|not (?:worth|be here)|no (?:point|reason|way out)|want to (?:live|leave)|hate (?:my|me)\w*|better off|sleep forever|unalive\w*|kms|matar\w*|morir\w*|muert\w*|suicidar\w*)\b/i;
-export const mayRise = words => Boolean(words) && words.length <= LONGEST && words.split('\n').length <= 4 && !HEAVY.test(words);
+// is a crisis, and what the student then sees, is decided by the server's screen as always. A message left still costs
+// nothing, so the doubt goes that way: words that weigh anything are still, and so is anyone writing about themselves
+// unless it is plainly about their course. Once a 988 reply has shown, nothing rises any more (quiet, below).
+const HEAVY = /\b(?:988|911|suicid\w*|self[- ]?harm\w*|kill\w*|kil|kms|kys|die[ds]?|dying|dead|death|fatal\w*|lethal\w*|hurt\w*|harm\w*|overdos\w*|od|pills?|tablets?|tylenol|bottles? of|meds?|medications?|medicine|cut(?:ting)? (?:my|me)\w*|wrists?|blades?|razors?|bleed\w*|hang(?:ing|ed)?|noose|ropes?|guns?|shoot\w*|shot|jump\w*|bridge|drown\w*|poison\w*|abus\w*|assault\w*|rap(?:e|ed|ist)|hit(?:s|ting)? me|unsafe|emergency|crisis|hopeless\w*|worthless|pointless|meaningless|numb|empty|lonely|alone|depress\w*|anxi\w*|panic\w*|scared|afraid|terrified|cry(?:ing)?|sad\w*|miserable|goodbye|burden|disappear\w*|vanish\w*|exist(?:ing)?|alive|unalive\w*|living|miss me|without me|cares?|nobody|no ?one|anymore|any more|nothing left|give up|giving up|giv(?:e|ing) (?:my|away)|be over|end(?:ing)? (?:it|my|me|things)|(?:cant|cannot|can not|dont want|do not want|wanna|want to) (?:go on|do this|take|keep|live|be here|be around|wake|leave|sleep|go away)\w*|not (?:worth|be here)|no (?:point|reason|way out)|hate\w*|better off|better place|too much|is over|the point|want out|sleep forever|tired of|matar\w*|morir\w*|muer\w*|suicidar\w*|desaparec\w*|vivir|mourir|morrer|sterben)\b/;
+const MYSELF = /\b(?:i|im|ive|id|ill|me|my|mine|myself|imma|yo|mi|quiero|puedo)\b/;
+const COURSE = /\b(?:quiz|test|exams?|midterms?|finals?|study\w*|chapters?|lectures?|notes?|slides?|guides?|flashcards?|class|course|homework|assignments?|essays?|labs?|explain\w*|understand\w*|definitions?|define|examples?|difference|summar\w*|practice|solve|calculate|equations?|formulas?|diagrams?|topics?|units?|terms?|problems?|questions?)\b/;
+// The words as they are meant, whatever they are written with: accents, invisible characters, looong letters.
+const flat = words => words.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, '').replace(/['’‘`´ʹʼ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export function mayRise(words) {
+  if (!words || words.length > LONGEST || words.split('\n').length > 4) return false;
+  const said = flat(words).replace(/\b(?:show|tell|teach|give|quiz|remind|walk) me\b/g, 'show');
+  if (/\p{M}/u.test(words.normalize('NFKD')) || !/^[a-z0-9 ]+$/.test(said) || /\b[a-z]( [a-z]){2}\b/.test(said) || /[a-z]\d+[a-z]/.test(said)) return false; // written so that the words can't be read here
+  if ([said, said.replace(/(.)\1{2,}/g, '$1'), said.replace(/(.)\1{2,}/g, '$1$1')].some(each => HEAVY.test(each))) return false;
+  return !MYSELF.test(said) || COURSE.test(said);
+}
 
 const rgba = text => { const [r = 0, g = 0, b = 0, a = 1] = (text.match(/[\d.]+(?:e-?\d+)?/g) || []).map(Number); const top = /^color\(/.test(text) ? 1 : 255; return [r / top, g / top, b / top, a]; };
 
@@ -58,6 +69,7 @@ const middle = words => {
 
 let leaving = null; // the message on its way out of the box, until its bubble is there
 let rising = null;
+let quiet = false; // a 988 reply has shown
 
 class Rise extends Mover {
   constructor(from, bubble) {
@@ -181,36 +193,43 @@ class Rise extends Mover {
   }
 
   rest() { this.finish(); }
+  broke() { this.finish(); }
 
   // The bubble in the page, as it always was.
   finish() {
     if (this.over) return;
     this.over = true;
+    delete this.bubble.dataset.rising;
+    delete this.form.dataset.sending;
     this.stop();
     this.layer.canvas.remove();
     liquid.end();
-    delete this.bubble.dataset.rising;
-    delete this.form.dataset.sending;
     this.form.removeEventListener('input', this.quick);
     if (rising === this) rising = null;
   }
 }
 
-// The 988 reply is on its way: whatever is still moving is in its place now.
-onCrisisShown(() => { leaving = null; rising?.finish(); });
+// The 988 reply is on its way: whatever is still moving is in its place now, and nothing moves after it.
+onCrisisShown(() => guard(() => { quiet = true; leaving = null; rising?.finish(); }));
 
 export function leave(form, field, words) {
   leaving = null;
-  if (!form || !field || still() || !mayRise(words)) return;
-  rising?.finish();
-  leaving = { form, ...wordsIn(field, words), said: words, at: performance.now() };
+  guard(() => {
+    if (quiet || !form || !field || still() || !mayRise(words)) return;
+    rising?.finish();
+    leaving = { form, ...wordsIn(field, words), said: words, at: performance.now() };
+  });
 }
 
-export function arrive(bubble, words) {
+// thread: the chat's messages, the new one last. In a chat that holds a 988 reply nothing rises, also after a reload.
+export function arrive(bubble, words, thread = []) {
   const from = leaving;
   leaving = null;
-  if (!bubble || !from?.words.length || from.said !== words || performance.now() - from.at > 400) return;
-  if (!from.form.isConnected || bubble.getBoundingClientRect().height > 140) return;
-  rising = new Rise(from, bubble);
-  rising.draw();
+  if (quiet || !bubble || !from?.words.length || from.said !== words || performance.now() - from.at > 400) return;
+  if (thread.some(message => message.role !== 'user' && /\b988\b/.test(message.text || ''))) return;
+  guard(() => {
+    if (!from.form.isConnected || bubble.getBoundingClientRect().height > 140) return;
+    rising = new Rise(from, bubble);
+    rising.draw();
+  }, () => { delete bubble.dataset.rising; delete from.form.dataset.sending; liquid.end(); rising?.finish(); });
 }

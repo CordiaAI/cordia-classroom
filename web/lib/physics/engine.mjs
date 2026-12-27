@@ -16,10 +16,20 @@ function loop(now) {
   const dt = Math.min(LONGEST, last ? (now - last) / 1000 : 1 / 60);
   last = now;
   for (const mover of [...active]) {
-    try { mover.advance(dt); } catch (error) { mover.stop(); console.error(error); } // one broken part must not stop the others
+    guard(() => mover.advance(dt), () => { active.delete(mover); mover.broke(); }); // one broken part must not stop the others
   }
   frame = active.size ? requestAnimationFrame(loop) : 0;
   if (!frame) last = 0;
+}
+
+// Motion is decoration. Whatever starts one from a component goes through here, so a motion that fails is only a motion that
+// doesn't play: the click, the message or the page it belongs to carries on. undo: puts back what it had begun.
+export function guard(run, undo) {
+  try { return run(); } catch (error) {
+    console.error(error);
+    if (undo) guard(undo);
+    return undefined;
+  }
 }
 
 let query = null;
@@ -59,6 +69,8 @@ export class Mover {
   cancel(timer) { this.timers = this.timers.filter(other => other !== timer); }
   wake() { active.add(this); if (!frame) frame = requestAnimationFrame(loop); }
   stop() { active.delete(this); this.timers = []; this.held = false; }
+  // It threw on a frame. A part that hides or covers something puts it back here.
+  broke() { this.stop(); }
   busy() { return this.held || this.timers.length > 0 || this.springs.some(spring => !spring.resting()); }
   // Everything where it is going, now.
   jump() { for (const spring of this.springs) spring.set(spring.t); }

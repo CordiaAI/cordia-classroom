@@ -36,11 +36,12 @@ export class MergeMotion extends Mover {
   }
   // It wasn't merged: they go back to where they were in the list.
   part(done) {
+    this.done = done;
     this.state = 'parting';
     this.timers = [];
     this.pull.to(0);
     for (const drop of this.drops) { drop.y.to(drop.top); drop.h.to(drop.height); }
-    this.after(260, () => { this.here.to(0); done(); });
+    this.after(260, () => { this.here.to(0); this.finish(); });
   }
   // They are one lecture now. done is called once the student has seen it, about a second later.
   merge(title, minutes, done) {
@@ -72,6 +73,7 @@ export class MergeMotion extends Mover {
     this.after(320, () => { this.shrink.to(1); this.waist.kick(480); });
     this.after(980, () => this.finish());
   }
+  broke() { this.stop(); this.finish(); }
   finish() { const { done } = this; this.done = null; done?.(); }
   busy() { return this.state === 'waiting' || super.busy(); }
 

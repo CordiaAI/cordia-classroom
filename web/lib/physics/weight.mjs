@@ -1,4 +1,4 @@
-import { Mover, smooth, still } from './engine.mjs';
+import { Mover, guard, smooth, still } from './engine.mjs';
 
 // The week has weight. On the Board every day hangs from one rail, lower the more study it holds; study time that is
 // found flies in from where it waited and lands with its hours, and a day it is taken from springs back up. In the
@@ -32,7 +32,8 @@ export class Weight extends Mover {
     return { blocks, from };
   }
   // Called after every change to the week, before it is painted. scope: which week it is; another one just appears.
-  settle(scope) {
+  settle(scope) { guard(() => this.weigh(scope), () => this.broke()); }
+  weigh(scope) {
     for (const { node } of this.moving.values()) node.style.transform = '';
     for (const { node } of this.days.values()) node.style.transform = '';
     const before = this.last;
@@ -107,6 +108,7 @@ export class Weight extends Mover {
       node.style.zIndex = flying.has(id) ? 3 : '';
     }
   }
+  broke() { this.stop(); this.rest(); }
   rest() {
     for (const { node } of this.moving.values()) node.style.transform = node.style.opacity = '';
     for (const { node } of this.days.values()) { node.style.transform = node.style.zIndex = ''; node.style.setProperty('--sag', this.load(node)); }

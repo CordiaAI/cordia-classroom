@@ -188,7 +188,7 @@ export default function CalendarViews({ deadlines: allDeadlines = [], blocks: al
           {!loading && <p className="cal-range" aria-live="polite">{range}</p>}
           {!loading && <div className="cal-nav">
             <button type="button" className="c-icon-btn" onClick={() => go(-1)} aria-label={view === 'month' ? 'Previous month' : 'Previous week'}><ArrowLeft {...ICON} /></button>
-            <button type="button" className="c-btn c-btn--quiet cal-today" onClick={() => setAnchor(new Date())} aria-pressed={isNow}>Today</button>
+            <button type="button" className="c-btn c-btn--quiet cal-today" onClick={() => { setLeaving(null); pickedDay.current = null; setAnchor(new Date()); }} aria-pressed={isNow}>Today</button>
             <button type="button" className="c-icon-btn" onClick={() => go(1)} aria-label={view === 'month' ? 'Next month' : 'Next week'}><ArrowRight {...ICON} /></button>
           </div>}
         </div>

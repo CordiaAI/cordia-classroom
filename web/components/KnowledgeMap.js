@@ -4,7 +4,7 @@ import { cardsDueTotal } from '../lib/cardCounts.mjs';
 import { alignProgress, dayKey, studiedToday } from '../lib/spacedReview.mjs';
 import { getUserId } from '../lib/api';
 import { storeGet, studentSet } from '../lib/browserStore.mjs';
-import { still, track } from '../lib/physics/engine.mjs';
+import { guard, still, track } from '../lib/physics/engine.mjs';
 import { Globe } from '../lib/physics/globe.mjs';
 
 // Each guide is a cluster on a slowly turning sphere; each of its flashcards is a point, coloured
@@ -100,7 +100,8 @@ export default function KnowledgeMap({ guides }) {
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
     if (!canvas || !wrap || !scene.points.length) return undefined;
-    const map = new Globe(canvas, scene);
+    const map = guard(() => new Globe(canvas, scene));
+    if (!map) return undefined; // nothing to draw on: the counts under it say it all
     globe.current = map;
     const fit = () => { const width = wrap.clientWidth; if (width) map.size(width, Math.min(420, Math.max(280, width * 0.6))); };
     fit();

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { mayRise } from '../lib/physics/rise.mjs';
+import { guard } from '../lib/physics/engine.mjs';
+import { arrive, leave, mayRise } from '../lib/physics/rise.mjs';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -11,7 +12,8 @@ test('an ordinary question rises, a long one or one that may be about safety is 
   assert.ok(!mayRise(''));
   assert.ok(!mayRise('word '.repeat(60)));
   assert.ok(!mayRise('1\n2\n3\n4\n5'));
-  ['I want to end it', 'nobody would miss me, I feel hopeless', 'I can’t go on', 'is it safe to take all these pills', 'I hate myself', 'call 988'].forEach(text => assert.ok(!mayRise(text), text));
+  ['And the right?', 'Show me the layers', 'I don’t understand slide 5', 'Compare mitosis and meiosis'].forEach(text => assert.ok(mayRise(text), text));
+  ['I want to end it', 'nobody would miss me, I feel hopeless', 'I can’t go on', 'is it safe to take all these pills', 'I hate myself', 'call 988', 'no one would miss me', 'I w\u200bant to d\u200bie', 'nothing matters to me', 'how high a bridge'].forEach(text => assert.ok(!mayRise(text), text));
 });
 
 test('the message is sent whatever the motion does, and the 988 reply ends any motion', async () => {
@@ -19,6 +21,19 @@ test('the message is sent whatever the motion does, and the 988 reply ends any m
   assert.match(composer, /leave\(formRef\.current, boxRef\.current, input\.trim\(\)\);\s+sendMessage\(\);/);
   assert.match(composer, /if \(docked && !busy && canSubmit/);
   assert.match(messages, /last\?\.role === 'user'\) arrive\(/);
-  assert.match(rise, /onCrisisShown\(\(\) => \{ leaving = null; rising\?\.finish\(\); \}\)/);
-  assert.match(rise, /still\(\) \|\| !mayRise\(words\)/);
+  assert.match(rise, /onCrisisShown\(\(\) => guard\(\(\) => \{ quiet = true; leaving = null; rising\?\.finish\(\); \}\)\)/);
+  assert.match(rise, /quiet \|\| !form \|\| !field \|\| still\(\) \|\| !mayRise\(words\)/);
+});
+
+test('a motion that fails is only a motion that does not play', () => {
+  const { error } = console;
+  console.error = () => {};
+  try {
+    // Nothing here is a real page, so measuring throws: Send, and drawing the chat, go on.
+    assert.doesNotThrow(() => leave({}, {}, 'Why is the left ventricle thicker?'));
+    assert.doesNotThrow(() => arrive({}, 'Why is the left ventricle thicker?', []));
+    let undone = false;
+    assert.equal(guard(() => { throw new Error('x'); }, () => { undone = true; throw new Error('y'); }), undefined);
+    assert.ok(undone);
+  } finally { console.error = error; }
 });

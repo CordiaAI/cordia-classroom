@@ -170,7 +170,7 @@ export default function TutorMessages({ tutor, avatar = false, cursorNote = true
   const answerRefs = useRef(new Map());
   useIsoLayoutEffect(() => {
     const last = messages.at(-1);
-    if (last?.role === 'user') arrive(threadRef.current?.querySelector(`[data-msg="${messages.length - 1}"]`), last.text);
+    if (last?.role === 'user') arrive(threadRef.current?.querySelector(`[data-msg="${messages.length - 1}"]`), last.text, messages);
   }, [messages.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [editing, setEditing] = useState(null); // { index, text } while a message of the student's is open to edit
   const lastAnswer = messages.findLastIndex(message => message.role !== 'user');
