@@ -207,3 +207,50 @@ test('a choice that never reached the account is sent on the next visit', async 
   await page.run();
   assert.deepEqual(cloud.server.nav, hidden);
 });
+
+// The "Make it yours" look (lib/themeSettings.mjs) goes by the same rule, and joins choices made in two places.
+const olive = { accent: 'olive', customAccent: null, bg: 'own', font: 'cordia', size: 'default', appearance: 'light' };
+
+test("an open page's unrelated save keeps a look picked on another device", async () => {
+  const cloud = account({ look: olive });
+  const [first, second] = [tab(cloud), tab(cloud)];
+  await first.loadProgress(); await second.loadProgress();
+  first.updateProgress(() => ({ look: { ...olive, appearance: 'dark' } }));
+  await first.run();
+  second.updateProgress(() => ({ used: ['insights'] }));
+  await second.run();
+  assert.equal(cloud.server.look.appearance, 'dark');
+  assert.equal(second.getProgress().look.appearance, 'dark', 'and the open page follows');
+});
+
+test('an accent picked here keeps the font and background picked on another device meanwhile', async () => {
+  const cloud = account({ look: olive });
+  const [phone, desk] = [tab(cloud), tab(cloud)];
+  await phone.loadProgress(); await desk.loadProgress();
+  phone.updateProgress(() => ({ look: { ...olive, font: 'bookish', bg: 'clouds' } }));
+  await phone.run();
+  desk.updateProgress(() => ({ look: { ...olive, accent: 'custom', customAccent: '#1E6EC8' } }));
+  await desk.run();
+  assert.deepEqual(cloud.server.look, { ...olive, font: 'bookish', bg: 'clouds', wallpaper: null, accent: 'custom', customAccent: '#1E6EC8' });
+  assert.deepEqual(desk.getProgress().look, cloud.server.look, 'the page shows both');
+});
+
+test('the same choice made in two places goes to the later one, whichever saves last', async () => {
+  const cloud = account({ look: olive });
+  const [early, late] = [tab(cloud), tab(cloud)];
+  await early.loadProgress(); await late.loadProgress();
+  early.updateProgress(() => ({ look: { ...olive, accent: 'plum' } }));
+  await new Promise(resolve => setTimeout(resolve, 5));
+  late.updateProgress(() => ({ look: { ...olive, accent: 'custom', customAccent: '#1E6EC8' } }));
+  await late.run();
+  await early.run();
+  assert.deepEqual([cloud.server.look.accent, cloud.server.look.customAccent], ['custom', '#1E6EC8']);
+});
+
+test('an account copy with no look never wipes the one here, and the other way round', async () => {
+  const cloud = account({ at: 9e12 });
+  const page = tab(cloud, { store: new Map([['cordiaProgress:u1', JSON.stringify({ at: 1, first: 1, look: olive })]]) });
+  assert.deepEqual((await page.loadProgress()).look, olive);
+  const other = tab(account({ at: 1, look: olive }), { store: new Map([['cordiaProgress:u1', JSON.stringify({ at: 9e12, first: 1, look: null })]]) });
+  assert.deepEqual((await other.loadProgress()).look, olive);
+});
