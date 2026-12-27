@@ -24,13 +24,13 @@
    leaves almost no fill or frost, so there they keep a fill and a deep frost: enough to hide the words, with
    the photo's own light still coming through (never a white sheet). */
 :root:root .c-shell-menu { background: var(--glass-sheen), var(--menu-frost-dense) !important; }
-:root:root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look]) :is(.c-shell-menu, .es-panel) {
+:root:root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look]) :is(.c-shell-menu, .es-panel, .date-pop) {
   background: var(--glass-sheen), linear-gradient(color-mix(in srgb, var(--lg-fill-menu) var(--menu-clear-fill, 66%), transparent), color-mix(in srgb, var(--lg-fill-menu) var(--menu-clear-fill, 66%), transparent)) !important;
   -webkit-backdrop-filter: blur(28px) saturate(160%) !important; backdrop-filter: blur(28px) saturate(160%) !important;
 }
-[data-theme='dark'] :is(.c-shell-menu, .es-panel) { --menu-clear-fill: 84%; }
+[data-theme='dark'] :is(.c-shell-menu, .es-panel, .date-pop) { --menu-clear-fill: 84%; }
 @media (prefers-reduced-transparency: reduce) {
-  :root:root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look]) :is(.c-shell-menu, .es-panel) {
+  :root:root:is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']):not([data-look]) :is(.c-shell-menu, .es-panel, .date-pop) {
     background: var(--lg-menu) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
   }
 }
