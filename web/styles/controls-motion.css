@@ -84,6 +84,12 @@
 .motion-copy > * > * { list-style: none; }
 .pages-book > canvas { position: absolute; top: 0; left: 0; width: 58px; height: 74px; }
 
+/* ---------- A month opens into a week (lib/physics/month.mjs) ----------
+   Both are on the page while it moves, on one card: the week's. */
+.cal-view[data-moving] .mo-grid-card.mo-grid-card { background: none !important; box-shadow: none !important; border-color: transparent !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.cal-view[data-moving] .mo-grid-card.mo-grid-card::before, .cal-view[data-moving] .mo-grid-card.mo-grid-card::after { opacity: 0; }
+.cal-view[data-moving] :is(.mo-cell, .wk-block) { transition: none; }
+
 /* ---------- A row in the hand (lib/physics/carry.mjs) ---------- */
 [data-carried] { opacity: 0 !important; }
 .c-carried { position: fixed; inset: 0; z-index: calc(var(--z-toast, 2200) + 20); overflow: hidden; pointer-events: none; }

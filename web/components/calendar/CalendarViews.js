@@ -14,6 +14,10 @@ import WeekView from './WeekView';
 import BoardView from './BoardView';
 import MonthView from './MonthView';
 import AgendaView from './AgendaView';
+import { dayKey } from '../../lib/learnEngine.mjs';
+import { still } from '../../lib/physics/engine.mjs';
+import { MonthWeek } from '../../lib/physics/month.mjs';
+import useMover, { useIsoLayoutEffect } from '../../lib/physics/useMover';
 import { toasts } from '../../lib/toasts';
 import { deviceSet } from '../../lib/browserStore.mjs';
 
@@ -83,7 +87,24 @@ export default function CalendarViews({ deadlines: allDeadlines = [], blocks: al
   const [finding, setFinding] = useState(false);
   const [sheet, setSheet] = useState(null);
 
-  const choose = next => { setChosen(next); saveView(next); };
+  // Month and Week turn into each other (lib/physics/month.mjs): the one that is left stays, out of reach, until the
+  // other has opened. The week that opens is the picked day's.
+  const root = useRef(null);
+  const turn = useMover(() => new MonthWeek(() => root.current));
+  const [leaving, setLeaving] = useState(null);
+  const pickedDay = useRef(null);
+  const choose = next => {
+    if (next === view) return;
+    if (next === 'week' && view === 'month' && pickedDay.current) setAnchor(pickedDay.current);
+    pickedDay.current = null;
+    setLeaving(!still() && [view, next].every(name => name === 'month' || name === 'week') ? view : null);
+    setChosen(next);
+    saveView(next);
+  };
+  useIsoLayoutEffect(() => {
+    if (leaving) turn().go(view, dayKey(weekStart), () => setLeaving(null));
+    else turn().stop();
+  }, [view, leaving]);
   // Toasts go through the app's one host (lib/toasts.js). A refusal or error while a move's Undo is still up stacks
   // above that Undo and never takes it, so saying why one move stopped never takes back the chance to undo the last.
   // undo: { title, verb, run } names what it undoes ("Essay draft moved to Tue, 2–3 PM").
@@ -151,10 +172,10 @@ export default function CalendarViews({ deadlines: allDeadlines = [], blocks: al
   }, [readiness, router]);
 
   const step = view === 'month' ? null : 7;
-  const go = direction => setAnchor(current => {
+  const go = direction => { setLeaving(null); pickedDay.current = null; setAnchor(current => {
     if (step) return addDays(current, direction * step);
     return new Date(current.getFullYear(), current.getMonth() + direction, 1);
-  });
+  }); };
   const isNow = view === 'month' ? anchor.getMonth() === now.getMonth() && anchor.getFullYear() === now.getFullYear() : sameDay(weekStart, startOfWeek(now));
   const range = view === 'month' ? monthLabel(anchor) : weekRangeLabel(weekStart);
 
@@ -184,10 +205,10 @@ export default function CalendarViews({ deadlines: allDeadlines = [], blocks: al
         </div>}
       </header>
 
-      {loading || <div id="cal-view" role={wide ? 'tabpanel' : undefined} aria-labelledby={wide ? `cal-tab-${view}` : undefined} className={`cal-view cal-view--${view}`}>
-        {view === 'week' && <WeekView {...shared} onMove={move} onRefuse={text => say(text, { error: true })} />}
+      {loading || <div id="cal-view" ref={root} role={wide ? 'tabpanel' : undefined} aria-labelledby={wide ? `cal-tab-${view}` : undefined} className={`cal-view cal-view--${view}`}>
+        {[view, leaving].includes('week') && <div key="week" className={leaving === 'week' ? 'cal-leaving' : 'cal-layer'} inert={leaving === 'week'}><WeekView {...shared} onMove={move} onRefuse={text => say(text, { error: true })} /></div>}
         {view === 'board' && <BoardView {...shared} onAdd={add} />}
-        {view === 'month' && <MonthView {...shared} anchor={anchor} onPickMonth={setAnchor} />}
+        {[view, leaving].includes('month') && <div key="month" className={leaving === 'month' ? 'cal-leaving' : 'cal-layer'} inert={leaving === 'month'}><MonthView {...shared} anchor={anchor} onPickMonth={setAnchor} onPickDay={day => { pickedDay.current = day; }} /></div>}
         {view === 'agenda' && <AgendaView {...shared} wide={wide} onJump={day => setAnchor(day)} />}
       </div>}
 
@@ -210,7 +231,9 @@ export default function CalendarViews({ deadlines: allDeadlines = [], blocks: al
         .cal-head-actions :global(.cal-switch) { flex: 0 0 auto; }
         .cal-head-actions :global(.c-toggle) { white-space: nowrap; }
         .cal-head-actions :global(.cal-plan) { white-space: nowrap; }
-        .cal-view { min-width: 0; }
+        .cal-view { position: relative; min-width: 0; }
+        .cal-layer { position: relative; min-width: 0; }
+        .cal-leaving { position: absolute; inset: 0 0 auto; min-width: 0; pointer-events: none; }
         @media (max-width: 767px) {
           .cal-title { font-size: 1.75rem; }
           .cal-head { align-items: flex-start; }
