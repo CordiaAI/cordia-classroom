@@ -59,7 +59,7 @@ const STATUES = [
       scanOf: 'The original sculpture', nudity: 'None',
     },
     spots: [
-      { name: 'Missing right hand', at: [-271.6, 405.5, 87.3], note: 'The right hand has broken off. The square socket shows where it was fixed on.', noteSource: [BUDDHA_RECORD, BUDDHA_GUIDE] },
+      { name: 'Missing right hand', at: [-271.6, 405.5, 87.3], note: 'The right hand has broken off. A square socket is left where it should be.', noteSource: [BUDDHA_RECORD, BUDDHA_GUIDE] },
       { name: 'Missing left hand', at: [282.5, 255.2, 70.5], note: 'This hand is lost too. Similar sculptures of the time help scholars guess the gesture.', noteSource: [BUDDHA_RECORD] },
       { name: 'Buddha Shakyamuni', at: [11.2, 617.6, 55], note: 'The historical Buddha sits on a lotus, his right hand raised in a teaching gesture.', noteSource: [BUDDHA_RECORD] },
       { name: 'Summit of Mount Sumeru', at: [18, 498.2, 70], note: 'The top of Sumeru, the sacred mountain believed to connect heaven and earth.', noteSource: [BUDDHA_RECORD] },
@@ -125,15 +125,15 @@ const STATUES = [
     work: {
       artist: 'Edmonia Lewis (American, 1844–1907)', date: 'Modeled 1866, carved 1872', material: 'Marble', size: '55 x 35 x 34 cm',
       location: 'Smithsonian American Art Museum, Washington, DC, 1983.95.182',
-      scanOf: 'The original marble; Lewis carved more than one version', nudity: 'None (bare chest)',
+      scanOf: 'The original marble', nudity: 'None (bare chest)',
     },
     spots: [
       { name: 'The arrow maker', at: [0.1055, 0.435, 0.0245], note: "The father of Minnehaha in Longfellow's poem The Song of Hiawatha. He sits at the doorway of his wigwam, making arrowheads.", noteSource: [ARROW_STORY, ARROW_3D] },
-      { name: 'Flint and arrow', at: [0.081, 0.2995, -0.0143], note: 'His hands are posed as if he is making arrowheads.', noteSource: ['https://smarthistory.org/?p=70715'] },
+      { name: 'Flint and arrow', at: [0.081, 0.2995, -0.0143], note: 'He holds flint and an arrow, as if he is making the arrow.', noteSource: ['https://smarthistory.org/?p=70715'] },
       { name: 'Minnehaha', at: [-0.0352, 0.3471, 0.0116], note: "The arrow maker's daughter. She and her father look up to greet Hiawatha, who has just arrived.", noteSource: [ARROW_STORY] },
       { name: 'Weaving', at: [-0.0546, 0.18, 0.0714], note: 'Minnehaha is plaiting a mat, a detail from the poem.', noteSource: [ARROW_NCMA, ARROW_STORY] },
       { name: 'Deer', at: [0.0263, 0.0622, 0.0942], note: 'Hiawatha brought this deer as a gift. It signals that he wants to marry Minnehaha.', noteSource: [ARROW_NCMA, ARROW_STORY] },
-      { name: 'Moccasins', at: [0.0901, 0.0549, 0.122], note: 'These are Anishinaabe deer-hide moccasins, a hint of Native life. Lewis was Mississauga and African American, and her aunts raised her.', noteSource: ['https://new.artsmia.org/hearts-of-our-people-native-women-artists/hearts-of-our-people-audio-tour/edmonia-lewis'] },
+      { name: 'Moccasins', at: [0.0901, 0.0549, 0.122], note: 'These are Anishinaabe deer-hide moccasins, a hint of Native American ancestry. Lewis was Mississauga and African American, and her aunts raised her.', noteSource: ['https://new.artsmia.org/hearts-of-our-people-native-women-artists/hearts-of-our-people-audio-tour/edmonia-lewis'] },
     ],
     simplified: 'A scan of the real sculpture with fine surface detail reduced.',
     credit: { title: 'Old Arrow Maker', author: 'Edmonia Lewis; scan by the Smithsonian Institution', licence: 'CC0 1.0', licenceUrl: CC0, source: 'Smithsonian American Art Museum', sourceUrl: ARROW_3D, changed: CHANGED },

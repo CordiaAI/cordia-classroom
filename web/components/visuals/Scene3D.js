@@ -1662,14 +1662,14 @@ const agreed = new Set();
 onStudentReset(() => agreed.clear()); // the next student on this computer is asked again
 export default function Scene3D(props) {
   const model = preparedModel(props.scene?.model?.id);
-  const [arrived, setArrived] = useState(false);
-  if (!model?.notice || agreed.has(model.id)) return <Scene {...props} arrived={arrived} />;
+  const [presses, setPresses] = useState(0);
+  if (!model?.notice || agreed.has(model.id)) return <Scene {...props} arrived={presses > 0} />;
   return (
     <div className={'cv-3d cv-3d--blank' + (props.fill ? ' cv-3d--fill' : '')}>
       <div className="cv-3d-blank">
         <p className="cv-3d-blank-title">{model.name}</p>
         <p className="cv-note">{model.notice}</p>
-        <button type="button" className="c-btn" onClick={() => { agreed.add(model.id); setArrived(true); }}>Show the statue</button>
+        <button type="button" className="c-btn" onClick={() => { agreed.add(model.id); setPresses(n => n + 1); }}>Show the statue</button>
       </div>
     </div>
   );

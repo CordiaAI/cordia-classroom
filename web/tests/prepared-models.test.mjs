@@ -220,6 +220,7 @@ test('a nude statue says so first, is loaded only after a yes, and is never offe
   // The one way in: without a yes the scene that loads the file is never rendered.
   assert.match(scene, /export default function Scene3D\(props\) \{[\s\S]*if \(!model\?\.notice \|\| agreed\.has\(model\.id\)\) return <Scene \{\.\.\.props\}/);
   assert.ok(!/export function Scene\b/.test(scene));
+  assert.match(scene, /agreed\.add\(model\.id\); setPresses\(n => n \+ 1\)/, 'each press redraws, also after the notice came back');
   assert.match(scene, /const agreed = new Set\(\);\nonStudentReset\(\(\) => agreed\.clear\(\)\);/);
 });
 
