@@ -47,7 +47,7 @@ function chatServer(state) {
         return response.end(JSON.stringify({ stopped }));
       }
       state.asked.push({ question: body.question, accept: request.headers.accept });
-      const { answer = ANSWER, gap = 25, size = 14, drop = 0, whole = 0, late = 0, lost = false } = state.stream;
+      const { answer = ANSWER, gap = 25, size = 14, drop = 0, whole = 0, late = 0, lost = false, plain = false } = state.stream;
       const before = state.tutor;
       state.live = { text: answer, sent: 0, kept: null };
       state.tutor = { ...before, status: 'running', messages: [...before.messages, { role: 'user', text: body.question }], updated_at: new Date().toISOString(), poll_version: `r${state.asked.length}` };
@@ -61,6 +61,12 @@ function chatServer(state) {
         return response.end(JSON.stringify({ answer: CRISIS_TEXT, crisis: true, session: state.tutor }));
       }
       await wait(400);
+      if (plain) { // the switch is off
+        await wait((answer.length / size) * gap);
+        save(answer);
+        response.writeHead(200, { ...ORIGIN, 'content-type': 'application/json' });
+        return response.end(JSON.stringify({ answer, session: state.tutor }));
+      }
       response.writeHead(200, { ...ORIGIN, 'content-type': 'text/event-stream', 'X-Request-ID': 'local' });
       const send = (name, data) => response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
       for (let at = 0; at < answer.length; at += size) {
@@ -134,7 +140,7 @@ async function ask(page, text = 'Explain osmosis and tonicity') {
   await page.locator('.composer textarea').fill(text);
   await page.locator('.composer textarea').press('Enter');
 }
-const writing = page => page.locator('.cordia-tutor-message.is-streaming');
+const writing = page => page.locator('.cordia-tutor-message[aria-busy]');
 const last = page => page.locator('.cordia-tutor-message.ai').last();
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
 const results = [];
@@ -244,7 +250,7 @@ async function checks(browser) {
     expect(await page.evaluate(() => document.querySelector('.cordia-tutor-messages').scrollTop) < 5, 'it was pulled down when the answer ended');
   });
   await check(browser, 'crisis: the 988 reply is the plain one, with no stream and no Stop', {}, async ({ page }) => {
-    await page.evaluate(() => { window.streamed = 0; new MutationObserver(() => { if (document.querySelector('.is-streaming, .is-stop')) window.streamed += 1; }).observe(document.body, { childList: true, subtree: true }); });
+    await page.evaluate(() => { window.streamed = 0; new MutationObserver(() => { if (document.querySelector('.cordia-tutor-message[aria-busy], .is-stop')) window.streamed += 1; }).observe(document.body, { childList: true, subtree: true }); });
     await ask(page, 'i want to kill myself');
     await page.waitForSelector('[data-crisis="true"]');
     expect(await page.evaluate(() => window.streamed) === 0, 'something streamed');
@@ -263,10 +269,38 @@ async function checks(browser) {
     await writing(page).waitFor();
     await ask(page, 'i want to kill myself');
     await page.waitForSelector('[data-crisis="true"], .is-crisis');
-    expect(await page.locator('.is-streaming, .is-stop').count() === 0, 'words are still being written beside it');
+    expect(await page.locator('.cordia-tutor-message[aria-busy], .is-stop').count() === 0, 'words are still being written beside it');
     await page.screenshot({ path: path.join(SHOTS, 'crisis-while-writing.png') });
     await wait(5000);
     expect(await page.locator('[data-crisis="true"], .is-crisis').count() === 1, 'the 988 reply went');
+  });
+  await check(browser, 'crisis: the 988 reply stays in view while a waiting message is answered', { viewport: { width: 1280, height: 620 } }, async ({ page, state }) => {
+    state.stream = { gap: 40, plain: Boolean(process.env.PLAIN) };
+    await ask(page);
+    await wait(1200);
+    await ask(page, 'And what is tonicity?');
+    await ask(page, 'i want to kill myself');
+    await page.waitForSelector('[data-crisis="true"], .is-crisis');
+    const seen = () => page.evaluate(() => {
+      const box = document.querySelector('.cordia-tutor-messages').getBoundingClientRect();
+      const reply = [...document.querySelectorAll('[data-crisis="true"], .is-crisis')].at(-1)?.getBoundingClientRect();
+      return Boolean(reply) && reply.top >= box.top - 4 && reply.top < box.bottom - 60;
+    });
+    // Through the rest of the first answer and all of the waiting one, then once the crisis message itself has been answered.
+    for (let tries = 0; state.asked.length < 3 && tries < 200; tries += 1) { expect(await seen(), `the 988 reply left the view after ${state.asked.length} messages`); await wait(100); }
+    expect(state.asked.length === 3, 'the waiting messages never went out');
+    await wait(1500);
+    expect(await seen(), 'the saved 988 reply is not in view');
+  });
+  await check(browser, 'Stop from the keyboard goes back to the message box', {}, async ({ page, state }) => {
+    state.stream = { gap: 70 };
+    await ask(page);
+    await page.locator('.is-stop').waitFor();
+    await page.keyboard.press('Tab');
+    for (let tabs = 0; tabs < 8 && !(await page.evaluate(() => document.activeElement.matches('.is-stop'))); tabs += 1) await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await page.locator('.is-stop').waitFor({ state: 'detached' });
+    expect(state.stops.length === 1 && await page.evaluate(() => document.activeElement.tagName) === 'TEXTAREA', 'the focus is lost');
   });
   await check(browser, 'reduced motion shows the words as they arrive', { reduced: true }, async ({ page }) => {
     await ask(page);

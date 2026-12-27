@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { RotateCcw, Square } from 'lucide-react';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import { drawable, nextShown, wholeWords } from '../lib/tutorStream.mjs';
@@ -8,15 +8,16 @@ const FOLLOW_PX = 120; // this close to the end of the chat, the student is read
 // The characters of `text` to show now: it writes toward the whole text a frame at a time. Reduced motion shows it as it arrives.
 function useWriting(text) {
   const [shown, setShown] = useState(0);
+  const at = useRef(0);
   const target = text.length;
   useEffect(() => {
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setShown(target); return undefined; }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { at.current = target; setShown(target); return undefined; }
     let frame = 0;
-    const tick = () => setShown(current => {
-      const next = current > target ? target : nextShown(current, target);
-      if (next < target) frame = requestAnimationFrame(tick);
-      return next;
-    });
+    const tick = () => {
+      at.current = nextShown(Math.min(at.current, target), target);
+      setShown(at.current);
+      if (at.current < target) frame = requestAnimationFrame(tick);
+    };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [target]);
@@ -41,7 +42,7 @@ export default function StreamingReply({ tutor, avatar, hidden, draw, children }
   const height = useRef(0);
   useEffect(() => {
     const thread = rootRef.current?.closest('.cordia-tutor-messages');
-    if (!thread) return;
+    if (!thread || tutor.readingCrisis.current) return; // a 988 reply being read stays where it is
     const was = height.current || thread.scrollHeight;
     height.current = thread.scrollHeight;
     tutor.live.following = was - thread.scrollTop - thread.clientHeight < FOLLOW_PX;
@@ -75,12 +76,19 @@ export default function StreamingReply({ tutor, avatar, hidden, draw, children }
 export function StopButton({ tutor, className }) {
   const live = useSyncExternalStore(tutor.live.subscribe, tutor.live.snapshot, tutor.live.snapshot);
   if (!tutor.canStop || tutor.cut || !live.text || live.whole || live.stopped) return null;
-  function stop(event) {
-    if (!event.detail) event.currentTarget.parentElement.parentElement.querySelector('textarea, input')?.focus(); // from the keyboard: this button goes
-    tutor.stopAnswer();
-  }
+  return <Stop className={className} onStop={tutor.stopAnswer} />;
+}
+
+function Stop({ className, onStop }) {
+  const ref = useRef(null);
+  // It goes when it is pressed or the answer ends: a keyboard on it moves to the message box.
+  useLayoutEffect(() => {
+    const button = ref.current;
+    const box = button.parentElement.parentElement.querySelector('textarea');
+    return () => { if (button.matches(':focus-visible')) box?.focus(); };
+  }, []);
   return (
-    <button type="button" className={`${className} is-stop`} aria-label="Stop" onClick={stop}>
+    <button ref={ref} type="button" className={`${className} is-stop`} aria-label="Stop" onClick={onStop}>
       <Square size={13} fill="currentColor" strokeWidth={0} aria-hidden="true" />
     </button>
   );

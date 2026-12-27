@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone
 from typing import Optional
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -314,13 +314,16 @@ def tutor_steps(request: Request, session_id: str, authorization: str = Header(d
 class StopRequest(BaseModel):
     session_id: str = Field(max_length=36)
     length: int = Field(ge=0)  # how many characters of the answer the student had when they pressed Stop
+    machine: str = Field(default="", pattern=r"^[0-9a-z]{0,32}$")  # the Fly machine writing it, as its stream said
 
 
 @router.post("/stop", dependencies=[Depends(ai_rate_limit(60, 60))])
-def stop_answer(body: StopRequest, request: Request, authorization: str = Header(default="")):
+def stop_answer(body: StopRequest, request: Request, response: Response, authorization: str = Header(default="")):
     """Stop on an answer that is being written (services/tutor_stream): what the student had is saved as the answer."""
     user_id = get_user_id(authorization)
     require_uuid(body.session_id, "session ID")
+    if body.machine and tutor_stream.machine() and body.machine != tutor_stream.machine() and "fly-replay-src" not in request.headers:
+        response.headers["fly-replay"] = f"instance={body.machine}"  # Fly's proxy sends this request there instead
     return {"stopped": tutor_stream.stop(user_id, body.session_id, body.length)}
 
 

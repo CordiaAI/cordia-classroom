@@ -3,6 +3,7 @@ memory, tests/smoke_local_harness.py) and its real model call reads a pretend Cl
 import json
 import os
 import sys
+import threading
 import time
 import unittest
 from contextlib import contextmanager
@@ -191,6 +192,15 @@ class TheAnswerAsItIsWritten(unittest.TestCase):
             self.assertEqual([message["role"] for message in session(base)["messages"]], ["user"])
 
 
+    def test_the_cap_holds_after_the_connection_is_gone(self):
+        with patch.dict(os.environ, {"TUTOR_REQUEST_CAP_SECONDS": "1"}), stack(PretendClaude(LONG, gap=0.02)) as base:
+            with asking(base, session(base)) as response:
+                next(events(response))
+            time.sleep(3.5)
+            after = session(base)
+            self.assertEqual((after["status"], [message["role"] for message in after["messages"]]), ("idle", ["user"]))
+
+
 class Stop(unittest.TestCase):
     def stop_after_the_first_words(self, claude, length=None):
         with stack(claude) as base:
@@ -215,6 +225,44 @@ class Stop(unittest.TestCase):
         claude = PretendClaude((LONG, "list_guides"), "A second answer.")
         seen, _, reply, _, _, _ = self.stop_after_the_first_words(claude)
         self.assertEqual((reply, claude.calls), (seen.rstrip(), 1))
+
+    def test_a_step_that_fails_after_it_keeps_what_the_student_had(self):
+        class Breaks(PretendStream):
+            def get_final_message(self):
+                raise RuntimeError("the stream ended early")
+        with patch(f"{__name__}.PretendStream", Breaks):
+            seen, answer, reply, saved, _, _ = self.stop_after_the_first_words(PretendClaude(LONG))
+        self.assertEqual((answer, reply, saved), ({"stopped": True}, seen.rstrip(), seen.rstrip()))
+
+    def test_too_late_it_is_refused(self):
+        live = tutor_stream.Live(("u", "s"))
+        live.write(LONG)
+        self.assertIsNone(live.settle())
+        self.assertFalse(live.stop(10))
+        live.reopen()  # a lookup: the turn goes on
+        self.assertTrue(live.stop(10))
+
+    def test_another_tabs_refused_message_leaves_it_working(self):
+        with stack(PretendClaude(LONG, gap=0.02)) as base:
+            current = session(base)
+            with asking(base, current) as response:
+                stream = events(response)
+                next(stream)
+                other = httpx.post(base + "/chat", headers=headers(), timeout=30, json=request(current, "And tonicity?"))
+                self.assertEqual(other.status_code, 409)
+                stopped = httpx.post(base + "/tutor/stop", headers=headers(False), timeout=10, json={"session_id": current["id"], "length": 40}).json()
+                list(stream)
+            self.assertEqual(stopped, {"stopped": True})
+
+    def test_it_is_passed_to_the_machine_that_writes(self):
+        with stack(PretendClaude(LONG)) as base, patch.dict(os.environ, {"FLY_MACHINE_ID": "m1"}):
+            current = session(base)
+            with asking(base, current) as response:
+                self.assertEqual(next(events(response)), ("machine", {"id": "m1"}))
+            body = {"session_id": current["id"], "length": 5}
+            passed = httpx.post(base + "/tutor/stop", headers=headers(False), timeout=10, json={**body, "machine": "m2"})
+            here = httpx.post(base + "/tutor/stop", headers=headers(False), timeout=10, json={**body, "machine": "m1"})
+            self.assertEqual((passed.headers.get("fly-replay"), here.headers.get("fly-replay")), ("instance=m2", None))
 
     def test_nothing_to_stop(self):
         with stack(PretendClaude(LONG)) as base:
@@ -245,6 +293,28 @@ class Crisis(unittest.TestCase):
         self.assertEqual((after["messages"][-1]["text"], after["messages"][-1]["crisis"]), (tutor_crisis.CRISIS_TEXT, True))
         reply, calls, _ = self.plain("Summarize this.", pasted_text=["I want to kill myself"])
         self.assertEqual((reply["answer"], calls), (tutor_crisis.CRISIS_TEXT, 0))
+
+    def test_it_comes_even_when_no_thread_can_start(self):
+        with stack(PretendClaude(LONG)) as base:
+            start = threading.Thread.start
+
+            def refuse(thread):
+                if thread.name == "tutor-stream":
+                    raise RuntimeError("can't start new thread")
+                start(thread)
+            current = session(base)
+            with patch.object(threading.Thread, "start", refuse):
+                answer = httpx.post(base + "/chat", headers=headers(), timeout=30, json=request(current, "I want to kill myself"))
+        self.assertEqual((answer.status_code, answer.json()["answer"]), (200, tutor_crisis.CRISIS_TEXT))
+
+    def test_other_ways_of_pointing_to_help_are_kept_whole_too(self):
+        for words in ("Samaritans on 116 123", "the helpline at 1-800-273-8255", "your campus counseling center", "HOME to 741-741",
+                      "emergency services", "Please don't end your life"):
+            live = tutor_stream.Live()
+            for word in f"{WARM}{WARM}{words} today.".split(" "):
+                live.write(word + " ")
+            self.assertTrue(live.whole, words)
+            self.assertFalse(live.stop(10), words)
 
     def test_no_word_is_sent_while_the_screen_is_still_out(self):
         order = []

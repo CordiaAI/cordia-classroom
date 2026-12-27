@@ -485,6 +485,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // The thread follows its newest line, and that includes a pending or unsent message and the standing 988 reply under them
   // (H2b: on a phone they were added below the fold, where the student could not see them).
   const lastLength = useRef(0);
+  const lastLoading = useRef(false);
   const standingShown = showsStandingReply(waiting.queued, waiting.failed, Boolean(refused));
   const unscreenedIds = [...waiting.queued, ...waiting.failed].filter(item => item.screenFailed).map(item => item.id).join(' ');
   useEffect(() => { if (unscreenedIds) unscreenedShown(unscreenedIds.split(' ')); }, [unscreenedIds]);
@@ -497,7 +498,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // A crisis reply is read from its first line: with messages waiting under it, the end of the thread would show only their
     // bubbles and its last words (on a phone, not the 988 line itself).
     const grew = messages.length !== lastLength.current;
+    const landed = grew || lastLoading.current !== loading;
     lastLength.current = messages.length;
+    lastLoading.current = loading;
     const shownReply = [...container.querySelectorAll('[data-crisis="true"], .is-crisis')].at(-1); // .is-crisis: the standing one
     const reply = readingCrisis.current || (grew && isCrisisReply(messages.at(-1))) ? shownReply : null;
     if (reply) {
@@ -505,7 +508,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
       return;
     }
-    if (messages.at(-1)?.role !== 'user' && !live.current.following) return; // scrolled up to read while the answer was written
+    if (landed && !localError && messages.at(-1)?.role !== 'user' && !live.current.following) return; // scrolled up to read while the answer was written
     container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
   }, [messages.length, loading, chatsOpen, waiting.queued.length, waiting.failed.length, standingShown, localError]);
 
@@ -562,9 +565,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
 
   // Stop: what is on screen becomes the answer. When the server says there is nothing to stop, the answer goes on.
   async function stopAnswer() {
+    const { machine } = live.current;
     const length = live.current.stop();
     if (!length) return;
-    const done = await apiFetch('/tutor/stop', { method: 'POST', quiet: true, body: JSON.stringify({ session_id: session?.id, length }) });
+    const done = await apiFetch('/tutor/stop', { method: 'POST', quiet: true, body: JSON.stringify({ session_id: session?.id, length, machine }) });
     if (!done?.stopped) live.current.resume();
   }
 
@@ -940,7 +944,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       method: 'POST',
       screened: Boolean(fromQueue && !fromQueue.screenFailed), // a waiting message was screened when it was sent (lib/crisisStay.mjs)
       timeoutMs: 75000, // a little over the server's 60 s Tutor cap, so its clean 504 arrives first
-      ...(voice ? {} : { live: live.current }), // spoken replies are read out whole
+      ...(voice ? {} : { live: live.current.writer() }), // spoken replies are read out whole
       withStatus: true,
       reportFailure: true, // a timeout or no connection says which (chatFailureMessage)
       body: JSON.stringify({
@@ -992,7 +996,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // The answer stopped part way (a lost connection, the server's cap): what arrived stays under the question, with Retry, and the
     // session is read until the saved answer takes its place. The question is not put back in the box: the server has it.
     const arrived = live.current.arrived();
-    if (!data?.session?.id && arrived) {
+    if (!data?.session?.id && arrived && (data?.failed || data?.httpStatus === 504)) {
       setCut({ question, text: arrived });
       setLoading(false);
       return { ok: false, interrupted: true, status: 0, message: 'The connection was lost.' };
@@ -1236,7 +1240,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     browserMaterial, session, connecting, messages, input, setInput, sendMessage, sendVoice, screenSpoken, keepSpokenCrisis, ask, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
-    hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, live: live.current, cut: cutHere, canStop: busy && unanswered !== null && !standingShown, stopAnswer, retryAnswer, queued: waiting.queued, unsent: waiting.failed, unscreened: Boolean(refused), restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
+    hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, live: live.current, readingCrisis, cut: cutHere, canStop: busy && unanswered !== null && !standingShown, stopAnswer, retryAnswer, queued: waiting.queued, unsent: waiting.failed, unscreened: Boolean(refused), restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
     deleteFromTutor, openSource, withCrisis: list => withTurns(list, crisisTurns),
     Recognition, canSpeak, listening, interim, dictationError, toggleMic, stopDictation, speakingIndex, toggleSpeech,
