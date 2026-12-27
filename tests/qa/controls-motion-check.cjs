@@ -305,6 +305,31 @@ const CASES = {
     }
     return page;
   },
+  'menu: a second tap that lands on the opening glass runs it back with its motion, and one where the button used to be is the row’s': async browser => {
+    const page = await open(browser, '/library', { wait: '[data-agent-target="sidebar.more"]' });
+    for (const [button, menu] of [['[data-agent-target="library.sort"]', '.c-menu.is-floating'], ['[data-agent-target="sidebar.more"]', '.c-shell-menu'], ['.c-side-account', '.acct-menu']]) {
+      // Presses the button and, while it opens, the glass over it. moved: the page has moved on in between.
+      const second = moved => page.evaluate(async ([b, m, away]) => {
+        const frames = async n => { for (let i = 0; i < n; i += 1) await new Promise(requestAnimationFrame); };
+        const el = document.querySelector(b); const box = el.getBoundingClientRect();
+        const press = target => target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }));
+        press(el); await new Promise(done => setTimeout(done, 90));
+        const glass = document.querySelector(m); let got = 0;
+        glass.addEventListener('click', () => { got += 1; });
+        if (away) el.style.translate = '0 -300px';
+        press(glass); await frames(2);
+        el.style.translate = '';
+        return { got, there: glass.isConnected, closing: glass.inert };
+      }, [button, menu, moved]);
+      const back = await second(false);
+      ok(!back.got && back.there && back.closing, `${menu}: on its way back, not just gone ${JSON.stringify(back)}`);
+      await page.waitForSelector(menu, { state: 'detached' });
+      const row = await second(true);
+      ok(row.got === 1 && !row.closing, `${menu}: the glass gets the tap ${JSON.stringify(row)}`);
+      await page.keyboard.press('Escape'); await page.waitForSelector(menu, { state: 'detached' });
+    }
+    return page;
+  },
   'star: the liquid rises and settles, and it is saved': async browser => {
     const page = await open(browser, '/guide/' + GUIDE, { wait: '[data-agent-target="guide.star"]' });
     const star = '[data-agent-target="guide.star"] .liquid';

@@ -96,12 +96,13 @@ export class MenuMorph extends Mover {
   guard() {
     this.unguard?.();
     if (this.covers) return;
-    const { left, right, top, bottom } = this.button.getBoundingClientRect();
     const turn = event => {
+      const { left, right, top, bottom } = this.button.getBoundingClientRect(); // where it is by now: the page may have scrolled
       if (!event.detail || event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom || this.button.contains(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
-      this.button.click();
+      // Passed on as the press it was: button.click() reads as the keyboard's, and that closes with no motion.
+      this.button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: event.detail, clientX: event.clientX, clientY: event.clientY }));
     };
     const wait = setTimeout(() => this.unguard?.(), TURN_MS);
     this.unguard = () => { clearTimeout(wait); window.removeEventListener('click', turn, true); this.unguard = null; };
