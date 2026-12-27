@@ -12,7 +12,7 @@ export default function MissionPage() {
   const features = [
     {
       title: 'Instant extraction',
-      description: 'Open your course material, click the Cordia Classroom icon, and use the Tutor side panel to capture the page or find related material. Cordia keeps the source attached to what it creates.',
+      description: 'Open your course material, click the Cordia Classroom icon, and use the side panel to make a study guide from the page or ask the Tutor about it. Cordia keeps the source attached to what it creates.',
     },
     {
       title: 'NCLEX question generation',
@@ -20,12 +20,12 @@ export default function MissionPage() {
       description: 'Cordia Classroom turns the material you are learning into NCLEX-style questions, so nursing students can practice in the same format as their exams in a couple of clicks.',
     },
     {
-      title: 'Only your class material, never the web',
-      description: 'When you ask a general AI chatbot for a study guide, its questions and answers often come from somewhere other than your class. Cordia Classroom never searches the web: it uses only the material you captured, so everything you study comes from your own classes.',
+      title: 'Your class material first, never the web',
+      description: 'When you ask a general AI chatbot for a study guide, its questions and answers often come from somewhere other than your class. Cordia Classroom never searches the web. Study guides are written from the material you add. The Tutor also looks to your material first, and is told to say when it goes beyond it.',
     },
     {
-      title: 'One Cordia Tutor',
-      description: 'The Classroom Tutor and Chrome side panel share the same conversation, selected class, source material, learning guidance, and active skill so work can continue across both interfaces.',
+      title: 'One Cordia Tutor, in two places',
+      description: 'Ask the Tutor on the Cordia website or in the Chrome side panel. On the website it can use your guides, lectures and notes. In the side panel it answers from one course page at a time. Each keeps its own conversation.',
     },
     {
       title: 'The cost',
