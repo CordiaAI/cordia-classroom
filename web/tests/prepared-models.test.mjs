@@ -142,7 +142,7 @@ test('the usual names for bones and groups of bones are understood, by side too'
   const size = (id, ...only) => shown({ id, only }).length;
   const counts = { Sternum: 2, Ribs: 24, 'Left ribs': 12, Vertebrae: 24, 'Cervical vertebrae': 7, 'Thoracic vertebrae': 12, Atlas: 1, Axis: 1, Carpals: 16, 'Left carpals': 8, Tarsals: 14,
     Metacarpals: 10, Phalanges: 56, Wrist: 16, Feet: 52, Teeth: 2, Cranium: 8, 'Vertebral column': 30, Scapulae: 2, Patellae: 2, Maxillae: 2, 'Index finger': 6, 'Right index finger': 3, 'Left kneecap': 1, 'Left forearm': 2, Skull: 20, Jaw: 1, 'Temporal bones': 2,
-    'First rib': 2, 'Left first rib': 1, 'Right twelfth rib': 1, 'First metacarpal': 2, 'Left first metatarsal': 1, 'Second toe': 6, 'Little toe': 6, 'Big toe': 4, Femora: 2, Tibiae: 2, Fibulae: 2, Humeri: 2, Radii: 2, Ulnae: 2,
+    'Seventh cervical vertebra': 1, 'Twelfth thoracic vertebra': 1, '5th lumbar vertebra': 1, 'First rib': 2, 'Left first rib': 1, 'Right twelfth rib': 1, 'First metacarpal': 2, 'Left first metatarsal': 1, 'Second toe': 6, 'Little toe': 6, 'Big toe': 4, Femora: 2, Tibiae: 2, Fibulae: 2, Humeri: 2, Radii: 2, Ulnae: 2,
     'True ribs': 14, 'False ribs': 10, 'Floating ribs': 4, 'Proximal phalanges': 20, 'Distal phalanges': 20, 'Pelvic girdle': 2, Ribcage: 26, 'Axial skeleton': 76, 'Appendicular skeleton': 126 };
   for (const [name, count] of Object.entries(counts)) assert.equal(size('human-skeleton', name), count, name);
   assert.equal(size('human-skull', 'Skull'), 20);

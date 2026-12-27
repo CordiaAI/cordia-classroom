@@ -73,6 +73,7 @@ const ALSO = [
   [['true rib'], /^rib[1-7]-/], [['false rib'], /^rib([89]|1[0-2])-/], [['floating rib'], /^rib1[12]-/],
   [['vertebra', 'vertebrae'], /^[ctl]\d+$/], [['vertebral column', 'spinal column', 'backbone'], /^([ctl]\d+|sacrum|coccyx|disc-.*)$/],
   [['cervical vertebrae', 'cervical vertebra', 'cervical spine', 'neck'], /^c\d$/], [['thoracic vertebrae', 'thoracic vertebra', 'thoracic spine'], /^t\d+$/], [['lumbar vertebrae', 'lumbar vertebra', 'lumbar spine'], /^l\d$/],
+  ...[['c', 'cervical', 7], ['t', 'thoracic', 12], ['l', 'lumbar', 5]].flatMap(([letter, region, count]) => run(1, count, i => [[`${NTH[i]} ${region} vertebra`], new RegExp(`^${letter}${i}$`)])),
   [['atlas', 'C1'], /^c1$/], [['axis', 'C2'], /^c2$/], [['tailbone'], /^coccyx$/], [['intervertebral disc', 'intervertebral discs', 'disc', 'lumbar disc'], /^disc-/],
   [['shoulder', 'shoulder girdle', 'pectoral girdle'], /^(clavicle|scapula)-/], [['collarbone', 'collar bone'], /^clavicle-/], [['shoulder blade', 'scapulae'], /^scapula-/],
   [['upper limb'], /^(clavicle|scapula|humerus|radius|ulna|scaphoid|lunate|triquetrum|pisiform|trapezium|trapezoid|capitate|hamate|metacarpal\d|finger-.*)-/], [['forearm', 'lower arm'], /^(radius|ulna)-/],
