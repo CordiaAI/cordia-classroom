@@ -13,6 +13,7 @@
 
 import { ELEMENTS, layoutMolecule, moleculeParts, readMolecule } from './molecule.mjs';
 import { GLOBES, globeScene } from './globe.mjs';
+import { modelContents, modelFacts, readModel } from './preparedModels.mjs';
 
 export const KINDS_2D = ['mermaid', 'svg', 'chart', 'stats'];
 export const KINDS_ALL = [...KINDS_2D, 'scene3d'];
@@ -454,6 +455,12 @@ export function cleanScene(scene) {
     if (made.problem) return null;
     return cleanScene({ objects: made.objects, links: made.links, tags: made.tags, camera: made.camera, spin: scene.spin, measured: true });
   }
+  // A ready-made model (lib/preparedModels.mjs): only which one, which piece of it and which names; its parts are in its file.
+  if (scene.model) {
+    const model = readModel(scene.model);
+    if (model.problem) return null;
+    return { objects: [], links: [], model, camera: modelContents(model).camera, spin: false, measured: true };
+  }
   // Up to MAX_PARTS entries: a spec cleaned once (repeats already expanded) is cleaned again in the page, and must come out the same.
   const drawn = (Array.isArray(scene.objects) ? scene.objects : []).slice(0, MAX_PARTS).map(item => {
     if (!SHAPES.includes(item?.shape)) return null;
@@ -543,14 +550,16 @@ export function cleanSpec(raw, kinds = KINDS_2D) {
   const scene = cleanScene(raw.scene);
   if (!scene) return null;
   // What the molecule shows, measured from the model itself, leads the alt text.
-  const facts = raw.scene?.molecule ? moleculeScene(raw.scene.molecule).facts : raw.scene?.globe ? globeScene(raw.scene.globe).facts : '';
-  return { ...base, ...(facts ? { alt: text(`${facts}. ${base.alt}`, 400) } : {}), scene };
+  const facts = raw.scene?.molecule ? moleculeScene(raw.scene.molecule).facts : raw.scene?.globe ? globeScene(raw.scene.globe).facts : scene.model ? modelFacts(scene.model).replace(/\.$/, '') : '';
+  // A ready-made model stays as it was asked for in the stored spec, so its facts are already there the second time.
+  return { ...base, ...(facts && !base.alt.startsWith(facts) ? { alt: text(`${facts}. ${base.alt}`, 400) } : {}), scene };
 }
 
 // Why a spec failed the check, in words a second try can act on ('' when it passed or the reason is unknown).
 export function specProblem(raw) {
   if (raw?.kind === 'scene3d' && raw.scene?.molecule) return moleculeScene(raw.scene.molecule).problem || '';
   if (raw?.kind === 'scene3d' && raw.scene?.globe) return globeScene(raw.scene.globe).problem || '';
+  if (raw?.kind === 'scene3d' && raw.scene?.model) return readModel(raw.scene.model).problem || '';
   return '';
 }
 

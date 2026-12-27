@@ -6,6 +6,7 @@ import { Mover, clamp, mix, still } from './engine.mjs';
 //   parts   an object made of parts (an engine, a building): the parts come in from where they belong and seat, the inner
 //           ones first; a picked part has the ones round it ease away
 //   orbits  bodies going round another: they swing out from the middle to their own orbits; they never open
+//   gather  a ready-made model of many pieces (a skeleton): they draw in from just apart, the middle first
 //   ''      left alone, because pulling it apart would say something false or nothing: a molecule, a lattice or a cluster of
 //           balls, arrows and lines, one single part
 // components/visuals/Scene3D.js owns the scene. Everything here is an offset on top of where the scene puts its parts:
@@ -43,9 +44,9 @@ export function howItOpens(scene) {
 // Models already watched coming together since the page was loaded: one is not put together again when it scrolls back.
 const seen = new Set();
 // While a model is streamed in, its first parts stand for it: the finished one starts the same way.
-const nameOf = scene => JSON.stringify(scene.measured ? scene.objects : scene.objects.slice(0, 2).map(item => [item.shape, item.position, item.size]));
+const nameOf = scene => JSON.stringify(scene.model || (scene.measured ? scene.objects : scene.objects.slice(0, 2).map(item => [item.shape, item.position, item.size])));
 export const isNew = scene => !seen.has(nameOf(scene));
-export const markSeen = scene => { if (scene.measured || scene.objects.length > 1) seen.add(nameOf(scene)); };
+export const markSeen = scene => { if (scene.model || scene.measured || scene.objects.length > 1) seen.add(nameOf(scene)); };
 
 const SHELL_GAP = 260; // ms between one shell and the next
 const PART_GAP = 120; // the same for parts, less when there are many
@@ -53,10 +54,11 @@ const MOST = 900; // all of them have set off by then
 const MANY = 60; // more objects than this travel by named part (a whole ring of blades), not one by one
 
 export class Assembly extends Mover {
+  // unit: the size of the pieces' own space in the group's, when they stand in a scaled one.
   // made: { item, mesh, root } for each object, root being what stands in the group (a moving part's pivot).
-  constructor({ THREE, group, made, cuts, joined, kind, moves, extras }) {
+  constructor({ THREE, group, made, cuts, joined, kind, moves, extras, unit = 1 }) {
     super();
-    Object.assign(this, { THREE, group, kind, moves, extras, built: true, lit: new Map(), picked: '' });
+    Object.assign(this, { THREE, group, kind, moves, extras, unit, built: true, lit: new Map(), picked: '' });
     this.hit = this.spring(0, 0.24, 0.4, 0.0004);
     this.turn = this.spring(0, 1.5, 1, 0.0008);
     this.middle = this.spring(0, 0.6, 1, 0.002); // 1: the open model stands in the middle of the frame, not beside its names
@@ -72,7 +74,7 @@ export class Assembly extends Mover {
   }
 
   sets(parts) {
-    if (parts.length <= MANY) return parts.map(part => [part]);
+    if (parts.length <= MANY || this.kind === 'gather') return parts.map(part => [part]);
     const named = new Map();
     parts.forEach(part => { const name = part.mesh.userData.part || part; named.set(name, [...(named.get(name) || []), part]); });
     return [...named.values()];
@@ -194,6 +196,7 @@ export class Assembly extends Mover {
     const { centre, reach } = this;
     this.pieces.forEach(piece => {
       piece.from.copy(piece.middle).sub(centre);
+      if (this.kind === 'gather') { piece.from.multiplyScalar(0.5); return; }
       if (this.isBase(piece)) piece.from.set(0, -1, 0);
       else if (piece.from.length() < reach * 0.08) piece.from.set(0, 1, 0);
       piece.from.normalize().multiplyScalar(reach * 0.85);
@@ -217,6 +220,7 @@ export class Assembly extends Mover {
     inside.forEach(piece => {
       this.after(at, () => {
         piece.size.tune(this.kind === 'orbits' ? 0.7 : 0.4, 1).to(1);
+        if (this.kind === 'gather') { piece.size.tune(0.6, 1); piece.come.tune(0.9, 0.95).set(1).to(0); return; }
         if (this.kind !== 'parts') return;
         piece.come.set(1).to(0);
         this.after(340, () => { this.hit.kick(seat); this.turn.kick(seat * 0.4); });
@@ -232,6 +236,7 @@ export class Assembly extends Mover {
       at += SHELL_GAP;
     });
     if (this.shells.length) at += 330;
+    if (this.kind === 'gather') { at += 350; this.after(at, () => this.hit.kick(0.3)); }
     const last = [...this.joined, ...this.pieces.filter(piece => piece.on), ...this.late];
     last.forEach((part, i) => this.after(at + (i * 240) / last.length, () => part.size.to(1)));
     this.after(at + (last.length ? 520 : 260), () => { this.built = true; });
@@ -349,6 +354,7 @@ export class Assembly extends Mover {
       const wide = this.shells.length && piece.on && !piece.through ? this.shells[0].open.x : 0;
       if (this.built && wide > 1e-4) this.carry(piece, wide);
       else if (piece.halves) this.whole(piece);
+      if (this.unit !== 1) last.divideScalar(this.unit);
       piece.roots.forEach(part => { part.root.visible = s > 0.004; part.root.scale.copy(part.scale).multiplyScalar(grown); part.root.position.add(last); });
     });
     this.shells.forEach(shell => this.openShell(shell, Math.max(0, shell.open.x)));
