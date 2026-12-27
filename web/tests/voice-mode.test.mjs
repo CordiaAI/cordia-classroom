@@ -326,8 +326,8 @@ test('on the class page voice mode outlives the composer it was opened from', ()
   assert.equal((page.match(/\{voiceMode\}/g) || []).length, 2);
   assert.equal((page.match(/<Composer /g) || []).length, (page.match(/lockClass voice=\{voice\}/g) || []).length);
   assert.match(page, /<VoiceMode key="voice" tutor=\{tutor\}/);
-  // Back, a different chat and another class each end it.
-  assert.equal((page.match(/^\s+setVoiceOpen\(false\);|\{ setVoiceOpen\(false\); \}, \[id\]/gm) || []).length, 3);
+  // Back (with and without the chat's address), a different chat (as it starts to load, and as it opens) and another class each end it.
+  assert.equal((page.match(/^\s+setVoiceOpen\(false\);|\{ setVoiceOpen\(false\); \}, \[id\]/gm) || []).length, 5);
 });
 
 test('the view: dialog, Space and tap interrupt, Escape ends, live state, indicator, privacy line, T4b captions', () => {

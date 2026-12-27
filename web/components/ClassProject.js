@@ -232,6 +232,7 @@ export default function ClassProject() {
         router.replace({ pathname: router.pathname, query: { id } }, undefined, { shallow: true, scroll: false });
         return;
       }
+      setVoiceOpen(false); // or it was opened on the class while the chat was loading
       setClosed(false);
       setChat({ ...result.chat, from: routeChat });
       setChatContext({ key: result.chat.id, guideId: scopeFromChat(result.chat).guideId });
@@ -583,6 +584,7 @@ export default function ClassProject() {
     if (routeChat) { leaveChatRoute(); return; }
     // Before the chat had its address (the first answer still coming): close it here.
     setClosed(true);
+    setVoiceOpen(false);
     setChat(null);
     keepOpenChat(null);
     window.dispatchEvent(new Event('cordia:tutor-new'));
