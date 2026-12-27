@@ -1,6 +1,7 @@
 import { cssVar } from '../lib/cssVar';
-import { NARROW_FRAME, fitFlow } from '../lib/visualSpec.mjs';
+import { NARROW_FRAME, fitFlow, fitWidth, opensOnCentre } from '../lib/visualSpec.mjs';
 import { useEffect, useRef, useState } from 'react';
+import useScrollMore from './visuals/useScrollMore';
 
 let renderCount = 0;
 // mermaid.initialize is global: renders take turns, so two diagrams never swap themes mid-render.
@@ -93,6 +94,7 @@ export function mermaidConfig(theme = currentTheme(), tone = '') {
 export default function MermaidDiagram({ code, label = 'Diagram', className = 'study-aid-diagram', tone = '', onRendered, onError }) {
   const ref = useRef(null);
   const [error, setError] = useState(false);
+  const more = useScrollMore(ref);
   const [theme, setTheme] = useState(currentTheme);
   // Whether the frame is narrow (a phone): a long sideways flowchart is then drawn top to bottom (fitFlow).
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < NARROW_FRAME);
@@ -114,26 +116,30 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
     if (!code || !ref.current) return;
     let active = true;
     setError(false);
+    const drawnCode = narrow ? fitFlow(code, 1) : code;
     const rendered = renderQueue.then(() => import('mermaid')).then(({ default: mermaid }) => {
       mermaid.initialize(mermaidConfig(theme, tone));
       renderCount += 1;
-      return mermaid.render(`cordia-diagram-${renderCount}`, narrow ? fitFlow(code, 1) : code);
+      return mermaid.render(`cordia-diagram-${renderCount}`, drawnCode);
     });
     renderQueue = rendered.catch(() => {});
     rendered.then(({ svg }) => {
       if (!active || !ref.current) return;
       ref.current.innerHTML = svg;
-      // A visual keeps its labels readable on a phone: up to 560 px wide, then the frame scrolls sideways.
-      const drawn = tone === 'visual' && ref.current.querySelector('svg');
+      // Fitted to the frame while its words stay readable (Mermaid writes them at its font size: 15 for visuals,
+      // 16 otherwise), then the frame scrolls sideways rather than shrink them further.
+      const drawn = ref.current.querySelector('svg');
       const natural = drawn ? Number((drawn.getAttribute('viewBox') || '').split(/\s+/)[2]) : 0;
-      if (natural) drawn.style.minWidth = `${Math.min(natural, 560)}px`;
-      // A mind map wider than the frame opens on its centre idea, the sides a scroll away (others open at their start).
-      if (drawn && /^\s*mindmap\b/.test(code)) ref.current.scrollLeft = Math.max(0, (ref.current.scrollWidth - ref.current.clientWidth) / 2);
+      const fit = fitWidth(natural, tone === 'visual' ? 15 : 16);
+      if (fit) drawn.style.minWidth = `${fit}px`;
+      // Wider than the frame: a mind map or top-down flowchart opens on its middle, others at their start.
+      if (drawn && opensOnCentre(drawnCode)) ref.current.scrollLeft = Math.max(0, (ref.current.scrollWidth - ref.current.clientWidth) / 2);
+      more.refresh();
       onRendered?.(svg);
     }).catch(error => { if (active) { if (onError) console.error('[visual] Mermaid failed', error?.message || error); setError(true); onError?.(); } });
     return () => { active = false; };
   }, [code, theme, narrow]);
 
   if (error) return <pre className="study-aid-diagram-fallback">{code}</pre>;
-  return <div ref={ref} className={className} role="img" aria-label={label} />;
+  return <><div ref={ref} className={className} role="img" aria-label={label} {...more.props} />{more.hint}</>;
 }

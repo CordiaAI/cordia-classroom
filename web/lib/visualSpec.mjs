@@ -160,6 +160,13 @@ export function fitFlow(code, width) {
   return ids.size > 4 ? `${head[1]}TD${code.slice(head[0].length)}` : code;
 }
 
+// A mind map, or a flowchart drawn top to bottom, starts at its top or centre idea, so a frame too narrow for it opens
+// scrolled to the middle; anything read left to right (a sideways flowchart, a sequence, a timeline) opens at its start.
+export function opensOnCentre(code) {
+  const head = String(code || '').trimStart().split('\n', 1)[0];
+  return /^mindmap\b/.test(head) || /^(flowchart|graph)(\s+(TD|TB|BT))?\s*;?\s*$/.test(head);
+}
+
 export function cleanSvgSource(svg) {
   const source = String(svg || '').trim();
   if (!/^<svg[\s>]/i.test(source) || !/<\/svg>\s*$/i.test(source) || source.length > MAX_SVG) return '';
@@ -644,13 +651,14 @@ export function insideShape(tag, a, x, y) {
 // alike: a text or tspan smaller than MIN_SVG_TEXT (scaled to the drawing's width; a size it inherits from a group
 // counts) is raised to it, and a text whose anchor sits on a solid shape drawn before it (fill and opacity together at
 // least 0.6, no transform) takes the class "ink" or "paper", whichever reads better on that shape's color.
-export function readableSvg(clean, palette) {
+export function readableSvg(clean, palette, sizes = null) {
   const source = String(clean || '');
+  let smallest = Infinity;
   const width = Number((/<svg[^>]*\sviewBox="([^"]*)"/.exec(source)?.[1] || '').split(/[\s,]+/)[2]) || 800;
   const least = Math.round(MIN_SVG_TEXT * (width / 800));
   const stack = [{ size: 16, opacity: 1, moved: false }];
   const solids = [];
-  return source.replace(/<(\/?)([a-z]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/gi, (tag, closing, name, attrText, selfClosing) => {
+  const result = source.replace(/<(\/?)([a-z]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/gi, (tag, closing, name, attrText, selfClosing, offset) => {
     if (closing) { if (SIZED.has(name)) stack.pop(); return tag; }
     const attrs = Object.fromEntries([...attrText.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
     const parent = stack[stack.length - 1];
@@ -663,6 +671,12 @@ export function readableSvg(clean, palette) {
     const set = (key, value) => {
       out = new RegExp(`\\s${key}="[^"]*"`).test(out) ? out.replace(new RegExp(`(\\s${key}=")[^"]*"`), `$1${value}"`) : out.replace(/^<([a-z]+)/i, `<$1 ${key}="${value}"`);
     };
+    // A closed shape with no paint of its own (its fill was a raw color, which cleaning drops) would draw solid
+    // black; it becomes a soft box like every other diagram's boxes instead.
+    if (CLOSED.has(name) && !svgPaint(attrs.class, palette).fill) {
+      attrs.class = `${attrs.class ? `${attrs.class} ` : ''}box`;
+      set('class', attrs.class);
+    }
     if (['circle', 'ellipse', 'rect'].includes(name)) {
       const paint = svgPaint(attrs.class, palette);
       const solid = paint.fill && paint.fill !== 'none' && Number(paint['fill-opacity'] ?? 1) * here.opacity >= 0.6;
@@ -670,6 +684,7 @@ export function readableSvg(clean, palette) {
     }
     if (name === 'text' || name === 'tspan') {
       if (here.size < least) { set('font-size', String(least)); here.size = least; }
+      if (!selfClosing && /\S/.test(textAfter(source, offset + tag.length))) smallest = Math.min(smallest, here.size);
       if (name === 'text' && !here.moved) {
         const x = Number(attrs.x) || 0;
         const y = (Number(attrs.y) || 0) - here.size * 0.35;
@@ -680,6 +695,26 @@ export function readableSvg(clean, palette) {
     if (SIZED.has(name) && !selfClosing) stack.push(here);
     return out;
   });
+  if (sizes) sizes.smallest = Number.isFinite(smallest) ? smallest : least;
+  return result;
+}
+
+// The words right after a tag, up to the next tag (a text's own words, not its children's).
+const textAfter = (source, from) => {
+  const end = source.indexOf('<', from);
+  return source.slice(from, end < 0 ? source.length : end);
+};
+
+const CLOSED = new Set(['rect', 'circle', 'ellipse', 'polygon']);
+
+// The narrowest a drawing may get before its smallest words fall under 11 px: a frame at least that wide shows it
+// whole, fitted to the width; a narrower one (a phone) scrolls sideways instead of shrinking the words further.
+export const READABLE_PX = 11;
+export function fitWidth(natural, smallestText) {
+  const width = Number(natural) || 0;
+  const text = Number(smallestText) || 0;
+  if (width <= 0 || text <= 0) return 0;
+  return Math.min(width, Math.ceil(width * READABLE_PX / text));
 }
 
 // The elements whose font-size and opacity their children inherit.

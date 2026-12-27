@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cleanMermaid, cleanSvgSource, contrast, fitFlow, insideShape, readableOn, readableSvg } from '../lib/visualSpec.mjs';
+import { cleanMermaid, cleanSvgSource, contrast, fitFlow, fitWidth, insideShape, opensOnCentre, readableOn, readableSvg } from '../lib/visualSpec.mjs';
 import { bakeSvg } from '../lib/server/claudeVisual.mjs';
 
 test('quotes come off names and messages where Mermaid would show them, and stay where they are syntax', () => {
@@ -38,7 +38,7 @@ test('a word on a filled shape takes whichever of ink or paper reads better on i
   assert.equal(readableOn('not-a-color', '#000000', '#ffffff'), '#000000');
   assert.ok(contrast('#000000', '#ffffff') > 20);
   const svg = readFileSync(new URL('../components/visuals/SvgVisual.js', import.meta.url), 'utf8');
-  assert.match(svg, /readableSvg\(cleanSvgSource\(source\), palette\)/);
+  assert.match(svg, /readableSvg\(cleanSvgSource\(source\), palette, sizes\)/);
 });
 
 const LIGHT = { ink: '#2B2A33', paper: '#FBFCFB', c1: '#2F5FA8', muted: '#62606B', hairline: '#D8D8D8' };
@@ -70,3 +70,38 @@ test('sizes set on the drawing itself, or in em and %, count as the text size', 
   assert.match(readableSvg(big.replace('<text', '<text font-size="50%"'), LIGHT), /<text font-size="18"/);
 });
 
+
+test('a shape whose raw color was dropped draws as a soft box, not solid black', () => {
+  const raw = cleanSvgSource('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect x="20" y="40" width="160" height="80" fill="#2F7D6D"/><polygon points="0,0 10,0 5,8"/><rect class="dash" x="1" y="1" width="5" height="5"/><rect class="solid-c1" x="220" y="40" width="160" height="80"/><text x="300" y="86">Nucleus</text></svg>');
+  const out = readableSvg(raw, LIGHT);
+  assert.match(out, /<rect class="box" x="20"/);
+  assert.match(out, /<polygon class="box" points/);
+  assert.match(out, /<rect class="dash box" x="1"/);
+  assert.match(out, /<rect class="solid-c1" x="220"/);
+});
+
+test('a drawing narrows only as far as its smallest words stay 11 px; past that its frame scrolls with a hint', () => {
+  const sizes = {};
+  readableSvg(cleanSvgSource('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500"><text x="1" y="20" font-size="24">Big</text><text x="1" y="60">small</text><text x="1" y="90" font-size="40"> </text></svg>'), LIGHT, sizes);
+  assert.equal(sizes.smallest, 18); // the default 16 raised to 18; an empty text does not count
+  assert.equal(fitWidth(800, sizes.smallest), 489);
+  assert.equal(fitWidth(400, 16), 275);
+  assert.equal(fitWidth(300, 9), 300); // never wider than the drawing itself
+  assert.equal(fitWidth(0, 16), 0);
+  const css = readFileSync(new URL('../styles/globals.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.cv-svg svg \{ min-width: 520px/);
+  assert.match(css, /\[data-more='both'\]/);
+  const mermaid = readFileSync(new URL('../components/MermaidDiagram.js', import.meta.url), 'utf8');
+  assert.match(mermaid, /fitWidth\(natural, tone === 'visual' \? 15 : 16\)/);
+  assert.match(mermaid, /more\.hint/);
+});
+
+test('a mind map or top-down flowchart opens on its middle; sideways and sequence diagrams open at their start', () => {
+  assert.ok(opensOnCentre('mindmap\n  root((A))'));
+  assert.ok(opensOnCentre('  flowchart TD\n  A-->B'));
+  assert.ok(opensOnCentre('graph\n  A-->B'));
+  assert.ok(opensOnCentre(fitFlow('flowchart LR\n a-->b\n b-->c\n c-->d\n d-->e', 390)));
+  assert.ok(!opensOnCentre('flowchart LR\n  A-->B'));
+  assert.ok(!opensOnCentre('sequenceDiagram\n  A->>B: hi'));
+  assert.ok(!opensOnCentre(''));
+});

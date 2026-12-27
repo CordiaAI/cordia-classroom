@@ -2271,7 +2271,12 @@ input:focus, textarea:focus, select:focus-visible { border-color: var(--olive); 
 /* Claude's visuals (components/visuals): Mermaid, SVG, charts and 3D scenes, drawn in the page's colors. */
 .cv-mermaid { display: grid; justify-content: safe center; align-items: center; overflow-x: auto; overscroll-behavior-x: contain; }
 .cv-svg { overflow-x: auto; overscroll-behavior-x: contain; }
-.cv-svg svg { min-width: 520px; }
+/* A drawing wider than its frame (a phone) fades out on the side with more to see, and says so once under the frame
+   until it is first scrolled (components/visuals/useScrollMore.js). The drawing's own min-width keeps words >= 11px. */
+:is(.cv-mermaid, .cv-svg, .study-aid-diagram)[data-more='end'] { -webkit-mask-image: linear-gradient(to right, var(--on-olive) calc(100% - 40px), transparent); mask-image: linear-gradient(to right, var(--on-olive) calc(100% - 40px), transparent); }
+:is(.cv-mermaid, .cv-svg, .study-aid-diagram)[data-more='start'] { -webkit-mask-image: linear-gradient(to left, var(--on-olive) calc(100% - 40px), transparent); mask-image: linear-gradient(to left, var(--on-olive) calc(100% - 40px), transparent); }
+:is(.cv-mermaid, .cv-svg, .study-aid-diagram)[data-more='both'] { -webkit-mask-image: linear-gradient(to right, transparent, var(--on-olive) 40px, var(--on-olive) calc(100% - 40px), transparent); mask-image: linear-gradient(to right, transparent, var(--on-olive) 40px, var(--on-olive) calc(100% - 40px), transparent); }
+.cv-more { margin: 6px 0 0; color: var(--muted-ink); font-size: var(--fs-13, 0.8125rem); text-align: center; }
 .cv-mermaid svg { display: block; max-width: 100%; height: auto; max-height: 560px; }
 .cv-svg svg, svg.cv-chart { display: block; width: 100%; height: auto; max-height: 560px; }
 .cv-3d { position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 520px; overflow: hidden; border-radius: inherit; }
