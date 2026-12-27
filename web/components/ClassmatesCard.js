@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { GraduationCap, Users } from 'lucide-react';
 import { CLASSROOMS_ON } from '../lib/featureFlags';
@@ -11,12 +11,14 @@ const MAX_PEOPLE = 5;
 
 // Dashboard: "Classmates from Canvas". From the courses you take this term: public classrooms for
 // them you aren't in yet, and classmates who let people in their courses find them (the backend
-// leaves out private profiles, blocked people, friends and anyone who turned it off). Loads on its
+// leaves out private profiles, blocked people, friends and anyone who turned it off). A classmate
+// shows as their name and the classes you share, nothing else (the backend sends no more). Loads on its
 // own and shows only when there's something to suggest.
 export default function ClassmatesCard() {
   const [data, setData] = useState(null);
   const [done, setDone] = useState({}); // key -> message
   const [asking, setAsking] = useState(null); // instructor class waiting on the sharing question
+  const sending = useRef(new Set()); // follows and friend requests on their way, so a double tap sends one
 
   useEffect(() => {
     if (!CLASSROOMS_ON) return undefined;
@@ -36,9 +38,12 @@ export default function ClassmatesCard() {
   }
 
   async function act(person, kind) {
+    const key = `${kind}:${person.user_id}`;
+    if (sending.current.has(key)) return;
+    sending.current.add(key);
     // lib/social.js answers { data } or { error }.
     const result = kind === 'follow' ? await follow(person.user_id) : await requestFriend(person.user_id);
-    const key = `${kind}:${person.user_id}`;
+    sending.current.delete(key);
     if (result?.error) mark(key, result.error);
     else if (kind === 'follow') mark(key, result?.data?.status === 'pending' ? 'Requested' : 'Following');
     else mark(key, 'Request sent');
@@ -72,7 +77,7 @@ export default function ClassmatesCard() {
 
         {data.classmates.slice(0, MAX_PEOPLE).map(person => (
           <div key={person.user_id} className="cm-row is-person">
-            <span className="cm-main"><UserChip person={person} meta={person.courses.join(', ')} /></span>
+            <span className="cm-main"><UserChip person={person} meta={person.courses.join(', ')} handle={false} /></span>
             <span className="cm-actions">
               {person.can_follow && (done['follow:' + person.user_id]
                 ? <span className="c-meta cm-done" role="status">{done['follow:' + person.user_id]}</span>
@@ -90,7 +95,9 @@ export default function ClassmatesCard() {
         .cm-card { display: grid; gap: 4px; padding: 12px 16px; min-width: 0; }
         .cm-lead, .cm-foot { margin: 4px 0; }
         .cm-foot { display: flex; align-items: flex-start; gap: 6px; }
-        .cm-foot :global(svg) { flex: none; margin-top: 3px; }
+        .cm-foot :global(svg) { flex: none; margin-top: 1px; }
+        .cm-foot :global(a) { position: relative; }
+        .cm-foot :global(a::after) { content: ''; position: absolute; inset: -14px -6px; }
         .cm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
         .cm-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--olive-tint); color: var(--olive-ink); }
         .cm-main { display: grid; gap: 2px; flex: 1 1 200px; min-width: 0; }
