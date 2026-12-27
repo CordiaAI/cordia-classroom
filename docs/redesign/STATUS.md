@@ -27,6 +27,7 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **Leftover audit fixes** (P1-L): One Practice answer box. Then any open smaller audit items.
 - **Scale and Canvas** (SCALE1 · S2): 100k-concurrent readiness: turning on the shared rate limits, job queue, staging, Canvas LTI. The load test, the Canvas plan and the server move are done. No spending and no production change without Jude's OK.
 - **Nine control motions** (MOTION-10 · #477): toggles squash, tabs stretch and can be thrown, a menu is its button opening, Save, Merge and Upload turn into their own progress, the Plan skeleton writes its own lines, transcript and class file search unroll, flashcards and Library rows swing from where they're held, lists and sliders pull like elastic, and the star fills like a glass. One engine: `web/lib/physics/`; check: `tests/qa/controls-motion-check.cjs`.
+- **Nine larger motions** (MOTION-11 · #492, after #477 and #483): a guide's pages stack while it is made, today's cards join the knowledge map, merged lectures flow into one, planned study time lands on its day with weight, the month opens into its week, a class card opens into its page, highlighted words peel off into a flashcard, a 3D model comes together and opens to a part, and a Tutor message rises out of the box. Same engine, plus `canvas.mjs` for drawing above the page; check: `tests/qa/nine-motions-check.cjs`.
 - **Hold to delete** (MOTION-DEL): its own pull request, once the smoother version is picked. Every delete will ask.
 
 ### Merged, verifying live

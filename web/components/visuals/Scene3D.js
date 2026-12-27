@@ -1035,7 +1035,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         });
         stack.forEach((cut, k) => { if (!rows[k]) hide(cut); });
         // Top to bottom in the order of the dots' heights (outermost first from the start view), so no two leaders cross.
-        const shown = rows.filter(Boolean).sort((p, q) => p.y - q.y);
+        let shown = rows.filter(Boolean).sort((p, q) => p.y - q.y);
         if (!shown.length) return handled;
         const wide = Math.max(...shown.map(row => row.w));
         // The cut side (where the dots are), else the other side; with room on neither (zoomed right in), no layer is
@@ -1044,8 +1044,13 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         const roomLeft = gx - body - COLUMN_GAP - 4;
         const cutSide = shown.reduce((sum, row) => sum + row.x, 0) / shown.length >= gx ? 1 : -1;
         const fits = side => (side > 0 ? roomRight : roomLeft) >= wide - 4; // within a few px: the edge clamp takes it
-        const side = fits(cutSide) ? cutSide : fits(-cutSide) ? -cutSide : 0;
-        if (!side) { stack.forEach(hide); return handled; }
+        let side = fits(cutSide) ? cutSide : fits(-cutSide) ? -cutSide : 0;
+        if (!side) { // the layer a student opened still has its name, at the edge of the frame
+          stack.forEach(cut => { if (!tags[labelled.indexOf(cut.entry)].classList.contains('is-active')) hide(cut); });
+          shown = shown.filter(row => row.tag.classList.contains('is-active'));
+          if (!shown.length) return handled;
+          side = roomRight > roomLeft ? 1 : -1;
+        }
         handled.count = shown.length;
         // Each as near its dot's height as the one above lets it be, then kept inside the frame (the drag hint included).
         const ys = [];

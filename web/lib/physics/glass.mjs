@@ -19,8 +19,9 @@ void main(){
   vec3 L=normalize(vec3(-.42,-.74,.62)),H=normalize(L+vec3(0.,0.,1.));float s=.55*(1.-calm);
   c.rgb+=c.rgb*(dot(n,L)-L.z)*mix(.3,.42,dark)*s+pow(max(dot(n,H),0.),70.)*s*mix(.5,.34,dark)*slope*1.4+smoothstep(.25,1.,slope)*max(0.,g.y)*s*mix(.1,.07,dark);
   c.rgb=mix(c.rgb,vec3(1.),smoothstep(-2.4,-.9,d)*max(0.,-g.y)*mix(.5,.16,dark)*(1.-calm));
-  /* the message box is the page's own: only the neck's foot lies over its edge */
-  float in_=pane(p,hole,holeR);float foot=smoothstep(0.,9.,-in_);cover*=1.-foot;sh*=smoothstep(-1.,1.,in_);
+  /* the message box is the page's own, shadow and all: only the neck's foot lies over its edge */
+  float in_=pane(p,hole,holeR);cover*=mix(1.,smoothstep(0.,4.,in_-d)*smoothstep(-9.,0.,in_),clamp(.5-in_,0.,1.));
+  vec2 q=p-vec2(0.,fall.x);sh*=smoothstep(-1.,1.,in_)*smoothstep(0.,6.,pane(q,hole,holeR)-map(q).x);
   float a=(cover*c.a+(1.-cover)*sh)*show;gl_FragColor=vec4((c.rgb*cover*c.a+mix(vec3(.13,.19,.12),vec3(0.),dark)*(1.-cover)*sh)*show,a);
 }`;
 

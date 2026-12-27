@@ -44,7 +44,8 @@ export class MonthWeek extends Mover {
     this.rows = rows.map((node, i) => ({ node, far: i - rows.indexOf(row), at: this.spring(0, 0.5, 0.92, 0.003) })).filter(each => each.far);
     this.lines = all(page, '.wk-col');
     this.labels = all(page, '.wk-gutter span').map(node => ({ node, y: seat(node).y + seat(node).h / 2 - this.hours.y }));
-    this.quiet = [page.querySelector('.wk-strip-label'), ...all(page, '.wk-band, .wk-more, .wk-empty')].filter(Boolean);
+    this.quiet = [page.querySelector('.wk-strip-label'), ...all(page, '.wk-band, .wk-more')].filter(Boolean);
+    this.late = page.querySelector('.wk-empty'); // the dates fly right through where it stands
     const good = (node, day, from, { grow = false, damping = 0.86, response = 0.44 } = {}) => this.goods.push({ node, day, grow, from, to: seat(node), at: this.spring(0, response, damping, 0.003), inside: grow ? [...(node.firstElementChild?.children || [])] : [] });
     this.goods = [];
     all(page, '.wk-day').forEach((node, day) => {
@@ -82,6 +83,7 @@ export class MonthWeek extends Mover {
     for (const line of this.lines) { line.style.transformOrigin = '0 0'; line.style.transform = `translateY(${top - hours.y}px) scaleY(${tall / hours.h})`; line.style.opacity = smooth(0.02, 0.5, q); }
     for (const { node, y } of this.labels) { node.style.transform = `translateY(calc(-50% + ${top - hours.y + y * (tall / hours.h - 1)}px))`; node.style.opacity = smooth(0.45, 0.95, q); }
     for (const node of this.quiet) node.style.opacity = smooth(0.5, 1, q);
+    if (this.late) this.late.style.opacity = smooth(0.97, 1, Math.min(q, ...this.goods.map(each => each.at.x)));
     this.row.style.transformOrigin = '50% 0';
     this.row.style.transform = `translateY(${top - band.y}px) scaleY(${tall / band.h})`;
     this.row.style.opacity = 1 - smooth(0, 0.2, q);
@@ -109,7 +111,7 @@ export class MonthWeek extends Mover {
   clear() {
     if (!this.live) return;
     const plain = node => { for (const name of ['transform', 'transform-origin', 'opacity', 'clip-path']) node?.style.removeProperty(name); };
-    [this.page, this.row, this.panel, this.month.querySelector('.mo-head'), ...this.lines, ...this.quiet, ...this.labels.map(each => each.node), ...this.rows.map(each => each.node), ...this.goods.flatMap(each => [each.node, ...each.inside])].forEach(plain);
+    [this.page, this.row, this.panel, this.month.querySelector('.mo-head'), ...this.lines, ...this.quiet, this.late, ...this.labels.map(each => each.node), ...this.rows.map(each => each.node), ...this.goods.flatMap(each => [each.node, ...each.inside])].forEach(plain);
     this.springs = [this.open];
     this.rows = [];
     this.goods = [];
