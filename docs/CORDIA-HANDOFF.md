@@ -48,8 +48,8 @@ A study platform for college students: classes, guides (Outline / Learn / Flashc
 ## Merge rules (added 2026-12-16 after #338)
 - **Never mark ready, or ask anyone to merge, a PR whose review failed or hasn't finished, or a stopped/WIP draft.** Every merge message says "review passed" explicitly, plus what to check live.
 - **One merger: Jude.** Anyone else coordinates with Jude before merging.
-- **`director-review`:** set this status to success only after the review passes. Never set it on a PR whose review failed or is still pending.
-- `main` is protected: a pull request is required, and the checks `verify`, `CodeQL` and `director-review` must pass.
+- **A PR leaves draft only after its review has passed and its checks are green on the final commit.** A PR that hasn't passed stays a draft. There is no `director-review` status to set (removed 2026-12-26); Jude merges with GitHub's Merge button.
+- `main` is protected: a pull request is required, and the checks `verify` and `CodeQL` must pass.
 - **This repo is public.** Never put links to private docs or sheets, other people's names, keys, account ids or student data in repo files.
 
 ## State

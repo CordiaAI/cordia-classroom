@@ -4,7 +4,7 @@
 
 A new session resumes from here: read `docs/CORDIA-HANDOFF.md`, then the Roadmap section below. Everything below "Older records" is history and is out of date where it disagrees with this section.
 
-## Roadmap, 2026-12-24 (mirror of the Roadmap board)
+## Roadmap, 2026-12-26 (mirror of the Roadmap board)
 
 This is the current state. Where a later section disagrees, this one wins. "Done" means checked live; everything else that merged is listed as verifying.
 
@@ -16,20 +16,26 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 
 ### In progress
 - **The 988 reply always comes, and stays** (#471 · high): Covers a crisis typed while making a guide, while another answer is running, or with no connection. The reply stays where the student can see it. Jude approved its table Dec 24.
-- **Phone slide-in menu** (MOBILE1 · P1 · high · #458): Chat first, with a slide-in menu in place of the bottom tab bar and a floating round top bar. Sign-in opens on the Tutor. Fixing a merge conflict. Also the not-found page, which shows the app's bottom bar to signed-out visitors.
+- **Phones: words over your own photo are readable** (MOBILE1 · GLASS-FINISH · #478): Text straight on the photo gets the same measured frost as desktop. The photo is never dimmed.
 - **One Today page** (SB1 · P1-A · #470 · old draft #335): Takes the place of Dashboard, Your week and the Canvas page, and old links lead to it. The sidebar and class page parts are merged.
-- **Words and cards on glass over your own photo** (GLASS-FINISH · #468, #469): Titles and hints on the photo get small frosted panes. Cards, the sidebar and controls get only as much frost as each photo needs, and the photo is never dimmed. Jude approved the look Dec 24.
 - **Voice mode upgrades** (VOICE-UI · VOICE): The new look and the mute button are merged. Next, the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.
-- **Public pages match the new Tutor** (TB1 · #472): The Features page said Cordia uses only the material you captured. The Tutor now also answers from general knowledge, so the wording changes.
-- **Recorder test that failed by chance** (#473): It could fail with nothing wrong in the code and hold back a server deploy.
 - **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER · #474): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely.
-- **3D: the globe, and parts a detailed model left out** (VISUALS · #451): Detailed Moon and Earth models still come out thin. This adds the planned parts the build skipped.
 - **Buttons, fields, menus and glass finish** (GLASS-FINISH · P1-B · P1-C · #466): One button, icon button and field; one main action per screen; One dialog, toast, empty state, date field and page header (empty state and date field are in #466); Glass circles on arrow buttons, no ring on click (FB2-3, FB2-4); "Study now" and "+ New" in accent-tinted glass; Subtle raised 3D icons and text on buttons; Dark "Clouds" tile matches what it draws (#466); No false "moved on in another tab" banner in Tutor chats (#466); Search box draws a second box inside itself.
+- **Lighter instructions for Claude** (#476): Less for Claude to load at the start of each session. No app code changes.
 - **Leftover audit fixes** (P1-L): One Practice answer box. Then any open smaller audit items.
 - **Scale and Canvas** (SCALE1 · S2): 100k-concurrent readiness: turning on the shared rate limits, job queue, staging, Canvas LTI. The load test, the Canvas plan and the server move are done. No spending and no production change without Jude's OK.
 
 ### Merged, verifying live
 Most of these need a signed-in test account to check.
+
+**Merged Dec 26**
+
+- **Phone slide-in menu** (MOBILE1 · P1 · high · #458): Chat first, with a slide-in menu in place of the bottom tab bar and a floating round top bar. Sign-in opens on the Tutor.
+- **Words on glass over your own photo, desktop** (GLASS-FINISH · #468): Titles and hints that sit straight on the photo get small frosted panes, in light and dark. The photo is never dimmed.
+- **Cards, sidebar and controls follow your photo** (GLASS-FINISH · #469): At Clear glass they get only as much frost as the photo needs: a little on a calm photo, more on a busy one. Jude approved the look Dec 24.
+- **Earth and Moon as photo globes** (VISUALS · #451): The Earth and the Moon are drawn from real NASA surface photos, with their layers in one clean cut and places at their true latitude and longitude. This replaces the thin models.
+- **Public pages match the new Tutor** (TB1 · #472): Seen live signed out: the Features page now says "Your class material first, never the web". The two study guides and the side panel's cards changed too.
+- **Recorder test that failed by chance** (#473): It could fail with nothing wrong in the code and hold back a server deploy. Tests only.
 
 **Merged Dec 24**
 
@@ -56,7 +62,7 @@ Most of these need a signed-in test account to check.
 - **Tutor: "I couldn't answer that just now"** (#445): A step the Tutor can't do no longer ends the whole answer with an error. Server went out Dec 23 at 4:34 PM CT.
 - **Labelled class sidebar** (SB1 · P1-A · #433): Every class with its chosen icon, the study tools as tabs inside a guide, and the account menu as one glass panel.
 - **Voice mode's new look** (VOICE-UI · #441): Full screen, with large captions, one glass bar of controls and a microphone button. Jude signed off on its crisis behavior Dec 23.
-- **3D model quality** (VISUALS · #425): Correct counts, colors, shapes and labels, and the "Model this part" fix. Detailed Moon and Earth are still thin.
+- **3D model quality** (VISUALS · #425): Correct counts, colors, shapes and labels, and the "Model this part" fix. Detailed Moon and Earth came out thin; #451 now draws them as photo globes.
 - **Progress share card** (#425)
 - **Hide the labels in Explore** (VIS-LABELS · #425): One button hides every part label on a 3D model.
 - **Lecture recorder keeps recording** (#444): Only Stop or signing out ends a recording. Escape, Back and an expired sign-in no longer lose it.
@@ -67,7 +73,7 @@ Most of these need a signed-in test account to check.
 - **Dark mode over your own bright photo, desktop** (GLASS-FINISH · #440): Words that sat straight on the photo now sit on glass.
 - **Release checks that failed by chance** (#450): Two checks could fail with nothing wrong in the code and hold back a server deploy.
 - **Outline Source view** (G1 · #442): A Source button on the outline shows the text of each page or slide. New PDF and slide uploads only; the files themselves aren't kept. Server is out.
-- **Phones: chats, bars and touch targets** (MOBILE1 · #431): Chats open on the same page as desktop, bars and menus keep their frost so words no longer show through, and controls are at least 44 px.
+- **Phones: chats, bars and touch targets** (MOBILE1 · #431): Chats open on the same page as desktop, bars and menus keep their frost so words no longer show through, and controls are at least 44 px. Seen live signed out: the not-found page shows the public header, not the app's bars.
 - **More requests at once** (SCALE1 · #436): A bigger worker pool, a steadier database connection, and a limit on slide conversions. Server is out.
 - **Shared rate limits, time limits and a busy limit** (SCALE1 · #446): Time and busy limits on AI calls, never on the crisis check. The shared rate limits are built but still switched off. Server is out.
 - **Load test and Canvas plan** (SCALE1 · #435): A repeatable load test, database timing in the server logs, and the written Canvas LTI plan. Server is out.
@@ -232,7 +238,7 @@ Most of these need a signed-in test account to check.
 ## Details and earlier state, from 2026-12-16
 
 ### Live
-The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), the TU2 Tutor with class scope (S1), the website cursor (TU4a), H2 #338 (no "pick a guide" deflections, library index, EX1), and everything else in the 12-13 batch (V3 #294, F3 #295, V5 #303, V9 #306, V8d #333, H3 #334, TU4a-fix8 #337), plus H2b #343 and the docs #341 (both merged 2026-12-16). `main` has a ruleset: a pull request is required, and `verify`, `CodeQL` and `director-review` must pass.
+The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), the TU2 Tutor with class scope (S1), the website cursor (TU4a), H2 #338 (no "pick a guide" deflections, library index, EX1), and everything else in the 12-13 batch (V3 #294, F3 #295, V5 #303, V9 #306, V8d #333, H3 #334, TU4a-fix8 #337), plus H2b #343 and the docs #341 (both merged 2026-12-16). `main` has a ruleset: a pull request is required, and `verify` and `CodeQL` must pass.
 - **H2b #343:** checked live on 2026-12-16. With three messages waiting, a crisis message got the 988 reply first, and the three were then answered in order.
 - **TU4a-fix8 #337:** checked live on 2026-12-16 on the smoke account. Two walks (home to class to guide; guide to Library to guide to Flashcards) clicked every step, waited with "Loading…" where a page was slow, and never showed "Went straight there". Not tested: a class hidden under "See all" (the smoke account has one class); SB1 removes "See all".
 
@@ -251,7 +257,8 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 ### Phones (MOBILE1, started 2026-12-23)
 Design B from 2026-11-18, "chat first": the desktop sidebar becomes a slide-in menu and there is no tab bar. One pull request after another.
 - **PR 1, shared fixes:** with the new shell on, phones open chats on the chat page (`/chat/<id>`) with their own header, saved chats open from Home, and the Tutor bubble goes there too; assignment links go there with the assignment attached, and `/tutor` stays for the switch being off. In the crisis reply (all widths, same words) the 988 and 911 phrases call or text, and a message whose new chat could not be started is screened anyway. The top bar, tab bar and menus keep a dense frost at Clear glass (`web/styles/phone.css`), controls are 44px, the public header shows Features on phones, and a wrong address signed out gets the public header.
-- **Next:** the slide-in menu, then Home, guides, Library and the pickers, the class page, the study tools, Calendar, Settings and the sheets. The T9 card's `data-agent-target` and `data-agent-wait` items go with the menu.
+- **PR 2, the slide-in menu:** merged 2026-12-26 (#458).
+- **Next:** words over an own photo (#478), then Home, guides, Library and the pickers, the class page, the study tools, Calendar, Settings and the sheets. The T9 card's `data-agent-target` and `data-agent-wait` items go with the menu.
 
 ### Next, in priority order (the docket, set by Jude 2026-12-16)
 0. **W1** (custom wallpaper; Jude 2026-12-17: top of the list). Done: #360 merged 12-17. "Your own" first in Make it yours, Background: upload JPG, PNG, HEIC or WebP up to 10 MB, saved as WebP at most 2560 px in a private `wallpapers` bucket (owner-only, SQL live); drag to position, Replace and Remove with Undo; Clouds shows if it fails to load. Follow-up (Jude 12-17): the photo is drawn sharp and as it is; Dim at 0 lays nothing over it (no automatic dim, no blur) and only the Dim slider adds a wash; Dim's label sits above its track. Account deletion removes the photos (backend deploy). **W1-GAPS** (Jude, 2026-12-18): the photo goes straight to storage through a one-time signed upload link, so it stays 2560 px (no more 1920/1600 fallback for Vercel's 4.5 MB limit); WebP in every browser (Safari through a wasm encoder); HEIC opens in Chrome and Edge (libheif, loaded only for a HEIC); Zoom (fit to 300%) crops around the point in view, by slider, pinch, Ctrl+wheel or + and -. Dim (Jude 12-18): raising it adds the wash and a little blur together (up to 6 px); Dim 0 is the photo untouched, and new uploads start at 0.
@@ -489,9 +496,9 @@ Pull request: MVP (T1 to T4 and the switch): https://github.com/CordiaAI/cordia-
 | TU2 One agent (replaces the regex routers; CC1's mechanism, CC2) | blocked, STOP RULE: draft #301 at 34f028b7; second re-review NOT FINISHED (0 High, 2 Medium); the eval's greeting hole (was M6, then N6) came back a second time, so no further round without Jude; also waiting: merge main (conflict in `chat.py`), Jude's eval cases 8 and 9, the italics fix; then Jude's live eval; needs fly deploy after merge, no migration | 3 | | | |
 | FB2 Feedback batch 2 (FEEDBACK-BATCH-2.md; cards `.director/cards/FB2-*`) | waiting: queued right after TU1, ahead of the V-series and T11. Order: FB2-1 back loop (f8558b13), FB2-6 feedback capture, FB2-2 class icons (60673488, after #303), FB2-3/4 glass circles + real buttons + no ring on click (7f5077ca, 6911cb7a, 41408111; one PR, after #303), FB2-8 print quiz AI short answer and matching (b24fe320; reuse Quiz's path, no new checker), FB2-9 practice exact match (79ab943f, backend), FB2-10 outline Tab + dictation (8d33de8f). FB2-5 (0d48612b, 4d71d4d6: answer-first, multi-turn eval, italics) joins TU2's next round. 927bc729 resolves with #303 | 0 | | | |
 | TU3 A class is a project (scope, retrieval, citations, syllabus) | waiting (3rd). Migrations `class_chunks`, `class_syllabus` written NOT APPLIED, SQL to Jude | 0 | | | |
-| TU4a Cordia's cursor: the engine on the web (AGENT-CURSOR.md) | waiting (right after T6 #298 merges; then TU4b). Look, motion, real-click executor, typing, scrolling, waiting, path resolver, registry ids, Settings section, reduced motion, screen readers, demo mode; paths for the open_* tools, Record lecture and Plan my week. All Opus; own DRAFT pull request with a review, then director-review, then ready to merge; `charles-ux-animation` mandatory (website-finish runs too). ADDED by Jude 2026-12-01 (goes on TU4a's card): the executor uses `agentAction`/`canClick` from `web/lib/agentTargets.mjs` (built in T8): it may only POINT at `data-agent-wait` elements and never click them; a test drives the real executor at every WAIT_TARGETS id and asserts no click or pointer event is dispatched on it | 0 | | | |
-| TU4b The rest of TUTOR.md's tool catalog (TU4 items 5 to 8; CC1's tools) | waiting (after TU4a; T9 follows it). A path for every tool, typing, multi-step plans, the never-click list, each with a test. All Opus; own DRAFT pull request with a review, then director-review, then ready to merge; `charles-ux-animation` mandatory (website-finish runs too) | 0 | | | |
-| TU4d Show me tours on the cursor | waiting (after TU5, before TU4c and TU8). All Opus; own DRAFT pull request with a review, then director-review, then ready to merge; `charles-ux-animation` mandatory (website-finish runs too) | 0 | | | |
+| TU4a Cordia's cursor: the engine on the web (AGENT-CURSOR.md) | waiting (right after T6 #298 merges; then TU4b). Look, motion, real-click executor, typing, scrolling, waiting, path resolver, registry ids, Settings section, reduced motion, screen readers, demo mode; paths for the open_* tools, Record lecture and Plan my week. All Opus; own DRAFT pull request, ready to merge only once its review has passed and its checks are green; `charles-ux-animation` mandatory (website-finish runs too). ADDED by Jude 2026-12-01 (goes on TU4a's card): the executor uses `agentAction`/`canClick` from `web/lib/agentTargets.mjs` (built in T8): it may only POINT at `data-agent-wait` elements and never click them; a test drives the real executor at every WAIT_TARGETS id and asserts no click or pointer event is dispatched on it | 0 | | | |
+| TU4b The rest of TUTOR.md's tool catalog (TU4 items 5 to 8; CC1's tools) | waiting (after TU4a; T9 follows it). A path for every tool, typing, multi-step plans, the never-click list, each with a test. All Opus; own DRAFT pull request, ready to merge only once its review has passed and its checks are green; `charles-ux-animation` mandatory (website-finish runs too) | 0 | | | |
+| TU4d Show me tours on the cursor | waiting (after TU5, before TU4c and TU8). All Opus; own DRAFT pull request, ready to merge only once its review has passed and its checks are green; `charles-ux-animation` mandatory (website-finish runs too) | 0 | | | |
 | TU4c The Chrome extension's page cursor | REPLACED by AC4 (ASK-CORDIA.md, Jude 2026-12-02): in Chrome the cursor works on any website, explaining and doing; the read-only rule is gone. Not built as TU4c | 0 | | | |
 | TU5 Make your own tools | waiting (after V3). Migration `user_tools` written NOT APPLIED, SQL to Jude | 0 | | | |
 | TU6 Memory, Teach me, safety, Think harder (CC3) | waiting (after TU7; V2 and V3 follow it). Migration `student_memory.class_id` written NOT APPLIED, SQL to Jude | 0 | | | |
@@ -926,7 +933,7 @@ Findings logged instead of blocking a merge, under fast mode. Clear each one or 
 
 - T10, Low (review of #270), carried into T10b: see the 2026-11-18 log entry.
 
-- Builder cards must say: open the pull request as a DRAFT and never mark it ready (only the director does, after review), and never set the `director-review` status.
+- Builder cards must say: open the pull request as a DRAFT and never mark it ready. Only the director does, once the review has passed and the checks are green on the final commit; a pull request that hasn't passed stays a draft.
 
 ## Blocked
 
