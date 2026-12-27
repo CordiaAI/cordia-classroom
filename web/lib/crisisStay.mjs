@@ -6,6 +6,8 @@
 // An asker takes crisisMark() when the student asks and gives it to mayLeave() before it opens anything. One count for the whole
 // window: the reply may be shown by another part of the app than the one that is about to open a page. Pure JS (node tests).
 
+import { cardAccount, crisisArrived } from './crisisCard.mjs';
+
 let shown = 0; // crisis replies shown so far
 const screens = new Set(); // crisis screens still out
 const listeners = new Set();
@@ -48,8 +50,9 @@ export function whileScreening(promise, limitMs = 0) {
 const WORDS = /^\/(chat|tutor\/crisis-screen|practice\/grade|study-aids\/check|tutor\/voice-quiz\/(start|turn)|guides\/[^/]+\/ask|quiz\/[^/]+\/(grade|why))$/;
 export const carriesWords = (method, path) => method === 'POST' && WORDS.test(path);
 export function sendWords(call, limitMs = 0) {
+  const asked = cardAccount();
   return whileScreening(Promise.resolve(call).then(result => {
-    if (result?.data?.crisis === true) crisisShown();
+    if (result?.data?.crisis === true) { crisisShown(); crisisArrived(asked); }
     return result;
   }), limitMs);
 }

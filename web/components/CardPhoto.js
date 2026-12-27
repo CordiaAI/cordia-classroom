@@ -7,6 +7,7 @@ import useDialogFocus from '../lib/useDialogFocus';
 import BodyPortal from './BodyPortal';
 import CardPicture from './CardPicture';
 import CordiaLoader from './CordiaLoader';
+import CrisisReply from './CrisisReply';
 
 // The picture for one side of a flashcard: a photo (phones offer the camera from the same picker; HEIC opens in every
 // browser) or a visual Cordia makes from the card ("Make a visual", Claude visuals accounts only). Until one is added,
@@ -133,7 +134,7 @@ function VisualSheet({ what, side, other, onClose, onUse }) {
     setState({ status: 'busy' });
     try {
       const made = await makeCardVisual({ side: own, other, prompt: key, redraw: next });
-      if (open.current) setState({ status: 'done', ...made });
+      if (open.current) setState(made.crisis ? { status: 'crisis', reply: made.crisis } : { status: 'done', ...made });
     } catch (error) {
       if (open.current) setState({ status: 'error', message: error.message });
     }
@@ -157,6 +158,7 @@ function VisualSheet({ what, side, other, onClose, onUse }) {
           <div className="card-visual-stage" aria-live="polite">
             {state.status === 'busy' && <div className="card-visual-wait"><CordiaLoader size={40} label="Drawing your visual" /><span className="c-meta">Drawing it. This takes about 20 seconds.</span></div>}
             {state.status === 'done' && <div className="card-visual-show"><CardPicture src={state.image} dark={state.dark} alt={state.alt} size="preview" className="card-visual-preview" /></div>}
+            {state.status === 'crisis' && <CrisisReply text={state.reply} />}
             {state.status === 'error' && <p className="card-visual-error" role="alert">{state.message}</p>}
           </div>
           <div className="card-visual-foot">
@@ -179,6 +181,7 @@ function VisualSheet({ what, side, other, onClose, onUse }) {
             .card-visual-quote { color: var(--ink); font-weight: 600; }
             .card-visual-stage { display: grid; min-height: 0; }
             .card-visual-stage:empty { display: none; }
+            .card-visual-stage > :global(.crisis-reply) { margin: 0; }
             .card-visual-wait { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 220px; text-align: center; }
             .card-visual-show { display: grid; justify-items: center; animation: card-visual-in 200ms var(--ease) both; }
             .card-visual-show :global(.card-visual-preview) { margin: 0; }

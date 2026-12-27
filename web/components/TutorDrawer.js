@@ -5,6 +5,7 @@ import { useRouter } from 'next/router';
 import { Maximize2, X } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
 import { cursorRunning } from '../lib/agentCursor';
+import { LOAD_MS, replyLeaving } from '../lib/crisisCard.mjs';
 import { deviceSet, studentSet } from '../lib/browserStore.mjs';
 import { dropKeptTutorChat, keepTutorChat } from '../lib/tutorKept.mjs';
 import { getUserId } from '../lib/api';
@@ -101,6 +102,7 @@ export default function TutorDrawer({ preferredGuideId = '', preferredNoteId = '
 
   // The full-size Tutor: its page, or on a phone this conversation on the chat page.
   function openFull(event) {
+    replyLeaving({ delay: LOAD_MS }); // a 988 reply that was never saved isn't on that page: it follows them (lib/crisisCard.mjs)
     changeOpen(false);
     keepTutorChat(getUserId());
     if (!shellOnPhone()) return;

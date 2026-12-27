@@ -30,6 +30,7 @@ import UpgradeModal from '../components/UpgradeModal';
 import AgentCursor from '../components/AgentCursor';
 import RecordingsPrompt from '../components/RecordingsPrompt';
 import ToastHost from '../components/ToastHost';
+import CrisisCard from '../components/CrisisCard';
 import { storeGet } from '../lib/browserStore.mjs';
 import { scheduleProactiveRefresh, getToken, watchOtherTabs } from '../lib/api';
 import { applyTheme, syncThemeFromAccount } from '../lib/theme';
@@ -138,13 +139,18 @@ export default function App({ Component, pageProps }) {
   // sign-in): a lecture being recorded in it carries on. With nothing recording it closes there (components/NewSheet.js).
   const newSheet = <NewSheet key="new-sheet" inApp={!isLoginPage} />;
 
+  // Keyed like the sheet, so a reply it holds stays when the student lands on a public page.
+  const crisisCard = <CrisisCard key="crisis-card" />;
+
   if (isLoginPage) {
-    return <>{brandHead}<Component {...pageProps} /><ToastHost />{usedApp && newSheet}<Analytics /><SpeedInsights /></>;
+    return <>{brandHead}{crisisCard}<Component {...pageProps} /><ToastHost />{usedApp && newSheet}<Analytics /><SpeedInsights /></>;
   }
 
   return (
     <>
       {brandHead}
+      {/* A 988 reply whose page the student has left: on top of whatever page they are on, first in the tab order. */}
+      {crisisCard}
       <Layout timerState={timerState} setTimerState={setTimerState}>
         <Component {...pageProps} timerState={timerState} setTimerState={setTimerState} />
       </Layout>

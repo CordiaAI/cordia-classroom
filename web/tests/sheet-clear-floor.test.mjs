@@ -29,7 +29,7 @@ test('the sheet frost: 68% in light and 72% in dark under a 44px blur, mixing to
 });
 
 test('Feedback, Upgrade and Make it yours use the same frost, and light sheets darken their quieter words', () => {
-  const dialogs = rules.find(rule => rule.selector.endsWith(':is(.upgrade-dialog, .feedback-modal)') && rule.selector.includes(":not([data-glass='solid'])"));
+  const dialogs = rules.find(rule => rule.selector.endsWith(':is(.upgrade-dialog, .feedback-modal, .crisis-card)') && rule.selector.includes(":not([data-glass='solid'])"));
   assert.match(dialogs.body, /var\(--sheet-fill\)/);
   const miy = rules.find(rule => rule.selector.endsWith('.miy-sheet') && rule.body.includes('backdrop-filter'));
   assert.match(miy.body, /var\(--sheet-fill\)/);
