@@ -718,6 +718,16 @@ export function fitWidth(natural, smallestText) {
   return Math.min(width, Math.ceil(width * READABLE_PX / text));
 }
 
+// The height cap for the same drawing: 560 px, or taller where 560 would shrink its smallest words under 11 px (a long
+// top-down chart). One fixed number for the drawing, so no resize can leave it wrong.
+export const DRAWING_MAX_HEIGHT = 560;
+export function fitHeight(natural, smallestText) {
+  const height = Number(natural) || 0;
+  const text = Number(smallestText) || 0;
+  if (height <= 0 || text <= 0) return DRAWING_MAX_HEIGHT;
+  return Math.max(DRAWING_MAX_HEIGHT, Math.ceil(height * READABLE_PX / text));
+}
+
 // The elements whose font-size and opacity their children inherit.
 const SIZED = new Set(['svg', 'g', 'text', 'tspan']);
 

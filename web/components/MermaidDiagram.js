@@ -1,5 +1,5 @@
 import { cssVar } from '../lib/cssVar';
-import { NARROW_FRAME, fitFlow, fitWidth, opensOnCentre } from '../lib/visualSpec.mjs';
+import { NARROW_FRAME, fitFlow, fitHeight, fitWidth, opensOnCentre } from '../lib/visualSpec.mjs';
 import { useEffect, useRef, useState } from 'react';
 import useScrollMore from './visuals/useScrollMore';
 
@@ -129,11 +129,11 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
       // Fitted to the frame while its words stay readable (Mermaid writes them at its font size: 15 for visuals,
       // 16 otherwise), then the frame scrolls sideways rather than shrink them further.
       const drawn = ref.current.querySelector('svg');
-      const natural = drawn ? Number((drawn.getAttribute('viewBox') || '').split(/\s+/)[2]) : 0;
-      const fit = fitWidth(natural, tone === 'visual' ? 15 : 16);
+      const [, , natural = 0, tall = 0] = drawn ? (drawn.getAttribute('viewBox') || '').split(/\s+/).map(Number) : [];
+      const words = tone === 'visual' ? 15 : 16;
+      const fit = fitWidth(natural, words);
       if (fit) drawn.style.minWidth = `${fit}px`;
-      // In a frame narrower than the drawing (a phone) its height is free, so the height cap can't shrink the words.
-      if (natural && ref.current.clientWidth < natural) drawn.style.maxHeight = 'none';
+      if (drawn) drawn.style.maxHeight = `${fitHeight(tall, words)}px`;
       // Wider than the frame: a mind map opens on its centre idea, a top-down flowchart on its first box, others at their start.
       if (drawn && opensOnCentre(drawnCode)) {
         const frame = ref.current;

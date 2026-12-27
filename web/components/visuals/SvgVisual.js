@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { SVG_ELEMENTS, cleanSvgSource, fitWidth, readableSvg, safeSvgAttribute, svgPaint } from '../../lib/visualSpec.mjs';
+import { SVG_ELEMENTS, cleanSvgSource, fitHeight, fitWidth, readableSvg, safeSvgAttribute, svgPaint } from '../../lib/visualSpec.mjs';
 import useScrollMore from './useScrollMore';
 import { cssVar } from '../../lib/cssVar';
 import { visualPalette } from './palette';
@@ -78,9 +78,10 @@ const SvgVisual = forwardRef(function SvgVisual({ svg, label, theme, onError }, 
     const sizes = {};
     const built = buildSvg(svg, visualPalette(), { id: id.current, label, sizes });
     // As narrow as the frame allows while the smallest words stay readable; past that it scrolls sideways.
-    const fit = built ? fitWidth(Number(built.getAttribute('viewBox').split(/[\s,]+/)[2]), sizes.smallest) : 0;
+    const [, , natural = 0, tall = 0] = built ? built.getAttribute('viewBox').split(/[\s,]+/).map(Number) : [];
+    const fit = fitWidth(natural, sizes.smallest);
     if (fit) built.style.minWidth = `${fit}px`;
-    if (built && host.current.clientWidth < Number(built.getAttribute('viewBox').split(/[\s,]+/)[2])) built.style.maxHeight = 'none';
+    if (built) built.style.maxHeight = `${fitHeight(tall, sizes.smallest)}px`;
     host.current.replaceChildren(...(built ? [built] : []));
     if (!built) onError?.();
     more.refresh();

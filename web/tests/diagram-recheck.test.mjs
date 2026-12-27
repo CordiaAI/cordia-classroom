@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cleanMermaid, cleanSvgSource, contrast, fitFlow, fitWidth, insideShape, opensOnCentre, readableOn, readableSvg } from '../lib/visualSpec.mjs';
+import { cleanMermaid, cleanSvgSource, contrast, fitFlow, fitHeight, fitWidth, insideShape, opensOnCentre, readableOn, readableSvg } from '../lib/visualSpec.mjs';
 import { bakeSvg } from '../lib/server/claudeVisual.mjs';
 
 test('quotes come off names and messages where Mermaid would show them, and stay where they are syntax', () => {
@@ -92,7 +92,8 @@ test('a drawing narrows only as far as its smallest words stay 11 px; past that 
   assert.doesNotMatch(css, /\.cv-svg svg \{ min-width: 520px/);
   assert.match(css, /\[data-more='both'\]/);
   const mermaid = readFileSync(new URL('../components/MermaidDiagram.js', import.meta.url), 'utf8');
-  assert.match(mermaid, /fitWidth\(natural, tone === 'visual' \? 15 : 16\)/);
+  assert.match(mermaid, /const words = tone === 'visual' \? 15 : 16;\s+const fit = fitWidth\(natural, words\)/);
+  assert.match(mermaid, /maxHeight = `\$\{fitHeight\(tall, words\)\}px`/);
   assert.match(mermaid, /more\.hint/);
 });
 
@@ -104,4 +105,11 @@ test('a mind map or top-down flowchart opens on its middle; sideways and sequenc
   assert.ok(!opensOnCentre('flowchart LR\n  A-->B'));
   assert.ok(!opensOnCentre('sequenceDiagram\n  A->>B: hi'));
   assert.ok(!opensOnCentre(''));
+});
+
+test('a tall drawing may grow past the 560 px cap only as far as keeps its words at 11 px', () => {
+  assert.equal(fitHeight(400, 16), 560);
+  assert.equal(fitHeight(1500, 16), 1032);
+  assert.equal(fitHeight(0, 16), 560);
+  assert.equal(fitHeight(900, 0), 560);
 });
