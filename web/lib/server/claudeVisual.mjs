@@ -5,7 +5,7 @@ import { aiChat } from './aiChat.mjs';
 import { chatProvider, smallChatProvider } from './aiProvider.mjs';
 import { GLOBES } from '../globe.mjs';
 import { MODEL_IDS, modelLines } from '../preparedModels.mjs';
-import { KINDS_2D, KINDS_ALL, MAX_PARTS, bodyUnder, cleanSpec, copyAt, facing, specProblem, svgPaint } from '../visualSpec.mjs';
+import { KINDS_2D, KINDS_ALL, MAX_PARTS, bodyUnder, cleanSpec, copyAt, facing, specProblem, readableSvg, svgPaint } from '../visualSpec.mjs';
 import { checkVisual, factCheck } from './visualCheck.mjs';
 import { LIGHT_PALETTE } from '../visualPalette.mjs';
 import { partialReader, readPartial } from '../visualStream.mjs';
@@ -56,7 +56,9 @@ export function visualRequest({ text, context = '', request = '', fix = [], plan
 }
 
 // A stored SVG file is shown through <img>, so its colors are baked in as one style sheet.
-export function bakeSvg(svg, palette = LIGHT_PALETTE) {
+export function bakeSvg(source, palette = LIGHT_PALETTE) {
+  // The same size and contrast pass as the live drawing, in this palette's colors.
+  const svg = readableSvg(source, palette);
   const classes = new Set();
   String(svg).replace(/\sclass\s*=\s*"([^"]*)"/g, (_, value) => { classes.add(value.trim()); return ''; });
   const rules = [...classes].filter(Boolean).map(value => {

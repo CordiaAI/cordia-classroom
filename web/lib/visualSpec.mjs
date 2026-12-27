@@ -640,6 +640,49 @@ export function insideShape(tag, a, x, y) {
   return false;
 }
 
+// The size and contrast pass on a cleaned SVG (rebuildSvg's output), used by the live drawing and the stored file
+// alike: a text or tspan smaller than MIN_SVG_TEXT (scaled to the drawing's width; a size it inherits from a group
+// counts) is raised to it, and a text whose anchor sits on a solid shape drawn before it (fill and opacity together at
+// least 0.6, no transform) takes the class "ink" or "paper", whichever reads better on that shape's color.
+export function readableSvg(clean, palette) {
+  const source = String(clean || '');
+  const width = Number((/<svg[^>]*\sviewBox="([^"]*)"/.exec(source)?.[1] || '').split(/[\s,]+/)[2]) || 800;
+  const least = Math.round(MIN_SVG_TEXT * (width / 800));
+  const stack = [{ size: 16, opacity: 1, moved: false }];
+  const solids = [];
+  return source.replace(/<(\/?)([a-z]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/gi, (tag, closing, name, attrText, selfClosing) => {
+    if (closing) { if (name === 'g' || name === 'text' || name === 'tspan') stack.pop(); return tag; }
+    const attrs = Object.fromEntries([...attrText.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
+    const parent = stack[stack.length - 1];
+    const own = parseFloat(attrs['font-size']);
+    const here = {
+      size: Number.isFinite(own) ? own : parent.size,
+      opacity: parent.opacity * (Number.isFinite(Number(attrs.opacity ?? 1)) ? Number(attrs.opacity ?? 1) : 1),
+      moved: parent.moved || Boolean(attrs.transform),
+    };
+    let out = tag;
+    const set = (key, value) => {
+      out = new RegExp(`\\s${key}="[^"]*"`).test(out) ? out.replace(new RegExp(`(\\s${key}=")[^"]*"`), `$1${value}"`) : out.replace(/^<([a-z]+)/i, `<$1 ${key}="${value}"`);
+    };
+    if (['circle', 'ellipse', 'rect'].includes(name)) {
+      const paint = svgPaint(attrs.class, palette);
+      const solid = paint.fill && paint.fill !== 'none' && Number(paint['fill-opacity'] ?? 1) * here.opacity >= 0.6;
+      if (solid && !here.moved) solids.push({ name, attrs, fill: paint.fill });
+    }
+    if (name === 'text' || name === 'tspan') {
+      if (here.size < least) { set('font-size', String(least)); here.size = least; }
+      if (name === 'text' && !here.moved) {
+        const x = Number(attrs.x) || 0;
+        const y = (Number(attrs.y) || 0) - here.size * 0.35;
+        const under = solids.filter(shape => insideShape(shape.name, shape.attrs, x, y)).pop();
+        if (under) set('class', readableOn(under.fill, palette.ink, palette.paper) === palette.paper ? 'paper' : 'ink');
+      }
+    }
+    if ((name === 'g' || name === 'text' || name === 'tspan') && !selfClosing) stack.push(here);
+    return out;
+  });
+}
+
 export function svgPaint(classes, palette) {
   const list = String(classes || '').split(/\s+/).filter(Boolean);
   const color = name => palette[name] || palette.ink;
@@ -654,6 +697,7 @@ export function svgPaint(classes, palette) {
     else if (cls === 'arrow') Object.assign(paint, { fill: 'none', stroke: paint.stroke || palette.muted, 'stroke-width': paint['stroke-width'] || '1.75', arrow: true });
     else if (cls === 'ink') paint.fill = palette.ink;
     else if (cls === 'muted') paint.fill = palette.muted;
+    else if (cls === 'paper') paint.fill = palette.paper;
     else if ((match = /^label-(c[1-6])$/.exec(cls))) paint.fill = color(match[1]);
     // An atom in its element color (CPK, the same in every theme), with a thin edge so white hydrogen shows.
     else if ((match = /^atom-([A-Z][a-z]?)$/.exec(cls)) && ELEMENTS[match[1]]) Object.assign(paint, { fill: ELEMENTS[match[1]].color, stroke: palette.ink, 'stroke-opacity': '0.35', 'stroke-width': '1.5' });
