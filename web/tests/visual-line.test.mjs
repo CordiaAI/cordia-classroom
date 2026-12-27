@@ -52,5 +52,6 @@ test('a mind map shows its labels without quote marks, each in a rounded box, th
 test('words on the visuals\' colors use the paper color, so they read in both themes', () => {
   const source = readFileSync(new URL('../components/MermaidDiagram.js', import.meta.url), 'utf8');
   assert.match(source, /if \(drawn && \/\^\\s\*mindmap\\b\/\.test\(code\)\) ref\.current\.scrollLeft/); // only a mind map opens on its middle
+  assert.match(source, /git0: ink, gitBranchLabel0: cssVar\('--draw-paper'\)/); // the centre idea reads in both themes
   assert.match(source, /`cScaleLabel\$\{at\}`, cssVar\('--draw-paper'\)/);
 });

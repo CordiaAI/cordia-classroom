@@ -42,6 +42,8 @@ function visualConfig(theme) {
       // Words on those colors (a mind map's boxes, a timeline's sections): the page paper, which reads at 4.5:1 or more
       // on every --draw-* color in both themes (dark colors under light text, light colors under dark text).
       ...Object.fromEntries([0, 1, 2, 3, 4, 5].map(at => [`cScaleLabel${at}`, cssVar('--draw-paper')])),
+      // A mind map's centre idea (and a git graph's first branch): ink with paper words, the strongest pair in both themes.
+      git0: ink, gitBranchLabel0: cssVar('--draw-paper'),
     },
   };
 }
