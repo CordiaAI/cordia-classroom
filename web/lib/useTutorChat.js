@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/router';
 import { apiErrorMessage, apiFetch, authOnlyHeaders, getUserId, responseJson } from './api';
+import { GUIDES_CHANGED } from './duplicates';
 import { loadFolders } from './folders';
 import { GUIDES_ORGANIZED, deleteGuide, guidesReorganized, request } from './guideActions';
 import { lastGuide } from './userStore';
@@ -261,6 +262,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
           return ids.includes(guide.id) && folderId !== undefined ? { ...guide, folder_id: folderId } : guide;
         }));
     }
+    // Sets were merged, or one was restored: what was gone may be back.
+    function onChanged() { setGuideThere({}); loadMaterials(); }
+    window.addEventListener(GUIDES_CHANGED, onChanged);
     window.addEventListener(GUIDES_ORGANIZED, onOrganized);
     loadMaterials();
     router.events.on('routeChangeComplete', loadMaterials);
@@ -271,6 +275,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       router.events.off('routeChangeComplete', loadMaterials);
       document.removeEventListener('visibilitychange', onFocus);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener(GUIDES_CHANGED, onChanged);
       window.removeEventListener(GUIDES_ORGANIZED, onOrganized);
     };
   }, [providedGuides, router.events]);

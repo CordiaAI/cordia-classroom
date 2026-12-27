@@ -116,12 +116,15 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     wentAbove.current = top < anchor.top;
     return { top, left, above: wentAbove.current };
   }
+  const placedFor = useRef(''); // the rows and the button's spot it was last placed for
+  const spot = () => { const { left, top } = buttonRef.current.getBoundingClientRect(); return `${sub ? sub.key || sub.label : ''} ${left} ${top}`; };
   function position() {
     const next = placeFor();
-    if (next) setPlace(next);
+    if (next) { setPlace(next); placedFor.current = spot(); }
   }
 
-  useLayoutEffect(() => { if (open) { settle(); position(); } }, [open, sub]);
+  // Opened again on its way back it is still in its place, and carries on from there.
+  useLayoutEffect(() => { if (open && !(place && placedFor.current === spot())) { settle(); position(); } }, [open, sub]);
   useEffect(() => { if (!mounted) { setSub(null); setPlace(null); wentAbove.current = false; } }, [mounted]);
 
   useEffect(() => () => clearTimeout(leaveTimer.current), []);
@@ -190,6 +193,7 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     clearTimeout(leaveTimer.current);
     openedAt.current = performance.now();
     setLeaving(false);
+    setSub(null);
     setOpen(true);
   }
 

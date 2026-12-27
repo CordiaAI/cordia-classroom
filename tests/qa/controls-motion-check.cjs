@@ -137,7 +137,8 @@ const CASES = {
   'delete in the Tutor, for good: its button does not come back with a refresh or a reload, nor for a guide deleted elsewhere': async browser => {
     const page = await open(browser, '/library', { wait: '.library' });
     const state = page.state;
-    const OTHER = state.guides.find(guide => guide.id !== GUIDE).id;
+    const other = state.guides.find(guide => guide.id !== GUIDE);
+    const OTHER = other.id;
     const offer = id => { state.chatReply = () => ({ answer: "Delete it? This can't be undone.", confirm: { kind: 'delete_guide', guide_id: id, title: 'The guide' } }); };
     const ask = async () => { await page.fill('#cordia-tutor-drawer .cordia-tutor textarea', 'Delete this guide'); await page.click('#cordia-tutor-drawer .cordia-tutor-send'); };
     const button = page.locator('#cordia-tutor-drawer .cordia-tutor-confirm');
@@ -155,6 +156,8 @@ const CASES = {
     await reload(); await button.waitFor(); // still there, so still offered
     state.guides = state.guides.filter(guide => guide.id !== OTHER); // deleted on another device
     await reload(); await said(1); ok(!await button.count(), 'nor for a guide deleted elsewhere');
+    state.guides.push(other); await page.evaluate(() => window.dispatchEvent(new Event('cordia:guides-changed'))); // restored
+    await button.waitFor();
     return page;
   },
   'delete that fails: a lecture stays on its page and in its class, a visual comes back to its outline, and each says so': async browser => {
@@ -193,6 +196,28 @@ const CASES = {
     const before = await drawn();
     await tried(page, () => page.locator('.oe-side-item [aria-label="Delete visual"]').first().click());
     await page.waitForTimeout(100); ok(before && await drawn() === before, `back where it was: ${before} / ${await drawn()}`);
+    return page;
+  },
+  'delete that fails: a recording this device could not read is not called deleted': async browser => {
+    const page = await open(browser, '/library', { wait: '.library' });
+    await page.evaluate(owner => new Promise((done, fail) => {
+      const request = indexedDB.open('cordia-lectures', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('chunks', { keyPath: 'key' });
+      request.onerror = fail;
+      request.onsuccess = () => {
+        const tx = request.result.transaction('chunks', 'readwrite');
+        tx.objectStore('chunks').put({ key: 'text:r1', kind: 'text', recordingId: 'r1', owner, savedAt: Date.now() - 600000, segments: [{ seq: 0, start_ms: 0, text: 'Cells make ATP.' }], notes: '', folderId: '', source: 'recording', durationMs: 60000, startedAt: Date.now() - 600000 });
+        tx.oncomplete = () => { request.result.close(); done(); };
+      };
+    }), USER);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:new', { detail: { mode: 'record' } })));
+    const item = page.locator('.rec-saved li'); await item.waitFor();
+    const drop = () => page.click('.rec-saved button:has-text("Delete")');
+    await drop(); await page.waitForSelector('.del-sheet button:focus');
+    await page.evaluate(() => { const store = IDBObjectStore.prototype; const real = store.getAll; store.getAll = function once() { store.getAll = real; throw new Error('unreadable'); }; });
+    await holdDelete(page);
+    await page.waitForFunction(() => /couldn.t be deleted/.test(document.querySelector('.rec-saved-said').textContent)); ok(await item.count() === 1, 'it is still listed');
+    await drop(); await holdDelete(page); await item.waitFor({ state: 'detached' });
     return page;
   },
   'delete, asked twenty times over: a 3D picture on the page keeps its context, and it works without WebGL too': async browser => {
@@ -303,6 +328,26 @@ const CASES = {
       await page.waitForSelector(menu, { state: 'detached' }).catch(() => {}); // a slow machine takes longer over the way back
       ok(!(await page.$(menu)) && !(await page.$('[role="alertdialog"]')) && new URL(page.url()).pathname === '/library', menu + ': a double tap opens and closes it, and chooses nothing');
     }
+    return page;
+  },
+  'menu: opened again on its way back it turns round, and starts at its first level': async browser => {
+    const page = await open(browser, '/library', { wait: '[data-agent-target="library.sort"]' });
+    const turned = await page.evaluate(async () => {
+      const el = document.querySelector('[data-agent-target="library.sort"]');
+      const press = () => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      const wait = ms => new Promise(done => setTimeout(done, ms));
+      const high = () => document.querySelector('.c-menu.is-floating')?.getBoundingClientRect().height;
+      press(); await wait(900); const full = high();
+      press(); await wait(90); press(); await new Promise(requestAnimationFrame);
+      const next = high(); await wait(900);
+      return { full, next, end: high() };
+    });
+    ok(turned.next < turned.full * 0.9 && Math.abs(turned.end - turned.full) < 1, `it grows again from where it was: ${JSON.stringify(turned)}`);
+    await page.keyboard.press('Escape'); await page.waitForSelector('.c-menu.is-floating', { state: 'detached' });
+    const row = page.locator(`[data-row="guide:${GUIDE}"] [aria-haspopup="menu"]`);
+    await row.click(); await page.getByRole('menuitem', { name: /class/i }).first().click(); await page.waitForSelector('.c-menu-back');
+    await page.waitForTimeout(300); await page.mouse.click(700, 20); await row.click(); await page.waitForTimeout(700);
+    ok(await page.locator('.c-menu.is-floating').count() === 1 && !await page.locator('.c-menu-back').count(), 'the first level');
     return page;
   },
   'menu: a second tap that lands on the opening glass runs it back with its motion, and one where the button used to be is the row’s': async browser => {
