@@ -66,8 +66,8 @@ function seed() {
 // The in-page recorder: every frame, the slot's box, each toast in it (box, opacity), what it must never cover, and
 // what the live regions say. window.__rec.start() / .label(text) / .stop().
 const RECORDER = `(() => {
-  const AVOID = { composer: 'form.composer', disclaimer: '.chat-home-note, [data-toast-clear]', tabbar: '.c-tabbar', bubble: '.c-tutor-bubble',
-    pane: '.tool-pane-slot.is-split .tool-pane, .tool-pane-slot.is-over .tool-pane', drawer: '.tutor-drawer-shell.is-open .tutor-drawer' };
+  const AVOID = { composer: 'form.composer', disclaimer: '.chat-home-note, [data-toast-clear]', tabbar: '.c-tabbar', bubble: '.c-cordia-btn',
+    pane: '.tool-pane-slot.is-split .tool-pane, .tool-pane-slot.is-over .tool-pane', drawer: '.cordia-prompt-shell.is-open .cordia-prompt' };
   const shown = el => { if (!el) return null; const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') return null; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight ? r : null; };
   const over = (a, b) => { const w = Math.min(a.right, b.right) - Math.max(a.left, b.left); const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); return w > 0.5 && h > 0.5 ? [Math.round(w), Math.round(h)] : null; };
   let on = false; let t0 = 0; let label = '';
@@ -191,10 +191,10 @@ async function main() {
       }
       // The Tutor panel open (from the bubble on Library; on phones the bubble opens the chat home, so the panel is
       // opened the way the app's Ask buttons do, with cordia:tutor-toggle, where it is full width below the slot).
-      if (await page.locator('.c-tutor-bubble').isVisible().catch(() => false)) {
-        if (width >= 768) await page.click('.c-tutor-bubble');
+      if (await page.locator('.c-cordia-btn').isVisible().catch(() => false)) {
+        if (width >= 768) await page.click('.c-cordia-btn');
         else await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
-        await page.waitForSelector('.tutor-drawer-shell.is-open', { timeout: 15000 });
+        await page.waitForSelector('.cordia-prompt-shell.is-open', { timeout: 15000 });
         await page.waitForTimeout(700);
         await look('Tutor panel');
       }

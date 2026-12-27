@@ -391,18 +391,18 @@ async function suite(label, browserType, prefixed) {
 
   await check(`${label}: Tutor drawer (360px), the longest error is one line, the interim line does not widen it, shift score 0 where reported`, async () => {
     const { context, page } = await open(browser, prefixed, { url: state => `/guide/${state.guides[0].id}` });
-    const bubble = page.locator('button.c-tutor-bubble');
+    const bubble = page.locator('button.c-cordia-btn');
     await bubble.waitFor({ timeout: 60000 });
     await bubble.click();
-    await page.waitForSelector('#cordia-tutor-drawer .cordia-tutor-mic', { timeout: 60000 });
+    await page.waitForSelector('#cordia-prompt .cordia-tutor-mic', { timeout: 60000 });
     await page.waitForTimeout(1200);
     // Words that land in an empty drawer box make Send appear: that is the box filling, not the line. Start with text in it.
-    await page.locator('#cordia-tutor-drawer textarea').fill('Explain');
+    await page.locator('#cordia-prompt textarea').fill('Explain');
     await page.waitForTimeout(300);
     await watch(page);
-    const drawer = () => page.evaluate(() => { const rect = document.querySelector('#cordia-tutor-drawer').getBoundingClientRect(); const slot = document.querySelector('#cordia-tutor-drawer .dictation-slot').getBoundingClientRect(); return `${Math.round(rect.width)} ${Math.round(slot.top)}`; });
+    const drawer = () => page.evaluate(() => { const rect = document.querySelector('#cordia-prompt').getBoundingClientRect(); const slot = document.querySelector('#cordia-prompt .dictation-slot').getBoundingClientRect(); return `${Math.round(rect.width)} ${Math.round(slot.top)}`; });
     const idle = await drawer();
-    const micButton = page.locator('#cordia-tutor-drawer .cordia-tutor-mic');
+    const micButton = page.locator('#cordia-prompt .cordia-tutor-mic');
     await micButton.click();
     await emit(page, 0, [[LONG, false]]);
     await page.waitForTimeout(200);
@@ -416,13 +416,13 @@ async function suite(label, browserType, prefixed) {
       await page.waitForTimeout(250);
       const high = await lineHeight(page);
       expect(high > 0 && high < 24, `${code} is one line high in the drawer: ${high}`);
-      const clipped = await page.evaluate(() => { const line = document.querySelector('#cordia-tutor-drawer .dictation-slot [role=alert]'); return line.scrollWidth > line.clientWidth; });
+      const clipped = await page.evaluate(() => { const line = document.querySelector('#cordia-prompt .dictation-slot [role=alert]'); return line.scrollWidth > line.clientWidth; });
       expect(!clipped, `${code} is not cut off in the drawer`);
       same(await drawer(), idle, `${code} moves nothing`);
     }
     await micButton.click(); // the next press clears it
     await page.waitForTimeout(200);
-    same(await page.evaluate(() => document.querySelector('#cordia-tutor-drawer .dictation-slot [role=alert]')), null, 'the next mic press clears the error');
+    same(await page.evaluate(() => document.querySelector('#cordia-prompt .dictation-slot [role=alert]')), null, 'the next mic press clears the error');
     same(await drawer(), idle, 'clearing moves nothing');
     await noShift(page);
     await context.close();

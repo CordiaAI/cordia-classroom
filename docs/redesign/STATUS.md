@@ -19,7 +19,7 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **Phones: words over your own photo are readable** (MOBILE1 · GLASS-FINISH · #478): Text straight on the photo gets the same measured frost as desktop. The photo is never dimmed.
 - **One Today page** (SB1 · P1-A · #470 · old draft #335): Takes the place of Dashboard, Your week and the Canvas page, and old links lead to it. The sidebar and class page parts are merged.
 - **Voice mode upgrades** (VOICE-UI · VOICE): The new look and the mute button are merged. Next, the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.
-- **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER · #474): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely.
+- **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER · #474): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely. Rename, move, create and outline edits ask with one button first. Phones, the extension's cursor (AC4, AC5) and Peer review's editor come later.
 - **Buttons, fields, menus and glass finish** (GLASS-FINISH · P1-B · P1-C · #466): One button, icon button and field; one main action per screen; One dialog, toast, empty state, date field and page header (empty state and date field are in #466); Glass circles on arrow buttons, no ring on click (FB2-3, FB2-4); "Study now" and "+ New" in accent-tinted glass; Subtle raised 3D icons and text on buttons; Dark "Clouds" tile matches what it draws (#466); No false "moved on in another tab" banner in Tutor chats (#466); Search box draws a second box inside itself.
 - **Real 3D skeleton and skull** (VISUALS · new): A ready-made model. Click a bone to learn it, then get quizzed.
 - **Famous statues in 3D** (VISUALS · new): From museum scans we're allowed to use. Research and test models come first.
@@ -314,7 +314,7 @@ Design B from 2026-11-18, "chat first": the desktop sidebar becomes a slide-in m
 Then the backlog below, in its current order.
 
 ### Not started (after the docket)
-- **AC1 to AC3:** the Tutor drawer becomes ⌘/ plus the cursor on every page (also GLASS G4).
+- **AC1 to AC3:** the Tutor drawer becomes ⌘/ plus the cursor on every page (also GLASS G4). Built, in review.
 - **Extension cursor:** CORE1, then AC4, then AC5 (Jude approves the never-list first), then TU8, then extension 2.2.0.
 - **TU4c** (cursor on phones: a touch dot), **TU4d** (demo mode), **TU3-syllabus** (a class is a project, syllabus pull), **TU5** (make your own tools), **TU6** (memory, Teach me, Think harder), **TU7** (cards and math).
 - **RV1 to RV5** (peer review), **GP1** (GPA calculator), **VOICE** (voice mode improvements, decisions recorded below under "Decided 2026-12-18"; F11 is live).

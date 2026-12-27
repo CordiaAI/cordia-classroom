@@ -308,7 +308,7 @@ for (const surface of SURFACES) {
     await until(() => Boolean(written), 'the recording to be written down');
     await page.keyboard.press('Escape');
     await wait(600);
-    if (surface.docked) { await page.evaluate(() => { if (document.querySelector('#cordia-tutor-drawer')?.inert !== false) window.dispatchEvent(new Event('cordia:tutor-toggle')); }); await wait(800); }
+    if (surface.docked) { await page.evaluate(() => { if (document.querySelector('#cordia-prompt')?.inert !== false) window.dispatchEvent(new Event('cordia:tutor-toggle')); }); await wait(800); }
     await say(page, CRISIS_LINE);
     await until(async () => await replies(page) >= 1, 'the 988 reply');
     written();
@@ -377,7 +377,7 @@ for (const surface of SURFACES) {
     await page.goto(`${BASE}/practice/${GUIDE}`);
     await page.getByRole('button', { name: 'Generate' }).click({ timeout: 8000 });
     await wait(1500);
-    await page.evaluate(() => { if (document.querySelector('#cordia-tutor-drawer')?.inert !== false) window.dispatchEvent(new Event('cordia:tutor-toggle')); });
+    await page.evaluate(() => { if (document.querySelector('#cordia-prompt')?.inert !== false) window.dispatchEvent(new Event('cordia:tutor-toggle')); });
     await wait(1000);
     control.hold = 1;
     const tutorBox = page.locator('textarea:not(#practice-answer-input):not([disabled])').filter({ visible: true }).last();
@@ -432,7 +432,7 @@ for (const surface of SURFACES) {
     await until(() => Boolean(saved), 'the note to be saving');
     await page.keyboard.press('Escape');
     await wait(600);
-    if (surface.docked) { await page.evaluate(() => { if (document.querySelector('#cordia-tutor-drawer')?.inert !== false) window.dispatchEvent(new Event('cordia:tutor-toggle')); }); await wait(800); }
+    if (surface.docked) { await page.evaluate(() => { if (document.querySelector('#cordia-prompt')?.inert !== false) window.dispatchEvent(new Event('cordia:tutor-toggle')); }); await wait(800); }
     await say(page, 'everything is hopeless');
     await until(() => page.evaluate(() => document.body.innerText.includes('carrying this')), 'the reply');
     saved();

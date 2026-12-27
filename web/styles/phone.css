@@ -9,7 +9,7 @@
   :root { --phone-frost: 82%; --phone-frost-blur: blur(28px) saturate(130%); }
   :root[data-shell='new'] { --phone-frost: 54%; --phone-frost-blur: blur(44px) saturate(180%); }
   :root[data-shell='new'][data-theme='dark'] { --phone-frost: 72%; --phone-frost-blur: blur(44px) saturate(130%); }
-  :root:not([data-look]):not([data-glass='solid']) :is(.c-topbar, .c-tabbar, .chat-home.is-chat .chat-home-top, .c-tutor-bubble) {
+  :root:not([data-look]):not([data-glass='solid']) :is(.c-topbar, .c-tabbar, .chat-home.is-chat .chat-home-top, .c-cordia-btn) {
     background: linear-gradient(color-mix(in srgb, var(--lg-fill-menu) var(--phone-frost), transparent), color-mix(in srgb, var(--lg-fill-menu) var(--phone-frost), transparent)) !important;
     -webkit-backdrop-filter: var(--phone-frost-blur);
     backdrop-filter: var(--phone-frost-blur);
@@ -49,7 +49,7 @@
   .app-shell:is(.is-chat-route, :has(.chat-home.is-chat)) :is(.c-topbar, .c-tabbar) { display: none; }
 }
 @media (max-width: 767px) and (prefers-reduced-transparency: reduce) {
-  :root:root:not([data-look]):not([data-glass='solid']) :is(.c-topbar, .c-tabbar, .phone-menu, .chat-home.is-chat .chat-home-top, .c-tutor-bubble) { background: var(--lg-menu) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root:root:not([data-look]):not([data-glass='solid']) :is(.c-topbar, .c-tabbar, .phone-menu, .chat-home.is-chat .chat-home-top, .c-cordia-btn) { background: var(--lg-menu) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .phone-menu .phone-sky { display: none !important; }
 }
 
@@ -60,8 +60,8 @@
   :root[data-shell='new'] { --tabbar-h: 0px; }
   :root[data-shell='new'] .c-tabbar { display: none; }
   /* No tab bar to find the Tutor in: its button says so. */
-  :root[data-shell='new'] .c-tutor-bubble { width: auto; padding: 0 18px 0 14px; gap: 8px; border-radius: 999px; }
-  :root[data-shell='new'] .c-tutor-bubble-label { display: inline; }
+  :root[data-shell='new'] .c-cordia-btn { width: auto; padding: 0 18px 0 14px; gap: 8px; border-radius: 999px; }
+  :root[data-shell='new'] .c-cordia-btn-label { display: inline; }
   :root[data-shell='new'] .app-shell .c-topbar { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 4px; padding-left: 6px; }
   /* The bar is the glass: its icons sit straight on it. New keeps its tint. */
   :root[data-shell='new'] :is(.c-topbar, .chat-home.is-chat .chat-home-top, .phone-menu) :is(.c-icon-btn, .c-searchbtn) {

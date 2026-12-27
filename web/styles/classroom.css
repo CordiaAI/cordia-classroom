@@ -53,9 +53,9 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .workspace-rail.is-collapsed .workspace-rail-heading svg { transform: rotate(180deg); }
 .app-shell:has(.workspace-rail.is-collapsed) { --workspace-rail-width: 68px; }
 /* Shared surfaces: glass outer frame, readable paper inside. */
-:is(.card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar, .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card, .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card, .completion-card, .sn-card-paper, .sn-paper, .guide-reader-window, .tutor-drawer) { border: 1px solid var(--glass-edge); border-radius:20px; background: var(--surface); box-shadow: var(--shadow-md); }
+:is(.card, .folder-card, .stat-card, .dashboard-class-rail, .study-rail-card, .canvas-dashboard, .compact-calendar, .continue-card, .recent-material, .overview-snapshot, .settings-section, .create-window, .create-card, .practice-source-panel, .practice-main, .practice-problem-panel, .quiz-card, .quiz-question-card, .nclex-card, .completion-card, .sn-card-paper, .sn-paper, .guide-reader-window, .cordia-prompt) { border: 1px solid var(--glass-edge); border-radius:20px; background: var(--surface); box-shadow: var(--shadow-md); }
 :is(.modal, .sn-modal, .feedback-modal, .upgrade-dialog, .oauth-callback-card, .class-guide-popover, .profile-menu, .context-menu) { color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow-lg); }
-:is(.dashboard-class-rail, .study-rail-card, .continue-card, .compact-calendar, .settings-section, .create-window, .practice-source-panel, .practice-main, .guide-reader-window, .tutor-drawer) { backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); }
+:is(.dashboard-class-rail, .study-rail-card, .continue-card, .compact-calendar, .settings-section, .create-window, .practice-source-panel, .practice-main, .guide-reader-window, .cordia-prompt) { backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); }
 .btn, .overview-primary, .create-submit-btn, .sn-save-btn, .sn-open-btn { border: 1px solid var(--accent-strong); border-radius: var(--r-input); background: var(--accent-strong); color: var(--on-olive); box-shadow: var(--shadow-sm); font-weight:600; }
 @media (hover: hover) { .btn:hover:not(:disabled), .overview-primary:hover:not(:disabled) { box-shadow: var(--shadow-md); } }
 .btn-outline, .btn-gray, .overview-secondary { border-color: var(--line); border-radius: var(--r-input); background: var(--surface); color: var(--ink); box-shadow: none; }
@@ -102,15 +102,6 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .settings-section { padding: 28px; }
 .settings-tabs { margin: 20px 0 28px; }
 .sn-card-paper, .sn-paper, .practice-problem-panel { background: var(--reading-surface); }
-/* The Tutor floats beside the reading window; mobile uses a dismissible sheet. */
-.tutor-drawer-shell { top: 110px; right: 28px; bottom: 28px; left: auto; transform: translateY(16px) scale(.985); opacity: 0; pointer-events: none; transition: transform var(--motion-smooth), opacity var(--motion-smooth), visibility 0s var(--ease) var(--dur); }
-.tutor-drawer-shell.is-open { transform: translateY(0) scale(1); opacity: 1; pointer-events: auto; transition: transform var(--motion-smooth), opacity var(--motion-smooth), visibility 0s; }
-.tutor-drawer { width: var(--tutor-width); border: 1px solid var(--glass-edge); border-radius: var(--r-card); padding-top: 14px; }
-.tutor-resize-handle { left: 0; right: auto; }
-.tutor-resize-handle::after { content: ''; position: absolute; top: 50%; left: 3px; width: 4px; height: 40px; margin-top: -20px; border-radius: var(--r-pill); background: var(--hover-edge); }
-@media (hover: hover) { .tutor-resize-handle:hover::after { background: var(--olive); } }
-.tutor-expand { position: absolute; top: 13px; right: 48px; z-index: 2; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--bg-hover); color: var(--ink); }
-.tutor-close { position: absolute; top: 13px; right: 12px; z-index: 2; width: 28px; height: 28px; border: 0; border-radius:50%; background: var(--bg-hover); color: var(--ink); font-size:1.25rem; cursor: pointer; }
 .tutor-brand-mark { width: 25px; height: 23px; object-fit: contain; }
 .cordia-tutor { background: transparent; border: 0; box-shadow: none; }
 .cordia-tutor-title-row { padding-right: 22px; }
@@ -195,8 +186,6 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .cordia-tutor-input { margin: 12px; padding: 8px; border: 1px solid var(--glass-edge); border-radius: var(--r-input); background: var(--reading-surface); }
 .cordia-tutor-input textarea { background: transparent; border: 0; color: var(--ink); }
 .cordia-tutor-input > button { border-radius:50%; background: var(--accent-strong); color: var(--on-olive); }
-.tutor-drawer-toggle { top: auto; left: auto; right: 28px; bottom: 28px; display: flex; align-items: center; gap: 9px; border: 1px solid var(--glass-edge); border-radius: var(--r-card); background: var(--surface); color: var(--ink); backdrop-filter: blur(20px); box-shadow: var(--shadow-md); }
-.tutor-backdrop { display: none; }
 /* Public account access keeps one composition over the full-bleed clouds. */
 .login-page { min-height: 100svh; padding: 0 7vw 64px; background: transparent; display: flex; flex-direction: column; justify-content: center; color: var(--ink); }
 .login-page::before { display: none; }
@@ -233,9 +222,6 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
   .workspace-shortcuts button { background-image:var(--wash); background-size: 150% 100%; background-position: 90% 0; transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), background-position var(--dur) var(--ease); }
   .workspace-shortcuts button:hover { background-position: 0 0; }
 }
-@media (min-width: 1200px) {
-  body.tutor-open .main-content { padding-left: 30px; padding-right: calc(var(--tutor-offset, 360px) + 54px); }
-}
 @media (max-width: 1500px) {
   .dashboard-workspace-grid { grid-template-columns: minmax(0, 1fr) 230px; }
   .dashboard-left-stack { grid-column: 1 / -1; position: static; display: grid; grid-template-columns: 190px minmax(0, 1fr); align-items: start; }
@@ -269,10 +255,6 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
   .dashboard-study-rail { position: static; display: grid; grid-template-columns: 1fr 1fr; }
   .dashboard-study-rail .study-insights-card { grid-column: 1 / -1; }
   .dashboard-left-stack { grid-template-columns: 1fr; }
-  .tutor-drawer-shell { top: 128px; right: 16px; bottom: 16px; max-width: calc(100vw - 32px); z-index: 100; }
-  .tutor-drawer { width: min(var(--tutor-width), calc(100vw - 32px)); max-width: calc(100vw - 32px); min-width: 0; }
-  .tutor-backdrop { display: block; position: fixed; inset: 0; z-index: 95; background: var(--scrim); border: 0; backdrop-filter: blur(5px); animation: pane-reveal 200ms ease both; }
-  .tutor-drawer-toggle { right: 20px; bottom: 20px; }
   .guide-reader-window { padding: 22px; }
   .guide-reader-window .tabs { overflow-x: auto; align-items: center !important; }
   .guide-reader-window .tab-btn { white-space: nowrap; }
@@ -484,7 +466,6 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
   .classroom-class-tile small { margin-inline: 12px; }
   .reference-study-tools .dashboard-study-rail { grid-template-columns: minmax(0,1fr); }
 }
-.tutor-drawer-toggle { width: auto; min-width: 96px; height: 52px; padding: 12px 16px; }
 .landing-document-preview { width: min(1080px,100%); height: min(680px, calc(100svh - 100px)); min-height: 480px; min-width: 0; margin: 0 auto; scroll-margin-top: 24px; }
 .login-page { justify-content: flex-start; }
 .login-page .login-split { margin: 122px auto 64px; min-height: calc(100svh - 186px); grid-template-columns: minmax(0,1fr) minmax(360px,.85fr); gap: 8vw; }

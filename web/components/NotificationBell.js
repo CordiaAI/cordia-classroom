@@ -65,10 +65,11 @@ export default function NotificationBell({ variant = 'top', buttonProps = {}, ti
     const onDown = event => {
       if (!panelRef.current?.contains(event.target) && !buttonRef.current?.contains(event.target)) setOpen(false);
     };
-    const onKey = event => { if (event.key === 'Escape') { setOpen(false); buttonRef.current?.focus(); } };
+    // First in line for Escape (capture), and it says so: one press closes this list, not the Tutor prompt behind it too.
+    const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); setOpen(false); buttonRef.current?.focus(); } };
     document.addEventListener('pointerdown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => { active = false; document.removeEventListener('pointerdown', onDown); window.removeEventListener('keydown', onKey); };
+    window.addEventListener('keydown', onKey, true);
+    return () => { active = false; document.removeEventListener('pointerdown', onDown); window.removeEventListener('keydown', onKey, true); };
   }, [open]);
 
   useLayoutEffect(() => {

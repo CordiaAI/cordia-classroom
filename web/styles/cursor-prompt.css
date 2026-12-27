@@ -1,0 +1,102 @@
+/* Cordia's cursor prompt (components/CursorPrompt.js): the small glass button in the bottom-right corner and the glass
+   prompt it opens, both from ⌘/ too. The surface is the raised pane every floating thing uses (glass.css: --glass-fill-strong
+   over the frost); this file only lays it out. --prompt-right lines it up with the page edge in the new shell (system.css). */
+
+.c-cordia-btn {
+  position: fixed; right: var(--prompt-right, 24px); bottom: 24px; z-index: 95;
+  display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 14px;
+  border-radius: var(--r-pill); color: var(--ink); cursor: pointer;
+  font: 600 var(--fs-15)/1 var(--font-sans);
+  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.c-cordia-btn[hidden] { display: none; }
+.c-cordia-btn .lucide { color: var(--olive-ink); flex: none; }
+.c-cordia-btn-keys {
+  display: inline-grid; place-items: center; height: 28px; margin-left: 2px; padding: 0 10px;
+  border-radius: var(--r-pill); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow);
+  color: var(--muted-strong); font: 600 0.8125rem/1 var(--font-sans);
+}
+@media (hover: hover) { .c-cordia-btn:hover { transform: var(--lift); box-shadow: var(--glass-shadow-lift) !important; } }
+.c-cordia-btn:active { transform: var(--press); }
+
+/* Anchored to the button's corner, it grows out of it and upward as the chat does, up to the toast slot. */
+.cordia-prompt-shell {
+  --prompt-top: calc(var(--toast-clear-top, 72px) + 8px);
+  position: fixed; right: var(--prompt-right, 24px); bottom: 24px; z-index: 120;
+  width: var(--prompt-width, 400px); max-width: calc(100vw - 48px);
+  transform-origin: right bottom; transform: scale(0.96); opacity: 0; visibility: hidden; pointer-events: none;
+  transition: transform 140ms var(--ease-exit, ease-in), opacity 140ms var(--ease-exit, ease-in), visibility 0s 140ms;
+}
+.cordia-prompt-shell.is-open {
+  transform: none; opacity: 1; visibility: visible; pointer-events: auto;
+  transition: transform 200ms cubic-bezier(0.32, 0.72, 0, 1), opacity 140ms ease-out, visibility 0s;
+}
+/* The cursor is walking: nothing of the prompt is seen or takes a click, so it never covers what is about to be pressed.
+   It stays laid out (not hidden), so the box the student typed in keeps focus until the walk settles it. A phone's
+   full screen stays, because there the cursor's first step is its Close button. */
+@media (min-width: 768px) { .cordia-prompt-shell.is-open.is-walking { opacity: 0; pointer-events: none; transition: opacity 140ms ease-out; } }
+/* From the keyboard it is there on the next frame, as Search is (DESIGN-SPEC 6.1). */
+.cordia-prompt-shell.is-instant { transition: none; }
+
+.cordia-prompt {
+  position: relative; display: flex; flex-direction: column; box-sizing: border-box; width: 100%;
+  max-height: min(640px, calc(100dvh - var(--prompt-top) - 24px)); overflow: hidden; border: 0; border-radius: var(--r-panel, 24px);
+}
+.cordia-prompt .cordia-tutor { flex: 0 1 auto; height: auto; min-height: 0; }
+
+/* One row on top: what it is reading, then past chats, full page and close. */
+.cordia-prompt .cordia-tutor-header { display: flex; align-items: center; gap: 8px; max-height: none; padding: 12px 12px 0; border: 0; overflow: visible; flex-wrap: wrap; }
+.cordia-prompt .cordia-tutor-title-row { min-height: 0; }
+.cordia-prompt .cordia-tutor-title-row:empty { display: none; }
+.cordia-prompt .cordia-tutor-context { flex: 1 1 0; }
+.cordia-prompt .tutor-select { margin: 0; }
+.cordia-prompt-bar { display: flex; flex: none; gap: 0; }
+.cordia-prompt-bar .c-icon-btn { width: 40px; height: 40px; }
+@media (pointer: coarse) { .cordia-prompt-bar .c-icon-btn { width: 44px; height: 44px; } }
+/* Quiet: no surface until hover, so the row reads as one line of glass and not three more buttons. */
+:root .cordia-prompt .cordia-prompt-bar .c-icon-btn.c-icon-btn:not([aria-pressed='true'], :hover) { background: transparent !important; box-shadow: none !important; }
+.cordia-prompt :is(.cordia-tutor-header > .tutor-select, .cordia-browser-fallback) { flex: 1 0 100%; }
+
+.cordia-prompt .cordia-tutor-messages { flex: 0 1 auto; padding: 12px 16px 0; overscroll-behavior: contain; }
+.cordia-prompt .cordia-tutor-messages:not(:has(> :not(:empty))) { display: none; }
+.cordia-prompt .tutor-welcome { padding: 0; }
+.cordia-prompt .tutor-starter-actions .c-chip { min-height: 32px; padding: 0 12px; border-radius: var(--r-pill); color: var(--ink) !important; }
+
+/* The prompt is the frost; what sits on it is inner glass (GLASS.md: one frost per spot). As in
+   the composer, neither the box nor its text area draws anything on focus: the caret shows it. */
+.cordia-prompt .cordia-tutor-input { margin: 12px 8px 8px; border-radius: 20px; background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.cordia-prompt .cordia-tutor-input textarea { field-sizing: content; background: transparent !important; box-shadow: none !important; }
+@supports not (field-sizing: content) { .cordia-prompt .cordia-tutor-input textarea { min-height: 62px; } }
+/* The microphone is a quiet icon like the clip beside it; only Send is filled. */
+:root .cordia-prompt .cordia-tutor-input .cordia-tutor-mic:not(.is-listening) { width: 40px; background: transparent !important; box-shadow: none; color: var(--muted-strong) !important; border-radius: 50%; }
+@media (hover: hover) { :root .cordia-prompt .cordia-tutor-input .cordia-tutor-mic:not(.is-listening):hover { color: var(--ink) !important; } }
+/* The halo that keeps loose text readable over a bright photo (system.css, dark) is not for text on a filled bubble. */
+.cordia-prompt .cordia-tutor-message.user { text-shadow: none; }
+/* The words being heard open a line under the box only while the microphone is on, as in the chat home's composer. */
+.cordia-prompt .dictation-slot:not(.is-open) { min-height: 0; margin: 0; }
+.cordia-prompt .dictation-slot.is-open { margin: -4px 20px 12px; }
+.cordia-prompt .cordia-tutor-message.ai { background: var(--glass-inner); border-color:transparent; box-shadow: var(--glass-inner-shadow); }
+
+.cordia-prompt-resize { position: absolute; inset: 0 auto 0 0; width: 8px; cursor: ew-resize; touch-action: none; }
+.cordia-prompt-resize::after { content: ''; position: absolute; top: 50%; left: 3px; width: 3px; height: 32px; margin-top: -16px; border-radius: var(--r-pill); background: var(--muted); opacity: 0; transition: opacity var(--dur) var(--ease); }
+@media (hover: hover) { .cordia-prompt-resize:hover::after { opacity: .6; } }
+.cordia-prompt-resize:focus-visible { outline: none; }
+.cordia-prompt-resize:focus-visible::after { opacity: 1; background: var(--focus-ring); }
+
+/* Phones: the button is a round one above the tab bar (it opens the full Tutor page), and an "Ask why" opens this full
+   screen. Nothing shows behind a full screen, so it is the page's own colour, not glass. */
+@media (max-width: 767px) {
+  .c-cordia-btn { right: 12px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px); width: 48px; height: 48px; padding: 0; justify-content: center; }
+  .c-cordia-btn :is(.c-cordia-btn-label, .c-cordia-btn-keys) { display: none; }
+  .app-shell.is-focus .c-cordia-btn { bottom: 24px; }
+  .cordia-prompt-shell { top: var(--toast-clear-top); right: 0; bottom: 0; left: 0; z-index: 210; width: auto; max-width: none; transform: translateY(16px); }
+  .cordia-prompt { height: 100%; max-height: none; border-radius: 0; }
+  :root:root:root:root .cordia-prompt { background: var(--canvas) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .cordia-prompt .cordia-tutor { flex: 1 1 auto; }
+  .cordia-prompt .cordia-tutor-messages, .cordia-prompt .cordia-tutor-messages:not(:has(> :not(:empty))) { display: flex; flex: 1 1 auto; }
+  .cordia-prompt-bar .c-icon-btn { width: 44px; height: 44px; }
+  .cordia-prompt-resize { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .c-cordia-btn, .cordia-prompt-shell, .cordia-prompt-shell.is-open, .cordia-prompt-shell.is-open.is-walking { transform: none; transition: none; }
+}

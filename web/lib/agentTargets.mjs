@@ -130,7 +130,7 @@ export const AGENT_TARGETS = [
   { id: 'phone.new', file: 'components/LegacySidebar.js', what: 'Phone top bar: New' },
   { id: 'menu.more', file: 'components/PhoneMenu.js', what: 'Phone menu: More (shows its other tools)' },
   { id: 'menu.edit', file: 'components/PhoneMenu.js', what: "Phone menu, More: Edit sidebar… (opens the panel with each item's switch)" },
-  { id: 'tutor.close', file: 'components/TutorDrawer.js', what: "The Tutor drawer's own Close (phones: the cursor closes the full-screen Tutor before it walks)" },
+  { id: 'tutor.close', file: 'components/CursorPrompt.js', what: "The Tutor prompt's own Close (phones: the cursor closes the full-screen Tutor before it walks)" },
   { id: 'nav.new', file: 'components/LegacySidebar.js', what: "Today's navigation, wide windows: New" },
   { id: 'tabbar.new', file: 'components/LegacySidebar.js', what: 'Phone tab bar: New' },
   { id: 'calendar.week', file: 'components/calendar/CalendarViews.js', what: 'Calendar: Plan my week' },

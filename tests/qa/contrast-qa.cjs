@@ -27,7 +27,7 @@ const POPUPS = [
   { name: 'search', route: '/dashboard', scope: '.c-sheet', open: page => page.keyboard.press('Control+k') },
   { name: 'upgrade', route: '/dashboard', scope: '.upgrade-dialog', open: page => page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:upgrade', { detail: {} }))) },
   { name: 'limit-practice', route: `/practice/${G}`, scope: '.upgrade-dialog', open: page => page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:limit', { detail: { feature: 'practice', plan: 'free', limit: 1, used: 1, message: "You've used all 1 practice sets this month." } }))) },
-  { name: 'tutor-drawer', route: '/library', scope: '.tutor-drawer', open: page => page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:tutor-toggle'))) },
+  { name: 'tutor-drawer', route: '/library', scope: '.cordia-prompt', open: page => page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:tutor-toggle'))) },
   { name: 'tutor-material', route: '/tutor', scope: '.tutor-select-options', open: page => page.locator('.tutor-select-trigger').first().click() },
   { name: 'tutor-options', route: '/tutor', scope: '.cordia-tutor', open: page => page.locator('.tutor-context-controls > summary').first().click() },
   { name: 'guide-menu', route: `/guide/${G}`, scope: '.c-menu', open: page => page.getByRole('button', { name: 'Guide actions' }).click() },

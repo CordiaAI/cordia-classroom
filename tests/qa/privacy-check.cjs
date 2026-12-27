@@ -139,7 +139,7 @@ async function screensOfB(page, layout) {
   const home = await page.evaluate(() => ({ text: document.body.innerText, composer: [...document.querySelectorAll('textarea')].map(t => t.value) }));
   await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
   await page.waitForTimeout(1500);
-  const tutor = await page.evaluate(() => ({ text: document.querySelector('#cordia-tutor-drawer')?.innerText || '', box: document.querySelector('#cordia-tutor-drawer textarea')?.value || '' }));
+  const tutor = await page.evaluate(() => ({ text: document.querySelector('#cordia-prompt')?.innerText || '', box: document.querySelector('#cordia-prompt textarea')?.value || '' }));
   if (layout.touch) {
     await page.goto(BASE + '/tutor'); // the phone's full Tutor (where a kept chat would reopen)
     await page.waitForTimeout(2500);
@@ -174,14 +174,14 @@ async function abaRun(browser, layout) {
       await composer.press('Enter');
     } else {
       await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
-      const box = page.locator('#cordia-tutor-drawer textarea');
+      const box = page.locator('#cordia-prompt textarea');
       await box.waitFor({ state: 'visible', timeout: 10000 });
       await box.fill('quiz me on pledge test');
       await box.press('Enter');
     }
     await page.waitForFunction(() => window.cordiaCursor?.state().running, null, { timeout: 20000 }).catch(() => {});
     // A starts the next message while the cursor walks (on a phone this is what the closed Tutor keeps).
-    const box = page.locator(layout.touch ? '#cordia-tutor-drawer textarea' : 'textarea.composer-box').first();
+    const box = page.locator(layout.touch ? '#cordia-prompt textarea' : 'textarea.composer-box').first();
     if (await box.isVisible().catch(() => false)) await box.fill(DRAFT).catch(() => {});
     await page.waitForFunction(() => window.cordiaCursor && !window.cordiaCursor.state().running, null, { timeout: 30000 });
     await waitPath(page, new RegExp(`^/quiz/${G}$`));

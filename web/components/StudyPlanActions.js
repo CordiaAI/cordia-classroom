@@ -64,10 +64,10 @@ export default function StudyPlanActions({ plan, tutor, latest }) {
     // is still the one selected (lib/useTutorChat.js send).
     const contextKey = pressKey(action.material);
     if (action.kind === 'build') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true, tool: action.tool, ...(action.open ? { open: action.open } : {}), ...(action.material ? { material: action.material } : {}), ...(contextKey ? { contextKey } : {}) } }));
-    if (action.kind === 'choice') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true } }));
+    if (action.kind === 'choice') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true, button: true } }));
     // A named action ("Yes, rename it to …", or one row of "Which one?"): its token goes with it, and the server runs
     // exactly what it saved under that token (backend routers/chat.py _run_confirmed).
-    if (action.kind === 'do') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true, confirm: action.token } }));
+    if (action.kind === 'do') window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { prompt: action.prompt, send: true, button: true, confirm: action.token } }));
     if (action.kind === 'attach') tutor.fileRef.current?.click();
     if (action.kind === 'canvas_review') buildFromCanvas(action);
   }

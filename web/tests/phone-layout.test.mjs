@@ -38,7 +38,7 @@ test('the page is hidden behind the top bar and the menu by the background itsel
 });
 
 test('with no tab bar, the Tutor is named on every page and a tap never waits long for it', () => {
-  assert.match(phone, /data-shell='new'\] \.c-tutor-bubble-label \{ display: inline; \}/);
+  assert.match(phone, /data-shell='new'\] \.c-cordia-btn-label \{ display: inline; \}/);
   assert.match(read('components/PhoneMenu.js'), /Ask the Tutor/);
   const chats = read('lib/chats.js');
   assert.match(chats, /if \(!await inTime\(store\.load\(\{ fresh: true \}\)\)\) return '\/tutor';/);
@@ -55,7 +55,7 @@ test('the chat page serves phones: only the switch turned off sends a chat to th
 });
 
 test('every way to the full Tutor on a phone goes to the chat page, not /tutor', () => {
-  for (const file of ['components/TutorBubble.js', 'components/TutorDrawer.js', 'pages/learn/[guideId].js']) {
+  for (const file of ['components/CursorPrompt.js', 'pages/learn/[guideId].js']) {
     assert.match(read(file), /shellOnPhone\(\)/, file);
     assert.match(read(file), /phoneTutorHref\(/, file);
   }
@@ -73,7 +73,7 @@ test('the phone menu never drops a crisis reply the server could not save', () =
   assert.ok(menu.includes("UNSAVED_REPLY = '.cordia-tutor-message:is(.is-crisis, [data-unsaved])'"));
   assert.equal((ask.match(/scrollToReply\(\)/g) || []).length, 2, 'and scrolls into view, also from under Past chats');
   assert.ok(shown > 0 && shown < ask.indexOf('if (keepsCrisisReply()'), 'an unsaved reply on screen always stays');
-  assert.match(menu, /closest\('\[inert\]'\)/, 'the closed Tutor drawer is not on screen');
+  assert.match(menu, /closest\('\[inert\]'\)/, 'the closed Tutor prompt is not on screen');
   assert.match(read('components/TutorMessages.js'), /data-unsaved=\{crisis && message\.local/);
   assert.ok(ask.indexOf('cordia:tutor-new') > ask.indexOf('} else if'), 'a new chat starts only after that check');
   assert.ok(ask.indexOf('cordia:tutor-show-chat') > 0 && ask.indexOf('cordia:tutor-show-chat') < shown, 'Past chats closes first, so a reply under it is back in view');

@@ -29,7 +29,7 @@ import { useWhatsNew } from '../lib/whatsNew';
 const DISCOVER = process.env.NEXT_PUBLIC_DISCOVER === '1';
 const EXIT_MS = 200; // tokens.css --dur-exit
 
-// The closed Tutor drawer stays mounted, inert, with the last messages in it.
+// The closed Tutor prompt stays mounted, inert, with the last messages in it.
 const shownNodes = selector => [...document.querySelectorAll(selector)].filter(node => !node.closest('[inert]'));
 const onScreen = selector => shownNodes(selector).length > 0;
 

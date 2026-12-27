@@ -95,10 +95,10 @@
 :root:is([data-glass='solid'], [data-look]) :is(.confirm-danger, .delete-confirm, .asst-delete-confirm):not(:disabled) .lucide { color: inherit !important; }
 
 /* ---------- Glyph lift ---------- */
-:root:not([data-look]) :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .c-picker, select.c-select, .c-icon-btn, .c-tutor-bubble):not(:disabled) {
+:root:not([data-look]) :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .c-picker, select.c-select, .c-icon-btn, .c-cordia-btn):not(:disabled) {
   text-shadow: var(--glyph-lift);
 }
-:root:not([data-look]) :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .c-picker, .c-icon-btn, .c-tutor-bubble):not(:disabled) .lucide {
+:root:not([data-look]) :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .c-picker, .c-icon-btn, .c-cordia-btn):not(:disabled) .lucide {
   filter: drop-shadow(var(--glyph-lift-icon));
 }
 /* The white label on red glass lifts in shade. */
@@ -109,8 +109,8 @@
    120 ms in; the way out keeps the control's own --dur). */
 :root:not([data-look]) :is(.c-btn, .btn, .c-chip, .c-pill, .c-icon-btn, .c-picker):not(:disabled):active { --glyph-lift: var(--glyph-sink); --glyph-lift-icon: var(--glyph-sink-icon); transition-duration: 120ms; }
 @media (prefers-reduced-transparency: reduce) {
-  :root:root:root:root:root :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .c-picker, select.c-select, .c-icon-btn, .c-tutor-bubble) { text-shadow: none; }
-  :root:root:root:root:root :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .c-picker, .c-icon-btn, .c-tutor-bubble) .lucide { filter: none; }
+  :root:root:root:root:root :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .c-picker, select.c-select, .c-icon-btn, .c-cordia-btn) { text-shadow: none; }
+  :root:root:root:root:root :is(.c-btn, .btn, .btn-outline, .btn-gray, .c-chip, .c-pill, .c-seg > button, .c-seg > a, .c-picker, .c-icon-btn, .c-cordia-btn) .lucide { filter: none; }
 }
 
 /* ---------- Segmented: a glass thumb ----------
@@ -196,7 +196,7 @@
 /* Fields with no focus look of their own (the feedback message box, plain inputs) take the same soft glow, so focus
    still shows once their outline is gone. Boxes set inside a composer show focus on the composer, not here. */
 :root:not([data-look]) :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='button'], [type='submit'], [type='reset'], [type='image']),
-  textarea):not(.c-input, .composer-box, .cordia-tutor-input, [class*='composer']):focus-visible {
+  textarea):not(.c-input, .composer-box, .cordia-tutor-input, .cordia-tutor-input textarea, [class*='composer']):focus-visible {
   box-shadow: var(--field-focus-halo), inset 0 1px 2px var(--lg-border-shade) !important;
 }
 :root:not([data-look]) .c-search .c-input { border-radius: var(--r-pill); padding-left: 46px; }

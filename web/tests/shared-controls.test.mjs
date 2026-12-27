@@ -33,8 +33,9 @@ test('the switch thumb is the glass of the segmented thumb, in a recessed track'
 test('every close button is the glass icon button, with no flat look of its own', () => {
   const buttons = {
     'UpgradeModal': 'upgrade-close', 'FeedbackModal': 'feedback-close', 'StudyAidPanel': 'study-aid-close',
-    'GuideJobIndicator': 'guide-job-dismiss', 'ToastHost': 'c-toast-dismiss', 'SearchModal': 'search-close', 'TutorDrawer': 'tutor-close',
+    'GuideJobIndicator': 'guide-job-dismiss', 'ToastHost': 'c-toast-dismiss', 'SearchModal': 'search-close',
   };
+  assert.match(read('components/CursorPrompt.js'), /className="c-icon-btn" data-spot="tutor-close"/);
   for (const [component, name] of Object.entries(buttons)) {
     const source = read(`components/${component}.js`);
     assert.ok(source.includes(`className="c-icon-btn ${name}"`), name);

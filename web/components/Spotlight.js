@@ -40,7 +40,7 @@ export default function Spotlight({ target, label, index, total, onSkip, passive
     const skip = skipRef.current;
     if (skip && (Math.abs(skip.offsetWidth - skipSize.w) > 0.5 || Math.abs(skip.offsetHeight - skipSize.h) > 0.5)) setSkipSize({ w: skip.offsetWidth, h: skip.offsetHeight });
   });
-  // The Tutor button (TutorBubble), when it is on screen: neither Skip nor the label may cover it.
+  // The Tutor button (CursorPrompt), when it is on screen: neither Skip nor the label may cover it.
   const [tutor, setTutor] = useState(null);
   // The phone tab bar: the label rests above it rather than over it.
   const [tabbar, setTabbar] = useState(null);
@@ -77,7 +77,7 @@ export default function Spotlight({ target, label, index, total, onSkip, passive
       setDialog(current => (hb ? (sameBox(current, hb) ? current : { top: hb.top, left: hb.left, width: hb.width, height: hb.height }) : null));
       const others = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].filter(node => node !== host && !node.closest('.spot') && node.getClientRects().length > 0);
       setForeign(others.length > 0);
-      const bubble = visibleElement('.c-tutor-bubble');
+      const bubble = visibleElement('.c-cordia-btn');
       const tb = bubble && bubble.getBoundingClientRect();
       setTutor(current => (tb ? (sameBox(current, tb) ? current : { top: tb.top, left: tb.left, width: tb.width, height: tb.height }) : null));
       const bar = visibleElement('.c-tabbar');

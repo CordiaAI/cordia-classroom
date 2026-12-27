@@ -10,6 +10,7 @@ import { AgentTargetPrefix, FillCard, MatchingCard, McCard, WrittenCard } from '
 import { rememberRetainMisses } from '../lib/userStore';
 import { conceptAnswer } from '../lib/retainEngine.mjs';
 import { walkthroughEvent } from '../lib/walkthrough';
+import useOnScreen from '../lib/useOnScreen';
 
 // Retain: every idea is asked once in its best-fitting format. A miss must then be answered
 // right two more times, a few questions apart, before it clears. The score is first-try only.
@@ -27,6 +28,7 @@ export default function QuizMode({ questions, cards, types, guideId, onRestart, 
   const [startedAt] = useState(() => resume?.startedAt || Date.now());
   const card = currentCard(session);
   const stats = progress(session);
+  useOnScreen(card && card.type !== 'matching' ? questions[card.concepts[0]]?.question : '', answered);
 
   useEffect(() => {
     onProgress?.(card ? { session, answered, startedAt } : null);

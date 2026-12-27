@@ -23,7 +23,7 @@ test('cards, the composer and the student\'s bubble keep a frosted floor over th
 });
 
 test('one frost per spot: a card in a sheet, the sidebar or another card is left alone', () => {
-  assert.ok(floor.selector.includes(':not(.c-side, .c-sheet, .tutor-drawer, .cc-card, :is(.c-card, .c-glass, .card, .c-side, .c-sheet, .tutor-drawer, .c-menu) *)'));
+  assert.ok(floor.selector.includes(':not(.c-side, .c-sheet, .cordia-prompt, .cc-card, :is(.c-card, .c-glass, .card, .c-side, .c-sheet, .cordia-prompt, .c-menu) *)'));
   assert.ok(floor.selector.includes(':not(.c-sheet *)'));
 });
 

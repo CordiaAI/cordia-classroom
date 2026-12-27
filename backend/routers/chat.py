@@ -987,6 +987,10 @@ READ_ENOUGH = ("That is as much as one reply can read. Answer from what you have
                "that covers, and offer to go on with the rest next.")
 
 
+# What changes the student's own things: asked with one named button first (TurnTools.asks_first). Delete always is.
+WRITES = frozenset({"rename_guide", "rename_class", "move_guide", "create_class", "new_note", "edit_outline"})
+
+
 def _choice(question: str, options: list) -> ChatResponse:
     """A question with 2 to 4 options as plain buttons, in the study plan's actions shape (each sends its label)."""
     actions = [{"kind": "choice", "label": option, "prompt": option} for option in options]
@@ -1492,10 +1496,23 @@ class TurnTools:
         """One named Yes or No question for the action (review N5): Yes runs exactly this action with these rows (its
         button carries them, saved by the server); No answers in text."""
         question, yes = self.describe(name, args, rows)
+        if name == "edit_outline":
+            # The press sends the button's label, not the edit, and could come with another guide selected: the button
+            # keeps the student's own words and the guide they were about.
+            args = {**args, "request": self.question, "guide": (self.material.guide or {}).get("id")}
         action = {"kind": "do", "label": yes, "prompt": yes, "token": secrets.token_urlsafe(9), "tool": name, "arguments": args}
         return ChatResponse(answer=f"{lead}{question}", action="confirm_action",
                             study_plan={"guide": None, "test_date": None, "exam": None,
                                         "actions": [action, {"kind": "choice", "label": "No", "prompt": "No, don't"}]})
+
+    def confirm_organize(self, class_id: str) -> ChatResponse:
+        """Organize mode (a class picked in the app): the selected guide or note moves on the press."""
+        folder = self.find_class(class_id)
+        if not folder:
+            return self.not_found(class_id)
+        kind = "guide" if self.material.guide else "note"
+        row = self.material.guide or self.material.note
+        return self.confirm("move_guide", {kind: row["id"], "class_name": folder["id"]}, {"guide": row, "class": folder})
 
     def which(self, name: str, args: dict, many: Ambiguous) -> ChatResponse:
         """Two or more rows match: a question naming the action, one button per row, each carrying its row's id."""
@@ -1538,15 +1555,29 @@ class TurnTools:
                 return self.ask_build(name, args, rows, lead, failed=bool(verdict.get("error")))
             return self.confirm(name, args, rows, lead=lead)
         named = next((action for action in self.offered_actions() if action.get("tool") == name), None)
-        if named and len(self.offered_actions()) == 1:
+        if named and len(self.offered_actions()) == 1 and verdict.get("agrees") is True:
+            # Only a plain yes. "No, call it Beta" is a new request: it falls through and asks again.
             return self.run_named(named)
         if verdict.get("covers") != "yes" and self.topic_guide(name, rows) and not self.model_chose(name, rows):
             # TU2 round 7: the check decides whether the guide covers what was asked; only a clear yes acts at once.
             self.mismatch = True
             return self.not_covered(name, args, rows, verdict.get("covers"), verdict.get("fits"))
+        if self.asks_first(name, args):
+            return self.confirm(name, args, rows)
         if not self.offered_actions():  # not a "yes" to a button or question the app showed last turn
             self.typed_yes.add(name)
         return run()
+
+    def asks_first(self, name: str, args: dict) -> bool:
+        """Rename, move, create, delete, outline edits and new notes end in a one-tap confirm; opens, quizzes and
+        answers don't. The server decides, whatever the client sends (delete has its own confirm)."""
+        if name not in WRITES or self.named:
+            return False
+        # Nothing to confirm yet: the tool itself asks for the missing name, or says no guide is selected.
+        if name == "edit_outline":
+            return bool(self.material.guide)
+        key = {"rename_guide": "title", "rename_class": "name", "create_class": "name"}.get(name)
+        return key is None or bool(_text(args.get(key)))
 
     def model_chose(self, name: str, rows: dict) -> bool:
         """H2 (Jude: "let the model choose and open the guide, with the server only validating ownership"). The model was
@@ -1587,7 +1618,16 @@ class TurnTools:
             return ChatResponse(answer="That button doesn't do anything any more. Ask me again.")
         self.named = True
         try:
-            args = tool_arguments(name, action.get("arguments") or {})
+            saved = action.get("arguments") or {}
+            if name == "move_guide" and saved.get("note"):
+                if (self.material.note or {}).get("id") != saved["note"]:
+                    return ChatResponse(answer="Another page is selected now, so I moved nothing. Ask me again with the right one open.")
+                return _organize(self.material, saved.get("class_name"), self.authorization)
+            args = tool_arguments(name, saved)
+            if name == "edit_outline":
+                if saved.get("guide") and (self.material.guide or {}).get("id") != saved["guide"]:
+                    return ChatResponse(answer="Another guide is selected now, so I changed nothing. Ask me again with the right one open.")
+                args["request"] = str(saved.get("request") or "")  # the student's own message, whole and with its line breaks
             reply = handler(args, "")
         except (ValueError, Ambiguous):
             return ChatResponse(answer="That isn't there any more, so I did nothing. Ask me again.")
@@ -1938,8 +1978,11 @@ class TurnTools:
         allowed = tutor_agent.budget(OUTLINE_EDIT_TIMEOUT, minimum=OUTLINE_EDIT_MIN_SECONDS)
         if allowed is None:  # it needs more of the turn than is left: not started (review N1)
             return ChatResponse(answer=OUT_OF_TURN)
-        # The student's own words are the edit; the model's restatement only fills in when they are empty.
-        edited = _edit_outline(self.user_id, self.material, self.question or _text(args.get("request"), tutor_agent.REQUEST_CHARS), *allowed)
+        # The student's own words are the edit; the model's restatement only fills in when they are empty. On a press the
+        # message is the button's label, and their words are the ones the button kept (confirm).
+        words = str(args.get("request") or "").strip()
+        words = (words or self.question) if self.named else (self.question or words)
+        edited = _edit_outline(self.user_id, self.material, words, *allowed)
         # Nothing changed (it wasn't really an edit): the model answers it as a question instead, as before.
         return edited or tutor_agent.Continue("The outline was not changed. Answer the message in text instead, and don't say it was changed.")
 
@@ -2202,7 +2245,7 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
         snapshot = tutor_snapshot.snapshot(user_id, today) + (f"\nQuestion style that suits this student: {guidance}" if guidance else "")
     system = [tutor_agent.PERSONA, tutor_agent.scope_block(scope), tutor_agent.snapshot_block(snapshot),
               "\n\n".join(filter(None, [tutor_agent.memory_block(_remembered(user_id)), tutor_agent.chats_block(chats),
-                                tutor_agent.written_from_material(earlier)]))]
+                                tutor_agent.written_from_material(earlier), tutor_agent.screen_block(body.screen)]))]
     return system, bool(class_name)
 
 
@@ -2270,6 +2313,10 @@ def tried_to_open(outcome) -> bool:
 
 
 def with_step_text(reply, text: str, opening: bool = False):
+    if isinstance(reply, ChatResponse) and reply.action in {"confirm_action", "which_action"}:
+        # The app's own question stands alone: a typed "yes" is checked against it, so it can't sit beside another
+        # question the model wrote (which what is on screen could have shaped).
+        return reply
     text = str(text or "").strip()
     if opening and isinstance(reply, ChatResponse) and reply.action != "navigate":
         text = without_open_promises(text)  # nothing opened: no "I'll open it now" ahead of the reply
@@ -2374,7 +2421,8 @@ def _run_confirmed(body: ChatRequest, user_id: str, question: str, material: Mat
     action = next((action for action in tools.offered_actions() if action.get("token") == body.confirm), None) if turn else None
     if not action:
         return ChatResponse(answer="That button is from an earlier reply, so I did nothing. Ask me again.")
-    return tools.run_named(action)
+    with tutor_agent.turn_deadline():
+        return tools.run_named(action)
 
 
 def _reply(body: ChatRequest, user_id: str, question: str, material: Material, class_id: Optional[str],
@@ -2401,14 +2449,19 @@ def _reply(body: ChatRequest, user_id: str, question: str, material: Material, c
     if body.retain_context:
         return _tutor_reply(body, user_id, question, material, skill, turn, class_id)
     # The modes a student picks (never a word match): Organize into the picked class, Edit outline, and the build modes.
+    # Both change something, so both end in their one named button; a skill kept from an earlier message goes to the model.
     if skill == "organize" and (body.skill == "organize" or not turn):
-        return _organize(material, body.class_id, authorization)
-    if skill == "edit_outline":
-        edited = _edit_outline(user_id, material, question) if material.guide else None
-        return edited or ChatResponse(answer=(
-            "I couldn't make that change to the outline. Say what to change, like “fix the spelling of GihHub”."
-            if material.guide else "Which guide's outline should I change? Tell me its name and what to change."
-        ))
+        if not material.owned or not body.class_id:
+            return _organize(material, body.class_id, authorization)  # moves nothing: it asks what is missing
+        if not turn:
+            return ChatResponse(answer="I haven't moved anything. Moving needs your OK on the Cordia website: ask me there.")
+        return TurnTools(body, user_id, question, material, class_id, turn, authorization, _today(body)).confirm_organize(body.class_id)
+    if skill == "edit_outline" and turn and body.skill == "edit_outline" and material.guide:
+        return TurnTools(body, user_id, question, material, class_id, turn, authorization, _today(body)).confirm("edit_outline", {}, {})
+    if skill == "edit_outline" and (body.skill == "edit_outline" or not turn):
+        # No session: a client that can't show the button this change must be confirmed with (the side panel).
+        return ChatResponse(answer=("I haven't changed anything. Outline changes need your OK on the Cordia website: open this guide there and ask again."
+                                    if material.guide else "Which guide's outline should I change? Tell me its name and what to change."))
     if skill in {"build_guide", "practice"} and material.content.strip():
         _check_picked_class(user_id, body)
         return _create_guide(user_id, material, class_id, "guide" if skill == "build_guide" else "practice")

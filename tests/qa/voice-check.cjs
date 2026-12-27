@@ -668,8 +668,8 @@ const SIZES = [
       await context.unroute(/localhost:8000\/chat$/, lost);
       const replies = () => page.evaluate(() => [...document.querySelectorAll('[data-crisis="true"]')].filter(node => !node.closest('[inert]') && /\b988\b/.test(node.textContent)).length);
       if (where === 'side panel') {
-        await page.locator('.tutor-bubble, [data-spot="tutor-bubble"], button[aria-label="Open Tutor"]').first().click();
-        await page.waitForSelector('.tutor-drawer:not([inert])');
+        await page.locator('.c-cordia-btn').first().click();
+        await page.waitForSelector('#cordia-prompt:not([inert])');
       } else {
         await page.locator('a[href^="/home"]').first().click();
         await page.waitForSelector('.chat-home textarea');
@@ -688,7 +688,7 @@ const SIZES = [
       const kept = await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('cordiaCrisisTurns') && key.endsWith(':next')));
       expect(!kept.length, 'nothing is left waiting for another chat');
       // The student goes on in that chat (a saved one becomes the live session): the reply stays. So does it when the message fails.
-      const box = where === 'side panel' ? '.tutor-drawer textarea' : 'main textarea:visible';
+      const box = where === 'side panel' ? '#cordia-prompt textarea' : 'main textarea:visible';
       const failing = route => route.fulfill({ status: 500, json: { detail: 'down' } });
       if (where === 'side panel') {
         await context.route(/localhost:8000\/chat$/, failing);

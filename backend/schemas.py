@@ -3,7 +3,7 @@ Pydantic models for API request/response validation.
 All inputs are constrained at the schema level (defense in depth).
 """
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, ValidationError, field_validator, model_validator
 from typing import Annotated, List, Literal, Optional
 from urllib.parse import urlparse
 
@@ -90,6 +90,16 @@ class ChatTurn(BaseModel):
     text: str = Field(..., max_length=MAX_MESSAGE_CHARS)
 
 
+class OnScreen(BaseModel):
+    """What the student is looking at in the web app (web/lib/onScreen.mjs): one page of a fixed list and, in a quiz, Learn,
+    Practice or a flashcard round, the question showing from their own set. Told to the model as data
+    (tutor_agent.screen_block); it is course text, so the crisis screen, which reads what a student writes, never reads it."""
+    page: Literal["home", "library", "calendar", "week", "progress", "settings", "guide", "class", "lecture", "learn", "quiz",
+                  "practice", "flashcards"]
+    question: str = Field(default="", max_length=1_500)
+    answered: bool = False
+
+
 class ChatRequest(BaseModel):
     """Request for chat Q&A."""
     # The student's message: services/tutor_limits.MAX_MESSAGE_CHARS (20,000). A longer text is attached as a file.
@@ -140,6 +150,8 @@ class ChatRequest(BaseModel):
     # A pressed button that names an action (TU2 round 2: the Tutor's named Yes, or one row of "Which one?"): its token.
     # The server runs only what it saved with that reply under this token. Sent only by such a press.
     confirm: Optional[str] = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    # The page and question on screen, so "what is this asking?" has an answer. Sent only by the web app.
+    screen: Optional[OnScreen] = None
 
     @field_validator("pasted_text")
     @classmethod
@@ -163,6 +175,15 @@ class ChatRequest(BaseModel):
         if value and urlparse(value).scheme not in {"http", "https"}:
             raise ValueError("context_url must use http or https")
         return value
+
+    @field_validator("screen", mode="before")
+    @classmethod
+    def drop_bad_screen(cls, value):
+        """Only a hint, so it can never fail the request: the student's message must always reach the crisis screen."""
+        try:
+            return OnScreen.model_validate(value) if value is not None else None
+        except ValidationError:
+            return None
 
     @model_validator(mode="after")
     def drop_exam_page(self):

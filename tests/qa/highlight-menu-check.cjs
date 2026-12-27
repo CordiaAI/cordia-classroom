@@ -427,21 +427,21 @@ async function crop(page, file) {
     await check(`${view} 1440 ${theme}: Escape closes the menu, not the open Tutor drawer`, async () => {
       const ctx = await open(browser, { width: 1440, theme, view });
       const { page } = ctx;
-      await page.click('.c-tutor-bubble');
-      await page.waitForSelector('.tutor-drawer-shell.is-open', { timeout: 5000 });
+      await page.click('.c-cordia-btn');
+      await page.waitForSelector('.cordia-prompt-shell.is-open', { timeout: 5000 });
       await page.waitForTimeout(300);
       // No pointer: a press on the page's text is a click on empty space, which closes the drawer by design.
       await select(ctx, view, { keyboard: true });
       expect(await menuVisible(page), 'no menu with the Tutor open');
-      expect(await page.$('.tutor-drawer-shell.is-open'), 'selecting closed the drawer');
+      expect(await page.$('.cordia-prompt-shell.is-open'), 'selecting closed the drawer');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${LABEL}-escape-tutor-${view}-1440-${theme}.png`), animations: 'disabled' });
       await page.keyboard.press('Escape');
       await page.waitForTimeout(300);
       expect(!(await menuVisible(page)), 'Escape left the menu open');
-      expect(await page.$('.tutor-drawer-shell.is-open'), 'the same Escape closed the Tutor drawer');
+      expect(await page.$('.cordia-prompt-shell.is-open'), 'the same Escape closed the Tutor drawer');
       await page.keyboard.press('Escape');
       await page.waitForTimeout(300);
-      expect(!(await page.$('.tutor-drawer-shell.is-open')), 'a second Escape did not close the drawer');
+      expect(!(await page.$('.cordia-prompt-shell.is-open')), 'a second Escape did not close the drawer');
       await ctx.context.close();
     });
   }
@@ -467,7 +467,7 @@ async function crop(page, file) {
       const y = await lineTo(page, 662);
       await page.waitForTimeout(300);
       expect(Math.abs(y - 662) < 3, `could not scroll the line to 662 (${y})`);
-      const bubble = await page.evaluate(() => { const r = document.querySelector('.c-tutor-bubble')?.getBoundingClientRect(); return r && r.width ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null; });
+      const bubble = await page.evaluate(() => { const r = document.querySelector('.c-cordia-btn')?.getBoundingClientRect(); return r && r.width ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null; });
       expect(bubble, 'no Tutor bubble at 390');
       const m = await measure(page);
       expect(await menuVisible(page), 'no menu');

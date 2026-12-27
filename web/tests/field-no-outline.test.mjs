@@ -46,7 +46,7 @@ test('the Library search is a pill', () => {
 test('a field that loses its outline still shows focus: plain inputs and text areas take the soft glow', async () => {
   const { readFile } = await import('node:fs/promises');
   const css = await readFile(new URL('../styles/glass-buttons.css', import.meta.url), 'utf8');
-  assert.match(css, /textarea\):not\(\.c-input, \.composer-box, \.cordia-tutor-input, \[class\*='composer'\]\):focus-visible \{\n  box-shadow: var\(--field-focus-halo\)/);
+  assert.match(css, /textarea\):not\(\.c-input, \.composer-box, \.cordia-tutor-input, \.cordia-tutor-input textarea, \[class\*='composer'\]\):focus-visible \{\n  box-shadow: var\(--field-focus-halo\)/);
 });
 
 test('keyboard focus on a text box stays easy to find: the halo has a solid spread, not only a faint blur', () => {

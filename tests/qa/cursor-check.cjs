@@ -108,12 +108,12 @@ async function started(page) { await page.waitForFunction(() => window.cordiaCur
 // Ask the Tutor: on the chat home its composer, elsewhere the Tutor drawer.
 // send: 'enter' (a key), 'tap' (touch on Send) or 'click' (a pointer on Send).
 async function ask(page, text, { send = 'enter' } = {}) {
-  const own = page.locator('textarea.composer-box:not(#cordia-tutor-drawer *)');
+  const own = page.locator('textarea.composer-box:not(#cordia-prompt *)');
   const home = await own.count();
   let box;
   if (home) box = own.first();
   else {
-    const drawer = page.locator('#cordia-tutor-drawer textarea');
+    const drawer = page.locator('#cordia-prompt textarea');
     if (!(await drawer.isVisible().catch(() => false))) await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
     await drawer.waitFor({ state: 'visible', timeout: 10000 });
     box = drawer;
@@ -121,7 +121,7 @@ async function ask(page, text, { send = 'enter' } = {}) {
   if (send === 'tap') await box.tap(); else await box.click();
   await box.fill(text);
   if (send === 'enter') { await box.press('Enter'); return; }
-  const button = home ? page.locator('.composer-send').first() : page.locator('#cordia-tutor-drawer .cordia-tutor-send');
+  const button = home ? page.locator('.composer-send').first() : page.locator('#cordia-prompt .cordia-tutor-send');
   if (send === 'tap') await button.tap(); else await button.click();
 }
 
@@ -276,7 +276,7 @@ async function main() {
   await check('phone: a class through the menu, with the touch dot; the full-screen Tutor is closed first with its own Close (M1)', async () => {
     const { page, context } = await flow(browser, { start: '/progress', question: 'open my class', ids: ['tutor.close', 'phone.menu', `menu.class:${C}`], end: `/folder/${C}`, width: 390, height: 844, touch: true, keep: true });
     const hovers = await page.evaluate(() => window.__events.filter(e => !e.trusted && e.type === 'pointerover').length);
-    const drawerOpen = await page.evaluate(() => document.querySelector('#cordia-tutor-drawer')?.getAttribute('aria-hidden') === 'false');
+    const drawerOpen = await page.evaluate(() => document.querySelector('#cordia-prompt')?.getAttribute('aria-hidden') === 'false');
     await context.close();
     expect(hovers === 0, 'no hover on a phone');
     expect(!drawerOpen, 'the Tutor drawer is still over the page');
@@ -302,8 +302,8 @@ async function main() {
   // ---- Round 3 (H1, M1, L1): the phone Tutor the cursor closed ----
   // The drawer messages as the student sees them (text of each), and the box's draft.
   const drawerChat = page => page.evaluate(() => ({
-    messages: [...document.querySelectorAll('#cordia-tutor-drawer .cordia-tutor-message')].map(m => m.textContent.trim()),
-    draft: document.querySelector('#cordia-tutor-drawer textarea')?.value ?? null,
+    messages: [...document.querySelectorAll('#cordia-prompt .cordia-tutor-message')].map(m => m.textContent.trim()),
+    draft: document.querySelector('#cordia-prompt textarea')?.value ?? null,
   }));
   // Where the floating note is, and whether the student can see it.
   const floatingNote = page => page.evaluate(() => {
@@ -314,7 +314,7 @@ async function main() {
     return { text: el.textContent, onScreen: r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth,
       inert: Boolean(el.closest('[inert], [aria-hidden="true"]')), onTop: Boolean(hit && el.contains(hit)) };
   });
-  const drawerClosed = page => page.evaluate(() => document.querySelector('#cordia-tutor-drawer')?.getAttribute('aria-hidden') === 'true');
+  const drawerClosed = page => page.evaluate(() => document.querySelector('#cordia-prompt')?.getAttribute('aria-hidden') === 'true');
   const phone = { width: 375, height: 812, touch: true };
   for (const [how, act] of [
     ['Stop', page => page.locator('.agent-cursor-top .agent-cursor-stop').tap()],
@@ -327,10 +327,10 @@ async function main() {
         await ask(page, 'open my class');
         await started(page);
         // The student starts their next message while the cursor works (typed, no key presses that would stop it).
-        await page.locator('#cordia-tutor-drawer textarea').fill('and then quiz me');
+        await page.locator('#cordia-prompt textarea').fill('and then quiz me');
         await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click' && e.id === 'tutor.close'), null, { timeout: 15000 });
         const before = await drawerChat(page);
-        await page.waitForFunction(() => document.querySelector('#cordia-tutor-drawer')?.getAttribute('aria-hidden') === 'true', null, { timeout: 5000 });
+        await page.waitForFunction(() => document.querySelector('#cordia-prompt')?.getAttribute('aria-hidden') === 'true', null, { timeout: 5000 });
         await page.waitForTimeout(120);
         await act(page);
         await idle(page);
@@ -342,10 +342,10 @@ async function main() {
         expect(floating && /^Stopped while /.test(floating.text) && floating.onScreen && !floating.inert && floating.onTop, `note: ${JSON.stringify(floating)}`);
         // Reopen with the tab bar's own Tutor control when there is one, else the top bar's toggle.
         await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
-        await page.locator('#cordia-tutor-drawer textarea').waitFor({ state: 'visible', timeout: 5000 });
+        await page.locator('#cordia-prompt textarea').waitFor({ state: 'visible', timeout: 5000 });
         await page.waitForTimeout(800);
         const after = await drawerChat(page);
-        const inChat = await page.evaluate(() => { const el = document.querySelector('#cordia-tutor-drawer .cordia-cursor-note'); return el ? el.textContent : null; });
+        const inChat = await page.evaluate(() => { const el = document.querySelector('#cordia-prompt .cordia-cursor-note'); return el ? el.textContent : null; });
         const stillFloating = await floatingNote(page);
         numbers.phoneStop = { ...(numbers.phoneStop || {}), [how]: { floating, before, after, inChat, stillFloating: Boolean(stillFloating) } };
         expect(before.messages.length >= 2 && JSON.stringify(after.messages) === JSON.stringify(before.messages), `chat changed: ${JSON.stringify(before.messages)} -> ${JSON.stringify(after.messages)}`);
@@ -371,9 +371,9 @@ async function main() {
       const floating = await floatingNote(page);
       expect(floating && /^Stopped while /.test(floating.text) && floating.onScreen && floating.onTop, JSON.stringify(floating));
       await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
-      await page.locator('#cordia-tutor-drawer textarea').waitFor({ state: 'visible', timeout: 5000 });
+      await page.locator('#cordia-prompt textarea').waitFor({ state: 'visible', timeout: 5000 });
       await page.waitForTimeout(800);
-      const inChat = await page.evaluate(() => document.querySelector('#cordia-tutor-drawer .cordia-cursor-note')?.textContent || null);
+      const inChat = await page.evaluate(() => document.querySelector('#cordia-prompt .cordia-cursor-note')?.textContent || null);
       expect(inChat && /^Stopped while /.test(inChat), `note in the chat: ${inChat}`);
       expect(!(await floatingNote(page)), 'still floating over the open chat');
       numbers.desktopStop = { floating, inChat };
@@ -387,7 +387,7 @@ async function main() {
       await started(page);
       const note = await page.evaluate(() => window.cordiaCursor.state().note);
       expect(note && note.kind === 'first', `no first-run line: ${JSON.stringify(note)}`);
-      await page.waitForFunction(() => document.querySelector('#cordia-tutor-drawer')?.getAttribute('aria-hidden') === 'true', null, { timeout: 15000 });
+      await page.waitForFunction(() => document.querySelector('#cordia-prompt')?.getAttribute('aria-hidden') === 'true', null, { timeout: 15000 });
       await page.waitForTimeout(600);
       const floating = await floatingNote(page);
       numbers.firstRunPhone = { floating };
@@ -468,7 +468,7 @@ async function main() {
       await open(page, '/progress');
       await ask(page, 'open my class', { send: 'tap' }); // a phone student taps Send: a touch, so no ring
       await started(page);
-      await page.locator('#cordia-tutor-drawer textarea').fill('and then quiz me');
+      await page.locator('#cordia-prompt textarea').fill('and then quiz me');
       await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click' && e.id === 'tutor.close'), null, { timeout: 15000 });
       const before = await drawerChat(page);
       await idle(page);
@@ -485,7 +485,7 @@ async function main() {
       expect(/^Cordia: opened /.test(got.live || ''), `live region: ${got.live}`);
       // M1 after the whole phone flow (on the class page): the Tutor reopens on the same chat and draft.
       await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
-      await page.locator('#cordia-tutor-drawer textarea').waitFor({ state: 'visible', timeout: 5000 });
+      await page.locator('#cordia-prompt textarea').waitFor({ state: 'visible', timeout: 5000 });
       await page.waitForTimeout(800);
       const after = await drawerChat(page);
       numbers.phoneArrivalFocus = { ...got, reopened: { before, after } };
@@ -498,14 +498,14 @@ async function main() {
     try {
       await open(page, '/progress');
       await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
-      const box = page.locator('#cordia-tutor-drawer textarea');
+      const box = page.locator('#cordia-prompt textarea');
       await box.waitFor({ state: 'visible', timeout: 10000 });
       await box.click();
       await box.fill('a draft the student is writing');
       // Calendar keeps the Tutor drawer (a class page in the new shell has its own Tutor, so the drawer's box goes).
       await page.evaluate(() => window.cordiaCursor.walk({ kind: 'page', page: 'calendar', href: '/calendar' }, '/calendar'));
       await page.waitForFunction(() => window.cordiaCursor.lastArrival?.(), null, { timeout: 5000 });
-      const got = await page.evaluate(() => ({ active: document.activeElement?.tagName, inDrawer: Boolean(document.activeElement?.closest('#cordia-tutor-drawer')), value: document.activeElement?.value, live: document.querySelector('.agent-cursor-live')?.textContent, arrival: window.cordiaCursor.lastArrival() }));
+      const got = await page.evaluate(() => ({ active: document.activeElement?.tagName, inDrawer: Boolean(document.activeElement?.closest('#cordia-prompt')), value: document.activeElement?.value, live: document.querySelector('.agent-cursor-live')?.textContent, arrival: window.cordiaCursor.lastArrival() }));
       numbers.desktopArrivalFocus = got;
       expect(got.active === 'TEXTAREA' && got.inDrawer && got.arrival.focused === 'kept', JSON.stringify(got));
       expect(/^Cordia: opened /.test(got.live || ''), `live region: ${got.live}`);
@@ -514,11 +514,11 @@ async function main() {
   // ---- Round 4 ----
   // M-a: every way a phone student gets back to the Tutor after the cursor closed it shows the same chat and draft.
   const tutorPageChat = page => page.evaluate(() => ({
-    messages: [...document.querySelectorAll('.cordia-tutor-message')].filter(m => !m.closest('#cordia-tutor-drawer')).map(m => m.textContent.trim()),
-    draft: [...document.querySelectorAll('textarea')].find(t => !t.closest('#cordia-tutor-drawer'))?.value ?? null,
+    messages: [...document.querySelectorAll('.cordia-tutor-message')].filter(m => !m.closest('#cordia-prompt')).map(m => m.textContent.trim()),
+    draft: [...document.querySelectorAll('textarea')].find(t => !t.closest('#cordia-prompt'))?.value ?? null,
   }));
   for (const [how, arrived, back] of [
-    ['the Tutor bubble', page => page.waitForFunction(() => location.pathname.startsWith('/chat/'), null, { timeout: 15000 }), async page => { await page.goBack(); await page.waitForTimeout(800); await page.locator('.c-tutor-bubble').tap(); }],
+    ['the Tutor bubble', page => page.waitForFunction(() => location.pathname.startsWith('/chat/'), null, { timeout: 15000 }), async page => { await page.goBack(); await page.waitForTimeout(800); await page.locator('.c-cordia-btn').tap(); }],
     ['/tutor opened directly', page => page.waitForFunction(() => location.pathname === '/tutor', null, { timeout: 15000 }), async page => { await page.goto(BASE + '/tutor'); }],
   ]) {
     await check(`M-a phone: after the cursor closed the Tutor, ${how} shows the same chat and the draft`, async () => {
@@ -527,7 +527,7 @@ async function main() {
         await open(page, '/progress');
         await ask(page, 'open my class', { send: 'tap' });
         await started(page);
-        await page.locator('#cordia-tutor-drawer textarea').fill('and then quiz me');
+        await page.locator('#cordia-prompt textarea').fill('and then quiz me');
         await page.waitForFunction(() => window.__events.some(e => !e.trusted && e.type === 'click' && e.id === 'tutor.close'), null, { timeout: 15000 });
         const before = await drawerChat(page);
         await idle(page);
@@ -556,20 +556,20 @@ async function main() {
       await page.waitForTimeout(600);
       // The student opens the Tutor again (the kept chat) and closes it themselves with a real tap.
       await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
-      await page.locator('#cordia-tutor-drawer .tutor-close').waitFor({ state: 'visible', timeout: 5000 });
+      await page.locator('#cordia-prompt [aria-label="Close Tutor"]').waitFor({ state: 'visible', timeout: 5000 });
       await page.waitForTimeout(500);
-      await page.locator('#cordia-tutor-drawer .tutor-close').tap();
+      await page.locator('#cordia-prompt [aria-label="Close Tutor"]').tap();
       await page.waitForTimeout(600);
       const flags = await page.evaluate(() => ({ kept: sessionStorage.getItem('cordiaTutorKept'), keep: sessionStorage.getItem('cordiaTutorKeep'), draft: sessionStorage.getItem('cordiaTutorDraft') }));
       numbers.ownClose = flags;
       expect(!flags.kept && !flags.keep && !flags.draft, JSON.stringify(flags));
     } finally { await context.close(); }
   });
-  // L-a and L-c: a walk started from the keyboard ends with a visible focus on the page's heading; one started with a
-  // pointer ends with no ring. Chromium and WebKit.
+  // L-a and L-c: a walk ends with focus on the page's heading, so a screen reader starts there. A title is not a control, so
+  // it draws no ring, however the walk was started (styles/system.css). Chromium and WebKit.
   for (const engine of ['chromium', 'webkit']) {
     for (const how of ['keyboard', 'pointer']) {
-      await check(`L-a/L-c ${engine}: a walk started with the ${how} lands on the page heading${how === 'keyboard' ? ' with a visible focus' : ' with no ring'}`, async () => {
+      await check(`L-a/L-c ${engine}: a walk started with the ${how} lands on the page heading, with no ring`, async () => {
         const pw = require(path.join(__dirname, '../../node_modules/playwright'));
         const own = engine === 'chromium' ? null : await pw.webkit.launch();
         const { context, page } = await session(own || browser);
@@ -579,7 +579,7 @@ async function main() {
           if (how === 'keyboard') {
             // Into the Tutor's box with the keyboard only: open it, Tab to the box, type, Enter.
             await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
-            const box = page.locator('#cordia-tutor-drawer textarea');
+            const box = page.locator('#cordia-prompt textarea');
             await box.waitFor({ state: 'visible', timeout: 10000 });
             await box.focus();
             await page.keyboard.type('open my class');
@@ -596,15 +596,17 @@ async function main() {
           numbers.arrivalFocus = { ...(numbers.arrivalFocus || {}), [`${engine}:${how}`]: got };
           expect(got.tag === 'H1' && got.arrival?.focused === 'heading', `not on the heading: ${JSON.stringify(got)}`);
           expect(/^Cordia: opened /.test(got.live || ''), `live: ${got.live}`);
-          if (how === 'keyboard') expect(got.outline !== 'none' && !got.quiet, `no visible focus: ${JSON.stringify(got)}`);
-          else expect(got.outline === 'none' && !got.focusVisible, `a ring after a pointer walk: ${JSON.stringify(got)}`);
+          expect(got.outline === 'none', `a ring on the title: ${JSON.stringify(got)}`);
+          // The next Tab from there must show its ring after a keyboard walk: only a pointer's walk quiets it.
+          if (how === 'keyboard') expect(!got.quiet, `focus rings are off after a keyboard walk: ${JSON.stringify(got)}`);
+          else expect(!got.focusVisible, `a pointer walk left keyboard focus: ${JSON.stringify(got)}`);
         } finally { await context.close(); if (own) await own.close(); }
       });
     }
   }
   // Round 6, L-3: a touch laptop (a touch screen and a trackpad): a tap into the box, then typing and Enter on the real
-  // keyboard ends with a visible focus, as a keyboard walk does.
-  await check('round 6 L-3: a touch laptop: tap the box, type and press Enter on the keyboard: the walk ends with a visible focus', async () => {
+  // keyboard ends as a keyboard walk does: on the title, with focus rings on for the next Tab.
+  await check('round 6 L-3: a touch laptop: tap the box, type and press Enter on the keyboard: the walk ends as a keyboard walk does', async () => {
     const { context, page } = await session(browser, { touch: true, mobile: false });
     // Headless Chromium with touch reports no fine pointer; a touch laptop has its trackpad: say so, as the laptop would.
     await context.addInitScript(() => {
@@ -615,7 +617,7 @@ async function main() {
       await open(page, '/progress');
       const fine = await page.evaluate(() => matchMedia('(any-pointer: fine)').matches);
       await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
-      const box = page.locator('#cordia-tutor-drawer textarea');
+      const box = page.locator('#cordia-prompt textarea');
       await box.waitFor({ state: 'visible', timeout: 10000 });
       await box.tap();
       await page.keyboard.type('open my class');
@@ -628,7 +630,7 @@ async function main() {
       const got = await page.evaluate(() => { const a = document.activeElement; const st = a ? getComputedStyle(a) : null; return { tag: a?.tagName, focusVisible: a?.matches(':focus-visible'), outline: st && (st.outlineStyle === 'none' || parseFloat(st.outlineWidth) === 0) ? 'none' : `${st?.outlineStyle} ${st?.outlineWidth}`, quiet: document.documentElement.hasAttribute('data-cursor-focus') }; });
       numbers.touchLaptop = { fine, ...got };
       expect(fine, 'this context has a fine pointer (a touch laptop)');
-      expect(got.tag === 'H1' && got.outline !== 'none' && !got.quiet, `no visible focus after tap then keyboard: ${JSON.stringify(got)}`);
+      expect(got.tag === 'H1' && got.focusVisible && got.outline === 'none' && !got.quiet, `not a keyboard arrival after tap then keyboard: ${JSON.stringify(got)}`);
     } finally { await context.close(); }
   });
   // L-d: the pill keeps its blur while it fades (the fade is on the pill, not on a parent).
@@ -719,7 +721,7 @@ async function main() {
     try {
       await open(page, '/progress');
       await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
-      const box = page.locator('#cordia-tutor-drawer textarea');
+      const box = page.locator('#cordia-prompt textarea');
       await box.waitFor({ state: 'visible', timeout: 10000 });
       await box.click();
       await box.fill('a draft the student is writing');

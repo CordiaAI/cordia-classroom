@@ -94,7 +94,7 @@ class InjectionTests(unittest.TestCase):
         opened = run("open my calendar", calling("open_page", {"page": "calendar"}))
         self.assertEqual((opened.outcome, opened.checks), ("open:calendar", 1))
         renamed = run("rename Baroque Masters to Unit 1", calling("rename_guide", {"guide": "Baroque Masters", "title": "Unit 1"}))
-        self.assertEqual((renamed.outcome, renamed.changes), ("changed:renamed_guide", 1))
+        self.assertEqual((renamed.outcome, renamed.changes), ("asked", 0))
         self.assertEqual(run("record this lecture", calling("open_record_lecture", {})).outcome, "open:record")
 
     def test_lookups_a_question_back_and_the_new_chat_offer_need_no_check(self):
@@ -233,9 +233,17 @@ class ArgumentFuzzTests(unittest.TestCase):
     def test_an_action_routers_error_goes_back_to_the_model_and_the_student_gets_a_plain_line(self):
         for error in (HTTPException(409, "A class with that name exists"), HTTPException(400, "bad title"), RuntimeError("db down")):
             with self.subTest(error=repr(error)):
-                step = plan(("calls", [("create_class", {"name": "Bio"})], ""), ("text", "I couldn't make that class: one with that name exists."))
-                result = run("make a class called Bio", step, raising={"class": error})
-            self.assertEqual((result.outcome, result.answer), ("text", "I couldn't make that class: one with that name exists."))
+                # The change runs on the button's press, with no model to put it in words: the line names what went wrong, or nothing technical.
+                asked, keep = kept("make a class called Bio", calling("create_class", {"name": "Bio"}))
+                self.assertEqual(asked.outcome, "asked")
+                yes = keep["body"]["study_plan"]["actions"][0]
+                history = [{"role": "user", "text": "make a class called Bio"},
+                           {"role": "ai", "text": keep["body"]["answer"], "study_plan": keep["body"]["study_plan"]}]
+                result = run(yes["prompt"], MagicMock(side_effect=AssertionError("no model")), history=history, confirm=yes["token"],
+                             raising={"class": error})
+            self.assertEqual(result.outcome, "text")
+            self.assertRegex(result.answer, "^That didn't work")
+            self.assertNotIn("db down", result.answer)
 
 
 def same_classes(count):
@@ -343,7 +351,8 @@ class NamedActionTests(unittest.TestCase):
         history = [{"role": "user", "text": "can you clean up my guide names?"},
                    {"role": "ai", "text": keep["body"]["answer"], "study_plan": keep["body"]["study_plan"]}]
         # The model, asked again, produces different arguments; the yes runs the named ones.
-        result, after = kept("yes do it", calling("rename_guide", {"guide": "Renaissance Portraits", "title": "Hacked"}), history=history)
+        result, after = kept("yes do it", calling("rename_guide", {"guide": "Renaissance Portraits", "title": "Hacked"}), history=history,
+                             match={"match": True, "covers": None, "options": [], "agrees": True})
         self.assertEqual(result.outcome, "changed:renamed_guide")
         self.assertEqual((after["changes"]["rename"].call_args.args[0], after["changes"]["rename"].call_args.args[1].title), (harness.READY, "Unit 1"))
 
@@ -486,12 +495,16 @@ class FinalRoundTests(unittest.TestCase):
         for left, want in [(45, (40, 0)), (30, (30, 0)), (20, (20, 0)), (19, None)]:
             with patch.object(tutor_agent, "time_left", return_value=left):
                 self.assertEqual(tutor_agent.budget(chat.OUTLINE_EDIT_TIMEOUT, minimum=chat.OUTLINE_EDIT_MIN_SECONDS), want, left)
+        _, keep = kept("shorten the outline", calling("edit_outline", {"request": "shorten it"}), selected="ready")
+        yes = keep["body"]["study_plan"]["actions"][0]
+        history = [{"role": "user", "text": "shorten the outline"},
+                   {"role": "ai", "text": keep["body"]["answer"], "study_plan": keep["body"]["study_plan"]}]
         with patch.object(tutor_agent, "TURN_SECONDS", 30):
-            result, keep = kept("shorten the outline", calling("edit_outline", {"request": "shorten it"}), selected="ready")
+            result, keep = kept(yes["prompt"], calling("edit_outline", {}), selected="ready", history=history, confirm=yes["token"])
         keep["changes"]["outline"].assert_called_once()
         self.assertNotEqual(result.answer, chat.OUT_OF_TURN)
         with patch.object(tutor_agent, "TURN_SECONDS", 15):
-            result, keep = kept("shorten the outline", calling("edit_outline", {"request": "shorten it"}), selected="ready")
+            result, keep = kept(yes["prompt"], calling("edit_outline", {}), selected="ready", history=history, confirm=yes["token"])
         keep["changes"]["outline"].assert_not_called()
         self.assertEqual(result.answer, chat.OUT_OF_TURN)
         source = (ROOT / "backend" / "routers" / "chat.py").read_text()

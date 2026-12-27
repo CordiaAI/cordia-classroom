@@ -89,7 +89,7 @@ const clearOnly = ":is([data-glass='clear'], [data-glass='level'], [data-glass='
 
 test('the controls on the photo frost only from Clearer to Clear: Frosted is as it was', () => {
   const all = rules(glass).flatMap((r) => topLevel(r.selector).map((part) => ({ part: part.trim(), body: r.body })));
-  const controls = all.filter((r) => /\.c-tutor-bubble|\.c-icon-btn|\.c-search > \.c-input|\.quiz-count|\.fb-label|\.learn-how/.test(r.part) && r.part.includes("data-bg='own'"));
+  const controls = all.filter((r) => /\.c-cordia-btn|\.c-icon-btn|\.c-search > \.c-input|\.quiz-count|\.fb-label|\.learn-how/.test(r.part) && r.part.includes("data-bg='own'"));
   assert.ok(controls.length >= 6, `found ${controls.length}`);
   for (const r of controls) assert.ok(r.part.includes(clearOnly), `not scoped to the see-through levels: ${r.part.slice(0, 90)}`);
 });

@@ -271,9 +271,9 @@ const shellState = page => page.evaluate(() => {
     // Ask the Tutor: the Tutor opens beside the page with this question in its box, on this set.
     const asked = await page.evaluate(() => document.querySelector('.learn-card')?.innerText.split('\n').find(line => /\?$/.test(line.trim())) || '');
     await page.click('[data-agent-target="learn.ask-tutor"]');
-    await page.waitForSelector('.tutor-drawer-shell.is-open', { timeout: 10000 });
+    await page.waitForSelector('.cordia-prompt-shell.is-open', { timeout: 10000 });
     await page.waitForTimeout(400);
-    const box = await page.evaluate(() => document.querySelector('.tutor-drawer textarea')?.value || '');
+    const box = await page.evaluate(() => document.querySelector('.cordia-prompt textarea')?.value || '');
     expect(box.includes(asked.trim()) && /Help me understand this question/.test(box), `Tutor box: "${box}" (question "${asked}")`);
     await shot(page, 'learn-ask-tutor-1440');
     await page.keyboard.press('Escape');
@@ -389,8 +389,8 @@ const shellState = page => page.evaluate(() => {
         const mid = box.top + box.height / 2, half = box.height / 2;
         const points = [[box.left + half, mid], [box.right - half, mid], [box.left + box.width / 2, box.top + 2], [box.left + box.width / 2, box.bottom - 2], [box.left + box.width / 2, mid]];
         const covered = points.filter(([x, y]) => { const hit = document.elementFromPoint(x, y); return !hit || !(hit === button || button.contains(hit)); }).length;
-        const bubble = document.querySelector('.c-tutor-bubble');
-        const others = [...document.querySelectorAll('.c-tutor-bubble, .c-side, .guide-jobs')].filter(el => el.offsetParent || getComputedStyle(el).position === 'fixed')
+        const bubble = document.querySelector('.c-cordia-btn');
+        const others = [...document.querySelectorAll('.c-cordia-btn, .c-side, .guide-jobs')].filter(el => el.offsetParent || getComputedStyle(el).position === 'fixed')
           .filter(el => { const r = el.getBoundingClientRect(); return r.width && r.height && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top; }).map(el => el.className);
         return { covered, others, cut: button.scrollWidth > button.clientWidth + 1, inView: box.right <= window.innerWidth && box.bottom <= window.innerHeight, bubble: bubble ? getComputedStyle(bubble).display : 'none' };
       });
