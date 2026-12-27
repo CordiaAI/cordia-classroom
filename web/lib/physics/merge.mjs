@@ -142,7 +142,7 @@ export class MergeMotion extends Mover {
   above(y) { return smooth(-22, -4, y); } // the part that isn't in the list comes and goes over its top edge
   liquid(x, path, t, d) {
     const { c, w } = this;
-    const part = share => (c.dark ? `color-mix(in srgb, rgb(${c.accent}) ${share}%, #3a3b38)` : `color-mix(in srgb, rgb(${c.accent}) ${share}%, #eef3ea)`);
+    const part = share => `color-mix(in srgb, rgb(${c.accent}) ${share}%, ${c.drop})`;
     const fill = x.createLinearGradient(0, t, 0, d);
     fill.addColorStop(0, part(c.dark ? 25 : 6)); fill.addColorStop(0.45, part(c.dark ? 17 : 17)); fill.addColorStop(1, part(c.dark ? 10 : 28));
     x.save(); shadow(x, c, 0.15, 0.2); x.fillStyle = fill; path(); x.fill(); x.restore();
@@ -150,7 +150,7 @@ export class MergeMotion extends Mover {
     const e = this.gleam.x;
     const at = mix(-160, w + 60, e);
     const shine = x.createLinearGradient(at, 0, at + 150, 40);
-    const white = alpha => `rgba(255,255,255,${alpha})`;
+    const white = alpha => `rgba(${c.shine}, ${alpha})`;
     shine.addColorStop(0, white(0)); shine.addColorStop(0.5, white((c.dark ? 0.2 : 0.6) * Math.sin(Math.PI * clamp(e, 0, 1)))); shine.addColorStop(1, white(0));
     x.fillStyle = shine; x.fillRect(-IN, t - 30, w + IN * 2, d - t + 60);
     path(); x.strokeStyle = white(c.dark ? 0.2 : 0.75); x.lineWidth = 2.5; x.stroke();

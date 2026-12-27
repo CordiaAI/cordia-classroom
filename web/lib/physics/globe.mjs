@@ -133,16 +133,16 @@ export class Globe extends Mover {
     const { c, gx, gy, R, tone } = this;
     const x = this.layer.wipe();
     const halo = x.createRadialGradient(gx - R * 0.3, gy - R * 0.4, R * 0.1, gx, gy, R * 1.2);
-    halo.addColorStop(0, c.dark ? 'rgba(255,255,255,.09)' : 'rgba(246,249,246,.72)');
-    halo.addColorStop(0.82, c.dark ? 'rgba(255,255,255,.035)' : 'rgba(226,234,226,.5)');
-    halo.addColorStop(1, c.dark ? 'rgba(255,255,255,0)' : 'rgba(226,234,226,0)');
+    halo.addColorStop(0, c.globe.lit);
+    halo.addColorStop(0.82, c.globe.mid);
+    halo.addColorStop(1, c.globe.rim);
     x.fillStyle = halo;
     x.beginPath(); x.arc(gx, gy, R * 1.2, 0, 7); x.fill();
 
     const hubs = this.hubs.map(hub => this.put(hub));
     this.drawn = this.points.filter(p => !p.away).map(p => ({ p, s: this.put(p, p.out) })).sort((a, b) => b.s.z - a.s.z);
     x.lineWidth = 1;
-    x.strokeStyle = c.dark ? 'rgba(255,255,255,.10)' : 'rgba(40,52,40,.13)';
+    x.strokeStyle = c.globe.ring;
     x.beginPath();
     for (const { p, s } of this.drawn) { x.moveTo(hubs[p.cluster].x, hubs[p.cluster].y); x.lineTo(s.x, s.y); }
     x.stroke();
@@ -176,7 +176,7 @@ export class Globe extends Mover {
       const w = x.measureText(this.names[i]).width + 16;
       const left = clamp(s.x, w / 2, this.w - w / 2);
       const top = Math.max(13, s.y - 34 * s.k);
-      x.fillStyle = c.dark ? 'rgba(48,48,51,.82)' : 'rgba(236,241,235,.82)';
+      x.fillStyle = c.globe.tag;
       round(x, left - w / 2, top - 11, w, 22, 11);
       x.fill();
       x.fillStyle = c.ink;
