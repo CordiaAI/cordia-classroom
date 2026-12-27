@@ -47,7 +47,11 @@ export function cleanMermaid(code) {
     .filter(line => !/^\s*%%\{/.test(line) && !/^\s*click\s/i.test(line) && !/^\s*(style|classDef|linkStyle)\s/i.test(line));
   const source = lines.join('\n').trim().replace(/^```(?:mermaid)?\s*|\s*```$/g, '').trim();
   if (!source || source.length > MAX_MERMAID || !MERMAID_START.test(source)) return '';
-  return /^mindmap\b/.test(source) ? cleanMindmap(source) : source;
+  if (/^mindmap\b/.test(source)) return cleanMindmap(source);
+  // Double quotes are label syntax only in flowcharts, ER and state names; a sequence diagram, timeline, journey or a
+  // state or class arrow's words show them as typed ("Student"), so the pair around a name or a message comes off.
+  if (/^(sequenceDiagram|timeline|journey|stateDiagram|classDiagram)\b/.test(source)) return source.replace(/(:[ \t]*|\bas[ \t]+)"([^"\n]*)"/g, '$1$2');
+  return source;
 }
 
 // A mind map shows a quoted label with its quote marks, and a node with no shape sits on a bare line that reads as an
@@ -141,6 +145,19 @@ export function rebuildSvg(source) {
   }
   while (open.length) out.push(`</${open.pop()}>`);
   return rootSeen ? out.join('') : '';
+}
+
+// A sideways flowchart of more than 4 boxes in a narrow frame (a phone) is drawn top to bottom, so its words keep their
+// size instead of shrinking to fit the width; a wide frame keeps the direction the diagram was written in.
+export const NARROW_FRAME = 600;
+export function fitFlow(code, width) {
+  const head = /^(\s*(?:flowchart|graph)[ \t]+)(LR|RL)\b/.exec(String(code || ''));
+  if (!head || !width || width >= NARROW_FRAME) return code;
+  const ids = new Set();
+  for (const [, id] of String(code).matchAll(/(?:^|[\s;&>-])([A-Za-z][\w]*)[ \t]*(?=[[({]|\s*(?:-->|---|-\.->|==>|&|$))/gm)) {
+    if (!/^(flowchart|graph|subgraph|end|LR|RL|TD|TB|BT)$/.test(id)) ids.add(id);
+  }
+  return ids.size > 4 ? `${head[1]}TD${code.slice(head[0].length)}` : code;
 }
 
 export function cleanSvgSource(svg) {
@@ -593,6 +610,36 @@ export function specProblem(raw) {
 // ---- SVG colors: classes Claude may use, turned into real colors ----
 // box / box-cN: soft tinted shape with a colored edge; solid-cN: filled; line / line-cN: stroke only;
 // arrow: a stroke with an arrowhead; dash: dashed stroke; atom-XX: an atom in its element color; ink / muted / label-cN: text.
+// Words a model set inside a filled shape (an atom's letter, a box's name) are painted in whichever of ink or paper
+// reads better on that fill, and no word is smaller than 18 units of an 800-wide drawing, about 11px on a phone.
+export const MIN_SVG_TEXT = 18;
+function rgb(color) {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(color || '').trim());
+  if (!hex) return null;
+  const full = hex[1].length === 3 ? hex[1].replace(/./g, c => c + c) : hex[1];
+  return [0, 2, 4].map(at => parseInt(full.slice(at, at + 2), 16) / 255);
+}
+function luminance(color) {
+  const parts = rgb(color);
+  return parts ? parts.map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, at) => sum + v * [0.2126, 0.7152, 0.0722][at], 0) : null;
+}
+export function contrast(a, b) {
+  const [x, y] = [luminance(a), luminance(b)];
+  return x === null || y === null ? 0 : (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+// The better of two word colors on a fill; the first when neither color can be read.
+export function readableOn(fill, first, second) {
+  return contrast(second, fill) > contrast(first, fill) ? second : first;
+}
+// Whether a point sits inside a circle, ellipse or rect given by its SVG attributes (numbers; no transforms).
+export function insideShape(tag, a, x, y) {
+  const n = key => Number(a[key]) || 0;
+  if (tag === 'circle') return (x - n('cx')) ** 2 + (y - n('cy')) ** 2 <= n('r') ** 2;
+  if (tag === 'ellipse') return n('rx') > 0 && n('ry') > 0 && ((x - n('cx')) / n('rx')) ** 2 + ((y - n('cy')) / n('ry')) ** 2 <= 1;
+  if (tag === 'rect') return x >= n('x') && x <= n('x') + n('width') && y >= n('y') && y <= n('y') + n('height');
+  return false;
+}
+
 export function svgPaint(classes, palette) {
   const list = String(classes || '').split(/\s+/).filter(Boolean);
   const color = name => palette[name] || palette.ink;

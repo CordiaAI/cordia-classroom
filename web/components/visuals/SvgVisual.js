@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { SVG_ELEMENTS, cleanSvgSource, safeSvgAttribute, svgPaint } from '../../lib/visualSpec.mjs';
+import { MIN_SVG_TEXT, SVG_ELEMENTS, cleanSvgSource, insideShape, readableOn, safeSvgAttribute, svgPaint } from '../../lib/visualSpec.mjs';
 import { cssVar } from '../../lib/cssVar';
 import { visualPalette } from './palette';
 
@@ -44,6 +44,7 @@ export function buildSvg(source, palette, { id = 'cv', label = '' } = {}) {
     const height = Number(root.getAttribute('height')) || 500;
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   }
+  readableWords(svg, palette);
   svg.removeAttribute('width');
   svg.removeAttribute('height');
   svg.setAttribute('xmlns', NS);
@@ -61,6 +62,32 @@ export function buildSvg(source, palette, { id = 'cv', label = '' } = {}) {
   defs.appendChild(marker);
   svg.insertBefore(defs, svg.firstChild);
   return svg;
+}
+
+// Words stay readable whatever the model chose: none smaller than MIN_SVG_TEXT (in an 800-wide drawing), and a word
+// that sits on a filled shape drawn before it is painted ink or paper, whichever reads better on that fill.
+function readableWords(svg, palette) {
+  const width = Number(String(svg.getAttribute('viewBox')).split(/[\s,]+/)[2]) || 800;
+  const least = MIN_SVG_TEXT * (width / 800);
+  const solids = [];
+  for (const node of svg.querySelectorAll('*')) {
+    const tag = node.localName;
+    if (['circle', 'ellipse', 'rect'].includes(tag)) {
+      const fill = node.getAttribute('fill');
+      const opacity = Number(node.getAttribute('fill-opacity') ?? 1);
+      if (fill && fill !== 'none' && opacity >= 0.6 && !node.closest('[transform]')) {
+        solids.push({ tag, fill, attrs: Object.fromEntries([...node.attributes].map(({ name, value }) => [name, value])) });
+      }
+    }
+    if (tag !== 'text') continue;
+    const size = Number(node.getAttribute('font-size')) || 16;
+    if (size < least) node.setAttribute('font-size', String(Math.round(least)));
+    if (node.closest('[transform]')) continue;
+    const x = Number(node.getAttribute('x')) || 0;
+    const y = (Number(node.getAttribute('y')) || 0) - Math.max(size, least) * 0.35;
+    const under = solids.filter(shape => insideShape(shape.tag, shape.attrs, x, y)).pop();
+    if (under) node.setAttribute('fill', readableOn(under.fill, palette.ink, palette.paper));
+  }
 }
 
 const SvgVisual = forwardRef(function SvgVisual({ svg, label, theme, onError }, ref) {

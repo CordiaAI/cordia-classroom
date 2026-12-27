@@ -1,4 +1,5 @@
 import { cssVar } from '../lib/cssVar';
+import { NARROW_FRAME, fitFlow } from '../lib/visualSpec.mjs';
 import { useEffect, useRef, useState } from 'react';
 
 let renderCount = 0;
@@ -93,6 +94,14 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
   const ref = useRef(null);
   const [error, setError] = useState(false);
   const [theme, setTheme] = useState(currentTheme);
+  // Whether the frame is narrow (a phone): a long sideways flowchart is then drawn top to bottom (fitFlow).
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < NARROW_FRAME);
+  useEffect(() => {
+    if (!ref.current || typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width > 0 && entry.contentRect.width < NARROW_FRAME));
+    watch.observe(ref.current);
+    return () => watch.disconnect();
+  }, []);
 
   // Redraw when the theme changes.
   useEffect(() => {
@@ -108,7 +117,7 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
     const rendered = renderQueue.then(() => import('mermaid')).then(({ default: mermaid }) => {
       mermaid.initialize(mermaidConfig(theme, tone));
       renderCount += 1;
-      return mermaid.render(`cordia-diagram-${renderCount}`, code);
+      return mermaid.render(`cordia-diagram-${renderCount}`, narrow ? fitFlow(code, 1) : code);
     });
     renderQueue = rendered.catch(() => {});
     rendered.then(({ svg }) => {
@@ -123,7 +132,7 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
       onRendered?.(svg);
     }).catch(error => { if (active) { if (onError) console.error('[visual] Mermaid failed', error?.message || error); setError(true); onError?.(); } });
     return () => { active = false; };
-  }, [code, theme]);
+  }, [code, theme, narrow]);
 
   if (error) return <pre className="study-aid-diagram-fallback">{code}</pre>;
   return <div ref={ref} className={className} role="img" aria-label={label} />;
