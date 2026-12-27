@@ -283,6 +283,12 @@
   :root[data-shell='new'][data-theme='dark'][data-bg='own'] .phone-menu { --phone-frost: max(72%, calc(var(--photo-frost-card-dark, 0.78) * 100%)); }
 }
 
+/* ---------- Learn ---------- */
+@media (max-width: 767px) {
+  /* It scrolls itself to its own top on opening, which left the title half off the screen: the page's padding counts too. */
+  .learn-page { scroll-margin-top: calc(var(--bar-h) + 100px); }
+}
+
 /* ---------- A guide's tools with the new shell's switch on: a glass bar at the bottom, the Tutor's button beside it ---------- */
 @media (max-width: 767px) {
   :root { --dock-h: 60px; --dock-gap: 16px; --dock-bottom: max(12px, calc(env(safe-area-inset-bottom) - 8px)); }
@@ -323,10 +329,4 @@
   :root { --dock-gap: 12px; }
   :root[data-shell='new'] .c-topbar .c-brand > span { display: none; } /* the butterfly alone: the name ran under Search */
   :root[data-shell='new'] .guide-head .guide-study-now { gap: 6px; padding: 0 14px; }
-}
-
-/* ---------- Learn ---------- */
-@media (max-width: 767px) {
-  /* It scrolls itself to its own top on opening, which left the title half off the screen: the page's padding counts too. */
-  .learn-page { scroll-margin-top: calc(var(--bar-h) + 100px); }
 }
