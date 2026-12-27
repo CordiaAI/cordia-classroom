@@ -1,0 +1,69 @@
+// Ready-made 3D models: real objects shown as they are instead of built from shapes. Claude picks one by its id from what
+// each covers (scene.model); this file says what is in it, and Scene3D loads its file the first time a student opens it.
+// Anything no model here covers is still built from shapes. Add a model as data in lib/models/ (public/visuals/models/README.md).
+import human from './models/human.mjs';
+
+export const MODELS = [...human];
+export const MODEL_IDS = MODELS.map(model => model.id);
+// Named at the start, at most; every part is named in the explorer and on a click.
+const MAX_KEYS = 17;
+
+const clean = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const list = value => (Array.isArray(value) ? value : value ? [value] : []).slice(0, 250).map(clean).filter(Boolean);
+const byId = new Map(MODELS.map(model => [model.id, model]));
+export const preparedModel = id => byId.get(id) || null;
+
+// The parts a name stands for: one part, both sides of a pair ("Femur"), or a named piece of the model ("Left hand").
+function named(model, wanted) {
+  const exact = model.parts.filter(part => clean(part.name) === wanted || clean(part.node) === wanted);
+  if (exact.length) return exact;
+  const view = (model.views || []).find(item => clean(item.name) === wanted);
+  if (view) return model.parts.filter(part => (view.groups || []).includes(part.group) || (view.nodes || []).includes(part.node));
+  const group = model.parts.filter(part => clean(part.group) === wanted);
+  if (group.length) return group;
+  // Both sides: a pair's name without its side, one or many ("femur", "scaphoids", "hand").
+  const one = wanted.replace(/s$/, '');
+  const pair = model.parts.filter(part => ['left', 'right'].some(side => [`${side} ${wanted}`, `${side} ${one}`].includes(clean(part.name))));
+  if (pair.length) return pair;
+  const views = (model.views || []).filter(item => ['left', 'right'].some(side => [`${side} ${wanted}`, `${side} ${one}`].includes(clean(item.name))));
+  return views.flatMap(item => named(model, clean(item.name)));
+}
+
+// What the scene asks for: { id, only, labels } with names the model has, or { problem } (what a retry should fix).
+export function readModel(raw) {
+  const model = preparedModel(String(raw?.id ?? '').trim());
+  if (!model) return { problem: `"model" shows only ${MODEL_IDS.join(' or ')}; build anything else from shapes.` };
+  const only = list(raw.only).flatMap(name => named(model, name));
+  // Asked for a piece this model doesn't have (a muscle, a feature within a bone): not shown as if it were the whole.
+  if (list(raw.only).length && !only.length) return { problem: `"${model.id}" has no part called ${JSON.stringify(raw.only)}. Name a part or piece it has, or build it from shapes.` };
+  const names = parts => [...new Set(parts.map(part => part.name))];
+  // A whole named piece keeps its name (short in storage, and it brings its own view).
+  const whole = list(raw.only).length === 1 ? (model.views || []).find(view => clean(view.name) === list(raw.only)[0]) : null;
+  const shown = only.length ? only : model.parts;
+  const labels = names(list(raw.labels).flatMap(name => named(model, name)).filter(part => shown.includes(part))).slice(0, MAX_KEYS);
+  return { id: model.id, only: whole ? [whole.name] : names(only), labels };
+}
+
+// The parts to draw, the ones named at the start (most wanted first), and where it is seen from.
+export function modelContents(scene) {
+  const model = preparedModel(scene?.id);
+  if (!model) return null;
+  const nodes = new Set((scene.only || []).flatMap(name => named(model, clean(name))).map(part => part.node));
+  const parts = nodes.size ? model.parts.filter(part => nodes.has(part.node)) : model.parts;
+  const view = scene.only?.length === 1 ? (model.views || []).find(item => item.name === scene.only[0]) : null;
+  const has = new Map(parts.map(part => [part.node, part]));
+  const asked = (scene.labels || []).map(name => parts.find(part => part.name === name)).filter(Boolean);
+  const usual = (view?.keys || model.keys || []).map(node => has.get(node)).filter(Boolean);
+  const keys = [...new Set(asked.length ? asked : usual.length ? usual : parts)].slice(0, MAX_KEYS);
+  return { model, parts, keys, camera: view?.camera || model.camera, spots: nodes.size ? [] : model.spots || [] };
+}
+
+// What the picture is, for its alt text.
+export function modelFacts(scene) {
+  const { model, parts } = modelContents(scene);
+  const piece = scene.only?.length ? `, showing ${scene.only.length > 3 ? `${parts.length} of its parts` : scene.only.join(', ')}` : '';
+  return `${model.name}${piece}, a ready-made model. ${model.simplified}`;
+}
+
+// The lines the visual prompt lists the models with (lib/server/claudeVisual.mjs).
+export const modelLines = () => MODELS.map(model => `"${model.id}": ${model.covers}.${model.views?.length ? ` Pieces it can show alone: ${model.views.map(view => view.name).join(', ')}.` : ''}`).join(' ');

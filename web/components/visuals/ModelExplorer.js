@@ -1,9 +1,10 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Box, EyeOff, GalleryVerticalEnd, Layers, ListChecks, Sparkles, Tag, X } from 'lucide-react';
+import { ArrowLeft, Box, ChevronRight, EyeOff, GalleryVerticalEnd, Layers, ListChecks, Sparkles, Tag, X } from 'lucide-react';
 import BodyPortal from '../BodyPortal';
 import { authOnlyHeaders } from '../../lib/api';
-import { modelParts, partAsks } from '../../lib/modelExplorer.mjs';
+import { modelParts, partAsks, partGroups, partsNear } from '../../lib/modelExplorer.mjs';
+import { preparedModel } from '../../lib/preparedModels.mjs';
 import { KINDS_ALL, cleanSpec } from '../../lib/visualSpec.mjs';
 
 const ICONS = { cards: GalleryVerticalEnd, quiz: ListChecks, model: Box };
@@ -17,7 +18,14 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
   // Checked here as everywhere a renderer gets a spec (lib/visualSpec.mjs).
   const spec = useMemo(() => cleanSpec(given, KINDS_ALL), [given]);
   const parts = modelParts(spec?.scene);
+  // A ready-made model with many parts lists them under headings, one open at a time, and says where it comes from.
+  const groups = useMemo(() => partGroups(spec?.scene), [spec]);
+  const ready = preparedModel(spec?.scene?.model?.id);
+  const [open, setOpen] = useState('');
   const [part, setPart] = useState(start);
+  // Picked from the list (or opened on from the card): the model turns to it. Clicked on the model: the view stays put.
+  const [find, setFind] = useState(Boolean(start));
+  const pick = (name, turn) => { setFind(turn); setPart(name); const home = groups?.find(group => group.parts.includes(name)); if (home) setOpen(home.name); };
   // Hide labels: the model on its own, clean. Held while the explorer is open (a part picked or Go deeper keeps it).
   const [bare, setBare] = useState(false);
   // Each part's explanations, kept while the explorer is open: { [part]: { short, deep, loading, error } }.
@@ -35,7 +43,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
       if (event.key === 'Escape') { event.preventDefault(); close.current(); return; }
       // Tab stays inside the explorer (it covers the page, so nothing behind it can be reached).
       if (event.key !== 'Tab' || !rootRef.current) return;
-      const stops = [...rootRef.current.querySelectorAll('button:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter(item => item.offsetParent !== null);
+      const stops = [...rootRef.current.querySelectorAll('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')].filter(item => item.offsetParent !== null);
       if (!stops.length) return;
       const [first, last] = [stops[0], stops[stops.length - 1]];
       if (!rootRef.current.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
@@ -62,7 +70,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
       const response = await fetch('/api/visual-part', {
         method: 'POST',
         headers: { ...authOnlyHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: spec?.title, alt: label, request, part: name, parts, deeper }),
+        body: JSON.stringify({ title: spec?.title, alt: label, request, part: name, parts: partsNear(spec?.scene, name), deeper }),
       });
       const data = await response.json();
       if (response.ok) text = data?.text || '';
@@ -98,7 +106,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
     <BodyPortal>
       <div className={'mx' + (bare ? ' is-bare' : '')} ref={rootRef} role="dialog" aria-modal="true" aria-label={`${spec.title || 'Model'}, full screen`}>
         <div className="mx-stage">
-          <Scene3D scene={spec.scene} label={label} theme={theme} onPart={setPart} fill />
+          <Scene3D scene={spec.scene} label={label} theme={theme} onPart={name => pick(name, false)} part={part} find={find} fill />
         </div>
         <header className="mx-top">
           <p className="mx-title">{spec.title || 'Model'}</p>
@@ -117,9 +125,26 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
               <>
                 <p className="mx-kicker"><Layers size={14} strokeWidth={1.75} aria-hidden="true" />{parts.length} part{parts.length === 1 ? '' : 's'}</p>
                 <p className="mx-lead" ref={headingRef} tabIndex={-1}>Click a part, or its label, to learn what it does.</p>
-                <ul className="mx-parts">
-                  {parts.map(name => <li key={name}><button type="button" className="mx-part" onClick={() => setPart(name)}>{name}</button></li>)}
-                </ul>
+                {groups ? groups.map((group, i) => (
+                  <section key={group.name} className="mx-group">
+                    <button type="button" className="mx-part mx-group-name" aria-expanded={open === group.name} aria-controls={`mx-group-${i}`} onClick={() => setOpen(now => (now === group.name ? '' : group.name))}>
+                      <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />{group.name}<span className="mx-count">{group.parts.length}</span>
+                    </button>
+                    <ul className="mx-parts" id={`mx-group-${i}`} hidden={open !== group.name}>
+                      {group.parts.map(name => <li key={name}><button type="button" className="mx-part" onClick={() => pick(name, true)}>{name}</button></li>)}
+                    </ul>
+                  </section>
+                )) : (
+                  <ul className="mx-parts">
+                    {parts.map(name => <li key={name}><button type="button" className="mx-part" onClick={() => pick(name, true)}>{name}</button></li>)}
+                  </ul>
+                )}
+                {ready ? (
+                  <div className="mx-about">
+                    <p>{ready.simplified}</p>
+                    <p>Model: <a href={ready.credit.sourceUrl} target="_blank" rel="noreferrer">{ready.credit.title}</a> by {ready.credit.author}, <a href={ready.credit.licenceUrl} target="_blank" rel="noreferrer">{ready.credit.licence}</a>. {ready.credit.changed}</p>
+                  </div>
+                ) : null}
               </>
             ) : (
               <>
@@ -153,6 +178,8 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
       </div>
       <style jsx global>{`
         .mx { position: fixed; inset: 0; z-index: 400; display: grid; grid-template-columns: minmax(0, 1fr) 360px; background: var(--glass-fill); -webkit-backdrop-filter: blur(48px) saturate(140%); backdrop-filter: blur(48px) saturate(140%); animation: mx-in 200ms var(--ease) both; }
+        /* The page behind goes once the explorer is in: on sharp screens its text showed faintly through the frost. */
+        body:has(> .mx) #__next, body:has(> * > .mx) #__next { visibility: hidden; transition: visibility 0s linear 200ms; }
         @keyframes mx-in { from { opacity: 0; } to { opacity: 1; } }
         .mx-stage { position: relative; min-width: 0; min-height: 0; display: grid; padding: 64px 16px 16px; }
         .cv-3d--fill { aspect-ratio: auto; max-height: none; height: 100%; border-radius: var(--r-panel); }
@@ -164,6 +191,9 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
         .mx-labels-text > span { grid-area: 1 / 1; }
         .mx-labels-text > .is-off { visibility: hidden; }
         /* Hide labels: every name tag and its leader line go; a part still opens on a click, and turning, zoom and motion carry on. */
+        /* A model zoomed past the frame, or its shadow, fades out at the edges instead of being cut off. */
+        .cv-3d--fill .cv-3d-canvas { -webkit-mask: linear-gradient(transparent, black 28px, black calc(100% - 28px), transparent), linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); -webkit-mask-composite: source-in; mask: linear-gradient(transparent, black 28px, black calc(100% - 28px), transparent), linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); mask-composite: intersect; }
+        .cv-3d--fill .cv-3d-canvas:focus-visible { -webkit-mask: none; mask: none; }
         .mx .cv-3d-labels { transition: opacity 160ms var(--ease), visibility 0s linear 0s; }
         .mx.is-bare .cv-3d-labels { opacity: 0; visibility: hidden; transition: opacity 160ms var(--ease), visibility 0s linear 160ms; }
         .mx-close { pointer-events: auto; background: var(--glass-fill-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow-rest); }
@@ -173,6 +203,16 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
         .mx-parts { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
         .mx-part { width: 100%; text-align: left; padding: 10px 12px; border: 0; border-radius: var(--r-row); background: transparent; color: var(--ink); font: 500 var(--fs-14, 0.875rem)/1.35 var(--font-sans); cursor: pointer; transition: background-color 120ms var(--ease); }
         .mx-part:hover, .mx-part:focus-visible { background: color-mix(in srgb, var(--olive) 12%, transparent); outline: none; }
+        .mx-group { display: grid; gap: 2px; margin-bottom: -10px; }
+        .mx-group .mx-parts[hidden] { display: none; }
+        .mx-group .mx-parts { padding-left: 24px; }
+        .mx-group-name { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+        .mx-group-name svg { flex: none; color: var(--muted); transition: transform 160ms var(--ease); }
+        .mx-group-name[aria-expanded="true"] svg { transform: rotate(90deg); }
+        .mx-count { margin-left: auto; color: var(--muted); font: 500 var(--fs-13)/1 var(--font-sans); font-variant-numeric: tabular-nums; }
+        .mx-about { display: grid; gap: 6px; margin-top: 10px; padding: 12px 12px 0; border-top: 1px solid var(--hairline); color: var(--muted); font: 400 var(--fs-13)/1.5 var(--font-sans); }
+        .mx-about p { margin: 0; }
+        .mx-about a { color: var(--ink); font-weight: 500; text-decoration: none; }
         .mx-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px 6px 8px; margin: -4px 0 0 -8px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: 500 var(--fs-13)/1.3 var(--font-sans); cursor: pointer; }
         .mx-back:hover, .mx-back:focus-visible { color: var(--ink); background: color-mix(in srgb, var(--olive) 10%, transparent); outline: none; }
         .mx-name { margin: 0; color: var(--ink); font: 650 var(--fs-20, 1.25rem)/1.25 var(--font-sans); text-wrap: balance; }
@@ -204,7 +244,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
           .mx-panel:not(.is-part) .mx-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         @media (max-width: 760px), (pointer: coarse) { .mx-labels { min-height: 40px; } }
-        @media (prefers-reduced-motion: reduce) { .mx, .mx-wait span { animation: none; } .mx .cv-3d-labels, .mx.is-bare .cv-3d-labels { transition: none; } }
+        @media (prefers-reduced-motion: reduce) { .mx, .mx-wait span { animation: none; } .mx .cv-3d-labels, .mx.is-bare .cv-3d-labels, .mx-group-name svg { transition: none; } }
       `}</style>
     </BodyPortal>
   );

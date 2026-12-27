@@ -1,0 +1,164 @@
+// Ready-made 3D models (lib/preparedModels.mjs, lib/models/): what the files hold is what the app says they hold, every
+// bone has its right name and side, and an ask no model covers is still built from shapes.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, statSync } from 'node:fs';
+import { MODELS, modelContents, modelLines, preparedModel, readModel } from '../lib/preparedModels.mjs';
+import { modelParts, partGroups, partsNear } from '../lib/modelExplorer.mjs';
+import { KINDS_ALL, cleanSpec, specProblem } from '../lib/visualSpec.mjs';
+import { checkVisual } from '../lib/server/visualCheck.mjs';
+import { keptParts, planProblems, planText, readPlan, visualPrompt } from '../lib/server/claudeVisual.mjs';
+
+const spec = model => cleanSpec({ kind: 'scene3d', title: 'T', alt: 'Seen from the front.', scene: { model } }, KINDS_ALL);
+const shown = model => modelContents(readModel(model)).parts.map(part => part.name);
+
+// Each part of a .glb with its box in the scene (x: the figure's left, y: up, z: front) and its triangles.
+function fileParts(model) {
+  const bytes = readFileSync(new URL(`../public${model.file}`, import.meta.url));
+  assert.equal(bytes.toString('latin1', 0, 4), 'glTF');
+  const gltf = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
+  return gltf.nodes.filter(node => node.mesh !== undefined).map(node => {
+    assert.ok(!node.rotation && !node.matrix, `${node.name} is only moved and scaled`);
+    const [shape] = gltf.meshes[node.mesh].primitives;
+    const { min, max, type } = gltf.accessors[shape.attributes.POSITION];
+    assert.equal(type, 'VEC3');
+    // Whole numbers standing for 0 to 1 (or -1 to 1), unless the accessor says they are plain values.
+    const { componentType, normalized } = gltf.accessors[shape.attributes.POSITION];
+    const unit = normalized ? { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 }[componentType] : 1;
+    const at = values => values.map((value, i) => (value / unit) * (node.scale?.[i] ?? 1) + (node.translation?.[i] ?? 0));
+    const [low, high] = [at(min), at(max)];
+    return { node: node.name, low, high, middle: low.map((value, i) => (value + high[i]) / 2), triangles: gltf.accessors[shape.indices].count / 3 };
+  });
+}
+const files = new Map(MODELS.map(model => [model.id, fileParts(model)]));
+const boxes = new Map(files.get('human-skeleton').map(part => [part.node, part]));
+
+test('each file holds exactly the parts the app names, each name once, within the size every model keeps to', () => {
+  for (const model of MODELS) {
+    const inFile = files.get(model.id);
+    assert.deepEqual(inFile.map(part => part.node).sort(), model.parts.map(part => part.node).sort(), model.id);
+    assert.equal(new Set(model.parts.map(part => part.name)).size, model.parts.length, `${model.id}: a name used twice`);
+    assert.ok(statSync(new URL(`../public${model.file}`, import.meta.url)).size < 2.5e6, `${model.id} is under 2.5 MB`);
+    assert.ok(inFile.reduce((sum, part) => sum + part.triangles, 0) < 200000, `${model.id} is under 200,000 triangles`);
+    const nodes = new Set(model.parts.map(part => part.node));
+    const groups = new Set(model.parts.map(part => part.group));
+    for (const { name = model.id, keys = [], groups: ofView = [], nodes: more = [] } of [model, ...(model.views || [])]) {
+      for (const node of [...keys, ...more]) assert.ok(nodes.has(node), `${name}: ${node}`);
+      for (const group of ofView) assert.ok(groups.has(group), `${name}: ${group}`);
+    }
+    for (const field of ['title', 'author', 'licence', 'licenceUrl', 'sourceUrl', 'changed']) assert.ok(model.credit[field], `${model.id} credits its ${field}`);
+    assert.ok(model.simplified, `${model.id} says what it leaves out`);
+  }
+});
+
+test('the skeleton has the bones of an adult, counted region by region (206, less the 7 it says it leaves out)', () => {
+  const { parts, simplified } = preparedModel('human-skeleton');
+  const count = pattern => parts.filter(part => pattern.test(part.node)).length;
+  assert.equal(count(/^c\d$/), 7);
+  assert.equal(count(/^t\d+$/), 12);
+  assert.equal(count(/^l\d$/), 5);
+  assert.equal(count(/^rib\d+-/), 24);
+  assert.equal(count(/^(sacrum|coccyx)$/), 2);
+  assert.equal(count(/^hip-/), 2);
+  assert.equal(count(/^(clavicle|scapula|humerus|radius|ulna|femur|patella|tibia|fibula)-/), 18);
+  assert.equal(count(/^(scaphoid|lunate|triquetrum|pisiform|trapezium|trapezoid|capitate|hamate)-/), 16);
+  assert.equal(count(/^(talus|calcaneus|navicular|cuboid|cuneiform-\w+)-/), 14);
+  assert.equal(count(/^metacarpal\d-/), 10);
+  assert.equal(count(/^metatarsal\d-/), 10);
+  assert.equal(count(/^finger-/), 28);
+  assert.equal(count(/^toe-/), 28);
+  const skull = parts.filter(part => part.group === 'Skull' && part.tone !== 'tooth').length;
+  assert.equal(skull, 18); // 22, with the two palatines and the two inferior nasal conchae in the maxillae
+  // The sternum is one bone in two parts here; the discs and teeth are not bones.
+  const bones = parts.length - count(/^disc-/) - count(/^teeth-/) - 1;
+  assert.equal(bones + 4, 206 - 7);
+  for (const left of ['hyoid', 'ear bones', 'palatine', 'nasal conchae', 'xiphoid']) assert.match(simplified, new RegExp(left));
+});
+
+test('left and right are the skeleton\'s own, and each bone sits where it does in a body', () => {
+  for (const model of MODELS) {
+    const centre = model.id === 'human-skull' ? 0 : boxes.get('sternum-body').middle[0];
+    for (const { node, middle } of files.get(model.id)) {
+      const { name } = model.parts.find(part => part.node === node);
+      if (/^Left /.test(name)) assert.ok(middle[0] > centre && node.endsWith('-l'), `${model.id}: ${name}`);
+      if (/^Right /.test(name)) assert.ok(middle[0] < centre && node.endsWith('-r'), `${model.id}: ${name}`);
+    }
+  }
+  const x = node => boxes.get(node).middle[0];
+  const y = node => boxes.get(node).middle[1];
+  const z = node => boxes.get(node).middle[2];
+  const falling = nodes => nodes.slice(1).forEach((node, i) => assert.ok(y(node) < y(nodes[i]), `${node} is below ${nodes[i]}`));
+  falling([...[1, 2, 3, 4, 5, 6, 7].map(i => `c${i}`), ...Array.from({ length: 12 }, (_, i) => `t${i + 1}`), ...[1, 2, 3, 4, 5].map(i => `l${i}`), 'sacrum', 'coccyx']);
+  falling(['frontal', 'mandible', 'manubrium', 'sternum-body', 'hip-l', 'femur-l', 'patella-l', 'tibia-l', 'talus-l', 'calcaneus-l']);
+  for (const s of ['l', 'r']) {
+    const out = s === 'l' ? 1 : -1;
+    falling([`clavicle-${s}`, `humerus-${s}`, `radius-${s}`, `scaphoid-${s}`, `metacarpal3-${s}`, `finger-proximal3-${s}`, `finger-middle3-${s}`, `finger-distal3-${s}`]);
+    for (let i = 2; i <= 10; i += 1) assert.ok(boxes.get(`rib${i}-${s}`).high[1] < boxes.get(`rib${i - 1}-${s}`).high[1], `rib ${i} is below rib ${i - 1}`);
+    assert.ok((x(`fibula-${s}`) - x(`tibia-${s}`)) * out > 0, 'the fibula is on the outside of the tibia');
+    assert.ok(z(`patella-${s}`) > z(`femur-${s}`), 'the kneecap is in front');
+    assert.ok(z(`calcaneus-${s}`) < z(`talus-${s}`), 'the heel is at the back');
+    assert.ok(z(`scapula-${s}`) < z(`clavicle-${s}`), 'the shoulder blade is at the back');
+    assert.ok((x(`metatarsal1-${s}`) - x(`metatarsal5-${s}`)) * out < 0, 'the big toe is on the inside');
+    assert.ok((x(`cuneiform-medial-${s}`) - x(`cuboid-${s}`)) * out < 0, 'the cuboid is on the outside');
+    // The hands hang with the thumb to the front: the radius and the scaphoid are on the thumb's side, the pisiform on the palm (toward the body).
+    assert.ok(z(`metacarpal1-${s}`) > z(`metacarpal5-${s}`), 'the thumb is to the front');
+    assert.ok(z(`scaphoid-${s}`) > z(`triquetrum-${s}`) && z(`trapezium-${s}`) > z(`hamate-${s}`), 'wrist bones run thumb side to little finger side');
+    assert.ok(y(`lunate-${s}`) > y(`capitate-${s}`), 'the lunate is in the row nearer the arm');
+    assert.ok((x(`pisiform-${s}`) - x(`triquetrum-${s}`)) * out < 0, 'the pisiform is on the palm side of the triquetrum');
+  }
+});
+
+test('a skeleton is shown whole, by region, by bone, or by both sides of a pair, and a second clean changes nothing', () => {
+  assert.equal(shown({ id: 'human-skeleton' }).length, 202);
+  assert.equal(shown({ id: 'human-skeleton', only: ['Left hand'] }).length, 27);
+  assert.ok(shown({ id: 'human-skeleton', only: ['Left hand'] }).every(name => name.startsWith('Left ')));
+  assert.equal(shown({ id: 'human-skeleton', only: ['hand'] }).length, 54);
+  assert.deepEqual(shown({ id: 'human-skeleton', only: ['femurs'] }), ['Left femur', 'Right femur']);
+  assert.deepEqual(shown({ id: 'human-skeleton', only: ['Pelvis'] }).sort(), ['Coccyx', 'Left hip bone', 'Right hip bone', 'Sacrum']);
+  for (const model of [{ id: 'human-skeleton' }, { id: 'human-skeleton', only: ['hand'], labels: ['scaphoid'] }, { id: 'human-skull', only: ['Mandible'] }]) {
+    const once = spec(model);
+    assert.deepEqual(cleanSpec(JSON.parse(JSON.stringify(once)), KINDS_ALL), once);
+    assert.deepEqual(checkVisual(once).spec.scene, once.scene);
+    assert.equal(once.scene.measured, true); // no "More detail": there is nothing more to build
+    assert.equal(once.scene.spin, false);
+  }
+  assert.match(spec({ id: 'human-skeleton' }).alt, /^Human skeleton, a ready-made model\. Leaves out the hyoid/);
+});
+
+test('what no model holds is not shown as if it did: the reason tells the next try to build it from shapes', () => {
+  for (const model of [{ id: 'human-muscles' }, { id: 'human-skeleton', only: ['Biceps'] }, { id: 'human-skull', only: ['Brain'] }, {}]) {
+    assert.equal(spec(model), null);
+    assert.match(specProblem({ kind: 'scene3d', scene: { model } }), /from shapes/);
+  }
+});
+
+test('the models are offered to Claude by what they cover, and a plan can choose one', () => {
+  const prompt = visualPrompt(KINDS_ALL);
+  for (const model of MODELS) assert.ok(prompt.includes(`"${model.id}": ${model.covers}`), model.id);
+  assert.ok(modelLines().includes('no muscles'));
+  assert.ok(!visualPrompt(KINDS_ALL.filter(kind => kind !== 'scene3d')).includes('human-skeleton'));
+  const plan = readPlan({ kind: 'scene3d', title: 'Skeleton', model: 'human-skeleton', parts: [{ name: 'Femur', build: 'label' }] }, KINDS_ALL);
+  assert.equal(plan.model, 'human-skeleton');
+  assert.deepEqual(planProblems(plan), []);
+  assert.match(planText(plan), /scene\.model with id "human-skeleton"/);
+  assert.equal(readPlan({ kind: 'scene3d', title: 'Arm', model: 'human-muscles', parts: [{ name: 'Biceps', build: 'lathe' }] }, KINDS_ALL).model, undefined);
+  assert.equal(keptParts('{"kind": "scene3d", "title": "S", "scene": {"model": {"id": "human-skel', KINDS_ALL), null, 'one cut off is never kept');
+});
+
+test('the explorer lists every bone under its region, and asks about one among its neighbours', () => {
+  const { scene } = spec({ id: 'human-skeleton' });
+  const groups = partGroups(scene);
+  assert.equal(modelParts(scene).length, 202);
+  assert.deepEqual(groups.flatMap(group => group.parts), modelParts(scene));
+  assert.equal(groups[0].name, 'Skull');
+  assert.ok(partsNear(scene, 'Left lunate').includes('Left scaphoid'));
+  assert.ok(partsNear(scene, 'Left lunate').length <= 60);
+  assert.equal(partGroups(spec({ id: 'human-skeleton', only: ['Pelvis'] }).scene), null, 'a few parts need no headings');
+});
+
+test('the file is fetched only for a ready-made model, and if it fails the student gets the parts and a way to try again', () => {
+  const scene = readFileSync(new URL('../components/visuals/Scene3D.js', import.meta.url), 'utf8');
+  assert.match(scene, /contents \? import\('\.\/readyModel'\)/);
+  assert.ok(!/^import .*readyModel/m.test(scene));
+  assert.match(scene, /This 3D model didn/);
+});
