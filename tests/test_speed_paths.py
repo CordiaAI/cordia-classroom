@@ -117,7 +117,7 @@ class CanvasFileTextTests(unittest.TestCase):
         self.assertEqual(download.call_args.args[1:], ("student-1", 101, 77))
 
     def test_web_make_guide_uses_the_server_read(self):
-        with open(os.path.join(ROOT, "web", "components", "CanvasClasses.js"), encoding="utf-8") as source:
+        with open(os.path.join(ROOT, "web", "components", "CourseFiles.js"), encoding="utf-8") as source:
             text = source.read()
         self.assertIn("/files/${file.id}/text", text)
         # What the server read is what the sheet gets, and never over a 988 reply that came up meanwhile (lib/crisisStay.mjs).

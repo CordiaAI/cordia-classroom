@@ -136,7 +136,7 @@ test('the chat home keeps its screen, and the words being typed, when its addres
 });
 
 test('a sheet that opens by itself after a long read asks first', () => {
-  for (const [file, opener] of [['CanvasClasses.js', "openNewSheet('upload'"], ['ConnectorsSettings.js', "openNewSheet('paste'"]]) {
+  for (const [file, opener] of [['CourseFiles.js', "openNewSheet('upload'"], ['ConnectorsSettings.js', "openNewSheet('paste'"]]) {
     const source = readFileSync(new URL(`../components/${file}`, import.meta.url), 'utf8');
     const before = source.slice(0, source.indexOf(opener));
     assert.ok(before.lastIndexOf('await mayLeave(since)') > before.lastIndexOf('const since = crisisMark()') && before.includes('const since = crisisMark()'), file);

@@ -9,7 +9,7 @@ import { classExams } from '../lib/examCountdown.mjs';
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 test('the sidebar lists the places in order, and More holds every other tool; Discover and NCLEX only where they apply', () => {
-  assert.deepEqual(sidebarPlaces().map(place => place.label), ['Dashboard', 'Library', 'Calendar', 'Plan my week', 'Progress']);
+  assert.deepEqual(sidebarPlaces().map(place => place.label), ['Today', 'Library', 'Calendar', 'Progress']);
   assert.equal(sidebarPlaces({ discover: true }).at(-1).href, '/explore');
   assert.deepEqual(MORE_TOOLS.map(item => item.label), ['Write cards', 'Record lecture', 'NCLEX', 'Study now', 'Assistant']);
   assert.ok(!moreTools().some(item => item.key === 'nclex'));
@@ -115,7 +115,7 @@ test('the shell wiring: one sidebar with every class, tabs on study screens, fol
   assert.match(sidebar, /aria-haspopup="menu"/);
   assert.match(tips, /aria-hidden=\"true\"/, 'a tip only repeats the accessible name');
   assert.match(tips, /HOVER_DELAY = 300/);
-  // The readiness % is Learn's own: one copy of the question list, shared with the Dashboard.
+  // The readiness % is Learn's own: one copy of the question list, shared with Today.
   assert.match(read('pages/dashboard.js'), /learnQuestions, nearestExam \} from '\.\.\/lib\/examCountdown\.mjs'/);
   assert.doesNotMatch(read('pages/dashboard.js'), /function learnQuestions/);
 });

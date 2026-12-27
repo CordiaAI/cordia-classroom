@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { BookOpen, House, Search } from 'lucide-react';
+import { BookOpen, House, Search, Sun } from 'lucide-react';
 import PublicPage from '../components/PublicPage';
 import { getToken } from '../lib/api';
 import { pageTitle } from '../lib/pageTitle';
@@ -22,7 +22,7 @@ export default function NotFound() {
       <div className="c-row c-row--wrap not-found-actions">
         {signedIn ? (
           <>
-            <Link href="/dashboard" className="c-btn c-btn--primary"><House size={20} strokeWidth={1.75} aria-hidden="true" />Dashboard</Link>
+            <Link href="/dashboard" className="c-btn c-btn--primary"><Sun size={20} strokeWidth={1.75} aria-hidden="true" />Today</Link>
             <Link href="/library" className="c-btn c-btn--secondary"><BookOpen size={20} strokeWidth={1.75} aria-hidden="true" />Library</Link>
             <button type="button" className="c-btn c-btn--quiet" onClick={openSearch}><Search size={20} strokeWidth={1.75} aria-hidden="true" />Search</button>
           </>

@@ -534,9 +534,9 @@ for (const surface of SURFACES) {
 
 // "Make guide" on a Canvas file: the server reads it for up to three minutes, and only then does the New sheet open.
 for (const crisis of [false, true]) cases.push({
-  name: `Canvas files, docked Tutor: a guide's file is read ${crisis ? 'after a 988 reply: the New sheet stays closed' : 'with nothing else said: the New sheet opens'}`,
+  name: `Canvas files on a class page: a guide's file is read ${crisis ? 'after a 988 reply: the New sheet stays closed' : 'with nothing else said: the New sheet opens'}`,
   run: async browser => {
-    const status = { connected: true, domain: 'school.instructure.com', courses: [{ id: 1, code: 'BIO 101', name: 'Biology', term: 'Fall', imported: true }] };
+    const status = { connected: true, domain: 'school.instructure.com', courses: [{ id: 1, code: 'BIO 101', name: 'Biology', term: 'Fall', imported: true, class_id: 'cls-bio' }] };
     const { context, page } = await open(browser, { viewport: DESKTOP, url: '/library', docked: true });
     try {
       let read;
@@ -547,20 +547,28 @@ for (const crisis of [false, true]) cases.push({
         await new Promise(resolve => { read = resolve; });
         return route.fulfill({ headers: ALLOW, json: { name: 'Week 3.pdf', text: 'Cells are the smallest unit of life. '.repeat(40), pages: [] } });
       });
-      await page.evaluate(() => window.next.router.push('/canvas'));
-      const show = page.getByRole('button', { name: 'Show course material' });
-      const rows = page.getByRole('button', { name: /list|rows/i });
-      await until(async () => await show.count() || await rows.count(), 'the Canvas page');
-      if (!await show.count()) await rows.first().click();
-      await show.first().click();
+      // The class is linked to its Canvas course (lib/classPageData.js courseOf): its files are a tab of the class page.
+      let folder;
+      await context.route(/localhost:8000\/folders$/, async route => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const { folders } = createState(true);
+        folder = folders[0].id;
+        return route.fulfill({ headers: ALLOW, json: { folders: folders.map((item, index) => (index ? item : { ...item, class_id: 'cls-bio' })) } });
+      });
+      await context.route(/localhost:8000\/classes\/cls-bio(\/deadlines)?$/, route => route.fulfill({ headers: ALLOW, json: { class: { id: 'cls-bio', code: 'BIO 101', name: 'Biology' }, sets: [], deadlines: [] } }));
+      await page.reload();
+      await until(() => Boolean(folder), 'the classes');
+      await page.goto(`${BASE}/folder/${folder}`);
+      await page.getByRole('tab', { name: 'Files' }).click();
+      const was = at(page);
       await page.getByRole('button', { name: 'Make a guide from Week 3.pdf' }).click();
       await until(() => Boolean(read), 'the file to be read');
       if (crisis) { await say(page, CRISIS_LINE); await until(async () => await replies(page) >= 1, 'the 988 reply'); }
       read();
       if (!crisis) { await page.getByRole('dialog', { name: /new/i }).waitFor({ timeout: 8000 }); return; }
-      await stays(page, '/canvas');
+      await page.getByText('Your file is ready. Choose Make guide again to use it.').first().waitFor({ timeout: 8000 });
+      await stays(page, was);
       expect(!await page.getByRole('dialog', { name: /new/i }).count(), 'the New sheet opened over the reply');
-      expect(await page.getByRole('button', { name: 'Make a guide from Week 3.pdf' }).isEnabled(), 'Make guide can be pressed again');
     } finally { await context.close(); }
   },
 });

@@ -18,7 +18,7 @@ import { invalidateFolders, loadFolders } from '../lib/folders';
 import { NO_CLASS, carryNotice, moveAndReport, moveGuide, offerMoveUndo, removeClass } from '../lib/guideActions';
 import { toasts } from '../lib/toasts';
 import { canvasStatus } from '../lib/canvas';
-import { CourseFiles } from './CanvasClasses';
+import { CourseFiles } from './CourseFiles';
 import ClassGrades from './ClassGrades';
 import useScrollerTabs from '../lib/useScrollerTabs';
 import { useListView } from '../lib/listView';
