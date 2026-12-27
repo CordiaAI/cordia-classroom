@@ -103,6 +103,12 @@
 .c-scrim:has(textarea[data-peeled]) { animation: card-window 460ms var(--ease) both; }
 @keyframes card-window { 0%, 45% { opacity: 0; } 100% { opacity: 1; } }
 
+/* A message rises out of the box (lib/physics/rise.mjs): its bubble keeps its place, unseen, until the drawn one is there. */
+.cordia-tutor-message[data-rising] { opacity: 0; }
+.cordia-tutor-message[data-rising='landed'] { opacity: 1; transition: opacity 120ms linear; }
+.composer[data-sending] .composer-box::placeholder { opacity: 0; }
+.composer .composer-box::placeholder { transition: opacity 180ms var(--ease); }
+
 /* ---------- A row in the hand (lib/physics/carry.mjs) ---------- */
 [data-carried] { opacity: 0 !important; }
 .c-carried { position: fixed; inset: 0; z-index: calc(var(--z-toast, 2200) + 20); overflow: hidden; pointer-events: none; }

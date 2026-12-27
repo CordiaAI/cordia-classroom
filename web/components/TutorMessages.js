@@ -8,6 +8,8 @@ import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import ToolCard from './ToolCard';
 import { paneFromMessage, paneHref } from '../lib/toolPane.mjs';
+import { arrive } from '../lib/physics/rise.mjs';
+import { useIsoLayoutEffect } from '../lib/physics/useMover';
 import { crisisParts, inlineParts, isCrisisReply, parseTutorAnswer, sourceHref, usingParts } from '../lib/tutorFormat.mjs';
 import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
 import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
@@ -166,6 +168,10 @@ export default function TutorMessages({ tutor, avatar = false, cursorNote = true
   // message open for editing, and each answer's drawn text (copied with its formatting).
   const threadRef = useRef(null);
   const answerRefs = useRef(new Map());
+  useIsoLayoutEffect(() => {
+    const last = messages.at(-1);
+    if (last?.role === 'user') arrive(threadRef.current?.querySelector(`[data-msg="${messages.length - 1}"]`), last.text);
+  }, [messages.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [editing, setEditing] = useState(null); // { index, text } while a message of the student's is open to edit
   const lastAnswer = messages.findLastIndex(message => message.role !== 'user');
   // Closing an edit puts focus back on that message's Edit button (UserActions focuses it as it comes back).
