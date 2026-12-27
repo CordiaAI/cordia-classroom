@@ -44,7 +44,7 @@ test('with no backdrop blur the cards, composer and flashcard faces are solid at
   const tokens = readFileSync(new URL('../styles/tokens.css', import.meta.url), 'utf8');
   for (const [, value] of tokens.matchAll(/--lg-fill-menu: ([^;]+);/g)) assert.match(value, /^(rgb\([\d, ]+\)|#[0-9A-Fa-f]{6})$/, value);
   assert.ok(floor.selector.includes('.composer'));
-  assert.match(css, /\.fc-face \{ background: var\(--glass-sheen\), linear-gradient\(var\(--card-fill\) 0 0\), var\(--card-solid\) !important; \}/);
+  assert.match(css, /\.fc-face \{ background: var\(--glass-sheen\), var\(--card-solid\), linear-gradient\(var\(--card-fill\) 0 0\) !important; \}/);
 });
 
 test('quieter words on those surfaces step towards ink', () => {
