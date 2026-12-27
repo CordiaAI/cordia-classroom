@@ -485,7 +485,8 @@
   :root[data-shell='new'] .nb-panel { left: 16px !important; right: 16px !important; width: auto !important; max-width: none !important; }
   /* Home has the class picker in the message box, where it is used; the one above it said the same thing twice. */
   :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .c-class-picker { display: none; }
-  :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .chat-home-date { display: block; margin: 0 auto 0 8px; }
+  :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .chat-home-date { display: block; margin: 0 auto 0 -8px; }
+  :root[data-shell='new'][data-bg='own']:not([data-look]) .chat-home:not(.is-chat) .chat-home-top .chat-home-date:not(:empty) { margin-left: -16px; padding: 8px 14px; border-radius: var(--r-pill); }
   /* The Tutor's five modes on one line, so the thumb drags across all of them. */
   :root[data-shell='new'] .c-seg.tutor-mode-picker { display: flex; flex-wrap: nowrap; width: 100%; box-sizing: border-box; }
   :root[data-shell='new'] .c-seg.tutor-mode-picker > button { flex: 1 1 auto; min-width: 0; padding-inline: 4px; font-size: 0.8125rem; }

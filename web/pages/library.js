@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
+import { usePhoneShell } from '../lib/useNewShell';
 import { dueCount } from '../lib/studyQueue';
 import { listLectures } from '../lib/lectures';
 import { useUndoDelete } from '../lib/undoDelete';
@@ -79,6 +80,7 @@ function shortDate(value) {
 }
 
 export default function LibraryPage() {
+  const phone = usePhoneShell() === true;
   const router = useRouter();
   const { ready } = useRequireAuth();
   // From a class page's tools (?for=learn&class=<id>, and so on): the Library picks a set for that tool,
@@ -526,7 +528,7 @@ export default function LibraryPage() {
             />
           )}
         </div>
-        {open && (list.length ? <ul className={'lib-list' + (view === 'cards' ? ' item-grid' : '')}>{list.map(row)}</ul> : <p className="c-meta lib-empty-group">Nothing here yet. Drag items in, or use Move to class.</p>)}
+        {open && (list.length ? <ul className={'lib-list' + (view === 'cards' ? ' item-grid' : '')}>{list.map(row)}</ul> : <p className="c-meta lib-empty-group">{phone ? 'Nothing here yet. Use Move to class in an item’s menu.' : 'Nothing here yet. Drag items in, or use Move to class.'}</p>)}
       </section>
     );
   }
