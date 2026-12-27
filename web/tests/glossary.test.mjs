@@ -3,15 +3,17 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { classDisplay, classNameDisplay } from '../lib/classLabel.js';
 
-// One name per thing (owner-approved glossary). Only whole labels are matched: a quoted string, JSX text or a
+// One name per thing (owner-approved glossary). Only whole labels are matched: JSX text, a label value or a
 // "Make study guide" button name. Plain prose ("make a study guide from your notes") is fine.
 const OLD_LABELS = ['Choose', 'Choice', 'Type it', 'Fill the blank', 'Fill in', 'Pairs', 'Written answer', 'Short answers?', 'All short answer',
   'Daily review', 'Make a guide', 'New study guide', 'Create study guide', 'Plan (?:&|&amp;|and) [Bb]illing', 'Get Pro to make more guides'];
 // TEST_FORMAT_LABELS describes the professor's test ("Short answer", "Essay"), not an answer format in Cordia.
 const ALLOWED = ["short: 'Short answer', essay: 'Essay'"];
 const OLD = OLD_LABELS.join('|');
-// A whole quoted string, or a whole element's text (`>Pairs</`).
-const LABEL = new RegExp(`(['"\`])(?:${OLD})\\1|>\\s*(?:${OLD})\\s*</|Make study guide|Review flashcards \\(|Settings: Plan &`);
+// An element's whole text (`>Pairs</`), or the whole value of a label: label/aria-label/title, or a format map's key.
+// Other quoted strings ("Choose", "Fill in") are not labels and are left alone.
+const KEY = `(?:aria-label|label|title|mc|fill|type|cloze|written|matching|short)`;
+const LABEL = new RegExp(`\\b${KEY}\\s*[:=]\\s*\\{?\\s*(['"\`])(?:${OLD})\\1|>\\s*(?:${OLD})\\s*</|Make study guide|Review flashcards \\(|Settings: Plan &`);
 
 const root = new URL('../../', import.meta.url);
 const files = [
@@ -36,4 +38,9 @@ test('glossary: a class reads "code · name" when both exist', () => {
   assert.equal(classNameDisplay('Unit 2: Cells'), 'Unit 2: Cells');
   assert.equal(classDisplay('BUS 101', ''), 'BUS 101');
   assert.equal(classDisplay('BUS 101', 'BUS 101'), 'BUS 101');
+  assert.equal(classDisplay('BUS 101', 'Prof Experience I'), 'BUS 101 · Prof Experience I');
+  assert.equal(classDisplay('', 'Prof Experience I'), 'Prof Experience I');
+  assert.equal(classDisplay('BUS 101', 'BUS 101: Prof Experience I'), 'BUS 101: Prof Experience I');
+  assert.equal(classDisplay('BUS 10', 'BUS 101'), 'BUS 10 · BUS 101');
+  assert.equal(classNameDisplay('BUS-101-101: Prof Experience I'), 'BUS 101 · Prof Experience I');
 });

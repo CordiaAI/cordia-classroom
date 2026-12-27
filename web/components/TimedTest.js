@@ -11,10 +11,9 @@ import { PrintQuizButton } from './PrintQuizSheet';
 import QuizReview from './QuizReview';
 import { ClozeCard, FillCard, McCard, WrittenCard } from './RetainCards';
 import { ScoreRing } from './SessionFinish';
-import SubmitQuiz from './SubmitQuiz';
+import SubmitQuiz, { FORMAT } from './SubmitQuiz';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
-const FORMAT = { mc: 'Multiple choice', fill: 'Written', written: 'Written', cloze: 'Fill in the blank' };
 const minutesLabel = minutes => (minutes === 0.5 ? '30 sec' : `${minutes} min`);
 const toItems = test => test.map(item => ({ id: item.id, type: item.type, concepts: [item.concept] }));
 
