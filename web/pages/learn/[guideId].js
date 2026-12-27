@@ -46,7 +46,7 @@ import { keepTutorChat } from '../../lib/tutorKept.mjs';
 import { phoneTutorHref } from '../../lib/chats';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
-const TYPE_NAMES = { mc: 'Choose', fill: 'Type it', written: 'Type it', cloze: 'Fill the blank', self: 'Flashcard' };
+const TYPE_NAMES = { mc: 'Multiple choice', fill: 'Written', written: 'Written', cloze: 'Fill in the blank', self: 'Flashcard' };
 const LEVEL_CLASS = ['is-new', 'is-learning', 'is-familiar', 'is-mastered'];
 const localKey = id => 'cordiaLearn:' + id;
 const SURE_KEY = 'cordiaLearnAskSure';
@@ -56,7 +56,7 @@ const RECALL_NOTE_KEY = 'cordiaLearnRecallNote';
 const LADDER_WAYS = {
   mc: { label: 'Multiple choice', icon: ListChecks, note: 'Pick from four' },
   fill: { label: 'Fill in the blank', icon: TextCursorInput, note: 'Type the answer or its key words' },
-  written: { label: 'Written answer', icon: NotebookPen, note: 'Explain it in your words' },
+  written: { label: 'Written', icon: NotebookPen, note: 'Explain it in your words' },
   self: { label: 'Flashcards', icon: Layers, note: 'Flip and be honest' },
 };
 const LADDER_NAMES = { mc: 'Multiple choice', fill: 'Fill in the blank', cloze: 'Fill in the blank', written: 'Written', self: 'Flashcard' };
@@ -64,9 +64,9 @@ const FALLBACK_LINE = 'Fill in the blank is a Pro tool. You used Written instead
 const RECALL_NOTE = "To master an idea you'll type or explain it. Picking an answer can only take you to Familiar.";
 // The ways to learn, like Quiz's question types.
 const WAYS = {
-  mc: { label: 'Choice', icon: ListChecks, note: 'Pick from four' },
-  type: { label: 'Type it', icon: PenLine, note: 'Answer from memory' },
-  cloze: { label: 'Fill the blank', icon: TextCursorInput, note: 'Type the missing word' },
+  mc: { label: 'Multiple choice', icon: ListChecks, note: 'Pick from four' },
+  type: { label: 'Written', icon: PenLine, note: 'Answer from memory' },
+  cloze: { label: 'Fill in the blank', icon: TextCursorInput, note: 'Type the missing word' },
   self: { label: 'Flashcards', icon: Layers, note: 'Flip and be honest' },
 };
 
@@ -657,7 +657,7 @@ export default function LearnPage() {
             <p className="c-meta">{LEARN_LADDER_V2
               ? (onlyRecognition(types) ? RECALL_NOTE : 'New ideas start with your first recognition pick; familiar ones are typed or explained to master them.')
               : !types.some(type => type !== 'mc')
-              ? 'Only Choice: an idea is mastered by choosing it right once it\'s familiar. Add Type it or Written to master by recalling, which sticks better for a test.'
+              ? 'Only Multiple choice: an idea is mastered by choosing it right once it\'s familiar. Add Written to master by recalling, which sticks better for a test.'
               : 'New ideas start with your first pick; familiar ones are asked from memory to master them.'}</p>
           </section>
 

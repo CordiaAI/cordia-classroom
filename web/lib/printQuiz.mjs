@@ -8,9 +8,9 @@
 import { shuffled } from './retainEngine.mjs';
 
 export const TYPES = ['mc', 'matching', 'fill', 'short'];
-export const TYPE_NAMES = { mc: 'Multiple choice', matching: 'Matching', fill: 'Fill in the blank', short: 'Short answer' };
-const SINGULAR = { mc: 'multiple-choice question', matching: 'matching term', fill: 'fill-in-the-blank question', short: 'short-answer question' };
-const PLURAL = { mc: 'multiple-choice questions', matching: 'matching terms', fill: 'fill-in-the-blank questions', short: 'short-answer questions' };
+export const TYPE_NAMES = { mc: 'Multiple choice', matching: 'Matching', fill: 'Fill in the blank', short: 'Written' };
+const SINGULAR = { mc: 'multiple-choice question', matching: 'matching term', fill: 'fill-in-the-blank question', short: 'written question' };
+const PLURAL = { mc: 'multiple-choice questions', matching: 'matching terms', fill: 'fill-in-the-blank questions', short: 'written questions' };
 export const MATCH_BLOCK = 8;
 export const SHORT_POINTS = 4;
 export const MAX_COUNT = 50;
@@ -20,7 +20,7 @@ const CLAIM_ORDER = ['short', 'matching', 'fill', 'mc'];
 export const PRESETS = [
   { key: 'mixed', label: 'Mixed', counts: { mc: 8, matching: 8, fill: 6, short: 3 } },
   { key: 'mc', label: 'All multiple choice', counts: { mc: 12, matching: 0, fill: 0, short: 0 } },
-  { key: 'short', label: 'All short answer', counts: { mc: 0, matching: 0, fill: 0, short: 9 } },
+  { key: 'short', label: 'All written', counts: { mc: 0, matching: 0, fill: 0, short: 9 } },
   { key: 'fill', label: 'All fill in the blank', counts: { mc: 0, matching: 0, fill: 12, short: 0 } },
   { key: 'matching', label: 'All matching', counts: { mc: 0, matching: 16, fill: 0, short: 0 } },
 ];

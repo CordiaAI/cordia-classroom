@@ -12,7 +12,7 @@ export default {
   topic: 'Chrome Extension for Study Guides',
   description: 'Add the Cordia Classroom Chrome extension and turn the course page, PDF or Google Doc you have open into a study guide with questions and flashcards.',
   footerLabel: 'The Chrome extension',
-  h1: 'Make study guides from any course page with the Cordia Classroom Chrome extension',
+  h1: 'Make guides from any course page with the Cordia Classroom Chrome extension',
   lede: [
     'The Cordia Classroom Chrome extension turns the course page, PDF or Google Doc you have open into a study guide with notes, questions and answers, and flashcards, saved to your Cordia account.',
     'It opens in Chrome\'s side panel, where you can also ask the Tutor about the page.',
@@ -21,10 +21,10 @@ export default {
     { action: 'Open Cordia Classroom in the Chrome Web Store', then: ' and choose Add to Chrome.' },
     'Pin it: choose Chrome\'s puzzle-piece Extensions icon, then the pin next to Cordia Classroom.',
     'Sign in on the Cordia Classroom website. The extension connects to that session by itself.',
-    'Open a course page, PDF or Google Doc, open the side panel and choose Make study guide. The guide is saved to your account, and Open guide shows it in a new tab.',
+    'Open a course page, PDF or Google Doc, open the side panel and choose Make guide. The guide is saved to your account, and Open guide shows it in a new tab.',
   ],
   screenshots: [
-    { src: '/use-cases/extension-side-panel.webp', width: 1600, height: 1024, alt: 'A course page called Week 6: How memory works with the Cordia Classroom side panel open beside it, showing a Make study guide button and the Tutor', caption: 'The side panel next to the page you are reading.' },
+    { src: '/use-cases/extension-side-panel.webp', width: 1600, height: 1024, alt: 'A course page called Week 6: How memory works with the Cordia Classroom side panel open beside it, showing a Make guide button and the Tutor', caption: 'The side panel next to the page you are reading.' },
   ],
   screenshotNote: 'The course page is a sample.',
   sections: [
@@ -42,18 +42,18 @@ export default {
       question: 'How do I open it?',
       answer: 'Choose the Cordia Classroom icon in Chrome\'s toolbar, or press Ctrl+Shift+Y (Command+Shift+Y on a Mac), and it opens in the side panel.',
       bullets: [
-        'Right-click text you have selected and choose Make study guide from selection to make a guide from just that text.',
+        'Right-click text you have selected and choose Make guide from selection to make a guide from just that text.',
       ],
     },
     {
       question: 'When does it read the page, and what permissions does it ask for?',
-      answer: 'It reads page content only when you click Make study guide, choose Make study guide from selection, or ask the Tutor a question before you have made a guide. The Cordia Classroom website can also ask it to read a Quizlet set or YouTube transcript you add there.',
+      answer: 'It reads page content only when you click Make guide, choose Make guide from selection, or ask the Tutor a question before you have made a guide. The Cordia Classroom website can also ask it to read a Quizlet set or YouTube transcript you add there.',
       paragraphs: [
         'While the side panel is open it shows the title of the tab you are on. Its only automatic script runs on the Cordia Classroom website, to pick up your sign-in. It sends what it reads only to the Cordia Classroom API and doesn\'t collect your browsing history.',
       ],
       bullets: [
         'Side panel (sidePanel): to open next to the page.',
-        'Right-click menu (contextMenus): for Make study guide from selection.',
+        'Right-click menu (contextMenus): for Make guide from selection.',
         'Scripting, active tab and access to all sites (scripting, activeTab, <all_urls>): to read the page you ask it to read, the documents it embeds or links to, and the picture of the visible tab, on whatever site your course is on.',
         'Storage (storage): to keep you signed in between sessions.',
       ],
@@ -81,7 +81,7 @@ export default {
   scenarios: [
     'A student whose professor posts readings as Canvas pages opens this week\'s page and makes a guide from it in the side panel.',
     'A student with lecture notes in a shared Google Doc makes a guide from the open document without downloading it.',
-    'A student selects the one section of a long article that will be on the quiz and chooses Make study guide from selection.',
+    'A student selects the one section of a long article that will be on the quiz and chooses Make guide from selection.',
   ],
   faq: [
     {

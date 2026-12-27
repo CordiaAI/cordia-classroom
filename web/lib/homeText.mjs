@@ -168,7 +168,7 @@ const count = value => Number(value).toLocaleString('en-US');
 export function homeSuggestions({ learn = null, due = 0, deadline = null } = {}) {
   const pills = [];
   if (learn?.guideId) pills.push({ key: 'learn', icon: 'learn', label: `Start Learn for ${shorten(learn.title)}`, href: `/learn/${encodeURIComponent(learn.guideId)}${learn.date ? `?test=${learn.date}` : ''}` });
-  if (due > 0) pills.push({ key: 'due', icon: 'cards', label: `Review flashcards (${count(due)} due)`, href: `/session?cards=${DUE_REVIEW_CARDS}` });
+  if (due > 0) pills.push({ key: 'due', icon: 'cards', label: `Study now (${count(due)} due)`, href: `/session?cards=${DUE_REVIEW_CARDS}` });
   if (deadline?.title) pills.push({ key: 'plan', icon: 'plan', label: planLabel(deadline) });
   return pills.slice(0, 3);
 }

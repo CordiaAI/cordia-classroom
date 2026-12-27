@@ -30,11 +30,11 @@ test('point totals and question counts for each preset', () => {
 test('the header tag and parts follow the selection', () => {
   const mixed = buildPrint(POOLS, formatFor('mixed'));
   assert.equal(mixed.tag, 'MIXED FORMAT · 25 QUESTIONS · 36 POINTS');
-  assert.deepEqual(mixed.parts.map(part => `${part.part} ${part.name} ${part.points}`), ['A Multiple choice 8', 'B Matching 8', 'C Fill in the blank 8', 'D Short answer 12']);
+  assert.deepEqual(mixed.parts.map(part => `${part.part} ${part.name} ${part.points}`), ['A Multiple choice 8', 'B Matching 8', 'C Fill in the blank 8', 'D Written 12']);
   assert.equal(mixed.instructions, 'Read each direction before you start. Write clearly in pen or pencil. Each blank is worth one point.');
   assert.equal(mixed.shortLines, 5);
   const short = buildPrint(POOLS, formatFor('short'));
-  assert.equal(short.tag, 'SHORT ANSWER · 9 QUESTIONS · 36 POINTS');
+  assert.equal(short.tag, 'WRITTEN · 9 QUESTIONS · 36 POINTS');
   assert.deepEqual(short.parts, []);
   assert.equal(short.versions[0].sections[0].part, null);
   assert.equal(short.instructions, 'Read each direction before you start. Write clearly in pen or pencil.');
@@ -45,7 +45,7 @@ test('counts are capped to the material and the note says so plainly', () => {
   const format = { ...formatFor('short'), counts: { ...formatFor('short').counts, short: 15 } };
   const print = buildPrint(POOLS, format);
   assert.equal(print.questions, 10);
-  assert.deepEqual(print.notes, ['This guide has enough for 10 short-answer questions.']);
+  assert.deepEqual(print.notes, ['This guide has enough for 10 written questions.']);
   assert.deepEqual(buildPrint(POOLS, formatFor('matching')).notes, ['This guide has enough for 12 matching terms.']);
   const none = buildPrint({ ...POOLS, fill: [] }, formatFor('mixed'));
   assert.ok(none.notes.includes("This guide doesn't have material for fill-in-the-blank questions."));

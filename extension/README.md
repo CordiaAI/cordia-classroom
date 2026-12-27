@@ -12,13 +12,13 @@ A Chrome side panel that turns the page you are studying into a Cordia Classroom
 
 - Click the Cordia Classroom toolbar icon, or
 - Press **Ctrl+Shift+Y** (**Command+Shift+Y** on Mac). You can change it at `chrome://extensions/shortcuts`.
-- Or select text on a page, right-click, and choose **Make study guide from selection**. The panel opens and starts a guide from that text.
+- Or select text on a page, right-click, and choose **Make guide from selection**. The panel opens and starts a guide from that text.
 
 Sign in once at **classroom.cordiaai.io**. The panel picks up that sign-in and shows "Connected as …". Until then it shows a **Connect** link and the buttons stay off.
 
 ## Make a study guide
 
-Click **Make study guide**. Four steps light up as it works:
+Click **Make guide**. Four steps light up as it works:
 
 1. **Capture** – takes a picture of the visible page (skipped if Chrome can't).
 2. **Read** – reads the page or its document.

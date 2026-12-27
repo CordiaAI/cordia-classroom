@@ -135,7 +135,7 @@ export default function ClassGrades({ courseId, guides = [], onMakeGuide }) {
                   ? <span className="c-chip cg-done"><Check {...ICON} />Turned in</span>
                   : guide
                   ? <Link href={'/guide/' + guide.id} className="c-btn c-btn--secondary c-btn--sm"><BookOpen {...ICON} />Study {guide.title.length > 24 ? 'guide' : guide.title}</Link>
-                  : onMakeGuide && <button type="button" className="c-btn c-btn--secondary c-btn--sm" onClick={onMakeGuide}><Sparkles {...ICON} />Make a guide</button>}
+                  : onMakeGuide && <button type="button" className="c-btn c-btn--secondary c-btn--sm" onClick={onMakeGuide}><Sparkles {...ICON} />Make guide</button>}
               </li>
             );
           })}

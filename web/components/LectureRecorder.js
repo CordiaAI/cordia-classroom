@@ -16,6 +16,7 @@ import MicHelp from './MicHelp';
 import SavedRecordings from './SavedRecordings';
 import { onStudentReset, storeRemove, studentSet } from '../lib/browserStore.mjs';
 import { dropSharedConsent, hasConsent as hasStoredConsent, saveConsent as saveStoredConsent } from '../lib/recordConsent.mjs';
+import { classNameDisplay } from '../lib/classLabel';
 
 const NOTES_EVERY_MS = 3 * 60 * 1000;
 const AUDIO_ACCEPT = '.mp3,.m4a,.wav,.webm,.ogg,audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/webm,audio/ogg';
@@ -672,7 +673,7 @@ export default function LectureRecorder({ owner = '', folders = [], folderId, on
               <span>Class</span>
               <select className="c-select" value={folderId} onChange={event => onFolder?.(event.target.value)}>
                 <option value="">None</option>
-                {folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+                {folders.map(folder => <option key={folder.id} value={folder.id}>{classNameDisplay(folder.name)}</option>)}
               </select>
             </label>
             {suggestion && <button type="button" className="c-chip" onClick={() => onFolder?.(suggestion.id)}>Suggested: {suggestion.name}</button>}

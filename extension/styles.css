@@ -58,7 +58,7 @@ body > .card { margin: 0; }
 
 /* ---------- Buttons: one glass recipe (GLASS.md 6a) ----------
    .glass-btn is clear glass (New chat, Full screen, Open Classroom, Connect, the close X); .sea-btn is the main
-   action, the accent tinted into the same glass with the ink label (Make study guide, Save, Send, See plans). */
+   action, the accent tinted into the same glass with the ink label (Make guide, Save, Send, See plans). */
 .glass-btn, .sea-btn {
   display: inline-grid;
   place-items: center;

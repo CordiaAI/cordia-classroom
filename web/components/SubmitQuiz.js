@@ -8,7 +8,7 @@ import { CONFIDENCE, PickedMark } from './RetainCards';
 import CardPicture from './CardPicture';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
-const FORMAT = { mc: 'Choose', fill: 'Type it', cloze: 'Fill the blank', written: 'Written', matching: 'Match' };
+const FORMAT = { mc: 'Multiple choice', fill: 'Fill in the blank', cloze: 'Fill in the blank', written: 'Written', matching: 'Matching' };
 
 // "Show if I'm right: When I submit". Every question can be answered, changed, flagged and
 // revisited; nothing says right or wrong until the whole quiz is handed in (onSubmit). With a

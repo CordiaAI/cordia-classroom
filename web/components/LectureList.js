@@ -8,6 +8,7 @@ import { sayKept } from '../lib/toasts';
 import { listLectures, localDate, saveLecture } from '../lib/lectures';
 import { openNewSheet } from '../lib/newSheet';
 import { walkthroughEvent } from '../lib/walkthrough';
+import { classNameDisplay } from '../lib/classLabel';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -68,7 +69,7 @@ export default function LectureList({ folders = [], adding, onAddingChange, show
                 <span>Class</span>
                 <select className="c-select" value={form.folderId} onChange={event => setForm(current => ({ ...current, folderId: event.target.value }))}>
                   <option value="">Suggest for me</option>
-                  {folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+                  {folders.map(folder => <option key={folder.id} value={folder.id}>{classNameDisplay(folder.name)}</option>)}
                 </select>
               </label>
             )}

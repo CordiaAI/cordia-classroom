@@ -21,7 +21,7 @@ import AddClass from '../components/AddClass';
 import LectureList from '../components/LectureList';
 import { openNewSheet } from '../lib/newSheet';
 import { walkthroughEvent } from '../lib/walkthrough';
-import { classLabel } from '../lib/classLabel';
+import { classDisplay, classLabel } from '../lib/classLabel';
 import { loadFolders } from '../lib/folders';
 import { handOffUpload, readPracticeFile } from '../lib/practiceUpload';
 import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
@@ -620,7 +620,7 @@ export default function LibraryPage() {
           {(view === 'rows' || narrowed) && groups.map(entry => group({ id: entry.folder.id, name: entry.folder.name, list: entry.list, folder: entry.folder }))}
           {view === 'rows' && looseClasses.map(item => (
             <Link key={item.id} href={'/class/' + item.id} className="c-card lib-loose">
-              <span className="lib-group-name c-truncate">{item.code}{item.name ? ` ${item.name}` : ''}</span>
+              <span className="lib-group-name c-truncate">{classDisplay(item.code, item.name)}</span>
               <span className="c-meta">Class sets</span>
             </Link>
           ))}
