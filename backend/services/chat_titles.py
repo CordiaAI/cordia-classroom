@@ -256,7 +256,7 @@ def _norm(text) -> str:
 # "kill myself" by _finish, so they are not in the pattern.
 # The end of a clause, or a plain next word: punctuation (a hyphen only with a space before it, so "dead-tired" is not), an
 # emoji or other symbol, the end of the text, or a word like "tonight", "rn", "because".
-_SAID_END = (r"(?=[ \t]*\n|\s*(?:$|[.!?,;:()\u2014\u2013]|[^\x00-\x7f])|\s+-|\s+(?:and|so|already|now|lol|tonight|today|soon|rn|tbh|"
+_SAID_END = (r"(?=[ \t]*\n|\s*(?:$|[.!?,;:()\u2014\u2013]|(?![^\W\d_])[^\x00-\x7f])|\s+-|\s+(?:and|so|already|now|lol|tonight|today|soon|rn|tbh|"
                r"fr|honestly|because|bc|right now|anymore)\b)")
 _CRISIS_SOURCE = (
     r"\b(kill(ing)? myself|unalive myself|end(ing)? (my life|it all)|(?:want(?:ed)? to|wana) die|hurt(ing)? myself|"
