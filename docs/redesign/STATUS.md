@@ -273,6 +273,7 @@ Design B from 2026-11-18, "chat first": the desktop sidebar becomes a slide-in m
 - **Words over an own photo:** merged 2026-12-27 (#478).
 - **PR 3, a guide and its study tools (#479):** the guide's tabs are a glass bar at the bottom with the Tutor's button beside it, on the guide and on every study screen.
 - **PR 4, the class page:** phones show the desktop class page (`web/components/ClassProject.js`) in one column: the message box, the study tools in one row, Chats, Guides, Files, Deadlines and Grades, the exam card and Due soon. A chat started there fills the screen, as on the chat page. The older page shows only with the switch off.
+- **PR 5, the study tools:** Learn, Quiz and Practice share one heading, the guide's name under the tool's. Practice shows its board first with the desktop's floating tools under it, symbols and colors one tap away. Key hints are gone on phones, and words straight on an own photo have a pane.
 - **Next:** Home, Library and the pickers, inside the study tools, Calendar, Settings and the sheets.
 
 ### Next, in priority order (the docket, set by Jude 2026-12-16)

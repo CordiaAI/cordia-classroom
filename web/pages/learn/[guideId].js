@@ -164,7 +164,7 @@ function LadderBar({ tally }) {
       </div>
       <ul className="learn-legend">
         {parts.map(([key, label]) => (
-          <li key={key}><i className={'learn-dot is-' + key} aria-hidden="true" /><strong>{tally[key]}</strong> {label}</li>
+          <li key={key}><i className={'learn-dot is-' + key} aria-hidden="true" /><strong>{tally[key]}</strong> <span className="learn-legend-word">{label}</span></li>
         ))}
       </ul>
     </div>

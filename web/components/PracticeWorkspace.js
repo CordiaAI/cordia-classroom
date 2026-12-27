@@ -18,7 +18,7 @@ import AirDraw from './AirDraw';
 import SegmentedControl from './SegmentedControl';
 import CrisisReply from './CrisisReply';
 import { crisisLineIf, screenMarked, screenTyped } from '../lib/tutorCrisis.mjs';
-import { useNewShell } from '../lib/useNewShell';
+import { useNewShell, usePhoneShell } from '../lib/useNewShell';
 import { ANSWER_MAX, gradeRequest, savedAnswers, typedAnswer } from '../lib/practiceAnswer.mjs';
 import { studentSet } from '../lib/browserStore.mjs';
 import { noteGuide } from '../lib/guideInfo';
@@ -51,12 +51,13 @@ export default function PracticeWorkspace() {
   useSessionTracker('quiz', typeof guideId === 'string' ? guideId : null);
   const canvasRef = useRef(null);
   const boardRef = useRef(null);
-  // The floating toolbar (new shell, 768px and up): one row under the board while it fits the board's width;
+  // The floating toolbar (new shell): one row under the board while it fits the board's width, and always on phones;
   // when it doesn't (a narrow pane or window), today's toolbar above the board. barNeed is the row's own width,
   // measured while it shows, so the choice can switch back once there is room again.
   const shellWide = useNewShell() === true;
+  const phone = usePhoneShell() === true;
   const [fits, setFits] = useState(true);
-  const floating = shellWide && fits;
+  const floating = phone || (shellWide && fits);
   const stageRef = useRef(null);
   const barRef = useRef(null);
   const barNeed = useRef(0);
