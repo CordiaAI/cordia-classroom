@@ -6,6 +6,7 @@ import threading
 import time
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
@@ -20,7 +21,7 @@ from services import canvas_client
 from services.canvas_client import CanvasClient, CanvasDenied, CanvasError, CanvasForbiddenRequest, CanvasUnauthorized
 from services.class_catalog import clean_term, school_name_from_domain, topic_summary
 from services.class_db import add_membership, ensure_class, ensure_school
-from services import canvas_files, file_extraction, library_import, mail_watch, models, sync_state
+from services import canvas_files, file_extraction, library_import, mail_watch, models, sync_state, tutor_cache
 from services.grades import canvas_scale, estimate
 from services.llm import read_announcement
 from services.text_processing import html_to_text, mentions_date_change
@@ -101,15 +102,56 @@ def _connection(db, user_id: str) -> Optional[dict]:
     return (db.table("canvas_connections").select("*").eq("user_id", user_id).limit(1).execute().data or [None])[0]
 
 
-def _delete_canvas_data(db, user_id: str) -> None:
-    """Hard delete: the token and every cached Canvas row."""
+def _delete_token(db, user_id: str) -> None:
     db.table("canvas_tokens").delete().eq("user_id", user_id).execute()
+
+
+def _delete_synced(db, user_id: str) -> None:
+    """The rows that reconnecting and choosing classes again brings back."""
     db.table("canvas_assignments").delete().eq("user_id", user_id).execute()
     db.table("canvas_courses").delete().eq("user_id", user_id).execute()
+    canvas_files.forget(user_id)
+    tutor_cache.forget(user_id)
+
+
+def _clear_settings(db, user_id: str) -> None:
+    """Empties Canvas's settings row of what syncs saved (grade alerts, module names, sync health). The exam
+    cards the student dismissed stay: a calendar link shows those too."""
+    rows = db.table("connector_settings").select("stats").eq("user_id", user_id).eq("connector", "canvas").limit(1).execute().data
+    if not rows:
+        return
+    stats = {key: value for key, value in (rows[0].get("stats") or {}).items() if key == "exam_dismissed"}
+    db.table("connector_settings").update({"stats": stats, "last_synced_at": None, "last_error": None, "needs_reconnect": False}) \
+        .eq("user_id", user_id).eq("connector", "canvas").execute()
+
+
+def _delete_canvas_data(db, user_id: str) -> None:
+    """Hard delete, when the student disconnects: everything syncs stored from Canvas. Their classes,
+    guides and study plans stay, and so does a new date they accepted, without the announcement's words."""
+    _delete_synced(db, user_id)
+    db.table("canvas_announcements").delete().eq("user_id", user_id).execute()
+    db.table("canvas_activity").delete().eq("user_id", user_id).execute()
+    _clear_settings(db, user_id)
+    db.table("deadline_changes").delete().eq("user_id", user_id).eq("source", "canvas_announcement").neq("status", "accepted").execute()
+    db.table("deadline_changes").update({"title": "", "summary": "", "sender": ""}).eq("user_id", user_id) \
+        .eq("source", "canvas_announcement").execute()
+
+
+@contextmanager
+def _nothing_after_disconnect(db, user_id: str):
+    """Around work that saves Canvas data: if the student disconnected while it ran, what it saved is deleted again."""
+    try:
+        yield
+    finally:
+        if not _connection(db, user_id):
+            _delete_canvas_data(db, user_id)
 
 
 def _auto_disconnect(db, user_id: str) -> None:
-    _delete_canvas_data(db, user_id)
+    """Canvas refused the token. Announcements and alerts stay: Canvas is only asked for the last two weeks, so
+    reconnecting wouldn't bring the older ones back."""
+    _delete_token(db, user_id)
+    _delete_synced(db, user_id)
     db.table("canvas_connections").update({"status": "needs_reconnect"}).eq("user_id", user_id).execute()
 
 
@@ -148,8 +190,7 @@ def _import_course(db, user_id: str, client: CanvasClient, row: dict, school: di
     # Updated in place, not replaced, so first_seen_at keeps the day Cordia first saw each one.
     if rows:
         db.table("canvas_assignments").upsert(rows, on_conflict="user_id,canvas_assignment_id").execute()
-        from services.tutor_cache import forget
-        forget(user_id)  # deadlines and grade estimates in the Tutor's snapshot (TU2 review L4)
+        tutor_cache.forget(user_id)  # deadlines and grade estimates in the Tutor's snapshot (TU2 review L4)
     current = {row["canvas_assignment_id"] for row in rows}
     stale = [row["canvas_assignment_id"] for row in db.table("canvas_assignments").select("canvas_assignment_id")
              .eq("user_id", user_id).eq("canvas_course_id", course_id).execute().data or [] if row["canvas_assignment_id"] not in current]
@@ -256,6 +297,8 @@ def _sync_modules(db, user_id: str, client: CanvasClient, courses: dict, *, forc
                     continue
                 again = ref in known
                 text, files_read = _item_text(client, course_id, item)
+                if not _connection(db, user_id):
+                    return imported  # The student disconnected meanwhile: nothing more is read or saved.
                 known.add(ref)
                 thin.discard(ref)
                 # A file a page already brought in isn't imported again as its own guide.
@@ -370,7 +413,11 @@ def sync(db, user_id: str, *, client: Optional[CanvasClient] = None) -> None:
     connection = _connection(db, user_id)
     if not connection or connection.get("status") != "connected":
         return
-    client = client or _client(db, user_id, connection)
+    with _nothing_after_disconnect(db, user_id):
+        _sync_connected(db, user_id, client or _client(db, user_id, connection))
+
+
+def _sync_connected(db, user_id: str, client: CanvasClient) -> None:
     try:
         school = ensure_school(db, (_policy_for(db, client.host) or {}).get("school_name") or school_name_from_domain(client.host), client.host)
         existing = {row["canvas_course_id"]: row for row in db.table("canvas_courses").select("*").eq("user_id", user_id).execute().data or []}
@@ -572,7 +619,8 @@ def set_import(course_id: int, body: ImportRequest, authorization: str = Header(
     try:
         client = _client(db, user_id, connection)
         school = {"id": connection.get("school_id")} if connection.get("school_id") else ensure_school(db, school_name_from_domain(client.host), client.host)
-        _import_course(db, user_id, client, row, school)
+        with _nothing_after_disconnect(db, user_id):
+            _import_course(db, user_id, client, row, school)
     except CanvasUnauthorized:
         _auto_disconnect(db, user_id)
         raise HTTPException(status_code=409, detail="Reconnect Canvas")
@@ -598,7 +646,8 @@ def set_auto_import(course_id: int, body: AutoImportRequest, authorization: str 
     if body.on:
         try:
             row = (db.table("canvas_courses").select("*").eq("user_id", user_id).eq("canvas_course_id", course_id).limit(1).execute().data or [{}])[0]
-            imported = _sync_modules(db, user_id, _client(db, user_id, connection), {course_id: row}, force=True)
+            with _nothing_after_disconnect(db, user_id):
+                imported = _sync_modules(db, user_id, _client(db, user_id, connection), {course_id: row}, force=True)
         except CanvasUnauthorized:
             _auto_disconnect(db, user_id)
             raise HTTPException(status_code=409, detail="Reconnect Canvas")
@@ -634,8 +683,12 @@ def disconnect(authorization: str = Header(default="")):
     user_id = get_user_id(authorization)
     db = get_supabase()
     connection = _connection(db, user_id)
+    # The token and connection go last: if a delete before them fails, Disconnect is still there to press again.
     _delete_canvas_data(db, user_id)
+    _delete_token(db, user_id)
     db.table("canvas_connections").delete().eq("user_id", user_id).execute()
+    # Again, for what a sync saved in between: one that ends after this point sees no connection and cleans up itself.
+    _delete_canvas_data(db, user_id)
     host = connection["canvas_domain"] if connection else None
     return {"connected": False, "status": "none", "settings_url": f"https://{host}/profile/settings" if host else None}
 

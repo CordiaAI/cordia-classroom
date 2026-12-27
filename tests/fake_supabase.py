@@ -117,6 +117,12 @@ class Query:
         self.filters.append(lambda r: (str(r.get(key) or "").lower().startswith(needle) if starts else needle in str(r.get(key) or "").lower()))
         return self
 
+    def text_search(self, _column, words, _options=None):
+        """search_doc, near enough: every word is somewhere in the row's texts (Postgres also ignores word endings)."""
+        texts = ("title", "notes", "study_guide", "content", "transcript", "analysis")
+        self.filters.append(lambda r: all(word in " ".join(str(r.get(key) or "") for key in texts).lower() for word in words.lower().split()))
+        return self
+
     def order(self, key, desc=False):
         self._order = (key, desc)
         return self

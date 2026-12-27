@@ -13,6 +13,8 @@ from unittest.mock import MagicMock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
+import database  # noqa: E402
+from services import library_index, tutor_reading  # noqa: E402
 from services.llm import ToolRequest  # noqa: E402
 from services.llm_calls import AgentStep, ToolCall  # noqa: E402
 
@@ -95,6 +97,11 @@ def agent(model, match=None, snapshot: str = "Nothing on record yet.", memory=No
         stack.enter_context(patch("services.tutor_agent.match_check", checker))
         stack.enter_context(patch("services.tutor_snapshot.snapshot", return_value=snapshot))
         stack.enter_context(patch("routers.chat._remembered", return_value=memory or []))
+        # The library and recent chats: a test with its own database is read as set up; without one they fail at once, as
+        # they would have after the client's seven seconds of retries against CI's made-up address.
+        for module in (library_index, tutor_reading):
+            if module.get_supabase is database.get_supabase:
+                stack.enter_context(patch.object(module, "get_supabase", side_effect=RuntimeError("no database in this test")))
         yield checker
 
 

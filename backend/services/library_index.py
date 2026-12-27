@@ -26,11 +26,14 @@ TTL_SECONDS = 60
 MAX_TOKENS = 2000
 CHARS_PER_TOKEN = 3.5
 MAX_CLASSES = 60
+READING_ROWS = 300  # lectures and notes looked through (no text), so a picked class's older ones are found
 MAX_GUIDES = 300  # the guides read for the index, newest first
 CLASS_VIEW_GUIDES = 40  # a picked class's guides shown (the whole class, in practice)
 ALL_VIEW_GUIDES_PER_CLASS = 12  # under All classes, one class never takes more than this many lines
 UNFILED_GUIDES = 10
 TITLE_CHARS = 70
+SEARCH_ROWS = 8  # of guides, of lectures and of notes, one search returns
+READING_ITEMS = 12  # lectures, and notes, listed for the Tutor to read: the newest of each
 TOOLS = ("learn", "flashcards", "quiz", "practice")
 PROBLEMS_PER_SET = 10  # routers/practice.PROBLEMS_PER_SET: the practice board opens only a whole saved set
 READINESS_COLUMNS = "id,study_guide,flashcards,quiz_questions,practice_state"
@@ -166,6 +169,68 @@ def render(user_id: str, library: Library, class_id: Optional[str] = None, max_t
             section("Guides in no class:", by_class[None], UNFILED_GUIDES)
     if left_out:
         lines.append(f"({left_out} more guides not listed here: use list_guides to search them.)")
+    return "\n".join(lines)
+
+
+def readings(user_id: str) -> dict:
+    """{"Lectures": rows, "Notes": rows}: the newest, without their text; a table that can't be read is left out."""
+    def build() -> dict:
+        rows = {}
+        for name, newest in (
+                ("Lectures", lambda db: db.table("lectures").select("id,title,folder_id,lecture_date").eq("user_id", user_id).order("lecture_date", desc=True)),
+                ("Notes", lambda db: db.table("smart_notes").select("id,title,folder_id,updated_at").eq("user_id", user_id).order("updated_at", desc=True))):
+            try:
+                rows[name] = newest(get_supabase()).limit(READING_ROWS).execute().data or []
+            except Exception:
+                logger.warning("Library %s unavailable", name.lower(), exc_info=True)
+        return rows
+    return tutor_cache.cached(("library_reading", user_id), TTL_SECONDS, build)
+
+
+def search(user_id: str, words, class_id: Optional[str] = None) -> dict:
+    """{"Guides": rows, "Lectures": rows, "Notes": rows}: the student's own whose title or text has all these words
+    (class_id: only that class's), newest first (search_doc: Postgres full-text, so word endings don't matter). A title often doesn't name what is inside. A
+    table that can't be searched is left out."""
+    words, found = " ".join(str(words or "").split())[:200], {}
+    if not words:
+        return found
+    def matching(query, newest: str) -> list:
+        query = query.eq("folder_id", class_id) if class_id else query
+        return query.eq("user_id", user_id).text_search("search_doc", words, {"type": "web_search", "config": "english"}) \
+            .order(newest, desc=True).limit(SEARCH_ROWS).execute().data or []
+
+    for name, read in (
+            ("Guides", lambda db: matching(db.table("study_guides").select("id,title,folder_id,updated_at"), "updated_at")),
+            ("Lectures", lambda db: matching(db.table("lectures").select("id,title,folder_id,lecture_date"), "lecture_date")),
+            ("Notes", lambda db: matching(db.table("smart_notes").select("id,title,folder_id,updated_at"), "updated_at"))):
+        try:
+            rows = read(get_supabase())
+        except Exception:
+            logger.warning("Library search of %s unavailable", name.lower(), exc_info=True)
+            continue
+        if rows:
+            found[name] = rows
+    return found
+
+
+def reading_line(row: dict, names: dict) -> str:
+    """A lecture or note as "<id> | <title> | <class> | <date>". names: class id -> class name."""
+    return (f"{row['id']} | {_title({'title': row.get('title') or 'Untitled'})} | {names.get(row.get('folder_id')) or 'no class'} | "
+            f"{str(row.get('lecture_date') or row.get('updated_at') or '')[:10]}")
+
+
+def render_reading(user_id: str, library: Library, class_id: Optional[str] = None) -> str:
+    """The student's newest lectures and notes, a line each, a picked class's first, and how many more there are: what the
+    web Tutor can read (services/tutor_reading) besides guides. No study tool opens on them. "" when there are none."""
+    names = {row["id"]: " ".join(str(row.get("name") or "Untitled class").split())[:60] for row in library.classes}
+    lines = []
+    for name, rows in readings(user_id).items():
+        shown = sorted(rows, key=lambda row: not (class_id and row.get("folder_id") == class_id))[:READING_ITEMS]
+        if shown:
+            lines.append(f"{name} (to read; study tools open on guides only):")
+            lines += [f"- {reading_line(row, names)}" for row in shown]
+        if len(rows) > len(shown):
+            lines.append(f"- and {len(rows) - len(shown)} more {name.lower()}: list_guides finds them by class or by words in the title")
     return "\n".join(lines)
 
 

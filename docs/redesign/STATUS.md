@@ -15,6 +15,7 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **Repo visibility** (REPO): Deferred. Private on a paid plan, or stay public.
 
 ### In progress
+- **Disconnect Canvas works again** (CANVAS-OFF · high): In Settings the button crashed before it reached the server, so Canvas stayed connected. Fixed, with a test for the mistake behind it. Disconnecting now also deletes the announcements, grade alerts and activity log it used to leave behind, the dialog says so, and the exam cards a student dismissed stay dismissed. Disconnect is also there after a token expires. Needs a backend deploy.
 - **Every message is crisis-screened** (#449 · high): A spoken, typed or quiz message whose request fails, or that arrives while another answer is running, now gets the crisis check too. Needs sign-off on its crisis behavior before merge.
 - **Lecture recordings survive a crash** (#452): The words already written down stay on the device, and the recording is offered again after a crash or reload.
 - **Release checks that failed by chance** (#450): Two checks could fail with nothing wrong in the code and hold back a server deploy.
@@ -216,7 +217,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 
 ### Stopped part-way (drafts, both conflict with main)
 - **SB1 #335**, branch `feedback/SB1-sidebar-classes`: every class in the sidebar, class icons, chat-first class page. Needs a backend deploy.
-- **TB1 #336**, branch `tutor/TU3-tutor-brain`: Tutor brain. Its own library adapter overlaps `services/library_index.py` (live from H2). Also for TB1, from the H2b live test: (1) drop the "Unchecked: … Pick a guide or attach your notes" offer (`web/lib/tutorFormat.mjs`, `uncheckedLine`); (2) `history_messages` in `backend/services/tutor_agent.py` cuts each earlier turn to `HISTORY_CHARS` (2,000) with no marker, so after a long answer the model says its last message "cut off". Mark a shortened turn as shortened.
+- **TB1**: rebuilt on main (branch `claude/project-thread-6gvitr`), in review; #336 stays stopped and is not merged. The Tutor reads any guide, lecture or note it picks (`services/tutor_reading.py`), quizzes from it, shows "Using <guide or class>" only for what it read, has no general-knowledge label, sees recent chats, and marks a shortened history turn as shortened.
 
 ### Open, started by others
 - **#339** Tutor streaming (web): rebase now that H2b is merged.
@@ -259,10 +260,11 @@ Design B from 2026-11-18, "chat first": the desktop sidebar becomes a slide-in m
    - **SEC1-d** (Jude decides): error monitoring (Sentry) and shared request limits across machines (Postgres counter or Redis, with SCALE1).
    - **SEC1-e** (later): signing-key refetch throttle; check `ENVIRONMENT=production` on Fly for the API's HSTS; staging copy (S2) before any authorized attack-tool run.
    - **AI-BUDGET** (2026-12-21; SQL first, then web, then backend deploy): a monthly AI budget per plan from each call's real cost (`supabase/migrations/20261221180000_ai_budget.sql`: prices, caps, totals; `backend/services/ai_budget.py`, `web/lib/server/aiBudget.mjs`). Past the cap: lighter models, flat visuals, the browser's voice, and a glass notice. Past the stop line: new AI work waits for the 1st. The crisis check and reply never ask the budget. Napkin's price is an estimate until its invoice is checked.
-9. **TB1** (#336), with the two additions above.
+9. **TB1**, in review (see above).
 10. **SB1** (replaces #335, in three web-only PRs: the sidebar, the class page, the Today page).
    - **SB1-1, the sidebar** (merged 2026-12-23, #433): one labelled sidebar (Make guide, Search, Dashboard, Library, Calendar, Plan my week, Progress, More), then every class with its icon, then Recent chats. The right-hand tool rail is gone: the study tools are tabs on a guide and on each of its study screens (`web/components/GuideTabs.js`), and a row on the class page that opens the Library picker for that class. The order lives in `web/lib/shellTools.mjs` (`SIDEBAR_PLACES`, `MORE_TOOLS`, `GUIDE_TABS`). The account menu is one glass panel (GL-MENU). The cursor's ids moved from `rail.*` to `sidebar.*` and `guide.tab.*`.
    - **SB1-2, the class page** (in review): the page opens on the composer, focused, with the class's Chats list under it (eight, then See all). In the sidebar a class with chats has an arrow that opens its five newest, then See all; what is open is remembered per account (`cordiaOpenClasses`). Phones keep their page; the cursor now finds a guide there and scrolls rows out from under the tab bar. Check: `tests/qa/class-nest-check.cjs`.
+   - **SB1-2b, Edit sidebar** (in review): More ends with "Edit sidebar…", a panel with a switch and a drag handle (or the arrow keys) for every item, and Reset. A hidden item stays in More, and the cursor opens More to press it. One list, `web/lib/navItems.mjs` (`NAV_ITEMS`, `navLayout`), for the sidebar and the phone menu; the choice is `nav` in the account's progress (`web/lib/progress.js`), so no database change. Check: `tests/qa/edit-sidebar-check.cjs`. Same PR: over an own photo the sidebar keeps enough tint for 4.5:1 text at every Glass level (`tests/qa/sidebar-contrast-check.cjs`).
    - **Not started:** one Today page for Dashboard, Your week and the Calendar overview, which also removes `/canvas`.
 11. **GLASS G0 to G5:** the rest of the glass system (chips, tabs, cards, composer, guardrail, sweep, drawer removal, proof). Steps in `docs/GLASS.md`, not card **G1**.
 12. **V3b:** done (#346, merged 2026-12-16): sky tint on all backgrounds, plus a warm dawn.
@@ -283,7 +285,7 @@ Then the backlog below, in its current order.
 - **NO-UNDERLINE** (standing rule): nothing in the app ever shows a hyperlink-style underline (a sidebar class item underlined on hover or focus was seen 2026-12-16). Part of GLASS-BTN; a standing rule in `docs/GLASS.md`, checked by the GLASS G1 guardrail.
 - **GLASS rows** (each its own Roadmap row): GL-BTN (glass on every button), GL-PRIMARY (accent-tinted primary buttons), GL-ICON (glass circle icon buttons), GL-THUMB (glass toggle thumb), GL-SELECT (one matching dropdown), GL-MENU (account menu as one panel), GL-CHIP, GL-TABS, GL-CARD (no white border or white half on class cards), GL-LIFT (raised icons and text), GL-TILE (one tile radius), GL-COMPOSER (recessed input well), GL-RING (no click ring), GL-BORDER (no white borders anywhere), GL-DRAWER (drawer removal, with AC1 to AC3).
 - **SB1 parts:** all classes visible (NEW-3), class icons (FB2-2), no "See all" or "+" (SB1-c), chats below the classes (SB1-d).
-- **CHIP-RULE** ("Based on…" only when the guide's text was read; S1b, in TB1) and **GREY-LABEL** (never on greetings; only when the claims check finds factual claims).
+- **CHIP-RULE** ("Using…" only when the guide's text was read; S1b, in TB1); **GREY-LABEL** is gone: nothing labels an answer as general knowledge (TB1).
 - **P1** (the new design on phones), **S2** (staging), **THINK** (thinking-budget experiment), **REC-IDX** (unique index on recording id, needs a migration), **D1b** (deploy workflow follow-ups).
 
 ### Waiting on Jude

@@ -100,6 +100,7 @@ class DBTest(unittest.TestCase):
         tutor_snapshot._CACHE.clear()
         self.patches = [patch("routers.chat.get_supabase", return_value=self.db),
                         patch("services.tutor_snapshot.get_supabase", return_value=self.db),
+                        patch("services.tutor_reading.get_supabase", return_value=self.db),
                         patch("routers.stats.get_supabase", return_value=self.db),
                         patch("routers.calendar.calendar_for", side_effect=lambda user: CALENDAR.get(user, {"items": []}))]
         for item in self.patches:
@@ -259,15 +260,19 @@ class ReadToolTests(DBTest):
                 self.tools().tool_list_guides({"class_name": wrong})
             self.assertEqual(raised.exception.status_code, 404)
 
-    def test_guide_summary_is_short_and_only_the_callers(self):
-        summary = self.tools().tool_get_guide_summary({"guide": "Biology: Cells"})
-        self.assertEqual((summary["id"], summary["class"]), (MINE, "BIO 201"))
-        self.assertLessEqual(len(summary["excerpt"]), 300)
-        self.assertEqual(summary["opens_now"], ["Learn", "Flashcards", "Quiz"])
-        for wrong in ("Torts Outline", THEIRS, "Nothing like it", ""):
+    def test_a_guide_is_read_whole_and_only_the_callers(self):
+        for ref in (MINE, "Biology: Cells"):  # by id, or by the title when the model wrote that
+            tools = self.tools()
+            said = tools.tool_read_material({"id": ref})
+            self.assertIn("A1: A unit.", said)
+            self.assertIn("Cells are the unit of life.", said, "its outline too, not only its questions")
+            self.assertEqual(tools.read, {MINE: {"type": "study_guide", "id": MINE, "title": "Biology: Cells", "folder_id": BIO}})
+        for wrong in ("Torts Outline", THEIRS, "Nothing like it", "", "99999999-9999-4999-8999-999999999999"):
+            tools = self.tools()
             with self.assertRaises(HTTPException) as raised:
-                self.tools().tool_get_guide_summary({"guide": wrong})
+                tools.tool_read_material({"id": wrong})
             self.assertEqual(raised.exception.status_code, 404, wrong)
+            self.assertEqual(tools.read, {}, "what was not read can never be named as used")
 
     def test_quiz_results_weak_ideas_and_schedule_are_only_the_callers(self):
         results = self.tools().tool_get_quiz_results({})["results"]

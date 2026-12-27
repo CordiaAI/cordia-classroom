@@ -45,7 +45,7 @@ async function open({ size = { width: 1440, height: 900 }, theme = 'light', disc
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try { await page.goto(BASE + '/library', { timeout: 120000 }); break; } catch (error) { if (attempt === 2) throw error; await page.waitForTimeout(500); }
   }
-  await page.waitForSelector('.c-side-search', { timeout: 120000 });
+  await page.waitForSelector('.c-side [data-nav-item="search"]', { timeout: 120000 });
   return { context, page, ctl, state, problems };
 }
 

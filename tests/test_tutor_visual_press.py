@@ -27,6 +27,12 @@ class HistoryTests(unittest.TestCase):
         self.assertNotIn(tutor_agent.SHOWN_NOTE, turns[0]["content"])
         self.assertEqual(turns[-1], {"role": "user", "content": "now just the threads"})
 
+    def test_a_long_reply_a_tool_made_keeps_its_whole_mark(self):
+        long = {"role": "ai", "text": "A detail about the threads. " * 1_000, "visual": {"title": "Spark Plug", "text": "x"}}
+        marked = tutor_agent.history_messages([long], "now just the threads")[0]["content"]
+        self.assertIn("it was not cut off", marked)
+        self.assertTrue(marked.endswith(tutor_agent.SHOWN_NOTE))
+
 
 class PressTests(unittest.TestCase):
     material = chat.Material(content="")

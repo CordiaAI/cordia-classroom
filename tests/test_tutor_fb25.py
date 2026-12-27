@@ -1,7 +1,8 @@
 """FB2-5 on TU2: answer-first, the history and context every model request carries, and the opener-tone rule.
 
-History window (services/tutor_agent.py, HISTORY_TURNS and HISTORY_CHARS, used by history_messages): the last 12
-messages of the session before this one, oldest dropped first, each cut to 2,000 characters, then this message. The
+History window (services/tutor_agent.py, HISTORY_TURNS, and services/chat_history, used by history_messages): the last 12
+messages of the session before this one, oldest dropped first, the newest two whole (up to 12,000 characters), an older one
+over 2,000 characters shortened with a note that says so, then this message. The
 session context is in the system blocks (routers/chat.agent_system -> tutor_agent.scope_block): the class (in a class
 chat), the selected guide's title and text, today's date. The last question the Tutor asked is the last assistant
 message in that history.
@@ -15,7 +16,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import tutor_eval_harness as harness  # noqa: E402
-from services import tutor_agent  # noqa: E402
+from services import chat_history, tutor_agent  # noqa: E402
 
 QUESTION = "Quick check: what should you check before giving digoxin?"
 
@@ -43,7 +44,7 @@ class Recorder:
 
 class HistoryWindowTests(unittest.TestCase):
     def test_the_window_is_set_in_one_place(self):
-        self.assertEqual((tutor_agent.HISTORY_TURNS, tutor_agent.HISTORY_CHARS), (12, 2_000))
+        self.assertEqual((tutor_agent.HISTORY_TURNS, chat_history.HISTORY_CHARS, chat_history.RECENT_CHARS), (12, 2_000, 12_000))
 
     def test_every_step_of_a_turn_carries_the_last_12_messages_trimmed_oldest_first_and_the_context(self):
         earlier = conversation(15)
@@ -51,7 +52,7 @@ class HistoryWindowTests(unittest.TestCase):
         result = harness.run_case("apical pulse", "nursing", "ready", class_chat=True, step=step, history=earlier, check="yes")
         self.assertEqual(result.outcome, "text")
         self.assertGreaterEqual(len(step.calls), 2, "a read tool, then the answer: two model steps")
-        want = [{"role": "assistant" if m["role"] == "ai" else "user", "content": m["text"].strip()[:2_000]} for m in earlier[-12:]]
+        want = [{"role": "assistant" if m["role"] == "ai" else "user", "content": chat_history.shorten(m["text"], 2_000)} for m in earlier[-12:]]
         for system, messages in step.calls:
             self.assertEqual(messages[:12], want)  # the oldest 3 are gone, the rest in order
             self.assertEqual(messages[12], {"role": "user", "content": "apical pulse"})
@@ -61,8 +62,30 @@ class HistoryWindowTests(unittest.TestCase):
             self.assertIn('class chat for the student\'s class "NURS 210"', context)
             self.assertIn("Title: Cardiac Pharmacology", context)
         self.assertNotIn("message 0 ", str(step.calls[0][1]))
-        self.assertIn("x" * 1_900, str(step.calls[0][1]))  # message 3 is in the window, cut to 2,000 characters
-        self.assertNotIn("x" * 2_001, str(step.calls[0][1]))
+        long_one = next(m["content"] for m in step.calls[0][1] if "x" * 1_000 in m["content"])  # message 3 is in the window
+        self.assertIn(chat_history.SHORTENED, long_one)
+        self.assertLessEqual(len(long_one), 2_000)
+
+    def test_a_long_answer_just_given_is_sent_whole_and_an_older_one_says_it_was_shortened(self):
+        # The Tutor told students its last message was cut off: the model was reading its own answer cut at 2,000 with no mark.
+        long_answer = "Start. " + "a detail. " * 700 + "Shall I go on to the second part?"
+        messages = tutor_agent.history_messages([{"role": "user", "text": "explain it all"}, {"role": "ai", "text": long_answer}], "yes")
+        self.assertEqual(messages[1]["content"], long_answer)
+        older = [{"role": "ai", "text": long_answer}, {"role": "user", "text": "ok"}, {"role": "ai", "text": "Good."}]
+        shown = tutor_agent.history_messages(older, "yes")[0]["content"]
+        self.assertTrue(shown.startswith("Start.") and shown.endswith("Shall I go on to the second part?"))
+        self.assertIn("it was not cut off", shown)
+
+    def test_the_side_panels_history_is_marked_the_same_way(self):
+        from unittest.mock import MagicMock, patch
+        from services import llm
+        long_answer = "Start. " + "a detail. " * 700 + "Done."
+        earlier = [{"role": "user", "text": "q"}, {"role": "ai", "text": long_answer}, {"role": "user", "text": "next"}, {"role": "ai", "text": "Sure."}]
+        with patch("services.llm.get_openai_client"), patch("services.llm.chat", return_value=MagicMock()) as sent:
+            llm.answer_question(question="go on", context="", allow_clarification=True, conversation=earlier)
+        history = [message["content"] for message in sent.call_args.kwargs["messages"]]
+        self.assertEqual([history[1], history[3]], ["q", "next"])
+        self.assertIn("it was not cut off", history[2])
 
     def test_a_short_conversation_is_sent_whole(self):
         earlier = conversation(4)

@@ -42,6 +42,9 @@ test('one letter, or words that match nothing, list nothing', () => {
 
 test('the palette adds them to its answered rows and opens Record lecture through the New sheet', async () => {
   const source = await readFile(new URL('../components/SearchModal.js', import.meta.url), 'utf8');
-  assert.match(source, /featureRows\(q, \{ classrooms: CLASSROOMS_ON \}\)/);
+  assert.match(source, /featureRows\(q, \{ classrooms: CLASSROOMS_ON, sidebar: shell \}\)/);
+  assert.match(source, /if \(result\.sidebar\) \{ openEditSidebar\(\); return; \}/);
+  assert.equal(featureRows('edit sidebar', { sidebar: true })[0]?.title, 'Edit sidebar');
+  assert.deepEqual(featureRows('edit sidebar'), [], 'only where there is that sidebar');
   assert.match(source, /if \(result\.record\) \{ openNewSheet\('record'\); return; \}/);
 });

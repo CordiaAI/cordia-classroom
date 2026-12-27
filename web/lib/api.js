@@ -2,6 +2,7 @@ import { formatPhone } from './phone.mjs';
 import { LOOK_KEY } from './themeBoot.mjs';
 import { authSet, clearStudentData, dropOwner, ensureOwner, resetStudentMemory } from './browserStore.mjs';
 import { clearTurns } from './tutorCrisis.mjs';
+import { carriesWords, sendWords } from './crisisStay.mjs';
 import { cachedRead, clearApiCache, clearsCache, isCacheable } from './apiCache.mjs';
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 export const REQUEST_TIMEOUT_MS = 15000;
@@ -293,7 +294,10 @@ export async function apiFetch(path, options = {}) {
     // Shared by every screen that asks, so no one caller's abort signal may cancel it.
     return cachedRead(`${getUserId() || ''} ${path}`, () => request(path, { ...options, signal: undefined }));
   }
-  const { data, ok } = await request(path, options);
+  // `screened`: these words had their crisis screen already, so no page waits for this call.
+  const { screened, ...sent } = options;
+  const call = request(path, sent);
+  const { data, ok } = await (carriesWords(method, path) && !screened ? sendWords(call) : call);
   if (ok && clearsCache(method, path)) clearApiCache();
   return data;
 }

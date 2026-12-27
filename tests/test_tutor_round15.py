@@ -104,9 +104,8 @@ class NeverA500Tests(unittest.TestCase):
             with chat_patch, client_patch:
                 self.assertEqual(tutor_agent.match_check("hmm", "open_page", {"page": "calendar"}),
                                  {"match": False, "covers": None, "options": []}, options)
-        material = chat.Material("")
         for kind in (["small_talk"], {"a": 1}, 3, None, ("x",)):
-            self.assertEqual(chat.reply_source("what is this", {"kind": kind}, material, []), chat.GENERAL_SOURCE, kind)
+            self.assertEqual(chat.reply_source("what is this", {"kind": kind}, None, []), chat.GENERAL_SOURCE, kind)
 
     def test_a_step_that_raises_anything_ends_the_turn_politely(self):
         for error in (KeyError("x"), ValueError("v"), RuntimeError("stream closed"), TypeError("t"), AttributeError("a")):
@@ -309,7 +308,7 @@ class NoDeadEndTests(unittest.TestCase):
             with self.subTest(text=text, how="the step text beside an action that is not an open"):
                 reply = chat.ChatResponse(answer="Here is your plan.", action="needs_material")
                 self.assertEqual(chat.with_step_text(reply, text).answer, f"{text}\n\nHere is your plan.")
-        self.assertFalse(chat.tried_to_open(SimpleNamespace(reply=None, called=["list_guides", "get_guide_summary"])))
+        self.assertFalse(chat.tried_to_open(SimpleNamespace(reply=None, called=["list_guides", "read_material"])))
         self.assertTrue(chat.tried_to_open(SimpleNamespace(reply=None, called=["list_guides", "open_tool"])))
         self.assertTrue(chat.tried_to_open(SimpleNamespace(reply=None, called=["open_guide"])))
         self.assertTrue(chat.tried_to_open(SimpleNamespace(reply=chat.ChatResponse(answer="x", action="not_found"), called=[])))
@@ -685,18 +684,6 @@ class ClaimsTests(unittest.TestCase):
         greeting = harness.run_case("hey", "literature", class_chat=True,
                                     step=plan(("text", "Hi! What are we working on?", {"kind": "small_talk", "used_material": False})))
         self.assertEqual(greeting.source, {})
-
-
-class WebLabelTests(unittest.TestCase):
-    """The web side, through node (web/tests/tutor-format.test.mjs holds the same cases)."""
-
-    def test_the_web_label_rule_runs_in_its_own_tests(self):
-        text = (ROOT / "web" / "tests" / "tutor-format.test.mjs").read_text()
-        for words in ("checking", "no claims", "failed", "never ran"):
-            self.assertIn(words, text)
-        source = (ROOT / "web" / "lib" / "tutorFormat.mjs").read_text()
-        self.assertIn("message.checking", source)
-        self.assertIn("Array.isArray(message.unchecked)", source)
 
 
 if __name__ == "__main__":

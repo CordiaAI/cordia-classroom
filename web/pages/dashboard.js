@@ -19,7 +19,7 @@ import DoneCheck from '../components/DoneCheck';
 import AssignmentSheet from '../components/AssignmentSheet';
 import CourseWork from '../components/CourseWork';
 import { canvasStatus } from '../lib/canvas';
-import { acceptChange, buildExamReview, buildReview, dismissAlert, getAlerts, minutesLabel } from '../lib/studyPlans';
+import { READY_IN_LIBRARY, acceptChange, buildExamReview, buildReview, dismissAlert, getAlerts, minutesLabel } from '../lib/studyPlans';
 import { LoadGate, SectionLoader } from '../components/CordiaLoader';
 import { useCachedPage } from '../lib/pageCache';
 import { readCalendarCache, rememberCalendar } from '../lib/calendarCache';
@@ -28,6 +28,7 @@ import { deadlineTitle, safeHref } from '../lib/formatters';
 import { examReadiness, learnQuestions, nearestExam } from '../lib/examCountdown.mjs';
 import FirstGuide from '../components/FirstGuide';
 import { WhatsNewCard } from '../components/WhatsNew';
+import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
 import ClassroomsDue from '../components/ClassroomsDue';
 import ClassmatesCard from '../components/ClassmatesCard';
 
@@ -213,14 +214,16 @@ export default function Today() {
   // exam date (Learn makes the questions). A finished module's review set opens as a guide.
   async function review(alert) {
     setReviewing(alert.id);
+    const since = crisisMark();
     const data = alert.kind === 'exam_prep'
       ? await buildExamReview(alert.item_key)
       : await buildReview({ folderId: alert.folder_id, prefix: alert.prefix, title: `${alert.module}: review` });
     setReviewing('');
-    if (data?.guide?.id) {
+    const stays = Boolean(data?.guide?.id) && !(await mayLeave(since)); // a 988 reply showed while it was building (lib/crisisStay.mjs)
+    if (data?.guide?.id && !stays) {
       if (alert.kind === 'module_done') { dismissAlert(alert.id); router.push(`/guide/${data.guide.id}`); }
       else router.push(`/learn/${data.guide.id}?test=${dayKey(data.due_at || alert.at)}`);
-    } else update(current => ({ ...current, alerts: (current.alerts || []).map(item => (item.id === alert.id ? { ...item, summary: data?.detail || "That didn't work. Try again." } : item)) }));
+    } else update(current => ({ ...current, alerts: (current.alerts || []).map(item => (item.id === alert.id ? { ...item, summary: stays ? READY_IN_LIBRARY : data?.detail || "That didn't work. Try again." } : item)) }));
   }
   // A date change from email or an announcement: one confirm moves the deadline, its steps,
   // study time and Google Task.

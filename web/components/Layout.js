@@ -17,6 +17,7 @@ import { FOCUS_ROUTES } from '../lib/featureReleases';
 import { useNewShell } from '../lib/useNewShell';
 import { WhatsNewWatcher } from './WhatsNew';
 import MakeItYoursHost from './MakeItYours';
+import EditSidebarHost from './EditSidebar';
 
 const WIDE = ['/guide/[id]', '/practice', '/practice/[guideId]', '/smartnotes', '/canvas', '/tutor'];
 // Study screens run in focus mode: no top bar or tab bar, just the screen's own exit.
@@ -75,6 +76,7 @@ export default function Layout({ children, timerState, setTimerState }) {
       <Walkthrough />
       {/* Make it yours opens from the account menus, Settings and Search, in either shell and at every width. */}
       <MakeItYoursHost />
+      <EditSidebarHost />
       <TimerEngine timerState={timerState} setTimerState={setTimerState} />
       {!pageOwnsTutor && <TutorDrawer preferredGuideId={activeGuideId} preferredNoteId={activeNoteId} />}
     </div>

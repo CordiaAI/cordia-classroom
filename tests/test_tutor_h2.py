@@ -192,7 +192,7 @@ class OfferGuides(unittest.TestCase):
         self.assertEqual(result.outcome, "offer:build_guide")
         self.assertEqual(result.answer, QUESTIONS)
         self.assertEqual(len(re.findall(r"^\d\. ", result.answer, re.MULTILINE)), 5)
-        self.assertEqual(result.source.get("type"), "general")
+        self.assertEqual(result.source.get("id"), guide_id(1), "the guide was put in front of the model before the quiz was shown")
         button = buttons(keep)[0]
         self.assertEqual((button["kind"], button["material"]["id"], button["open"]), ("build", guide_id(1), "quiz"))
         self.assertEqual(result.builds, 0)

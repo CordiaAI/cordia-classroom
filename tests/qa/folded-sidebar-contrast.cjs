@@ -21,7 +21,7 @@ const over = (fg, bg) => fg.slice(0, 3).map((c, i) => c * fg[3] + bg[i] * (1 - f
     const info = await p.evaluate(() => {
       const css = (el, prop) => getComputedStyle(el)[prop];
       const side = document.querySelector('.c-side').getBoundingClientRect();
-      const icon = document.querySelector('.c-side .c-side-search svg');
+      const icon = document.querySelector('.c-side [data-nav-item="search"] svg');
       const chats = document.querySelector('.c-side .c-side-chats-icon').getBoundingClientRect();
       const dot = document.querySelector('.c-side .c-side-class[aria-current="page"] .c-side-dot');
       const r = dot.getBoundingClientRect();

@@ -6,26 +6,42 @@ import * as lectureText from '../lib/lectureText.mjs';
 import { savedLabel, savedResult } from '../lib/recordingPrompt.mjs';
 import { loadModule, settle } from './helpers/component.mjs';
 
-// The one IndexedDB store the app uses, in memory; `items` outlives a "reload" (a second device() on the same Map).
-function memoryDb(items, full = () => false) {
-  const answer = (request, result) => { request.result = result; setImmediate(() => request.onsuccess?.()); return request; };
-  const store = {
-    get: key => answer({}, items.get(key)),
-    getAll: () => answer({}, [...items.values()]),
-    put: item => { items.set(item.key, structuredClone(item)); return {}; },
-    delete: key => { items.delete(key); return {}; },
+// The one IndexedDB store the app uses, in memory; `items` outlives a "reload" (a second device() on the same Map). As in a browser,
+// a transaction completes (or aborts, when full) only once every request made in it has answered, however long `answered` takes.
+function memoryDb(items, full = () => false, answered = setImmediate) {
+  const db = {
+    close() {},
+    transaction() {
+      const tx = {};
+      let waiting = 0;
+      const request = result => {
+        const made = { result };
+        waiting += 1;
+        answered(() => { made.onsuccess?.(); waiting -= 1; if (!waiting) setImmediate(end); });
+        return made;
+      };
+      let ended = false;
+      const end = () => { if (waiting || ended) return; ended = true; (full() ? tx.onabort : tx.oncomplete)?.(); };
+      setImmediate(end); // one that asks for nothing completes too
+      tx.objectStore = () => ({
+        get: key => request(items.get(key)),
+        getAll: () => request([...items.values()]),
+        put: item => { if (!full()) items.set(item.key, structuredClone(item)); return request(); },
+        delete: key => { items.delete(key); return request(); },
+      });
+      return tx;
+    },
   };
-  const db = { close() {}, transaction: () => { const tx = { objectStore: () => (full() ? { ...store, put: () => ({}) } : store) }; setTimeout(() => (full() ? tx.onabort?.() : tx.oncomplete?.()), 2); return tx; } };
-  return { open: () => answer({}, db) };
+  return { open: () => { const opened = { result: db }; answered(() => opened.onsuccess?.()); return opened; } };
 }
 
-function device(items = new Map(), { user = 'user-a', words = {}, save = body => ({ lecture: { id: `lecture-${body.recording_id}` } }) } = {}) {
+function device(items = new Map(), { user = 'user-a', words = {}, save = body => ({ lecture: { id: `lecture-${body.recording_id}` } }), answered } = {}) {
   const now = { user, online: true, notes: true };
   const lectures = [];
   const notes = [];
   const api = { LIMIT_EVENT: 'x', authOnlyHeaders: () => ({}), getUserId: () => now.user };
   const globals = {
-    indexedDB: memoryDb(items, () => now.full),
+    indexedDB: memoryDb(items, () => now.full, answered),
     navigator: {},
     window: { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} },
     setInterval: (fn, ms) => { const timer = setInterval(fn, Math.min(ms, 5)); if (ms > 10000) timer.unref(); return timer; },
@@ -56,6 +72,13 @@ test('after a reload the words are offered to their own account only', async () 
   assert.equal((await after.find('user-a')).length, 1);
   assert.deepEqual(await after.find('user-b'), []);
   assert.deepEqual(await after.find(''), []);
+});
+
+test('a device whose storage answers slowly keeps and finds the words all the same', async () => {
+  const slowly = done => setTimeout(done, 20);
+  const page = device(new Map(), { answered: slowly });
+  assert.equal(await page.keepText(text), true);
+  assert.equal((await page.find('user-a')).length, 1);
 });
 
 test('recovering saves the words, notes and class as one lecture, then deletes them', async () => {

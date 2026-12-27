@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { blockLive } = require('./qa/no-live.cjs');
 
 async function main() {
   const extensionPath = path.join(__dirname, '..', 'extension');
@@ -10,6 +11,7 @@ async function main() {
     args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
   });
   try {
+    await blockLive(context);
     let [worker] = context.serviceWorkers();
     if (!worker) worker = await context.waitForEvent('serviceworker');
     const extensionId = new URL(worker.url()).host;

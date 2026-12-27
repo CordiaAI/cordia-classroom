@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import StepLine from './StepLine';
 
 const SHOW_AFTER = 200; // never flash a loader for fast loads
 const MIN_VISIBLE = 400; // once shown, keep it long enough to read as intentional
@@ -74,20 +75,22 @@ export function useWorkingMark(active) {
   return shown;
 }
 
-export function LoadGate({ ready, children, label = 'Loading' }) {
+export function LoadGate({ ready, children, label = 'Loading', step }) {
   const phase = useLoadGate(ready);
   if (phase === 'instant' || phase === 'shown') {
     const content = typeof children === 'function' ? children() : children;
     return phase === 'instant' ? content : <div className="c-reveal">{content}<RevealStyle /></div>;
   }
-  return <LoadingArea phase={phase} label={label} />;
+  return <LoadingArea phase={phase} label={label} step={step} />;
 }
 
-// The empty content area while waiting; the mark appears only in the 'loader' phase.
-export function LoadingArea({ phase = 'loader', label = 'Loading' }) {
+// The empty content area while waiting; the mark appears only in the 'loader' phase, and a line under it after 3 s
+// (`step`, or the label). The line sits outside aria-busy so screen readers are told.
+export function LoadingArea({ phase = 'loader', label = 'Loading', step = `${label}…` }) {
   return (
-    <div className="c-loader-area" aria-busy="true">
-      {phase === 'loader' && <CordiaLoader size={96} label={label} />}
+    <div className="c-loader-area">
+      <span className="c-loader-busy" aria-busy="true">{phase === 'loader' && <CordiaLoader size={96} label={label} />}</span>
+      <StepLine text={step} />
       <RevealStyle />
     </div>
   );
@@ -100,11 +103,13 @@ export function Reveal({ phase, children }) {
 }
 
 // A section whose source is slow: a 20 px mark inside fixed-height space, so nothing moves when it fills.
-export function SectionLoader({ height, label = 'Loading' }) {
+// `step` (only where the height has room for it) says after 3 s what is being waited for.
+export function SectionLoader({ height, label = 'Loading', step }) {
   return (
-    <div className="c-section-loader" style={{ height }} aria-busy="true">
-      <CordiaLoader size={20} label={label} />
-      <style jsx>{`.c-section-loader { display: grid; place-items: center; }`}</style>
+    <div className="c-section-loader" style={{ height }}>
+      <span aria-busy="true"><CordiaLoader size={20} label={label} /></span>
+      {step && <StepLine text={step} />}
+      <style jsx>{`.c-section-loader { display: grid; place-content: center; justify-items: center; gap: 8px; }`}</style>
     </div>
   );
 }
@@ -112,7 +117,8 @@ export function SectionLoader({ height, label = 'Loading' }) {
 function RevealStyle() {
   return (
     <style jsx global>{`
-      .c-loader-area { display: grid; place-items: center; min-height: calc(100vh - var(--bar-h) - 160px); }
+      .c-loader-busy { display: grid; }
+      .c-loader-area { display: grid; justify-items: center; align-content: center; gap: 12px; padding: 0 16px; min-height: calc(100vh - var(--bar-h) - 160px); }
       .c-reveal { animation: c-reveal 200ms var(--ease) both; }
       .c-reveal > * { min-width: 0; }
       @keyframes c-reveal { from { opacity: 0; } to { opacity: 1; } }

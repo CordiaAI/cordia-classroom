@@ -8,6 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
 const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
+const { blockLive } = require('./no-live.cjs');
 
 const BASE = process.env.BASE || 'http://localhost:3141';
 const SHOTS = process.env.SHOTS || '';
@@ -199,6 +200,7 @@ const pageState = page => page.evaluate(() => ({
   layout: window.matchMedia('(max-width: 767px)').matches ? 'phone' : document.documentElement.getAttribute('data-shell') === 'new' && document.querySelector('[data-agent-target="sidebar.more"]') ? 'shell' : 'legacy',
   sidebarClassIds: [...document.querySelectorAll('[data-agent-target^="sidebar.class:"]')].map(el => el.getAttribute('data-agent-target').slice('sidebar.class:'.length)),
   folded: false, paneHost: false, tutorOpen: false,
+  phoneMenu: [...document.querySelectorAll('[data-agent-target="phone.menu"]')].some(el => el.getClientRects().length > 0),
 }));
 // Walk one destination from a page and say what happened: the ids it clicked, in order, its misses and its captions.
 async function walkOne(page, entry, start) {
@@ -270,16 +272,16 @@ async function main() {
   await check('flow 8: a guide in no class, through Library', () => flow(browser, { start: '/progress', question: 'open cell biology', ids: ['sidebar.library', `library.row:guide:${G2}`], end: `/guide/${G2}` }));
   await check('flow 9: Flashcards from the Dashboard: sidebar class, Guides tab, the guide\'s row, Flashcards', () => flow(browser, { start: '/dashboard', question: 'open cards', ids: [`sidebar.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.flashcards'], end: '/flashcards/study' }));
   await check('flow 10: today\'s navigation (switch off): a class through Library', () => flow(browser, { start: '/progress', question: 'open my class', ids: ['nav.library', `library.class:${C}`], end: `/folder/${C}`, shell: false }));
-  await check('phone: a class through the tab bar, with the touch dot; the full-screen Tutor is closed first with its own Close (M1)', async () => {
-    const { page, context } = await flow(browser, { start: '/progress', question: 'open my class', ids: ['tutor.close', 'tabbar.library', `library.class:${C}`], end: `/folder/${C}`, width: 390, height: 844, touch: true, keep: true });
+  await check('phone: a class through the menu, with the touch dot; the full-screen Tutor is closed first with its own Close (M1)', async () => {
+    const { page, context } = await flow(browser, { start: '/progress', question: 'open my class', ids: ['tutor.close', 'phone.menu', `menu.class:${C}`], end: `/folder/${C}`, width: 390, height: 844, touch: true, keep: true });
     const hovers = await page.evaluate(() => window.__events.filter(e => !e.trusted && e.type === 'pointerover').length);
     const drawerOpen = await page.evaluate(() => document.querySelector('#cordia-tutor-drawer')?.getAttribute('aria-hidden') === 'false');
     await context.close();
     expect(hovers === 0, 'no hover on a phone');
     expect(!drawerOpen, 'the Tutor drawer is still over the page');
   });
-  await check('phone: from a full-screen chat, Back first, then the tab bar', async () => {
-    await flow(browser, { start: '/home', question: 'open my class', ids: ['chat.back', 'tabbar.library', `library.class:${C}`], end: `/folder/${C}`, width: 390, height: 844, touch: true });
+  await check('phone: from a full-screen chat, through its own menu button', async () => {
+    await flow(browser, { start: '/home', question: 'open my class', ids: ['phone.menu', `menu.class:${C}`], end: `/folder/${C}`, width: 390, height: 844, touch: true });
   });
   await check('phone: the top pill is one line, with Stop (L8)', async () => {
     const { context, page } = await session(browser, { width: 390, height: 844, touch: true });
@@ -1510,6 +1512,7 @@ async function main() {
 // A contact sheet: the real screenshots in a grid, each with its label.
 async function sheet(browser, name, title, tiles, columns, theme, pixelated = false) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  await blockLive(page);
   const dark = theme === 'dark';
   await page.setContent(`<html><body style="margin:0;padding:24px;font:14px system-ui;background:${dark ? '#1a1d20' : '#f4f6f3'};color:${dark ? '#eee' : '#222'}">
     <h1 style="font-size:18px;margin:0 0 16px">${title}</h1>

@@ -137,3 +137,7 @@ const NONE = { message: null, undo: null, said: [] };
 export function useToastHost() {
   return useSyncExternalStore(host.subscribe, host.snapshot, () => NONE);
 }
+
+// Said instead of opening what was just made, when a 988 reply keeps the student where they are (lib/crisisStay.mjs): a plain,
+// quiet message that stays a little longer, never an alert (an alert would cut into a screen reader reading the reply).
+export const sayKept = (text = 'It’s saved in your Library') => toasts.say(text, { ms: 8000 });

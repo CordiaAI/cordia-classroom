@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { blockLive } = require('./qa/no-live.cjs');
 
 const base = process.env.CORDIA_SMOKE_BASE_URL;
 const guide = {
@@ -45,6 +46,7 @@ test('Classroom glass workspace renders responsively and preserves study interac
     const errors = [];
     const onboardingWrites = [];
     page.on('pageerror', error => errors.push(`${new URL(page.url()).pathname}: ${error.message}`));
+    await blockLive(page);
     await page.route('http://localhost:8000/**', route => {
       const resource = new URL(route.request().url()).pathname;
       if (resource === '/onboarding' && route.request().method() === 'PUT') onboardingWrites.push(route.request().postDataJSON().step);
