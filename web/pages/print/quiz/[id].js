@@ -3,7 +3,7 @@ import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { apiErrorMessage, apiFetch } from '../../../lib/api';
 import { useRequireAuth } from '../../../lib/auth';
-import { classLabel } from '../../../lib/classLabel';
+import { classDisplay, classLabel } from '../../../lib/classLabel';
 import { nextReset } from '../../../lib/plans';
 import UsedUpNote from '../../../components/UsedUpNote';
 import CardPicture from '../../../components/CardPicture';
@@ -34,9 +34,9 @@ function splitTitle(title) {
   return [text.slice(0, at).trim(), text.slice(at).replace(/^[:—-]\s*|^\s+[—-]\s*/, '').trim()];
 }
 
-function className(name) {
+function classLine(name) {
   const { title, code } = classLabel(name);
-  return [code.trim(), title.trim()].filter(Boolean).filter((part, i, all) => all.indexOf(part) === i).join(' · ');
+  return classDisplay(code, title);
 }
 
 function Brand({ tag }) {
@@ -289,7 +289,7 @@ export default function PrintQuizPage() {
       {print && print.questions > 0 && (
         <div className="pq-paper">
           <Pictures.Provider value={pictures}>
-          {print.versions.map((version, i) => <Version key={version.label || 'one'} version={version} print={print} title={title} subtitle={subtitle} classLine={data.class_name ? className(data.class_name) : ''} first={i === 0} />)}
+          {print.versions.map((version, i) => <Version key={version.label || 'one'} version={version} print={print} title={title} subtitle={subtitle} classLine={data.class_name ? classLine(data.class_name) : ''} first={i === 0} />)}
           </Pictures.Provider>
         </div>
       )}

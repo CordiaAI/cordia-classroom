@@ -10,7 +10,7 @@ import { signOut as signOutCarefully } from '../lib/signOut';
 import { endNewSheet } from '../lib/newSheet';
 import { EXTENSION_STORE_URL } from '../lib/extension';
 import { FEATURE_COPY, FREE_SUMMARY, METERED, TIERS, TIER_ORDER, isPaid, resetLabel, tierName } from '../lib/plans';
-import { PLAN_EVENT, cardState, isUnlimited, planLabel, settingsTabFrom } from '../lib/planState.mjs';
+import { PLAN_EVENT, cardState, effectiveTier, isUnlimited, planLabel, settingsTabFrom } from '../lib/planState.mjs';
 import PlanSkeleton from '../components/PlanSkeleton';
 import AssistantPlanCard from '../components/assistant/AssistantPlanCard';
 import TutorSettings from '../components/TutorSettings';
@@ -216,7 +216,7 @@ export default function SettingsPage() {
   const sections = [
     { key: 'account', label: 'Account' },
     { key: 'tutor', label: 'Tutor' },
-    { key: 'plan', label: 'Plan & billing' },
+    { key: 'plan', label: 'Plan' },
     { key: 'connectors', label: 'Connectors' },
   ];
   const initials = initialsFor(profileName, email);
@@ -345,7 +345,7 @@ export default function SettingsPage() {
                                 <button type="button" className="c-btn c-btn--primary" data-agent-wait="wait.trial" onClick={() => openUpgrade({ tier_choice: 'weapon' })} disabled={upgrading}>Start free trial</button>
                               )}
                               <button type="button" className={key === 'weapon' && status?.trial_available ? 'c-btn c-btn--secondary' : 'c-btn c-btn--primary'} data-agent-wait={'wait.upgrade:' + key} onClick={() => handleUpgrade(key)} disabled={upgrading}>
-                                {upgrading ? 'Opening…' : `Choose ${tier.name}`}
+                                {upgrading ? 'Opening…' : key === 'pro' && effectiveTier(status) === 'free' ? 'Upgrade to Pro' : `Choose ${tier.name}`}
                               </button>
                             </>
                           )}

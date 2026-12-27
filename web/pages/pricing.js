@@ -84,7 +84,7 @@ export default function Pricing() {
                     <span className="pricing-btn is-current" aria-disabled="true">Free trial active</span>
                     <button type="button" className="pricing-btn" data-agent-wait={'wait.upgrade:' + key} onClick={() => openUpgrade({ tier_choice: key })}>Subscribe to {tier.name}</button>
                   </div>
-                ) : <button type="button" className="pricing-btn" data-agent-wait={'wait.upgrade:' + key} onClick={() => openUpgrade({ tier_choice: key })}>Get {tier.name}</button>)
+                ) : <button type="button" className="pricing-btn" data-agent-wait={'wait.upgrade:' + key} onClick={() => openUpgrade({ tier_choice: key })}>{key === 'pro' && effectiveTier(status) === 'free' ? 'Upgrade to Pro' : `Get ${tier.name}`}</button>)
               : <Link href="/signup" className="pricing-btn">Get {tier.name}</Link>}
           </section>
         ))}

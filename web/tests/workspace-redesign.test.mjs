@@ -83,7 +83,7 @@ test('create is only for writing cards and Quizlet import; uploads go through th
   const shared = await source('lib/guideCreate.js');
 
   assert.match(create, /Write cards/);
-  assert.match(create, /isEdit \? 'Update' : 'Create'/);
+  assert.match(create, /isEdit \? 'Update' : 'Make guide'/);
   assert.match(create, /QuizletImport/);
   assert.match(create, /openNewSheet\('upload'\)/);
   assert.doesNotMatch(create, /startGuideJob|extract-file-text|useFileDropZone|generateAndSave/);

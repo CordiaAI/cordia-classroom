@@ -9,11 +9,11 @@ chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => 
 
 const SELECTION_MENU = 'make-guide-from-selection';
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({ id: SELECTION_MENU, title: 'Make study guide from selection', contexts: ['selection'] });
+  chrome.contextMenus.create({ id: SELECTION_MENU, title: 'Make guide from selection', contexts: ['selection'] });
 });
 
 // Open the panel inside the click's user gesture, then leave a flag the panel picks up to start
-// "Make study guide"; capture already prefers the page's selected text.
+// "Make guide"; capture already prefers the page's selected text.
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== SELECTION_MENU || !tab) return;
   chrome.sidePanel.open?.({ windowId: tab.windowId })?.catch(() => {});

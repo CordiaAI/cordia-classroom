@@ -51,9 +51,9 @@ async function refreshPlan() {
   const plan = await runtime({ action: 'billingStatus' });
   state.guidesLeft = plan?.success ? plan.features?.guide?.remaining : null;
   if (state.guidesLeft === 0) {
-    makeButton.textContent = 'Get Pro to make more guides';
+    makeButton.textContent = 'Upgrade to Pro to make more guides';
   } else {
-    makeButton.textContent = 'Make study guide';
+    makeButton.textContent = 'Make guide';
   }
 }
 
@@ -312,7 +312,7 @@ makeButton.addEventListener('click', makeStudyGuide);
 saveButton.addEventListener('click', saveStudyGuide);
 tutorForm.addEventListener('submit', askTutor);
 connectLink.addEventListener('click', () => announce('Sign in to Classroom. This panel will connect automatically.', 'working'));
-// "Make study guide from selection" (right-click menu) leaves this flag for the panel to start the guide.
+// "Make guide from selection" (right-click menu) leaves this flag for the panel to start the guide.
 async function startPendingGuide() {
   await authCheck;
   const { pendingGuide } = await chrome.storage.session.get('pendingGuide');

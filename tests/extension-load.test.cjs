@@ -29,7 +29,7 @@ async function main() {
     const commands = await worker.evaluate(() => chrome.commands.getAll());
     assert.equal(commands.find(command => command.name === '_execute_action')?.shortcut, 'Ctrl+Shift+Y');
     const workerSource = await worker.evaluate(() => fetch(chrome.runtime.getURL('background.js')).then(response => response.text()));
-    assert.match(workerSource, /id: SELECTION_MENU, title: 'Make study guide from selection', contexts: \['selection'\]/);
+    assert.match(workerSource, /id: SELECTION_MENU, title: 'Make guide from selection', contexts: \['selection'\]/);
     assert.match(workerSource, /chrome\.sidePanel\.open\?\.\(\{ windowId: tab\.windowId \}\)/);
 
     const panel = await context.newPage();

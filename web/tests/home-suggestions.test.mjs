@@ -148,9 +148,9 @@ test('copy rules: sentence case, no exclamation marks, numerals, nothing over a 
 });
 
 test('the due pill counts what is due and starts a round capped at 50 cards', () => {
-  assert.equal(homeSuggestions({ due: 688 })[0].label, 'Review flashcards (688 due)');
-  assert.equal(homeSuggestions({ due: 1204 })[0].label, 'Review flashcards (1,204 due)');
-  assert.equal(homeSuggestions({ due: 1 })[0].label, 'Review flashcards (1 due)');
+  assert.equal(homeSuggestions({ due: 688 })[0].label, 'Study now (688 due)');
+  assert.equal(homeSuggestions({ due: 1204 })[0].label, 'Study now (1,204 due)');
+  assert.equal(homeSuggestions({ due: 1 })[0].label, 'Study now (1 due)');
   assert.equal(homeSuggestions({ due: 0 }).length, 0);
   assert.equal(DUE_REVIEW_CARDS, 50);
   assert.equal(homeSuggestions({ due: 688 })[0].href, '/session?cards=50');

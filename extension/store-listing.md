@@ -32,13 +32,13 @@ What it reads, in this order:
 
 How it works:
 • Side panel: click the Cordia Classroom icon in the toolbar, or press Ctrl+Shift+Y (Command+Shift+Y on Mac). You can change the shortcut at chrome://extensions/shortcuts.
-• Make study guide: four steps light up (Capture, Read, Focus, Create) and the guide appears in the panel. You can also select text, right-click and choose "Make study guide from selection".
+• Make guide: four steps light up (Capture, Read, Focus, Create) and the guide appears in the panel. You can also select text, right-click and choose "Make guide from selection".
 • Save to Classroom: keeps the guide in your Cordia Classroom Library and opens it there.
 • Cordia Tutor: ask about the page you're on. It reads the page first if you haven't made a guide yet and remembers the conversation; New chat starts over.
 
 Works on Canvas, Blackboard, Moodle and D2L Brightspace course pages, Canvas file previews, Google Docs, Slides and Sheets, and other web pages.
 
-When it reads the page: only when you click Make study guide, choose "Make study guide from selection", or ask the Tutor a question before a guide exists. Cordia Classroom can also ask it to read a Quizlet set or a YouTube transcript you add there; it reads nothing else for the website.
+When it reads the page: only when you click Make guide, choose "Make guide from selection", or ask the Tutor a question before a guide exists. Cordia Classroom can also ask it to read a Quizlet set or a YouTube transcript you add there; it reads nothing else for the website.
 
 Plans: Free is $0 a month and includes 3 study guides, 10 tutor prompts, 5 Explain views, 30 AI reading actions, 30 recording minutes and 10 visuals each month, plus one try each of practice sets, AI quizzes, NCLEX sets and Pro quiz sessions. Guides made with the extension count toward the same monthly study guides as the app. Pro is $4.99 a month and Academic Weapon is $9.99 a month. New accounts can try Academic Weapon free for 7 days with no card, once per account.
 
@@ -51,10 +51,10 @@ Questions or problems: support@cordiaai.io
 
 | # | Shot | What to capture |
 |---|---|---|
-| 1 | Side panel, signed in | The panel open beside a Canvas course page, showing "Connected as …" and the Make study guide button. |
+| 1 | Side panel, signed in | The panel open beside a Canvas course page, showing "Connected as …" and the Make guide button. |
 | 2 | Making a guide | The four steps (Capture, Read, Focus, Create) lighting up while a guide is written from the open page. |
 | 3 | Finished guide | The guide in the panel with the "Ready for Classroom" bar and the Save to Classroom button. |
-| 4 | Right-click menu | Selected text on a page with the "Make study guide from selection" menu item. |
+| 4 | Right-click menu | Selected text on a page with the "Make guide from selection" menu item. |
 | 5 | Cordia Tutor | A question about the current page and the Tutor's answer in the panel. |
 | 6 | Saved in the Library | The saved guide open on classroom.cordiaai.io after Save to Classroom. |
 

@@ -532,7 +532,7 @@ export function MatchingCard({ card, questions, guideId, onResult, onNext }) {
 
   return (
     <>
-      <div className="quiz-question-text">Match</div>
+      <div className="quiz-question-text">Matching</div>
       <div className="retain-match-bank" aria-label="Answers">
         {bank.filter(answer => !used.has(answer)).map(answer => (
           <button

@@ -7,6 +7,7 @@ import { readUserValue, writeUserValue } from '../lib/userStore';
 import { savedMeta } from '../lib/guideVisibility.mjs';
 import { CLASSROOMS_ON } from '../lib/featureFlags';
 import SegmentedControl from './SegmentedControl';
+import { classDisplay } from '../lib/classLabel';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 export const SECTIONS = [
@@ -112,7 +113,7 @@ export function ClassSetList({ classes }) {
         <li key={item.id} className="lsec-row">
           <span className="lsec-icon"><Users {...ICON} /></span>
           <Link href={`/class/${item.id}`} className="lsec-main">
-            <strong className="c-truncate">{item.code}{item.name ? ` ${item.name}` : ''}</strong>
+            <strong className="c-truncate">{classDisplay(item.code, item.name)}</strong>
             <span className="c-meta">{item.sharing_blocked ? 'Sharing is off for this class' : `${item.shared_count} shared ${item.shared_count === 1 ? 'set' : 'sets'}`}</span>
           </Link>
         </li>

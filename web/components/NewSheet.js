@@ -27,6 +27,7 @@ import { forgetRecording, holdRecording } from '../lib/lectureUploads';
 import { localDate, saveLecture, saveTranscriptNote } from '../lib/lectures';
 import { askExtension, extensionCan, extensionReady, isYoutubeUrl, transcriptParagraphs } from '../lib/extensionBridge';
 import { isQuizletUrl } from '../lib/quizletImport';
+import { classNameDisplay } from '../lib/classLabel';
 
 const MAX_FILES = 5;
 // What the build card shows while a guide is written: the real stages, not fragments of the source.
@@ -632,7 +633,7 @@ export default function NewSheet({ inApp = true }) {
                 <select className="c-select" value={classState === 'loading' ? '' : folderId} disabled={classState === 'loading'} onChange={event => setFolderId(event.target.value)}>
                   {classState === 'loading' ? <option value="">Loading classes…</option> : <option value="">None</option>}
                   {classState === 'failed' && folderId && <option value={folderId}>This class</option>}
-                  {folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+                  {folders.map(folder => <option key={folder.id} value={folder.id}>{classNameDisplay(folder.name)}</option>)}
                 </select>
                 {classState === 'failed' && <span className="c-meta" role="status">Couldn&rsquo;t load your classes.</span>}
               </label>
@@ -649,7 +650,7 @@ export default function NewSheet({ inApp = true }) {
             <button type="button" className="c-btn c-btn--quiet" onClick={() => { close(); router.push('/create'); }}>Write cards</button>
             <button type="button" className={'c-btn c-btn--primary' + (ready ? '' : ' is-needs')} onClick={ready ? create : needMore} aria-disabled={!ready || undefined} disabled={status !== 'idle' || classState === 'loading'}>
               {option && <option.icon size={20} strokeWidth={1.75} aria-hidden="true" />}
-              {status === 'reading' ? 'Reading…' : 'Create'}
+              {status === 'reading' ? 'Reading…' : 'Make guide'}
             </button>
           </div>
         )}
