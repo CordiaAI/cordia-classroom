@@ -22,13 +22,14 @@ def learning_guidance(user_id: str) -> str:
 
 
 def style_instruction(user_id: str) -> str:
-    """Tutor presentation: the chosen study style and the student's own explanation request."""
+    """Tutor presentation: the chosen explanation format and the student's own words."""
     try:
         supabase = get_supabase()
-        return "\n".join(filter(None, [
-            tutor_style_instruction(active_style(supabase, user_id)),
-            explanation_instruction(load_preference(supabase, user_id).get("explain_preference")),
-        ]))
+        chosen = tutor_style_instruction(active_style(supabase, user_id))
+        words = explanation_instruction(load_preference(supabase, user_id).get("explain_preference"))
+        # One setting with two parts: when they disagree, what the student typed is the more specific ask.
+        both = "Where their own words differ from that format, follow their own words." if chosen and words else ""
+        return "\n".join(filter(None, [chosen, words, both]))
     except Exception:
         logger.warning("Tutor style unavailable for user %s", user_id[:8], exc_info=True)
         return ""

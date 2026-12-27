@@ -557,8 +557,6 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .setup-wizard .learning-style-option { padding: 20px; border: 1px solid var(--line); background: var(--reading-surface); box-shadow: var(--shadow-sm); border-radius: var(--r-card); transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), border-color var(--dur) var(--ease); }
 .setup-wizard .learning-style-option strong { font-weight:600; }
 .setup-wizard .learning-style-option:last-child { grid-column: 1 / -1; }
-.setup-wizard .style-example { background: var(--sand); margin: 8px 0; }
-.setup-wizard .style-uses { line-height:1.5; }
 .setup-wizard-warning { border: 1px solid var(--line); background: var(--reading-surface); color: var(--text-secondary); padding: 18px 22px; line-height:1.5; }
 .setup-wizard-warning p { color: var(--ink); font-weight:600; margin-bottom: 8px; }
 .setup-wizard-done { color: var(--olive); }

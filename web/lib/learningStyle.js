@@ -1,31 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from './api';
 
-// `uses` must stay accurate: a preference changes the Tutor's replies and which Explain
-// view opens first. It never hides a view or a tool from anyone.
-export const STYLE_OPTIONS = [
-  {
-    id: 'visual', label: 'Visual', hint: 'Diagrams, maps and charts',
-    uses: ['Tutor adds a small diagram when an idea has steps or parts', 'Guide questions open a diagram you fill in from memory'],
-  },
-  {
-    id: 'aural', label: 'Listening & talking', hint: 'Hear it explained, then explain it back',
-    uses: ['Tutor explains conversationally and asks you to say it back', 'Explain opens on Listen: questions read aloud, and you answer by voice'],
-  },
-  {
-    id: 'read_write', label: 'Reading & writing', hint: 'Notes, definitions and summaries',
-    uses: ['Tutor answers with definitions and key-point bullets', 'Guide questions open as notes, key terms and a fill-in summary'],
-  },
-  {
-    id: 'kinesthetic', label: 'Hands-on', hint: 'Real-life examples and applying ideas',
-    uses: ['Tutor ties each answer to an everyday example', 'Guide questions give an example, then a situation to apply it'],
-  },
-  {
-    id: 'multimodal', label: 'A mix', hint: 'Diagrams plus real-life examples',
-    uses: ['Tutor pairs a short explanation with an example and a diagram', 'Explain opens on Diagram'],
-  },
-];
-
 // Every Explain view is open to everyone; a saved preference only picks the first tab.
 export const AID_TABS = [
   { id: 'visual', label: 'Diagram' },
