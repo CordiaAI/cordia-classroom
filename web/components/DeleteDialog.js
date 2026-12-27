@@ -51,7 +51,8 @@ function DeleteDialog({ title, message = '', item, verb = 'delete', done = 'Dele
   const Icon = item.icon;
   return (
     <BodyPortal>
-      <div className="c-scrim" onClick={event => { event.stopPropagation(); if (event.target === event.currentTarget) close(); }}>
+      {/* A press here is not one on the page behind (the open Tutor closes on those). */}
+      <div className="c-scrim" onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); if (event.target === event.currentTarget) close(); }}>
         <div ref={dialog} className="c-sheet del-sheet" tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="del-title" aria-describedby={message ? 'del-name del-message' : 'del-name'} onKeyDown={noRepeat}>
           <h2 id="del-title" className="c-section-title">{title}</h2>
           <div className="del-stage">

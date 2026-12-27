@@ -3,7 +3,7 @@
 // (hidden unless NEXT_PUBLIC_EXTRA_CONNECTORS=1).
 //   BASE=http://localhost:3108 CHROME=/path/to/chrome node tests/qa/settings-remove-check.cjs
 const { chromium } = require('playwright');
-const { createState } = require('./mock-api.cjs');
+const { createState, holdDelete } = require('./mock-api.cjs');
 const { openCell } = require('./matrix-setup.cjs');
 
 const BASE = process.env.BASE || 'http://localhost:3108';
@@ -121,12 +121,12 @@ const results = [];
   });
   await check('memory: forget one', 'DELETE /memories/m1', async () => {
     await open('tutor');
-    await button('Forget: Wants to be a nurse').click();
+    await button('Forget: Wants to be a nurse').click(); await holdDelete(page);
     await button('Forget: Wants to be a nurse').waitFor({ state: 'detached', timeout: 5000 });
   });
   await check('memory: Clear all', 'DELETE /memories', async () => {
     await open('tutor');
-    await button('Clear all').click(); await confirm();
+    await button('Clear all').click(); await holdDelete(page);
     await says('Nothing yet.');
   });
   await check('Remove my 18+ confirmation', 'PUT /age-confirmation', async () => {

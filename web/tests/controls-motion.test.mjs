@@ -169,6 +169,7 @@ test('a delete anywhere asks to be held; the safe button has the focus', () => {
     const text = read(file);
     assert.match(text, /askDelete\(\{/, file);
     assert.match(text, /\{deleteDialog\}/, `${file} draws it`);
+    assert.match(text, /const \[askDelete, deleteDialog\] = useDeleteDialog\(\);/, `${file} has it`);
     assert.doesNotMatch(text, /ConfirmDialog/, file);
   }
   for (const file of ['components/ConnectorsSettings.js', 'components/ConnectedApps.js']) assert.match(read(file), /<ConfirmDialog/, file);

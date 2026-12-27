@@ -2,7 +2,7 @@
 // finger work, and that reduced motion turns it off (web/lib/physics, web/styles/controls-motion.css).
 //   BASE=http://localhost:3201 CHROME=... ONLY=menu node tests/qa/controls-motion-check.cjs (a production build)
 const { chromium } = require('playwright');
-const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
+const { holdDelete, install, createState, TOKEN, USER } = require('./mock-api.cjs');
 
 const BASE = process.env.BASE || 'http://localhost:3201';
 const only = new RegExp(process.env.ONLY || '.');
@@ -109,6 +109,28 @@ const CASES = {
     await page.mouse.click(cx, cy); await page.waitForTimeout(60);
     ok(await page.$eval('.del-paper', el => el.style.visibility !== 'visible'), 'nothing crumples');
     await page.waitForSelector('.hold-btn', { state: 'detached' }); ok(await page.row() === 0, 'one press does it');
+    return page;
+  },
+  'delete in the Tutor panel: a past chat, and the guide it offers to delete; the panel stays open': async browser => {
+    const page = await open(browser, '/library', { wait: '.library' });
+    const state = page.state;
+    state.chats = [{ id: 'c9', title: 'Why the heart beats faster', guide_id: null, messages: [{ role: 'user', text: 'Why?' }], updated_at: new Date().toISOString() }];
+    await page.route(/:8000\/tutor\/chats\/c9$/, route => { if (route.request().method() === 'DELETE') state.chats = []; return route.fulfill({ json: { chats: state.chats }, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } }); });
+    state.chatReply = () => ({ answer: 'Press the button to delete it.', confirm: { kind: 'delete_guide', guide_id: GUIDE, title: state.guides.find(guide => guide.id === GUIDE).title } });
+    await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
+    const isOpen = () => page.$eval('#cordia-tutor-drawer', el => !el.inert);
+    await page.fill('#cordia-tutor-drawer .cordia-tutor textarea', 'Delete this guide');
+    await page.click('#cordia-tutor-drawer .cordia-tutor-send');
+    await page.click('#cordia-tutor-drawer .cordia-tutor-confirm');
+    if (process.env.SHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOTS}/delete-in-tutor.png` }); }
+    await holdDelete(page);
+    await page.waitForSelector('#cordia-tutor-drawer .cordia-tutor-confirm', { state: 'detached' });
+    ok(await page.locator(`[data-row="guide:${GUIDE}"]`).count() === 0 && !state.guides.some(guide => guide.id === GUIDE), 'the guide is gone');
+    ok(await isOpen(), 'the panel stays open');
+    await page.click('#cordia-tutor-drawer .tutor-past-chats');
+    await page.click('#cordia-tutor-drawer .tutor-chat-delete[aria-label*="heart"]'); await holdDelete(page);
+    await page.waitForSelector('.tutor-chat-delete[aria-label*="heart"]', { state: 'detached' });
+    ok(await isOpen(), 'and again');
     return page;
   },
   'toggle: stretches, lands squashed, ends exactly in place, and turns round when pressed again': async browser => {

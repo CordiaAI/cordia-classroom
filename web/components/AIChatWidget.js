@@ -15,6 +15,7 @@ import { MAX_ATTACHMENTS, useTutorChat } from '../lib/useTutorChat';
 // resumeChatId: the full Tutor page opens that saved chat instead (the sidebar's Recent chats).
 export default function AIChatWidget(props) {
   const tutor = useTutorChat(props);
+  const [askDelete, deleteDialog] = useDeleteDialog();
   const boxRef = useRef(null);
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
   const {
