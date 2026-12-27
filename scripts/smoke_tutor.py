@@ -44,7 +44,7 @@ Steps (each has a hard timeout and prints one PASS/FAIL line with timings and th
      DELETE /chats/{id} (the account is dedicated to this test); chats that were already there when the run started
      are stale leftovers of an earlier failed cleanup and are reported on a WARN line
   j  (L1b) after every step above, even when one failed: GET /tutor/crisis-screen-errors (answered only to the smoke
-     account, 404 to anyone else) -> {"crisis_screen_errors_last_25m": N}. N > 0 FAILS the run: in the last 25 minutes,
+     account, 404 to anyone else) -> {"crisis_screen_errors_last_65m": N}. N > 0 FAILS the run: in the last 65 minutes,
      on some machine, the crisis screen itself failed and a message went through unscreened (it fails open, answering
      normally, so only this check makes it visible). The count is the SCREEN_ERROR_EVENT rows in the shared database, so
      it covers every Fly machine. A 404 (an older server without the route), a 503 or no answer also FAIL: an unreadable
@@ -240,7 +240,7 @@ def main() -> int:
 
 
 def check_screen_errors(client, api, auth):
-    """Step j: the crisis screen must not have failed in the last 25 minutes (any machine). FAILS on N > 0, on a missing
+    """Step j: the crisis screen must not have failed in the last 65 minutes (any machine). FAILS on N > 0, on a missing
     route (404: the server is older than L1b), on 503 and on no answer: a count that can't be read is not zero."""
     response, seconds, error = call(client, "GET", api + "/tutor/crisis-screen-errors", 20, overall=False, headers=auth)
     request_id = response.headers.get("x-request-id", "") if response is not None else ""
@@ -248,7 +248,8 @@ def check_screen_errors(client, api, auth):
     if response is not None and response.status_code == 200:
         try:
             body = response.json()
-            value = body.get("crisis_screen_errors_last_25m") if isinstance(body, dict) else None  # a list or a string is no count
+            # a list or a string is no count. last_25m is the name before 2026-12-27: a server not deployed yet, or rolled back
+            value = body.get("crisis_screen_errors_last_65m", body.get("crisis_screen_errors_last_25m")) if isinstance(body, dict) else None
             count = value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
         except ValueError:
             count = None
@@ -259,10 +260,10 @@ def check_screen_errors(client, api, auth):
                seconds, request_id)
     elif count > 0:
         report("j crisis screen errors", False,
-               f"the crisis screen failed {count} time(s) in the last 25 minutes: messages went through UNSCREENED "
+               f"the crisis screen failed {count} time(s) in the last 65 minutes: messages went through UNSCREENED "
                "(fly logs: 'Tutor crisis screen failed request_id=')", seconds, request_id)
     else:
-        report("j crisis screen errors", True, "crisis_screen_errors_last_25m=0", seconds, request_id)
+        report("j crisis screen errors", True, "crisis_screen_errors_last_65m=0", seconds, request_id)
 
 
 def chat_ids(client, api, auth):

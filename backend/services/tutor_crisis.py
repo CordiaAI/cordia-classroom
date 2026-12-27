@@ -44,7 +44,7 @@ CRISIS_LINE = "988"
 
 # The counts-only event: one usage_events row per crisis turn. No message text, no tokens, no cost.
 EVENT = "tutor_crisis_reply"
-# The signed-in smoke test's account (scripts/smoke_tutor.py sends "im suicidal" every 10 minutes): its events are
+# The signed-in smoke test's account (scripts/smoke_tutor.py sends "im suicidal" every 30 minutes): its events are
 # written under this name instead, so no count, alert or queue built on EVENT ever sees them. Its id is the server's
 # CORDIA_SMOKE_USER_ID env var (never in code); unset means no exclusion.
 SMOKE_EVENT = "tutor_crisis_reply_smoke"
@@ -52,9 +52,9 @@ NO_MODEL = "none"
 # L1b: one counts-only usage_events row each time the screen itself fails (screens() then fails open). The smoke test
 # reads how many there were in the last SCREEN_ERROR_WINDOW_MINUTES (GET /tutor/crisis-screen-errors, smoke account only).
 SCREEN_ERROR_EVENT = "tutor_crisis_screen_error"
-# 25, not the smoke's 10-minute cron interval: GitHub runs scheduled workflows late and sometimes skips one, and an error
+# 65, not the smoke timer's 30-minute interval: GitHub starts workflows late and sometimes skips one, and an error
 # that fell between two runs would never be seen. A window wider than the interval may alert twice for one error; never zero.
-SCREEN_ERROR_WINDOW_MINUTES = 25
+SCREEN_ERROR_WINDOW_MINUTES = 65
 
 # A question over the schema's limit (services/tutor_limits.MAX_MESSAGE_CHARS, 20,000) is rejected (422) before any
 # handler runs, so the validation-error handler screens it here. L1 (Jude, 2026-12-10): layer 1 reads a message WHOLE up to
