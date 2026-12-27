@@ -105,6 +105,12 @@ export function isDue(progress, index, today = dayKey()) {
   return cardDue(progress, index) <= today;
 }
 
+// Whether a card was answered today: a session sets its next day from today and its box (applyResults).
+export function studiedToday(progress, index, today = dayKey()) {
+  const entry = progress?.schedule?.[index];
+  return Boolean(entry?.due) && entry.due === addDays(today, INTERVALS[entry.box] ?? INTERVALS[LAST_BOX]);
+}
+
 // cards (optional): the guide's flashcards, so entries follow their cards (alignProgress).
 export function dueIndices(progress, count, today = dayKey(), cards = null) {
   if (cards) progress = alignProgress(progress, cards);

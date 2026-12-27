@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { prefersReducedMotion, tokenColor } from '../lib/motion';
 import { cardsDueTotal } from '../lib/cardCounts.mjs';
-import { alignProgress } from '../lib/spacedReview.mjs';
+import { alignProgress, dayKey, studiedToday } from '../lib/spacedReview.mjs';
+import { getUserId } from '../lib/api';
+import { storeGet, studentSet } from '../lib/browserStore.mjs';
+import { still, track } from '../lib/physics/engine.mjs';
+import { Globe } from '../lib/physics/globe.mjs';
 
 // Each guide is a cluster on a slowly turning sphere; each of its flashcards is a point, coloured
-// by how well it's known. Drawn on one canvas with a small perspective projection (no 3D library).
-// Drag to turn it; points light up as cards are learned.
+// by how well it's known. Drawn on one canvas with a small perspective projection (lib/physics/globe.mjs).
+// Drag to turn it; the cards studied today are thrown in the first time the map is seen after studying them.
 const MAX_GUIDES = 24;
 const MAX_CARDS = 48;
+const MAX_THROWN = 6;
+const SHOWN = 'cordiaMapShown'; // today's cards that already joined the map: { day, cards }
 const LEVELS = [
   { key: 'new', label: 'Not studied' },
   { key: 'learning', label: 'Learning' },
@@ -50,7 +55,7 @@ function buildScene(guides) {
   const golden = Math.PI * (3 - Math.sqrt(5));
   const clusters = chosen.map((guide, index) => {
     // Cluster centres spread evenly over a sphere (Fibonacci lattice).
-    const y = chosen.length === 1 ? 0 : 1 - (index / (chosen.length - 1)) * 2;
+    const y = 1 - ((index + 0.5) / chosen.length) * 2;
     const radius = Math.sqrt(1 - y * y);
     const theta = golden * index;
     return { guide, x: Math.cos(theta) * radius, y, z: Math.sin(theta) * radius };
@@ -61,26 +66,30 @@ function buildScene(guides) {
     const progress = guideProgress(cluster.guide);
     const random = seeded(clusterIndex * 7919 + count * 31 + 7);
     for (let card = 0; card < count; card += 1) {
-      const spread = 0.34 + 0.16 * random();
-      points.push({
-        cluster: clusterIndex,
-        card,
-        level: cardLevel(progress, card, cluster.guide.flashcard_learn),
-        x: cluster.x * 0.82 + (random() - 0.5) * spread,
-        y: cluster.y * 0.82 + (random() - 0.5) * spread,
-        z: cluster.z * 0.82 + (random() - 0.5) * spread,
-      });
+      const [x, y, z] = [cluster.x, cluster.y, cluster.z].map(at => at + (random() - 0.5) * 0.78);
+      const out = (0.93 + random() * 0.14) / Math.hypot(x, y, z); // on the globe, give or take
+      points.push({ cluster: clusterIndex, card, level: cardLevel(progress, card, cluster.guide.flashcard_learn), today: studiedToday(progress, card), x: x * out, y: y * out, z: z * out });
     }
   });
   return { clusters, points };
 }
 
+// Today's cards that haven't been shown joining the map yet, now marked as shown.
+function newToday({ clusters, points }) {
+  const key = `${SHOWN}:${getUserId()}`;
+  const day = dayKey();
+  let shown = [];
+  try { const kept = JSON.parse(storeGet('local', key) || '{}'); if (kept.day === day) shown = kept.cards; } catch { /* unreadable: nothing shown yet */ }
+  const name = point => `${clusters[point.cluster].guide.id}/${point.card}`;
+  const fresh = points.filter(point => point.today && !shown.includes(name(point)));
+  if (fresh.length) try { studentSet('local', key, JSON.stringify({ day, cards: [...shown, ...fresh.map(name)] })); } catch { /* storage blocked */ }
+  return fresh.slice(0, MAX_THROWN).map(point => ({ cluster: point.cluster, card: point.card, title: clusters[point.cluster].guide.title || 'Untitled guide', word: LEVELS[ORDER.indexOf(point.level)].label }));
+}
+
 export default function KnowledgeMap({ guides }) {
   const canvasRef = useRef(null);
   const wrapRef = useRef(null);
-  const angle = useRef({ y: 0.6, x: -0.25, vy: 0.0025 });
-  const dragFrom = useRef(null);
-  const hits = useRef([]);
+  const globe = useRef(null);
   const [hover, setHover] = useState(null);
   const scene = useMemo(() => buildScene(guides || []), [guides]);
   // Every guide's cards, not just the ones drawn: the same number Home shows (lib/cardCounts.mjs).
@@ -91,117 +100,33 @@ export default function KnowledgeMap({ guides }) {
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
     if (!canvas || !wrap || !scene.points.length) return undefined;
-    const context = canvas.getContext('2d');
-    const still = prefersReducedMotion();
-    const colors = {
-      new: tokenColor('--muted', 'gray'),
-      learning: tokenColor('--warning', 'gray'),
-      known: tokenColor('--olive-ink', 'gray'),
-      mastered: tokenColor('--success', 'gray'),
-      line: tokenColor('--hairline', 'gray'),
-      ink: tokenColor('--ink', 'gray'),
-    };
-    let width = 0;
-    let height = 0;
-    let frame = 0;
-    function resize() {
-      const ratio = window.devicePixelRatio || 1;
-      width = wrap.clientWidth;
-      height = Math.min(420, Math.max(280, width * 0.6));
-      canvas.width = width * ratio;
-      canvas.height = height * ratio;
-      canvas.style.height = height + 'px';
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    }
-    resize();
-    // Resizing clears the canvas, so a still map (reduced motion) is drawn again right after.
-    const observer = new ResizeObserver(() => { resize(); if (still) { cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); } });
-    observer.observe(wrap);
-
-    function project(point) {
-      const { x: ax, y: ay } = angle.current;
-      const cosY = Math.cos(ay), sinY = Math.sin(ay), cosX = Math.cos(ax), sinX = Math.sin(ax);
-      const x1 = point.x * cosY - point.z * sinY;
-      const z1 = point.x * sinY + point.z * cosY;
-      const y1 = point.y * cosX - z1 * sinX;
-      const z2 = point.y * sinX + z1 * cosX;
-      const scale = Math.min(width, height) * 0.38;
-      const depth = 2.6 / (2.6 + z2);
-      return { sx: width / 2 + x1 * scale * depth, sy: height / 2 + y1 * scale * depth, depth, z: z2 };
-    }
-
-    function draw() {
-      if (!dragFrom.current && !still) angle.current.y += angle.current.vy;
-      context.clearRect(0, 0, width, height);
-      const centres = scene.clusters.map(cluster => project(cluster));
-      const placed = scene.points.map(point => ({ point, ...project(point) })).sort((a, b) => b.z - a.z);
-      // Threads from each card to its guide's centre.
-      context.lineWidth = 1;
-      context.strokeStyle = colors.line;
-      context.beginPath();
-      for (const item of placed) {
-        const centre = centres[item.point.cluster];
-        context.moveTo(centre.sx, centre.sy);
-        context.lineTo(item.sx, item.sy);
-      }
-      context.stroke();
-      hits.current = [];
-      for (const item of placed) {
-        const radius = (item.point.level === 'mastered' ? 6 : 5) * item.depth;
-        context.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.min(1, (item.depth - 0.7) / 0.6));
-        context.fillStyle = colors[item.point.level];
-        context.beginPath();
-        context.arc(item.sx, item.sy, radius, 0, Math.PI * 2);
-        context.fill();
-        if (item.point.level === 'mastered') {
-          context.globalAlpha *= 0.25;
-          context.beginPath();
-          context.arc(item.sx, item.sy, radius * 2.4, 0, Math.PI * 2);
-          context.fill();
-        }
-        hits.current.push({ x: item.sx, y: item.sy, r: Math.max(6, radius + 3), point: item.point });
-      }
-      context.globalAlpha = 1;
-      // Guide names on the clusters facing the viewer.
-      context.font = '600 13px Manrope, system-ui, sans-serif';
-      context.textAlign = 'center';
-      scene.clusters.forEach((cluster, index) => {
-        const centre = centres[index];
-        if (centre.z > -0.1) return;
-        context.globalAlpha = Math.min(1, (-centre.z - 0.1) * 2.5);
-        context.fillStyle = colors.ink;
-        const title = cluster.guide.title || 'Untitled guide';
-        context.fillText(title.length > 26 ? title.slice(0, 25) + '…' : title, centre.sx, centre.sy - 40 * centre.depth);
-      });
-      context.globalAlpha = 1;
-      if (!still || dragFrom.current) frame = requestAnimationFrame(draw);
-    }
-    draw();
-    const redraw = () => { if (still) { cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); } };
-    wrap.addEventListener('cordia:map-redraw', redraw);
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); wrap.removeEventListener('cordia:map-redraw', redraw); };
+    const map = new Globe(canvas, scene);
+    globe.current = map;
+    const fit = () => { const width = wrap.clientWidth; if (width) map.size(width, Math.min(420, Math.max(280, width * 0.6))); };
+    fit();
+    const resized = new ResizeObserver(fit);
+    resized.observe(wrap);
+    // It turns only while it is on screen, and today's cards wait until most of it can be seen.
+    let thrown = false;
+    const seen = new IntersectionObserver(([entry]) => {
+      map.show(entry.isIntersecting);
+      if (!thrown && entry.intersectionRatio >= 0.6 && !still()) { thrown = true; map.add(newToday(scene)); }
+    }, { threshold: [0, 0.6] });
+    seen.observe(canvas);
+    const themed = new MutationObserver(() => { map.paint(); map.draw(); });
+    themed.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-look'] });
+    const release = track(canvas, { onDown: () => { setHover(null); map.down(); }, onMove: at => map.move(at), onUp: at => map.up(at) });
+    return () => { release(); resized.disconnect(); seen.disconnect(); themed.disconnect(); map.stop(); globe.current = null; };
   }, [scene]);
 
-  function onPointerDown(event) {
-    dragFrom.current = { x: event.clientX, y: event.clientY };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    wrapRef.current?.dispatchEvent(new Event('cordia:map-redraw'));
-  }
   function onPointerMove(event) {
-    if (dragFrom.current) {
-      angle.current.y += (event.clientX - dragFrom.current.x) * 0.008;
-      angle.current.x = Math.max(-1.2, Math.min(1.2, angle.current.x + (event.clientY - dragFrom.current.y) * 0.006));
-      dragFrom.current = { x: event.clientX, y: event.clientY };
-      wrapRef.current?.dispatchEvent(new Event('cordia:map-redraw'));
-      return;
-    }
+    if (globe.current?.held) return;
     const box = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - box.left;
     const y = event.clientY - box.top;
-    const hit = [...hits.current].reverse().find(item => (item.x - x) ** 2 + (item.y - y) ** 2 <= item.r ** 2);
-    setHover(hit ? { x, y, point: hit.point } : null);
+    const point = globe.current?.at(x, y);
+    setHover(point ? { x, y, point } : null);
   }
-  function onPointerUp() { dragFrom.current = null; }
 
   if (!scene.points.length) {
     return (
@@ -225,10 +150,7 @@ export default function KnowledgeMap({ guides }) {
           ref={canvasRef}
           role="img"
           aria-label={`Knowledge map of ${scene.points.length} flashcards across ${scene.clusters.length} guides: ${totals.map(level => `${level.count} ${level.label.toLowerCase()}`).join(', ')}.`}
-          onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
           onPointerLeave={() => setHover(null)}
         />
         {hover && (

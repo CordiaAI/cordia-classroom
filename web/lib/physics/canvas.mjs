@@ -26,12 +26,13 @@ export function colours() {
   };
 }
 
-// Any colour the browser understands (a mix() of tokens too), as 'r,g,b'.
+// Any colour the browser understands (a mix() of tokens too), as 'r,g,b'; a see-through one as it looks on `under`.
 let probe = null;
-export function solid(colour) {
+export function solid(colour, under = 'transparent') {
   probe ||= Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
   probe.clearRect(0, 0, 1, 1);
-  probe.fillStyle = '#000';
+  probe.fillStyle = under;
+  probe.fillRect(0, 0, 1, 1);
   probe.fillStyle = colour;
   probe.fillRect(0, 0, 1, 1);
   const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
