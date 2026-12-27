@@ -260,7 +260,9 @@ _CRISIS_SOURCE = (
     r"i(?:m| am| feel|ve been| have been)? (?:so )?suicidal|(?:thinking|think) (?:about|of) (?:suicide|killing myself)|"
     r"(?:going to|want to|plan to) commit suicide|i self[- ]?harm|"
     r"(?:do not|dont) (?:want to|wana) (live|be here|exist|be alive)|no reason to live|better off (dead|without me)|"
-    r"(?:i|id|iwould|i would) rather (?:be dead|die))\b"
+    r"(?:i|id|iwould|i would) rather (?:be dead|die)|"
+    # W1 (2026-12-27): unmistakable first-person ways of saying it that slipped past every pattern above.
+    r"end(ing)? myself|(?:want|wana|wish) (?:to be|i was|i were) dead(?! tired)|hang(ing)? myself|slit(ing)? my wrists)\b"
 )
 
 

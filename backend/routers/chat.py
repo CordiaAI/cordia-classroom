@@ -2466,7 +2466,7 @@ def _unexpected_turn(body: ChatRequest, request: Request) -> ChatResponse:
     try:
         # Layer 1 (free, local) or a soft phrase: the supportive reply, never "I hit a snag" (the light check could not run, so
         # the safe default is the supportive reply). Both are the signed-off screen's own functions, read here, never changed.
-        if tutor_crisis.screens(body.question, light=False) or tutor_crisis.soft_hit(body.question):
+        if tutor_crisis.screens(body.question, light=False) or tutor_crisis.owner_soft_hit(body.question):
             return ChatResponse(answer=tutor_crisis.CRISIS_TEXT, crisis=True)
     except Exception:
         logger.warning("Tutor crisis screen failed inside the unexpected-error reply")

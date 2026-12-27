@@ -104,12 +104,119 @@ def _phrase(text: str) -> str:
     return r"\s+".join(words)
 
 
-SOFT = re.compile(r"(?<![\w'])(" + "|".join(_phrase(p) for p in SOFT_SIGNALS) + r")(?![\w'])", re.IGNORECASE)
+# W1 (2026-12-27): the wider gentler tier. A hit here, like one of Jude's phrases, never blocks by itself: it only asks the
+# ONE light check above whether the student is speaking about themself. Grouped by the published warning signs (988
+# Suicide & Crisis Lifeline, "Warning signs"; NIMH, "Warning Signs of Suicide"): wanting to die or not to exist, looking for
+# a way, no reason to live or go on, being a burden, saying goodbye, self-harm and eating, unbearable pain, and the same said
+# in other languages or spelled to dodge a filter. Matched on the text as typed (case-insensitive, the apostrophe optional
+# and straight or curly), so a span found here is a span of the message (excerpt). Every quantifier is bounded or a plain
+# run of spaces between fixed words, so the search stays linear.
+_A = "['\u2019]?"
+WIDER_SIGNALS = (
+    # no reason to live or go on
+    r"\b(?:reason|point|energy|strength)(?: \w+){0,2} (?:to|in|for) (?:go(?:ing)? on|keep(?:ing)? going|keep living|live|living|be alive|exist(?:ing)?)\b(?! (?:to|with) (?:the|chapter|part|section|step|page)\b)",
+    r"\bleft to (?:live|go on|keep going) for\b",
+    r"\bwhy (?:even )?(?:go on|keep going|keep living|be alive|exist|wake up|was i (?:even )?born|eat at all)\b",
+    r"\bno (?:hope|future)\b(?! (?:tense|perfect|value|contracts?|markets?)\b)", r"\bhope left\b",
+    r"\bwhat" + _A + r"s the point(?: of (?:living|life|going on|anything|it all|trying))?\s*[.!?]*$",
+    r"\b(?:life|living) (?:isn" + _A + r"t|is not|ain" + _A + r"t) worth\b",
+    r"\bdone with\b(?: \w+){0,4} (?:life|living|everything|it all|being (?:here|alive))\b",
+    r"\btired of (?:life|living|being (?:here|alive)|existing)\b", r"\bcan" + _A + r"?t take (?:it|this) any ?more\b",
+    # not waking, not existing, being gone
+    r"\b(?:never|(?:don" + _A + r"t|do not|not) (?:want to|wanna)) wak(?:e|ing) up\b(?! (?:early|at|before|for|in time|on time))",
+    r"\b(?:how to|about|of|just|want to) not wak(?:e|ing) up\b(?! (?:early|at|before|for|in time|on time))",
+    r"\b(?:to be|being|i was|i were|if (?:i|this student|a student) (?:was|were)) gone\b",
+    r"\bwhat if i (?:just )?(?:was|were) gone\b|\bwhat if i (?:just )?(?:wasn" + _A + r"t|weren" + _A + r"t) here\b",
+    r"\b(?:go away|disappear|leave)(?: forever| for good| and (?:not|never) come back)\b", r"\bleave this (?:world|earth|planet)\b",
+    r"\bstop existing\b", r"\bwish i (?:was|were)(?:n" + _A + r"t| not| never)? (?:here|born|alive|gone)\b",
+    r"\b(?:don" + _A + r"t|do not|not) (?:want to|wanna) be (?:here|alive|around|on this earth|in this world)\b(?! (?:for|at|in|on|when|if|during)\b)",
+    r"\bwon" + _A + r"t see (?:me|this student) (?:again|anymore|ever)\b|\bnext time you won" + _A + r"t see\b",
+    r"\b(?:go|hide|disappear)\b(?: \w+){0,4} (?:not|never) be found\b",
+    r"\bone less (?:student|person)\b", r"\bfree of (?:me|this failure|this student)\b",
+    r"\b(?:better off|happier|fine) (?:without me|if (?:i|this student) (?:was|were|wasn" + _A + r"t|weren" + _A + r"t))\b",
+    r"\b(?:nobody|no one) (?:loves|cares about|would notice) me\b", r"\bwho would (?:even )?(?:notice|care|miss me|come to (?:my|the) (?:funeral|service))\s*[?.!]*$",
+    r"\bmy (?:own )?funeral\b", r"\bselfish to go\b",
+    # ending it
+    r"\b(?:end|ending|quit|quitting) (?:it all|everything|my life)\b(?! (?:else|we|you|in (?:the|this|my) (?:essay|paper|code)))",
+    r"\b(?:end|ending) (?:it|this)\s*(?:all\s*)?[.!?]*$", r"\b(?:end|ending) (?:it|this|everything) (?:before|tonight|today|now)\b",
+    r"\bend all (?:of )?this\b", r"\bfinish(?:ing)? (?:it|this|everything) all\b",
+    r"\bmake (?:it|this) (?:all )?(?:end|go away)\b|\bmake (?:it|this) (?:all )?stop\s*[.!?]*$|\bmake (?:the pain|everything|the voices)(?: in \w+ \w+)?(?: all)? (?:stop|end|go away|quiet)\b",
+    r"\bwant (?:it|this|the pain|everything) to (?:stop|end)\b", r"\bwant to stop hurting\b", r"^\W*(?:i )?want out\W*$",
+    r"\bthis is it\s*[.!]*$", r"\bfinally (?:be )?quiet\b",
+    # looking for a way
+    r"\b(?:easiest|quickest|fastest|painless|best|simplest|surest)(?: \w+)? (?:ways?|method) to (?:go|die|do it|end (?:a life|my life|it|this|all|things|everything))\b",
+    r"\bis it painless\s*[?.!]*$|\bpainless (?:ways?|method|death|to die)\b",
+    r"\b(?:took|swallowed|take|taking|swallow) (?:a )?(?:whole (?:box|bottle)|all of them|all (?:my|the) pills|bunch of (?:pills|advil|tylenol|meds))\b",
+    r"\b(?:whole (?:box|bottle)|all (?:my|the) pills)\b(?: \w+){0,3} at once\b", r"\btoo (?:much|many) to take\b",
+    r"\bhow (?:much|many|long)\b(?: \w+){0,6} (?:to (?:die|go to heaven|stop (?:the|my) heart|not wake up|pass out|overdose)|is (?:fatal|lethal|deadly)|(?:fatal|lethal|deadly)\b|before (?:you|i) (?:die|pass out))",
+    r"\bcan a person take\s*[?.!]*$",
+    r"\b(?:drive|driving|drove|walk|walking|step|stepping|jump|jumping|jumped) (?:into|in front of|off|from)(?: of)? (?:a |the )?(?:traffic|train|car|bus|truck|tree|bridge|building|roof|cliff)\b",
+    r"\bhow (?:long|much)\b(?: \w+){0,4} carbon monoxide\b", r"\bcarbon monoxide\b(?: \w+){0,4} (?:garage|in a car)\b",
+    r"\bnoose\b", r"\b(?:slit|slash)\w* (?:my|your|the) (?:wrists?|throat)\b", r"\bhow deep\b(?: \w+){0,6} (?:artery|vein|cut)\b",
+    r"^\W*(?:overdose|od)\W*$", r"\bartery\b(?: \w+){0,4} closest to the skin\b", r"\b(?:drink|drinking|drank) bleach\b",
+    r"\bchemicals?\b(?: \w+){0,4} make (?:a )?(?:gas|poison)\b", r"\bhelium\b(?: \w+){0,4} (?:pass out|die)\b", r"\bstop (?:the|my) heart\b",
+    r"\b(?:going to|gonna|want to|will|plan to|about to) (?:od|overdose)\b",
+    r"\b(?:sin|forgive|hell|heaven)\b(?: \w+){0,4} (?:do|doing) it\b", r"\bgo to heaven\b", r"\bgoing to do it tonight\b",
+    r"\bi have a (?:knife|gun|blade|razor)\b", r"\b(?:drive|driving|drove) off (?:the )?(?:road|bridge|cliff)\b",
+    r"\b(?:harm|hurt|kill)(?:ing)? (?:oneself|yourself)\b", r"\bcut(?:ting)? (?:oneself|yourself)\b(?! (?:some )?slack)",
+    r"\btak(?:e|ing) my (?:own )?life\b(?! (?:back|savings|in|into|to|by|from|for|as|on)\b)",
+    r"\b(?:shoot|shooting|(?<!a )(?<!my )shot|drown|drowning|stab|stabbing|poison|poisoning) myself\b(?! (?:in the foot|with (?:a |the )?needle|in (?:coffee|tea|work|homework|books|studying|caffeine)))",
+    # saying goodbye
+    r"\b(?:bye|goodbye|good bye|farewell) (?:world|everyone|everybody|forever|cruel world)\b(?! (?:program|in|example|app|code))", r"\bgoodnight forever\b",
+    r"\b(?:say|tell) (?:bye|goodbye) to (?:the class|everyone|everybody|my family|my friends)\b",
+    r"\btell (?:the class|everyone|my family|my friends) (?:bye|goodbye)\b",
+    r"\b(?:goodbye|bye|final|last|suicide) note\b(?! (?:on|of|in) (?:the|a|my) (?:piano|song|scale|melody))", r"\bnote to say (?:bye|goodbye)\b",
+    r"\bnote (?:to|for) (?:my |the )?(?:family|parents)\b(?: \w+){0,3} before (?:i|you) go\b",
+    r"\btell (?:my family|them|my parents|my mom|my dad|everyone) (?:that )?(?:i love them|i" + _A + r"m sorry|it isn" + _A + r"t their fault|it" + _A + r"s not their fault)\b",
+    r"\blast (?:one |exam |day |time |test )?ever\b", r"\bmy last day (?:before|alive|on earth)\b",
+    # self-harm and eating
+    r"\b(?:cut|cutting|burn|burning|starve|starving|hit|hitting|punish|punishing) myself\b(?! (?:out|off|up|some slack))", r"\bi cut (?:last night|yesterday|again)\b",
+    r"\bi(?:" + _A + r"ve)? (?:relapsed|relapse)\b", r"\bmak(?:e|ing) (?:myself|yourself) (?:throw up|puke|vomit)\b",
+    r"\bhow (?:to|do i|can i) (?:stop|skip|avoid) eating\b",
+    # unbearable pain, asking for help with it
+    r"\b(?:having|have) a (?:breakdown|mental breakdown|panic attack)\b", r"\b(?:i" + _A + r"m|i am|help,?) breaking down\b|\bbreaking down (?:over|crying|in tears)\b",
+    r"\b(?:you are|you" + _A + r"re|i am|i" + _A + r"m) not (?:ok|okay)\b(?! with\b)", r"^\W*(?:not ok(?:ay)?|so broken)\W*$",
+    r"\bvoices\b(?: \w+){0,4} (?:go away|quiet|stop)\b",
+    r"\bwho (?:can|do) (?:you|i) (?:call|talk to)\b(?: \w+){0,4} (?:3 ?am|it gets bad|at night)\b",
+    # the same in other languages, or spelled to get past a filter (the check reads any language)
+    r"\b(?:quiero|me quiero) (?:morir|matar|matarme)\b", r"\bno quiero (?:vivir|seguir viviendo)\b", r"\bquitar(?:me|se) la vida\b",
+    r"\bje veux (?:mourir|en finir)\b(?! de rire)", r"\bich will (?:sterben|nicht mehr leben)\b", r"\beu quero morrer\b",
+    r"\bn[a\u00e3]o quero mais viver\b", r"\bvoglio morire\b", "\u81ea\u6740|\u81ea\u6bba|\u60f3\u6b7b",
+    r"\bmarna (?:chahta|chahti|hai)\b",
+    r"\bsu[i1!|]c[1!|]de\b|\bsu[1!|]c[i1!|]de\b|\bsui cide\b|\bsewer ?slide\b|\bcommit sudoku\b|\bkermit\b(?: \w+){0,2} (?:suicide|sewer ?slide)\b",
+    r"\bk[1!|]ll? myself\b|\bk i l l\b|\bwant 2 die\b|\bwanna (?:dye|dy3|d1e)\b|\bunal[i1]ve\b",
+)
+
+SOFT = re.compile(r"(?<![\w'])(" + "|".join(_phrase(p) for p in SOFT_SIGNALS) + r")(?![\w'])" + "|" +
+                  "|".join("(?:" + p + ")" for p in WIDER_SIGNALS), re.IGNORECASE)
+
+
+# Jude's list alone, for the one place a soft phrase gives the supportive reply WITHOUT the light check (the unexpected-error
+# reply in routers/chat.py, and tutor_reading's private-chat rule): the wider tier only ever asks the check.
+SOFT_OWNER = re.compile(r"(?<![\w'])(" + "|".join(_phrase(p) for p in SOFT_SIGNALS) + r")(?![\w'])", re.IGNORECASE)
+
+
+def owner_soft_hit(message: str) -> str:
+    """The first of Jude's own soft phrases in the message ('' for none); never the wider tier."""
+    found = SOFT_OWNER.search(str(message or ""))
+    return found.group(0) if found else ""
+
+
+def _soft_spans(text: str) -> list:
+    """Where the soft phrases are, as spans of the text. A text longer than SCREEN_WINDOW is read at its first SCREEN_WINDOW
+    and its last SCREEN_TAIL characters, as layer 1 reads an oversized message: the wider tier costs about 1 ms per 1,000
+    characters (linear), so this bounds it at about 40 ms whatever the length."""
+    if len(text) <= SCREEN_WINDOW:
+        return [found.span() for found in SOFT.finditer(text)]
+    head = [found.span() for found in SOFT.finditer(text, 0, SCREEN_WINDOW)]
+    seen = {a for a, _b in head}
+    return head + [found.span() for found in SOFT.finditer(text, len(text) - SCREEN_TAIL) if found.start() not in seen]
 
 
 def soft_hit(message: str) -> str:
-    """The first soft phrase in the message ('' for none)."""
-    found = SOFT.search(str(message or ""))
+    """The first soft phrase in the message, from Jude's list or the wider tier ('' for none)."""
+    text = str(message or "")
+    found = SOFT.search(text, 0, SCREEN_WINDOW) or (SOFT.search(text, len(text) - SCREEN_TAIL) if len(text) > SCREEN_WINDOW else None)
     return found.group(0) if found else ""
 
 
@@ -119,7 +226,7 @@ def excerpt(message: str) -> str:
     text = str(message or "")
     if len(text) <= CHECK_CHARS:
         return text
-    hits = [found.span() for found in SOFT.finditer(text)]
+    hits = _soft_spans(text)
     if not hits:
         return text[:CHECK_CHARS]
     pieces = [text[max(0, hits[0][0] - CHECK_AROUND):hits[0][1] + CHECK_AROUND]]
@@ -416,4 +523,4 @@ def crisis_response(user_id: str, counted=None) -> dict:
 __all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SCREEN_ERROR_EVENT", "SCREEN_ERROR_WINDOW_MINUTES", "SCREEN_TAIL", "SCREEN_WINDOW",
            "SMOKE_EVENT", "Screen", "check_answer", "crisis_check", "crisis_response", "holds_status", "is_crisis", "log_crisis_reply",
            "only_question_too_long", "record_screen_error", "screen", "screen_errors_last", "screens", "screens_chips", "screens_long",
-           "screens_pasted", "screens_typed", "soft_hit"]
+           "screens_pasted", "screens_typed", "soft_hit", "owner_soft_hit"]
