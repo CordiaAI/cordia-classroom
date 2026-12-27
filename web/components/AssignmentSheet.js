@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { BookOpenCheck, CalendarClock, ListChecks, MessageCircle, X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
+import { useDeleteDialog } from './DeleteDialog';
 import DoneCheck from './DoneCheck';
 import DraftLink from './DraftLink';
 import RepoLink from './RepoLink';
@@ -30,6 +31,7 @@ export default function AssignmentSheet({ item, onClose }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [showRubric, setShowRubric] = useState(false);
+  const [askDelete, deleteDialog] = useDeleteDialog();
   const plan = data?.plan;
 
   useEffect(() => {
@@ -128,7 +130,7 @@ export default function AssignmentSheet({ item, onClose }) {
                   </button>
                 )}
                 <Link href={tutorHref} className="c-btn c-btn--secondary"><MessageCircle {...ICON} />Ask Tutor</Link>
-                <button type="button" className="c-btn c-btn--quiet" onClick={startOver} disabled={Boolean(busy)}>Start over</button>
+                <button type="button" className="c-btn c-btn--quiet" onClick={() => askDelete({ title: 'Start over?', item: { icon: ListChecks, name: deadlineTitle(item) }, message: "The steps and their study time go. This can't be undone.", verb: 'start over', done: 'Cleared', onConfirm: startOver })} disabled={Boolean(busy)}>Start over</button>
               </div>
             </>
           )}
@@ -154,6 +156,7 @@ export default function AssignmentSheet({ item, onClose }) {
           {error && <p className="cn-error" role="alert">{error}</p>}
         </div>
       </div>
+      {deleteDialog}
       <style jsx>{`
         .as-sheet { width: min(560px, 100%); display: grid; gap: 16px; }
         .as-sheet .c-sheet-head { margin-bottom: 0; align-items: flex-start; }

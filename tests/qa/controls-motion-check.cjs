@@ -124,13 +124,30 @@ const CASES = {
     await page.click('#cordia-tutor-drawer .cordia-tutor-confirm');
     if (process.env.SHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOTS}/delete-in-tutor.png` }); }
     await holdDelete(page);
-    await page.waitForSelector('#cordia-tutor-drawer .cordia-tutor-confirm', { state: 'detached' });
-    ok(await page.locator(`[data-row="guide:${GUIDE}"]`).count() === 0 && !state.guides.some(guide => guide.id === GUIDE), 'the guide is gone');
+    await page.waitForSelector(`[data-row="guide:${GUIDE}"]`, { state: 'detached' });
+    ok(!state.guides.some(guide => guide.id === GUIDE), 'the guide is gone');
     ok(await isOpen(), 'the panel stays open');
     await page.click('#cordia-tutor-drawer .tutor-past-chats');
     await page.click('#cordia-tutor-drawer .tutor-chat-delete[aria-label*="heart"]'); await holdDelete(page);
     await page.waitForSelector('.tutor-chat-delete[aria-label*="heart"]', { state: 'detached' });
     ok(await isOpen(), 'and again');
+    return page;
+  },
+  'delete, asked twenty times over: a 3D picture on the page keeps its context, and it works without WebGL too': async browser => {
+    const page = await open(browser, '/library', { wait: '.library' });
+    await page.evaluate(() => { const canvas = document.createElement('canvas'); window.other = canvas.getContext('webgl'); });
+    const menu = page.locator(`.library [data-row="guide:${GUIDE}"] [aria-haspopup]`).first();
+    const ask = async () => { await menu.click(); await page.click('[role=menuitem]:has-text("Delete")'); await page.waitForSelector('.del-sheet button:focus'); };
+    for (let i = 0; i < 20; i += 1) {
+      await ask();
+      const [x, y] = await middle(page.locator('.hold-btn'));
+      await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(40); await page.mouse.up();
+      await page.keyboard.press('Escape'); await page.waitForSelector('.hold-btn', { state: 'detached' });
+    }
+    ok(!await page.evaluate(() => window.other.isContextLost()), 'the other picture is still drawn');
+    await page.evaluate(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+    await ask(); await holdDelete(page);
+    ok(await page.locator(`.library [data-row="guide:${GUIDE}"]`).count() === 0, 'and without WebGL');
     return page;
   },
   'toggle: stretches, lands squashed, ends exactly in place, and turns round when pressed again': async browser => {

@@ -17,7 +17,6 @@ export class HoldDelete extends Mover {
   constructor(parts, { onPhase, onDone }) {
     super();
     Object.assign(this, parts, { onPhase, onDone });
-    this.paper = new Paper(parts.canvas);
     this.icons = [...this.button.querySelectorAll('svg')];
     this.lids = [...this.button.querySelectorAll('[data-lid]')];
     this.words = [...this.button.querySelectorAll('.hold-btn-words')];
@@ -38,12 +37,14 @@ export class HoldDelete extends Mover {
     this.pressedAt = performance.now();
     if (still()) return true; // see lift()
     this.held = true;
+    this.sheet();
     this.size.tune(0.3, 0.6).to(0.965);
     this.slosh.kick(70);
     this.hold.tune(0.16, 0.9);
     this.wake();
     return true;
   }
+  sheet() { if (!still()) this.paper ||= new Paper(this.canvas); } // made once it is needed: most questions are cancelled
   slide(at) { if (this.held && !at.inside) this.letGo(); }
   lift(at) {
     if (this.gone) return;
@@ -69,6 +70,7 @@ export class HoldDelete extends Mover {
     if (this.gone) return;
     this.held = false;
     this.gone = true;
+    this.sheet();
     this.cancel(this.saying);
     this.fill.tune(0.2, 0.9).to(1);
     this.size.tune(0.3, 0.6).to(0.965);
@@ -83,7 +85,12 @@ export class HoldDelete extends Mover {
     this.size.tune(0.34, 0.3).to(1).kick(-2.2);
     this.slosh.kick(150);
     this.say('gone');
-    this.after(AFTER, this.onDone);
+    this.after(AFTER, () => this.tell());
+  }
+  tell() {
+    if (this.told) return;
+    this.told = true;
+    this.onDone();
   }
   busy() { return super.busy() || (this.gone && this.out < 1); }
   step(h) {
@@ -124,7 +131,8 @@ export class HoldDelete extends Mover {
     button.style.transform = `translateY(${this.dip.x}px) scale(${s + (1 - s) * 0.3}, ${s - (1 - s) * 0.5})`;
 
     // The item itself: the page's own at rest, the sheet of paper whenever it moves.
-    const moves = this.paper.ready && !still() && this.out < 1 && (this.held || this.gone || Math.abs(this.hold.x) > 0.002);
+    const paper = this.paper?.ready;
+    const moves = paper && !still() && this.out < 1 && (this.held || this.gone || Math.abs(this.hold.x) > 0.002);
     if (moves) {
       if (!this.moving) this.take(width, height);
       this.paper.draw({ to: this.to, by: this.by, hold: this.hold.x, out: this.out });
@@ -132,7 +140,7 @@ export class HoldDelete extends Mover {
     this.moving = moves;
     this.canvas.style.visibility = moves ? 'visible' : 'hidden';
     this.item.style.visibility = moves || this.out >= 1 ? 'hidden' : '';
-    if (!this.paper.ready) this.item.style.opacity = 1 - this.out;
+    if (!paper) this.item.style.opacity = 1 - this.out;
   }
   take(width, height) {
     const { item, button } = this;
@@ -146,5 +154,10 @@ export class HoldDelete extends Mover {
     this.red.style.clipPath = '';
     for (const node of [this.button, ...this.icons, ...this.lids, ...this.words]) node.removeAttribute('style');
   }
-  destroy() { this.release(); this.stop(); }
+  destroy() {
+    this.release();
+    this.stop();
+    this.paper?.destroy();
+    if (this.landed) this.tell(); // the button said it is gone, so it goes, also when the page is left right then
+  }
 }

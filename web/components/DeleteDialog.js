@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import useDialogFocus from '../lib/useDialogFocus';
 import { still } from '../lib/physics/engine.mjs';
 import { HoldDelete } from '../lib/physics/holdDelete.mjs';
+import { getUserId } from '../lib/api';
 import BodyPortal from './BodyPortal';
 
 // Asks before something is deleted, everywhere in the app: const [askDelete, deleteDialog] = useDeleteDialog();
@@ -10,11 +11,14 @@ import BodyPortal from './BodyPortal';
 //   item             { icon, name, note? }: what goes, shown as a row
 //   message          what else goes with it, or that it can't be undone; leave it out where an Undo follows
 //   verb, done       'delete', 'Deleted' unless told otherwise
-//   onConfirm()      does the delete. Called once, after the row is gone and the dialog has closed.
+//   onConfirm()      does the delete. Called once, after the row is gone and the dialog has closed, and only
+//                    for the account that was asked.
 export function useDeleteDialog() {
   const [asked, setAsked] = useState(null);
   const close = () => setAsked(null);
-  return [setAsked, asked && <DeleteDialog {...asked} onConfirm={() => { close(); asked.onConfirm(); }} onCancel={close} />];
+  const ask = question => setAsked(question && { ...question, owner: getUserId() });
+  const confirm = () => { close(); if (getUserId() === asked.owner) asked.onConfirm(); };
+  return [ask, asked && <DeleteDialog {...asked} onConfirm={confirm} onCancel={close} />];
 }
 
 // The red button is held to delete: the row crumples as the button fills, opens out again if it is let go early, and
@@ -39,7 +43,8 @@ function DeleteDialog({ title, message = '', item, verb = 'delete', done = 'Dele
   useDialogFocus(dialog, close);
   useEffect(() => { cancel.current.focus({ preventScroll: true }); }, []);
 
-  // A press with no pointer behind it, or one a phone's screen reader made up (it has no size).
+  // A press with no pointer behind it, or one a phone's screen reader made up: VoiceOver's has no size, TalkBack's is a
+  // mouse that presses with no force. (A real finger can have no size on Android, so there that says nothing.)
   const madeUp = useRef(false);
   const pressed = event => { if (event.detail === 0 || madeUp.current) motion.current.finish(); };
   const noRepeat = event => { if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault(); };
@@ -62,7 +67,7 @@ function DeleteDialog({ title, message = '', item, verb = 'delete', done = 'Dele
             <div className="del-row">
               <button ref={cancel} type="button" className="c-btn c-btn--secondary" onClick={close}>Cancel</button>
               <button type="button" className="hold-btn" data-agent-wait="wait.delete.confirm" aria-disabled={gone || undefined} aria-label={gone || plain ? words : `${words}, or press Enter`}
-                onPointerDown={event => { madeUp.current = event.width === 0 && event.height === 0; }} onClick={pressed} onContextMenu={event => event.preventDefault()}>
+                onPointerDown={event => { madeUp.current = (event.pointerType === 'mouse' && event.pressure === 0) || (!event.width && !event.height && !/Android/i.test(navigator.userAgent)); }} onClick={pressed} onContextMenu={event => event.preventDefault()}>
                 {face}
                 <span className="hold-btn-red" aria-hidden="true">{face}</span>
               </button>

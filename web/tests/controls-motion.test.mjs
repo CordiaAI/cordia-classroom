@@ -131,6 +131,14 @@ test('hold to delete: sliding off or losing the touch deletes nothing; the keybo
   const keyed = hold();
   keyed.made.finish(); keyed.made.finish(); run(keyed.made, 2000);
   assert.equal(keyed.done(), 1);
+  // Left right after it said it is gone: it still goes. Left while it was on its way: it stays.
+  const left = hold();
+  left.made.finish(); while (!left.made.landed) run(left.made, 16);
+  left.made.destroy(); left.made.destroy();
+  assert.equal(left.done(), 1);
+  const early = hold();
+  early.made.finish(); run(early.made, 200); early.made.destroy();
+  assert.equal(early.done(), 0);
   calm = true;
   const quiet = hold();
   quiet.made.press(); run(quiet.made, 60); quiet.made.lift(inside); run(quiet.made, 600);
@@ -165,7 +173,7 @@ test('the paper lies exactly over its row before it moves, is all inside the but
 // Every place that deletes something of the student's asks with this dialog. What only takes a link or a setting away
 // keeps the plain question (components/ConfirmDialog.js).
 test('a delete anywhere asks to be held; the safe button has the focus', () => {
-  for (const file of ['pages/library.js', 'pages/home.js', 'pages/guide/[id].js', 'pages/lecture/[id].js', 'components/ClassProject.js', 'components/ClassPageLegacy.js', 'components/SidebarChats.js', 'components/AIChatWidget.js', 'components/TutorMessages.js', 'components/MemorySettings.js', 'components/SavedRecordings.js', 'components/OutlineEditor.js', 'components/assistant/AssistantData.js', 'components/assistant/AssistantPersonality.js']) {
+  for (const file of ['pages/library.js', 'pages/home.js', 'pages/guide/[id].js', 'pages/lecture/[id].js', 'components/ClassProject.js', 'components/ClassPageLegacy.js', 'components/SidebarChats.js', 'components/AIChatWidget.js', 'components/TutorMessages.js', 'components/MemorySettings.js', 'components/SavedRecordings.js', 'components/OutlineEditor.js', 'components/AssignmentSheet.js', 'components/assistant/AssistantData.js', 'components/assistant/AssistantPersonality.js']) {
     const text = read(file);
     assert.match(text, /askDelete\(\{/, file);
     assert.match(text, /\{deleteDialog\}/, `${file} draws it`);

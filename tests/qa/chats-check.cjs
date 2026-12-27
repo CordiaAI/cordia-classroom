@@ -513,9 +513,9 @@ async function ready(page, url, selector = '.chat-home') { await page.goto(BASE 
     await page.hover('.c-side-chat-row:nth-child(2)');
     await page.click('.c-side-chat-row:nth-child(2) .c-side-chat-more');
     await page.click('[role=menuitem]:has-text("Delete")');
+    const leaving = page.waitForSelector('.c-side-chat-row.is-leaving', { state: 'attached', timeout: 6000 }).then(() => true, () => false);
     await holdDelete(page);
-    await page.waitForTimeout(70);
-    expect(await page.$('.c-side-chat-row.is-leaving') !== null, 'the row is still there, leaving');
+    expect(await leaving, 'the row is still there, leaving');
     await page.waitForTimeout(400);
     expect(await page.$('.c-side-chat-row.is-leaving') === null, 'and then gone');
     await context.close();

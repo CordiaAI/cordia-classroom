@@ -103,6 +103,7 @@ export class Paper {
   constructor(canvas) {
     this.canvas = canvas;
     const gl = canvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true });
+    this.gl = gl;
     if (!gl?.getExtension('OES_standard_derivatives')) return; // ready stays false: the row fades instead
     const program = gl.createProgram();
     for (const [type, text] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]]) {
@@ -114,7 +115,6 @@ export class Paper {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
     gl.useProgram(program);
-    this.gl = gl;
     this.set = Object.fromEntries(['size', 'eye', 'far', 'back', 'sheet', 'amount', 'dark', 'corner', 'sharp'].map(name => [name, gl.getUniformLocation(program, name)]));
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     for (const [name, value] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
@@ -145,8 +145,13 @@ export class Paper {
       gl.enableVertexAttribArray(slot);
       gl.vertexAttribPointer(slot, size, gl.FLOAT, false, 32, from);
     }
-    this.ready = true;
+    this.made = true;
   }
+
+  get ready() { return Boolean(this.made) && !this.gl.isContextLost(); }
+
+  // A page has few of these, and the oldest one goes dark when there are too many, so it is given back at once.
+  destroy() { this.gl?.getExtension('WEBGL_lose_context')?.loseContext(); }
 
   // Take the row's look and size. width, height: of everything the sheet can move over.
   take(row, width, height) {
