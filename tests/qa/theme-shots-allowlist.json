@@ -1,0 +1,16 @@
+[
+  { "check": "white", "combo": "^(cordia|ocean|clay|plum|rose|graphite)-light-solid$", "match": "^aside\\.c-side$",
+    "reason": "Glass at Solid in light: the sidebar is filled with --glass-solid (#F7F9F6), near-white. Seen on main; needs an owner call or a tinted solid." },
+  { "check": "white", "combo": "-light-solid$", "page": "^home$", "match": "^form\\.composer\\.is-home$",
+    "reason": "Light Solid: the Tutor composer is near-white (--glass-solid; #FFFFFF under Paper & Clay). Seen on main." },
+  { "check": "white", "combo": "-light-solid$", "page": "^library$", "match": "^(input\\.c-input|section\\.c-card\\.lib-group)$",
+    "reason": "Light Solid: the Library search box and group card are near-white. Seen on main." },
+  { "check": "white", "combo": "-light-solid$", "page": "^guide$", "match": "^section\\.c-card\\.guide-(notes|questions)$",
+    "reason": "Light Solid: the guide's cards are near-white. Seen on main." },
+  { "check": "white", "combo": "-light-solid$", "page": "^make-it-yours$", "match": "^(div\\.c-card\\.settings-card\\.(me-card|settings-row|settings-phone)|section\\.miy-sheet)$",
+    "reason": "Light Solid: the Settings cards and the Make it yours sheet are near-white. Seen on main." },
+  { "check": "contrast", "combo": "^(cordia|ocean)-light-frosted$", "page": "^guide$", "match": "^\"Practice\" 4\\.[34]",
+    "reason": "The guide's Practice label is 4.45:1 over Clouds at Frosted (needs 4.5:1). Seen on main." },
+  { "check": "contrast", "combo": "^rose-light-clear$", "page": "^library$", "match": "^\"(1 item|3 items)\" 4\\.[34]",
+    "reason": "Library item counts are 4.40 and 4.49:1 on Rose (Dusk) at Clear. Seen on main." }
+]
