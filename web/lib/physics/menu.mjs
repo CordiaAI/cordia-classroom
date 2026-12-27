@@ -10,6 +10,7 @@ const NEAR = 14; // px: an edge that has no further than this to go only gets a 
 const ROWS = 9; // rows that arrive one by one; any after them come with the last
 const PANE = ['width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'overflow', 'transform', 'transform-origin', 'border-radius', 'opacity', 'transition', 'animation'];
 const INSIDE = ['width', 'height', 'flex-shrink', 'transform', 'opacity', 'transition', 'animation'];
+const PINNED = ['width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'overflow', 'transition', 'animation'];
 const clear = (node, names) => names.forEach(name => node.style.removeProperty(name));
 const pin = (node, name, value) => node.style.setProperty(name, value, 'important');
 
@@ -58,6 +59,7 @@ export class MenuMorph extends Mover {
         ...(!lead ? null : old[i]?.x ? { x: old[i].x, y: old[i].y, q: old[i].q, w: old[i].w } : { x: this.spring(start?.x ?? 0, 0.34, 0.78), y: this.spring(start?.y ?? 0, 0.44, 0.68), q: this.spring(0, 0.32, 0.6, 0.004), w: this.spring(0, 0.34, 0.8, 0.004) }),
       };
     });
+    this.own = PANE.map(name => [name, menu.style.getPropertyValue(name), menu.style.getPropertyPriority(name)]); // sizes the page gave it
     // Which corner stays put when the size changes depends on how the menu was placed (top or bottom, left or right).
     pin(menu, 'min-width', '0'); pin(menu, 'min-height', '0'); pin(menu, 'max-width', 'none'); pin(menu, 'max-height', 'none'); pin(menu, 'transition', 'none'); pin(menu, 'animation', 'none');
     pin(menu, 'width', `${box.width - 20}px`); pin(menu, 'height', `${box.height - 20}px`); pin(menu, 'overflow', 'hidden');
@@ -78,7 +80,10 @@ export class MenuMorph extends Mover {
     if (!this.inside) return;
     const top = this.menu.scrollTop;
     this.marks?.forEach(mark => mark?.remove());
-    clear(this.menu, PANE);
+    for (const [name, value, priority] of this.own) {
+      if (PINNED.includes(name) && !this.menu.style.getPropertyPriority(name)) continue; // the page has set it again since
+      if (value) this.menu.style.setProperty(name, value, priority); else this.menu.style.removeProperty(name);
+    }
     for (const { node } of this.inside) clear(node, INSIDE);
     for (const row of this.rows) { if (row.icon) clear(row.icon, INSIDE); row.words.forEach(word => clear(word, INSIDE)); }
     this.menu.scrollTop = Math.max(top, this.scroll || 0);

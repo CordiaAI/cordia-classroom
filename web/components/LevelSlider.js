@@ -85,7 +85,7 @@ export default function LevelSlider({
     speed.current = { x: event.clientX, at: event.timeStamp, v: last.v + ((event.clientX - last.x) / dt - last.v) * (1 - Math.exp(-dt / 0.03)) };
     const box = dragBox.current;
     const at = fromPointer(event);
-    motion().drag(share(at), event.clientX - Math.min(box.right, Math.max(box.left, event.clientX)), speed.current.v);
+    motion().drag(share(steps ? snap(at) : at), event.clientX - Math.min(box.right, Math.max(box.left, event.clientX)), speed.current.v);
     emit(snap(at), false);
   }
   function onPointerUp(event) {

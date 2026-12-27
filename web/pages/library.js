@@ -324,8 +324,8 @@ export default function LibraryPage() {
     setConfirm({
       title: `Delete ${folder.name}?`,
       onConfirm: async () => {
-        setConfirm(null);
         const result = await removeClass(folder, { source: 'library' });
+        setConfirm(null);
         if (!result.ok) toasts.problem(result.message);
         loadData({ quiet: true });
       },

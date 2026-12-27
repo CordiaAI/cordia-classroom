@@ -28,7 +28,7 @@ export default function Toggle({ checked, onChange, label, description, disabled
     return track(root.current, {
       onDown({ event }) { dragged = false; left = rail.current.contains(event.target) ? rail.current.getBoundingClientRect().left : null; motion().press(); },
       onMove({ event, dx, vx }) {
-        if (left === null || (!dragged && Math.abs(dx) < 3)) return;
+        if (left === null || (!dragged && Math.abs(dx) < (event.pointerType === 'mouse' ? 3 : 8))) return;
         dragged = true;
         motion().drag(event.clientX - left, vx);
       },

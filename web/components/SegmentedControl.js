@@ -36,6 +36,7 @@ export default function SegmentedControl({ kind = 'tabs', label, labelledBy, cla
   // Puts the pill under the chosen segment: it travels when the choice changed, and is simply there on the first
   // placement, after a key, or when the segments themselves moved.
   const place = useCallback(() => {
+    if (!ref.current || !pill.current) return; // a size change can be reported just after the row has left the page
     const all = segments();
     const at = all.findIndex(node => node.matches(CHOSEN));
     pill.current.hidden = at < 0;

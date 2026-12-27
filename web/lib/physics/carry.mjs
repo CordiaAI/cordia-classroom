@@ -131,11 +131,20 @@ export function carryRow(event, scope = '') {
   event.dataTransfer.setDragImage(blank, 0, 0);
   const carried = new Carried(event.currentTarget, event.nativeEvent || event, scope);
   const follow = move => carried.move(move);
-  const end = finish => {
+  const finish = taken => {
     document.removeEventListener('dragover', follow, true);
-    window.removeEventListener('dragend', end, true);
-    carried.release(finish.dataTransfer?.dropEffect !== 'none');
+    window.removeEventListener('dragend', ended, true);
+    window.removeEventListener('drop', dropped);
+    window.removeEventListener('pointermove', over, true);
+    carried.release(taken);
   };
+  const ended = end => finish(end.dataTransfer?.dropEffect !== 'none');
+  // A row that has left the page (it moved, or the page changed) never says its drag ended. The drop does, and so does the
+  // first ordinary move of the mouse, which the browser holds back while something is dragged.
+  const dropped = drop => finish(drop.defaultPrevented);
+  const over = move => { if (!move.buttons) finish(false); };
   document.addEventListener('dragover', follow, true);
-  window.addEventListener('dragend', end, true);
+  window.addEventListener('dragend', ended, true);
+  window.addEventListener('drop', dropped);
+  window.addEventListener('pointermove', over, true);
 }
