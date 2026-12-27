@@ -53,7 +53,7 @@ test('agent targets: the recording consent, delete confirms and sign out carry n
   const recorder = read('components/LectureRecorder.js');
   const consent = recorder.slice(recorder.indexOf("if (phase === 'consent')"), recorder.indexOf("if (phase === 'consent')") + 1500);
   assert.ok(!consent.includes('data-agent-target'));
-  for (const file of ['ConfirmDialog', 'DeleteDialog']) assert.ok(!read(`components/${file}.js`).includes('data-agent-target'));
+  assert.ok(!read('components/ConfirmDialog.js').includes('data-agent-target'));
   assert.ok(!read('components/AccountMenu.js').includes('data-agent-target'));
   assert.ok(!read('components/UpgradeModal.js').includes('data-agent-target'));
 });
@@ -191,7 +191,6 @@ test('point-only: every never-click control carries data-agent-wait and no data-
   has('pages/pricing.js', 'onClick={() => openUpgrade({ tier_choice: key })}', "'wait.upgrade:' + key");
   has('pages/quiz/[guideId].js', 'onClick={() => toggle(type)}', "'wait.upgrade.locked:' + type");
   has('components/ConfirmDialog.js', 'onClick={onConfirm}', 'wait.delete.confirm');
-  has('components/DeleteDialog.js', 'className="hold-btn"', 'wait.delete.confirm');
   has('pages/create.js', 'aria-label={`Remove card ${index + 1}`}', 'wait.delete.card:${index}');
   has('components/LectureRecorder.js', 'onClick={() => { if (!consentChecked) return; saveConsent(); begin(true); }}', 'wait.record.consent');
   has('components/LectureRecorder.js', 'className="rec-start"', 'wait.record.mic');

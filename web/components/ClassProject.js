@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { ArrowLeft, ArrowUpRight, AudioLines, BookOpen, CalendarCheck, Check, ChevronDown, FileText, FolderInput, GraduationCap, Hash, Image as ImageIcon, Layers, ListChecks, Lock, MessageCircle, NotebookPen, PenLine, Pencil, PencilLine, Play, Plus, RefreshCw, Star, Trash2, UserRound, Users, Folder } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, AudioLines, BookOpen, CalendarCheck, Check, ChevronDown, FileText, FolderInput, GraduationCap, Hash, Image as ImageIcon, Layers, ListChecks, Lock, MessageCircle, NotebookPen, PenLine, Pencil, PencilLine, Play, Plus, RefreshCw, Star, Trash2, UserRound, Users } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
 import { pageTitle } from '../lib/pageTitle';
@@ -32,16 +32,17 @@ import TutorMessages, { UnsentMessages } from './TutorMessages';
 import SegmentedControl from './SegmentedControl';
 import Menu from './Menu';
 import ProgressRing from './ProgressRing';
-import DeleteDialog from './DeleteDialog';
+import ConfirmDialog from './ConfirmDialog';
 import AddClass from './AddClass';
 import AddToClassroom from './AddToClassroom';
 import ClassCoverSheet from './ClassCoverSheet';
 import AssignmentSheet from './AssignmentSheet';
 import { lastInputWasKey } from '../lib/lastInput';
+import { CANVAS_HREF } from '../lib/moved.mjs';
 import ClassGrades from './ClassGrades';
 import CourseClassrooms from './CourseClassrooms';
 import { ClassDeadlines, ClassSets } from './ClassSets';
-import { CourseFiles } from './CanvasClasses';
+import { CourseFiles } from './CourseFiles';
 import ClassExamCard from './ClassExamCard';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
@@ -386,17 +387,16 @@ export default function ClassProject() {
 
   function deleteClass() {
     setConfirm({
-      title: 'Delete this class?',
-      item: { icon: Folder, name },
-      onConfirm: async ({ left }) => {
-        setConfirm(null);
+      title: `Delete ${name}?`,
+      onConfirm: async () => {
         // Deleting the class also leaves its shared class, so it doesn't come back as a link (lib/guideActions.js).
         const result = await removeClass({ ...folder, name }, { source: 'class' });
+        setConfirm(null);
         // Partly done (the class is gone, leaving its shared class failed): this page is for something that
         // no longer exists, so Library shows what is left, with the reason.
-        if (result.partial) { carryNotice(result.message); if (!left) router.push('/library'); return; }
+        if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
         if (!result.ok) { toasts.problem(result.message); return; }
-        if (!left) router.push('/library');
+        router.push('/library');
       },
     });
   }
@@ -478,8 +478,7 @@ export default function ClassProject() {
     const key = 'lecture:' + lecture.id;
     const next = neighbourOf(key);
     setConfirm({
-      title: 'Delete this lecture?',
-      item: { icon: AudioLines, name: lecture.title },
+      title: `Delete ${lecture.title}?`,
       onConfirm: async () => {
         setConfirm(null);
         const result = await deleteLecture(lecture.id);
@@ -857,7 +856,7 @@ export default function ClassProject() {
         <div className="cls-files-head">
           <span className="c-meta">{data.lastSynced ? `Synced from Canvas ${syncAgo(data.lastSynced)}` : 'From Canvas'}</span>
           <span className="cls-files-actions">
-            <Link href="/canvas" className="c-btn c-btn--quiet cls-small-btn">Canvas settings</Link>
+            <Link href={CANVAS_HREF} className="c-btn c-btn--quiet cls-small-btn">Canvas settings</Link>
             <button type="button" className="c-btn c-btn--secondary cls-small-btn" onClick={syncNow} disabled={syncing}><RefreshCw {...SMALL} />{syncing ? 'Syncing…' : 'Sync now'}</button>
           </span>
         </div>
@@ -870,7 +869,7 @@ export default function ClassProject() {
 
   const overlays = (
     <>
-      {confirm && <DeleteDialog {...confirm} onCancel={() => setConfirm(null)} />}
+      {confirm && <ConfirmDialog title={confirm.title} confirmLabel="Delete" onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}
       {coverOpen && (
         <ClassCoverSheet folder={folder} titles={data.guides.map(guide => guide.title)} onClose={() => setCoverOpen(false)}
           onSaved={saved => { update(current => ({ folder: { ...current.folder, ...saved }, folders: current.folders.map(item => (item.id === saved.id ? { ...item, ...saved } : item)) })); setCoverOpen(false); invalidateFolders(); toasts.say('Cover saved'); }} />

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { BookOpen, Layers, ListTree, MessageCircle, MessagesSquare, Paperclip, PencilRuler, Plus, Trash2, X as CloseIcon, ArrowUp } from 'lucide-react';
-import DeleteDialog from './DeleteDialog';
+import ConfirmDialog from './ConfirmDialog';
 import TutorSelect from './TutorSelect';
 import CordiaLoader from './CordiaLoader';
 import DictationLine from './DictationLine';
@@ -98,9 +98,9 @@ export default function AIChatWidget(props) {
           )}
           {chatsError && <p className="cordia-tutor-message error" role="alert">{chatsError}</p>}
           {deletingChat && (
-            <DeleteDialog
+            <ConfirmDialog
               title="Delete this chat?"
-              item={{ icon: MessageCircle, name: deletingChat.title || 'Tutor chat' }}
+              message={`“${deletingChat.title || 'Tutor chat'}” will be deleted for good. This can't be undone.`}
               onConfirm={() => deleteSavedChat(deletingChat)}
               onCancel={() => setDeletingChat(null)}
             />

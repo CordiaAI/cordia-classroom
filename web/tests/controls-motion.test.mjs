@@ -1,5 +1,5 @@
-// The motion engine (lib/physics) and the parts whose movement decides something: what a thrown tab chooses, and when
-// a held delete goes through. How it all looks on the real pages is checked by tests/qa/controls-motion-check.cjs.
+// The motion engine (lib/physics) and the parts whose movement decides something: what a thrown tab chooses. How
+// it all looks on the real pages is checked by tests/qa/controls-motion-check.cjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,8 +11,6 @@ globalThis.requestAnimationFrame = () => 1;
 globalThis.window = { matchMedia: () => ({ get matches() { return calm; } }), addEventListener() {}, removeEventListener() {} };
 const { Mover, Spring, rubber } = await import('../lib/physics/engine.mjs');
 const { TabsMotion } = await import('../lib/physics/tabs.mjs');
-const { HoldDelete } = await import('../lib/physics/holdDelete.mjs');
-const { place, point } = await import('../lib/physics/paper.mjs');
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const node = more => ({
@@ -86,82 +84,3 @@ test('a tab that cannot be chosen is passed over', () => {
   assert.notEqual(moving.release(0, each => each !== blocked), 2);
 });
 
-function hold() {
-  const phases = [];
-  now += 5000;
-  const parts = { item: node(), canvas: node(), button: node({ getBoundingClientRect: () => ({ left: 0, top: 0, right: 200, bottom: 48, width: 200, height: 48 }) }), red: node() };
-  const made = new HoldDelete(parts, phase => phases.push(phase));
-  now += 1000;
-  return { made, phases };
-}
-const inside = { ok: true, inside: true };
-
-test('hold to delete: held to the end it goes, let go early it stays', () => {
-  const { made, phases } = hold();
-  made.press(); run(made, 600); made.lift(inside);
-  assert.ok(!made.gone);
-  run(made, 1500);
-  assert.equal(made.fill.x, 0);
-  assert.deepEqual(phases, []);
-  made.press(); run(made, 900);
-  assert.ok(made.gone);
-  run(made, 1600);
-  assert.deepEqual(phases, ['gone', 'undo']);
-  made.restore(); run(made, 1500);
-  assert.ok(!made.gone && made.out === 0);
-  assert.equal(phases.at(-1), 'hold');
-});
-
-test('hold to delete: a quick double tap cannot delete, a second press after the words changed can', () => {
-  const { made, phases } = hold();
-  const tap = () => { made.press(); run(made, 60); made.lift(inside); };
-  tap(); run(made, 120); tap();
-  assert.ok(!made.gone);
-  assert.deepEqual(phases, ['ask']);
-  run(made, 600); tap();
-  assert.ok(made.gone);
-
-  const late = hold();
-  late.made.press(); run(late.made, 60); late.made.lift(inside);
-  run(late.made, 4700);
-  assert.deepEqual(late.phases, ['ask', 'hold'], 'it stops asking');
-});
-
-test('hold to delete: sliding off or losing the touch deletes nothing; with reduced motion one plain press does it', () => {
-  const { made } = hold();
-  made.press(); run(made, 400); made.slide({ inside: false }); run(made, 900);
-  assert.ok(!made.gone);
-  made.press(); run(made, 60); made.lift({ ok: false, inside: true }); run(made, 900);
-  assert.ok(!made.gone && !made.asked);
-  calm = true;
-  made.press(); run(made, 20);
-  assert.ok(!made.gone, 'not before it is let go');
-  made.lift(inside); run(made, 50);
-  assert.ok(made.gone);
-  calm = false;
-});
-
-test('the paper lies exactly over its row before it moves, and is all inside the button at the end', () => {
-  const s = { w: 352, h: 56, to: 230, by: 120, hold: 0, out: 0, strain: 0, t: 0 };
-  const o = {};
-  for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-    place(point(u, v, 7, true), s, o);
-    assert.ok(Math.abs(o.x - u * s.w) < 1e-6 && Math.abs(o.y - v * s.h) < 1e-6 && Math.abs(o.z) < 1e-6);
-  }
-  for (let n = 0; n < 60; n += 1) {
-    place(point((n % 10) / 9, Math.floor(n / 10) / 5, n, false), { ...s, hold: 1, out: 1 }, o);
-    assert.ok(Math.abs(o.x - s.to) < 24 && o.y > s.by && o.y < s.by + 52, `${o.x} ${o.y}`);
-  }
-});
-
-test('a delete from a dialog is held and can be undone; what can simply be put back stays a tap', () => {
-  for (const file of ['pages/library.js', 'pages/guide/[id].js', 'pages/lecture/[id].js', 'components/ClassProject.js', 'components/ClassPageLegacy.js', 'components/AIChatWidget.js', 'components/MemorySettings.js']) {
-    assert.match(read(file), /<DeleteDialog/, file);
-    assert.doesNotMatch(read(file), /ConfirmDialog/, file);
-  }
-  for (const file of ['components/ConnectorsSettings.js', 'components/ConnectedApps.js']) assert.match(read(file), /<ConfirmDialog/, file);
-  const dialog = read('components/DeleteDialog.js');
-  assert.match(dialog, /cancel\.current\.focus/, 'the safe button has the focus');
-  assert.match(dialog, /setTimeout\(\(\) => closing\.current\(\), UNDO_MS\)/);
-  assert.match(dialog, /if \(event\.detail === 0\) motion\.finish\(\)/, 'Enter, Space and a screen reader press it');
-});

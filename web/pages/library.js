@@ -5,7 +5,7 @@ import { GUIDES_CHANGED } from '../lib/duplicates';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
-  ArrowUp, ArrowUpDown, ArrowUpRight, AudioLines, BookOpen, ChevronDown, FileText, FolderInput, FolderPlus, ImageIcon, Layers, Mic, NotebookPen, Pencil, PencilRuler, Plus, Search, Star, Target, Trash2, X, Folder,
+  ArrowUp, ArrowUpDown, ArrowUpRight, AudioLines, BookOpen, ChevronDown, FileText, FolderInput, FolderPlus, ImageIcon, Layers, Mic, NotebookPen, Pencil, PencilRuler, Plus, Search, Star, Target, Trash2, X,
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
@@ -19,7 +19,7 @@ import LiquidIcon from '../components/LiquidIcon';
 import ProgressButton from '../components/ProgressButton';
 import { carryRow } from '../lib/physics/carry.mjs';
 import Menu from '../components/Menu';
-import DeleteDialog from '../components/DeleteDialog';
+import ConfirmDialog from '../components/ConfirmDialog';
 import AddClass from '../components/AddClass';
 import LectureList from '../components/LectureList';
 import { openNewSheet } from '../lib/newSheet';
@@ -300,8 +300,7 @@ export default function LibraryPage() {
 
   function deleteClass(folder) {
     setConfirm({
-      title: 'Delete this class?',
-      item: { icon: Folder, name: folder.name },
+      title: `Delete ${folder.name}?`,
       onConfirm: async () => {
         setConfirm(null);
         const result = await removeClass(folder, { source: 'library' });
@@ -641,7 +640,7 @@ export default function LibraryPage() {
         <ClassCoverSheet folder={coverFor} titles={classTitles(coverFor.id)} onClose={() => setCoverFor(null)}
           onSaved={folder => { setFolders(current => current.map(item => (item.id === folder.id ? { ...item, ...folder } : item))); setCoverFor(null); toasts.say('Cover saved'); }} />
       )}
-      {confirm && <DeleteDialog {...confirm} onCancel={() => setConfirm(null)} />}
+      {confirm && <ConfirmDialog title={confirm.title} confirmLabel="Delete" onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}
 
       <style jsx global>{`
         .library > *, .library .c-page-head, .lib-head-actions { min-width: 0; max-width: 100%; }

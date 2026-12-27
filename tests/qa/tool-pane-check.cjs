@@ -150,8 +150,8 @@ async function pixelLine(page, { x, y, dx = 0, dy = 1, length }) {
   const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME, args: ['--headless=new'] } : { channel: 'chromium' });
 
   if (process.env.OFF) {
-    // The switch off: the Dashboard home, tool pages with their own way back, and no pane anywhere.
-    await check('switch off: /home goes to the Dashboard and Learn is its own page as before', async () => {
+    // The switch off: the Today home, tool pages with their own way back, and no pane anywhere.
+    await check('switch off: /home goes to Today and Learn is its own page as before', async () => {
       const { context, page, problems } = await session(browser);
       await page.goto(BASE + '/home');
       await page.waitForURL(/\/dashboard/, { timeout: 60000 });
@@ -160,7 +160,7 @@ async function pixelLine(page, { x, y, dx = 0, dy = 1, length }) {
       expect(await page.locator('.learn-page [aria-label="Back to guide"]').count() === 1, 'Learn keeps its back button');
       expect(await page.locator('.tool-pane, .chat-split .tool-pane-slot').count() === 0, 'no pane');
       await page.goto(BASE + '/week');
-      await page.waitForSelector('.week h1.c-title', { timeout: 60000 });
+      await page.waitForSelector('#wp-title', { timeout: 60000 });
       await shot(page, 'off-week');
       expect(!problems.length, 'page errors: ' + problems.join(' | '));
       await context.close();

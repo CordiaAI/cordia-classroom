@@ -4,11 +4,11 @@ import { pageTitle } from '../lib/pageTitle';
 import { LoadingArea, Reveal, useLoadGate } from './CordiaLoader';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
-import { ArrowLeft, AudioLines, BookOpen, FileText, FolderInput, Hash, NotebookPen, Pencil, Play, Plus, Trash2, UserRound, Folder } from 'lucide-react';
+import { ArrowLeft, AudioLines, BookOpen, FileText, FolderInput, Hash, NotebookPen, Pencil, Play, Plus, Trash2, UserRound } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
 import { listLectures } from '../lib/lectures';
-import DeleteDialog from './DeleteDialog';
+import ConfirmDialog from './ConfirmDialog';
 import Menu from './Menu';
 import ProgressRing from './ProgressRing';
 import AddClass from './AddClass';
@@ -18,7 +18,7 @@ import { invalidateFolders, loadFolders } from '../lib/folders';
 import { NO_CLASS, carryNotice, moveAndReport, moveGuide, offerMoveUndo, removeClass } from '../lib/guideActions';
 import { toasts } from '../lib/toasts';
 import { canvasStatus } from '../lib/canvas';
-import { CourseFiles } from './CanvasClasses';
+import { CourseFiles } from './CourseFiles';
 import ClassGrades from './ClassGrades';
 import useScrollerTabs from '../lib/useScrollerTabs';
 import { useListView } from '../lib/listView';
@@ -154,17 +154,16 @@ export default function ClassPageLegacy() {
 
   function deleteClass() {
     setConfirm({
-      title: 'Delete this class?',
-      item: { icon: Folder, name: folder.name },
-      onConfirm: async ({ left }) => {
-        setConfirm(null);
+      title: `Delete ${folder.name}?`,
+      onConfirm: async () => {
         // Deleting the class also leaves its shared class, so it doesn't come back as a link.
         const result = await removeClass(folder);
+        setConfirm(null);
         // Partly done (the class is gone, leaving its shared class failed): this page is for something that
         // no longer exists, so Library shows what is left, with the reason.
-        if (result.partial) { carryNotice(result.message); if (!left) router.push('/library'); return; }
+        if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
         if (!result.ok) { toasts.problem(result.message); return; }
-        if (!left) router.push('/library');
+        router.push('/library');
       },
     });
   }
@@ -202,7 +201,7 @@ export default function ClassPageLegacy() {
   return (
     <Reveal phase={gate}>
     <div className="c-page cls-page" aria-busy={reading > 0 ? 'true' : undefined}>
-      {confirm && <DeleteDialog {...confirm} onCancel={() => setConfirm(null)} />}
+      {confirm && <ConfirmDialog title={confirm.title} confirmLabel="Delete" onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}
       <header className="c-page-head">
         <div className="c-row cls-title-row">
           <Link href="/library" className="c-icon-btn" aria-label="Library"><ArrowLeft {...ICON} /></Link>

@@ -1,6 +1,6 @@
 // The shared controls' motion, in a real browser: what each one does, that it can be interrupted, that the keyboard and a
 // finger work, and that reduced motion turns it off (web/lib/physics, web/styles/controls-motion.css).
-//   BASE=http://localhost:3201 CHROME=... ONLY=hold node tests/qa/controls-motion-check.cjs (a production build)
+//   BASE=http://localhost:3201 CHROME=... ONLY=menu node tests/qa/controls-motion-check.cjs (a production build)
 const { chromium } = require('playwright');
 const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
 
@@ -43,19 +43,9 @@ const watch = (page, ms, read, arg) => page.evaluate(([time, source, value]) => 
   const get = eval(`(${source})`); const seen = []; const start = performance.now();
   requestAnimationFrame(function tick(now) { seen.push(get(value)); if (now - start < time) requestAnimationFrame(tick); else done(seen); });
 }), [ms, read.toString(), arg]);
-const deleteDialog = async (browser, options) => {
-  const page = await open(browser, '/guide/' + GUIDE, { ...options, wait: '[data-agent-target="guide.actions"]' });
-  await page.click('[data-agent-target="guide.actions"]');
-  await page.click('.c-menu [role="menuitem"].is-danger');
-  await page.waitForSelector('.hold-btn'); await page.waitForTimeout(300);
-  page.deletes = () => page.state.guides.every(guide => guide.id !== GUIDE);
-  return page;
-};
 const middle = async locator => { const box = await locator.boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2, box]; };
 
 const settled = (page, selector) => page.waitForFunction(s => !document.querySelector(s)?.closest('[data-moving]') && !document.querySelector(s)?.querySelector('[data-moving]'), selector);
-const back = page => page.waitForFunction(() => getComputedStyle(document.querySelector('.del-item')).visibility === 'visible' && document.querySelector('.del-paper').style.visibility !== 'visible', null, { timeout: 6000 });
-const deleted = page => page.waitForSelector('.del-undo.is-on');
 
 const CASES = {
   'toggle: stretches, lands squashed, ends exactly in place, and turns round when pressed again': async browser => {
@@ -131,75 +121,6 @@ const CASES = {
       await page.waitForTimeout(900);
       ok(!(await page.$(menu)) && !(await page.$('[role="alertdialog"]')) && new URL(page.url()).pathname === '/library', menu + ': a double tap opens and closes it, and chooses nothing');
     }
-    return page;
-  },
-  'hold: letting go early does nothing; holding deletes; Undo puts it back; Done sends it': async browser => {
-    const page = await deleteDialog(browser);
-    const [x, y] = await middle(page.locator('.hold-btn'));
-    await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(500);
-    ok(await page.$eval('.hold-btn-red', el => el.style.clipPath.startsWith('path')), 'it fills');
-    ok(await page.$eval('.del-paper', el => el.style.visibility === 'visible') && await page.$eval('.del-item', el => el.style.visibility === 'hidden'), 'the row crumples');
-    await page.mouse.up(); await back(page);
-    ok(!page.deletes(), 'let go early, the row is back');
-    ok((await page.innerText('.hold-btn')).startsWith('Hold to delete'), 'and nothing is asked');
-    await page.mouse.down(); await deleted(page); await page.mouse.up();
-    ok(!page.deletes(), 'nothing is sent while Undo is there');
-    ok(await page.evaluate(() => document.activeElement.textContent === 'Undo'), 'Undo has the focus');
-    await page.click('.del-undo'); await back(page);
-    ok(!page.deletes(), 'Undo puts it back');
-    await page.mouse.move(x, y); await page.mouse.down(); await deleted(page); await page.mouse.up();
-    await page.getByRole('button', { name: 'Done' }).click(); await page.waitForURL('**/library');
-    ok(page.deletes(), 'Done sends it');
-    return page;
-  },
-  'hold: when the time for Undo is up it is sent; leaving the page sends it too, and moves the student nowhere': async browser => {
-    const page = await deleteDialog(browser);
-    const [x, y] = await middle(page.locator('.hold-btn'));
-    await page.mouse.move(x, y); await page.mouse.down(); await deleted(page); await page.mouse.up();
-    await page.waitForURL('**/library', { timeout: 9000 }); ok(page.deletes(), 'sent');
-    await page.context().close();
-    const other = await deleteDialog(browser);
-    await other.mouse.move(x, y); await other.mouse.down(); await deleted(other); await other.mouse.up();
-    await other.evaluate(() => window.next.router.push('/calendar')); await other.waitForURL('**/calendar'); await other.waitForTimeout(800);
-    ok(other.deletes() && new URL(other.url()).pathname === '/calendar', 'sent, and still on the page they went to');
-    return other;
-  },
-  'hold: sliding off cancels, a double click deletes nothing, a later second press does': async browser => {
-    const page = await deleteDialog(browser);
-    const [x, y, box] = await middle(page.locator('.hold-btn'));
-    await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(200);
-    await page.mouse.move(x, box.y - 30); await page.waitForTimeout(1000); await page.mouse.up();
-    ok((await page.innerText('.hold-btn')).startsWith('Hold to delete'), 'sliding off cancels');
-    await page.mouse.dblclick(x, y); await page.waitForTimeout(100); await page.mouse.click(x, y); await page.waitForTimeout(300);
-    ok((await page.innerText('.hold-btn')).startsWith('Press again to delete'), 'three quick clicks only ask');
-    await page.waitForTimeout(500); await page.mouse.click(x, y); await deleted(page);
-    return page;
-  },
-  'hold: the keyboard; Cancel has the focus first; a held Enter cannot also press Undo': async browser => {
-    const page = await deleteDialog(browser);
-    ok(await page.evaluate(() => document.activeElement.textContent === 'Cancel'), 'Cancel is focused');
-    await page.keyboard.press('Tab'); await page.keyboard.down('Enter');
-    for (let i = 0; i < 30; i += 1) { await page.keyboard.down('Enter'); await page.waitForTimeout(60); }
-    await page.keyboard.up('Enter');
-    ok((await page.innerText('.hold-btn')).startsWith('Deleted') && !page.deletes(), 'deleted, once');
-    await page.keyboard.press('Enter'); await page.waitForTimeout(1300);
-    ok((await page.innerText('.hold-btn')).startsWith('Hold to delete'), 'Enter on Undo puts it back');
-    await page.keyboard.press('Escape'); await page.waitForSelector('.del-sheet', { state: 'detached' });
-    ok(!page.deletes(), 'Escape keeps it');
-    return page;
-  },
-  'hold: a finger, and reduced motion is one plain press': async browser => {
-    const phone = await deleteDialog(browser, { phone: true });
-    await phone.tap('.hold-btn'); await phone.waitForTimeout(100);
-    ok((await phone.innerText('.hold-btn')).startsWith('Press again'), 'a tap only asks');
-    await phone.waitForTimeout(700); await phone.tap('.hold-btn'); await deleted(phone);
-    ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.del-sheet').scrollWidth <= document.querySelector('.del-sheet').clientWidth), 'nothing sticks out');
-    await phone.context().close();
-    const page = await deleteDialog(browser, { reduced: true });
-    await page.waitForTimeout(500); await page.click('.hold-btn'); await deleted(page);
-    ok(await page.$eval('.del-paper', el => el.style.visibility !== 'visible'), 'no paper');
-    await page.click('.del-undo'); await page.waitForTimeout(100);
-    ok(await page.$eval('.del-item', el => getComputedStyle(el).visibility === 'visible'), 'Undo');
     return page;
   },
   'star: the liquid rises and settles, and it is saved': async browser => {

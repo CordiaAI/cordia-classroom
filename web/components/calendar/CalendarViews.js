@@ -6,6 +6,7 @@ import SegmentedControl from '../SegmentedControl';
 import AssignmentSheet from '../AssignmentSheet';
 import Toggle from '../Toggle';
 import { addDays, monthLabel, PHONE_MAX, pickView, sameDay, span, startOfWeek, VIEW_LABELS, VIEWS, visibleEntries, weekRangeLabel } from '../../lib/calendarViews.mjs';
+import { WEEK_HREF } from '../../lib/moved.mjs';
 import { addBlock, findTime, moveBlock } from '../../lib/calendarData';
 import { scheduleNotice } from '../../lib/studyPlans';
 import { ICON, SharedStyles } from './parts';
@@ -146,7 +147,7 @@ export default function CalendarViews({ deadlines: allDeadlines = [], blocks: al
     if ((entry.kind === 'study' ? entry.review : entry.exam) && ready?.guideId) { router.push(`/learn/${ready.guideId}`); return; }
     if (deadline?.internal && deadline.url) { router.push(deadline.url); return; }
     if (deadline) { setSheet(deadline.source); return; }
-    router.push('/week');
+    router.push(WEEK_HREF);
   }, [readiness, router]);
 
   const step = view === 'month' ? null : 7;
@@ -179,7 +180,7 @@ export default function CalendarViews({ deadlines: allDeadlines = [], blocks: al
               ))}
             </SegmentedControl>
           )}
-          <Link href="/week" className="c-btn c-btn--primary cal-plan" data-agent-target="calendar.week"><CalendarCheck {...ICON} />Plan my week</Link>
+          <Link href={WEEK_HREF} className="c-btn c-btn--primary cal-plan" data-agent-target="calendar.week"><CalendarCheck {...ICON} />Plan my week</Link>
         </div>}
       </header>
 

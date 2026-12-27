@@ -6,8 +6,8 @@ export const BRAND = 'Cordia Classroom';
 export const pageTitle = name => (name ? `${name} — ${BRAND}` : BRAND);
 
 const TITLES = {
-  '/': 'Study smarter', '/login': 'Sign in', '/signup': 'Sign up', '/dashboard': 'Dashboard', '/home': 'New chat', '/chat/[id]': 'Chat', '/library': 'Library',
-  '/canvas': 'Canvas', '/calendar': 'Calendar', '/week': 'Your week', '/progress': 'Progress', '/assistant': 'Assistant',
+  '/': 'Study smarter', '/login': 'Sign in', '/signup': 'Sign up', '/dashboard': 'Today', '/home': 'New chat', '/chat/[id]': 'Chat', '/library': 'Library',
+  '/canvas': 'Settings', '/calendar': 'Calendar', '/week': 'Today', '/progress': 'Progress', '/assistant': 'Assistant',
   '/tutor': 'Tutor', '/settings': 'Settings', '/billing': 'Billing', '/pricing': 'Pricing', '/create': 'Write cards',
   '/flashcards/study': 'Flashcards', '/practice': 'Practice', '/session': 'Study session',
   '/smartnotes': 'Notes', '/instructors': 'Instructors', '/install-extension': 'Get the extension', '/mission': 'Features',

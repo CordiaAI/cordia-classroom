@@ -178,7 +178,7 @@ test('moving and deleting on the class page go through lib/guideActions.js (#295
   assert.match(project, /moveAndReport\(\(guideId, folderId\) => moveGuide\(guideId, folderId, \{ source: 'class' \}\)/);
   assert.doesNotMatch(project, /\/move', \{ method: 'PATCH'/);
   assert.doesNotMatch(project, /apiFetch\('\/folders\/' \+ folder\.id, \{ method: 'DELETE' \}\)/);
-  assert.match(project, /const result = await removeClass\(\{ \.\.\.folder, name \}, \{ source: 'class' \}\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); if \(!left\) router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ toasts\.problem\(result\.message\); return; \}/);
+  assert.match(project, /const result = await removeClass\(\{ \.\.\.folder, name \}, \{ source: 'class' \}\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ toasts\.problem\(result\.message\); return; \}/);
   // Hidden while it waits and while the server answers, then out of the page's data for good.
   assert.match(project, /const \{ hidden, remove \} = useUndoDelete\(\{\s*source: 'class',\s*onDeleted: item => \{/);
   assert.match(project, /update\(current => \(\{ guides: current\.guides\.filter\(guide => !ids\.includes\(guide\.id\)\), notes: current\.notes\.filter\(note => !ids\.includes\(note\.id\)\) \}\)\)/);

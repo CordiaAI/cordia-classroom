@@ -539,7 +539,7 @@ test("a class's page, a guide's page and the Tutor go through the same move and 
   assert.match(folder, /async function moveItem\(item, folderId\)/);
   assert.doesNotMatch(folder, /function moveGuide\b/);
   assert.match(folder, /moveAndReport\(moveGuide,/);
-  assert.match(folder, /const result = await removeClass\(folder\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); if \(!left\) router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ toasts\.problem\(result\.message\); return; \}\s*if \(!left\) router\.push\('\/library'\)/);
+  assert.match(folder, /const result = await removeClass\(folder\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ toasts\.problem\(result\.message\); return; \}\s*router\.push\('\/library'\)/);
   // Both class pages and the guide page draw no toast of their own: everything goes through the host.
   assert.match(folder, /if \(!result\.ok\) \{ toasts\.problem\(result\.message\); if \(result\.reload\) loadData\(\); return; \}/);
   assert.match(folder, /if \(result\.unsharedFrom\) offerMoveUndo\(\{ id: item\.id,/);
@@ -553,7 +553,7 @@ test("a class's page, a guide's page and the Tutor go through the same move and 
   assert.match(guide, /const result = await moveGuide\(id, folderId\)/);
   assert.match(guide, /\} else toasts\.problem\(result\.message\);/);
   assert.match(guide, /if \(result\.unsharedFrom\) \{\s*offerMoveUndo\(\{ id, title: guide\?\.title \|\| 'This guide', from,/);
-  assert.match(guide, /const result = await deleteGuideRequest\(id, noteId \? \['\/smart_notes\/' \+ noteId\] : \[\]\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); if \(!left\) router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ toasts\.problem\(result\.message\); return; \}/);
+  assert.match(guide, /const result = await deleteGuideRequest\(id, noteId \? \['\/smart_notes\/' \+ noteId\] : \[\]\);[\s\S]*?if \(result\.partial\) \{ carryNotice\(result\.message\); router\.push\('\/library'\); return; \}\s*if \(!result\.ok\) \{ toasts\.problem\(result\.message\); return; \}/);
   for (const [name, text] of [['folder', folder], ['class', project], ['guide', guide]]) {
     assert.doesNotMatch(text, /className="c-toast"|ToastStack|toastStack|setProblem\(/, `${name} draws no toast of its own`);
   }

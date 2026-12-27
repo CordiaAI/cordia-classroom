@@ -52,7 +52,7 @@ test('a tool card goes to the tool’s own page on the same guide, with the same
   assert.equal(paneHref(pane('flashcards')), `/flashcards/study?guideId=${GUIDE}`);
   assert.equal(paneHref(pane('practice')), `/practice/${GUIDE}`);
   assert.equal(paneHref({ ...pane('outline'), query: { page: '3' } }), `/guide/${GUIDE}?page=3`);
-  assert.equal(paneHref({ tool: 'week', guideId: '', query: {} }), '/week');
+  assert.equal(paneHref({ tool: 'week', guideId: '', query: {} }), '/dashboard?plan=week');
   assert.equal(paneHref({ tool: 'learn', guideId: '', query: {} }), '');
 });
 
@@ -90,7 +90,7 @@ test('no split pane exists: the files, the mount, the context and the CSS are go
   assert.match(chat, /const pane = data\?\.action === 'navigate' \|\| data\?\.pane \? paneFromMessage\(data\) : null;/);
   assert.match(chat, /open: \(\) => router\.push\(pageForPane\(pane\)\)/);
   // Every study page reads its own address, never a pane's.
-  for (const page of ['pages/learn/[guideId].js', 'pages/quiz/[guideId].js', 'pages/flashcards/study.js', 'pages/guide/[id].js', 'pages/week.js', 'components/PracticeWorkspace.js', 'components/FlashcardViewer.js', 'components/QuizMode.js']) {
+  for (const page of ['pages/learn/[guideId].js', 'pages/quiz/[guideId].js', 'pages/flashcards/study.js', 'pages/guide/[id].js', 'pages/dashboard.js', 'components/PracticeWorkspace.js', 'components/FlashcardViewer.js', 'components/QuizMode.js']) {
     assert.doesNotMatch(read(page), /useToolPane|usePaneProgress|PaneLink|keyOutsidePane/, page);
   }
 });
