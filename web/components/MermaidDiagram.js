@@ -129,11 +129,12 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
       // Fitted to the frame while its words stay readable (Mermaid writes them at its font size: 15 for visuals,
       // 16 otherwise), then the frame scrolls sideways rather than shrink them further.
       const drawn = ref.current.querySelector('svg');
-      const [, , natural = 0, tall = 0] = drawn ? (drawn.getAttribute('viewBox') || '').split(/\s+/).map(Number) : [];
+      const [, , natural = 0, tall = 0] = drawn ? (drawn.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number) : [];
       const words = tone === 'visual' ? 15 : 16;
       const fit = fitWidth(natural, words);
       if (fit) drawn.style.minWidth = `${fit}px`;
-      if (drawn) drawn.style.maxHeight = `${fitHeight(tall, words)}px`;
+      // Visuals carry a height cap (study aids never had one): raised for a tall drawing so its words keep 11 px.
+      if (drawn && tone === 'visual') drawn.style.maxHeight = `${fitHeight(tall, words)}px`;
       // Wider than the frame: a mind map opens on its centre idea, a top-down flowchart on its first box, others at their start.
       if (drawn && opensOnCentre(drawnCode)) {
         const frame = ref.current;

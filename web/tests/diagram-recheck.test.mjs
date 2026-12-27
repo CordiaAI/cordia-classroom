@@ -93,7 +93,7 @@ test('a drawing narrows only as far as its smallest words stay 11 px; past that 
   assert.match(css, /\[data-more='both'\]/);
   const mermaid = readFileSync(new URL('../components/MermaidDiagram.js', import.meta.url), 'utf8');
   assert.match(mermaid, /const words = tone === 'visual' \? 15 : 16;\s+const fit = fitWidth\(natural, words\)/);
-  assert.match(mermaid, /maxHeight = `\$\{fitHeight\(tall, words\)\}px`/);
+  assert.match(mermaid, /if \(drawn && tone === 'visual'\) drawn\.style\.maxHeight = `\$\{fitHeight\(tall, words\)\}px`/);
   assert.match(mermaid, /more\.hint/);
 });
 
