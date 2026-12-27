@@ -46,7 +46,34 @@ export function cleanMermaid(code) {
     .filter(line => !/^\s*%%\{/.test(line) && !/^\s*click\s/i.test(line) && !/^\s*(style|classDef|linkStyle)\s/i.test(line));
   const source = lines.join('\n').trim().replace(/^```(?:mermaid)?\s*|\s*```$/g, '').trim();
   if (!source || source.length > MAX_MERMAID || !MERMAID_START.test(source)) return '';
-  return source;
+  return /^mindmap\b/.test(source) ? cleanMindmap(source) : source;
+}
+
+// A mind map shows a quoted label with its quote marks, and a node with no shape sits on a bare line that reads as an
+// underline. Every node below the root becomes a rounded box holding its label as a markdown string (any characters,
+// no quote marks shown); the root keeps its own shape, its label unquoted the same way. Icons and classes stay.
+const MIND_SHAPE = /^([A-Za-z0-9_-]*)(\(\(|\)\)|\(-|\{\{|\(|\[|\))(.*?)(\)\)|\(\(|-\)|\}\}|\)|\]|\()$/;
+function cleanMindmap(source) {
+  let count = 0;
+  const label = words => `"\`${words.replace(/[`"]/g, "'")}\`"`;
+  const unquote = words => { const w = words.trim(); return (/^"`([\s\S]*)`"$/.exec(w) || /^"([\s\S]*)"$/.exec(w) || [w, w])[1].trim(); };
+  let rooted = false;
+  return source.split('\n').map((line, at) => {
+    const [, indent, body] = /^(\s*)(.*)$/.exec(line);
+    if (!at || !body || /^(::icon\(|:::|%%)/.test(body)) return line;
+    const shaped = MIND_SHAPE.exec(body);
+    // The root is the first node (comments and blank lines aside); a later line at no indent is named root too, which Mermaid
+    // refuses either way (one root only).
+    const root = !rooted || !indent;
+    rooted = true;
+    if (shaped) {
+      const words = unquote(shaped[3]);
+      if (!words) return line;
+      return root ? `${indent}${shaped[1] || 'root'}${shaped[2]}${label(words)}${shaped[4]}` : `${indent}${shaped[1] || `n${(count += 1)}`}(${label(words)})`;
+    }
+    const words = unquote(body);
+    return words ? `${indent}${root ? 'root' : `n${(count += 1)}`}(${label(words)})` : line;
+  }).filter(line => line.trim()).join('\n'); // a blank line stops Mermaid's mind map parser
 }
 
 // The SVG elements and attributes a visual may use. Anything else (scripts, links, images, styles,
