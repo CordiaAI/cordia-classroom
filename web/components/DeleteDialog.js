@@ -39,6 +39,7 @@ export default function DeleteDialog({ title, message = '', item, verb = 'delete
     onConfirm({ left: false });
   }
   useDialogFocus(dialog, close);
+  useEffect(() => { cancel.current.focus({ preventScroll: true }); }, []);
   const closing = useRef(close);
   closing.current = close;
   useEffect(() => {
@@ -62,17 +63,17 @@ export default function DeleteDialog({ title, message = '', item, verb = 'delete
   return (
     <BodyPortal>
       <div className="c-scrim" onClick={event => { if (event.target === event.currentTarget) close(); }}>
-        <div ref={dialog} className="c-sheet del-sheet" role="alertdialog" aria-modal="true" aria-labelledby="del-title" aria-describedby="del-message" onKeyDown={noRepeat}>
+        <div ref={dialog} className="c-sheet del-sheet" tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="del-title" aria-describedby="del-message" onKeyDown={noRepeat}>
           <h2 id="del-title" className="c-section-title">{title}</h2>
           <div className="del-stage">
             <div className="del-place">
               <div className="del-item"><Icon size={20} strokeWidth={1.75} aria-hidden="true" /><b data-ink="">{item.name}</b>{item.note && <small data-ink="">{item.note}</small>}</div>
-              <button ref={undo} type="button" className={'c-btn c-btn--secondary del-undo' + (phase === 'undo' ? ' is-on' : '')} onClick={putBack}>Undo</button>
+              <button ref={undo} type="button" className={'c-btn c-btn--secondary del-undo' + (phase === 'undo' ? ' is-on' : '')} disabled={phase !== 'undo'} onClick={putBack}>Undo</button>
             </div>
             <canvas className="del-paper" aria-hidden="true" />
             <p id="del-message" className="c-meta del-message">{message ? `${message} ` : ''}You can undo it for a few seconds.</p>
             <div className="del-row">
-              <button ref={cancel} type="button" className="c-btn c-btn--secondary" data-dialog-start onClick={close}>{gone ? 'Done' : 'Cancel'}</button>
+              <button ref={cancel} type="button" className="c-btn c-btn--secondary" onClick={close}>{gone ? 'Done' : 'Cancel'}</button>
               <button type="button" className="hold-btn" data-agent-wait="wait.delete.confirm" aria-disabled={gone || undefined} aria-label={gone ? done : `${words}, or press Enter`} onClick={pressed} onContextMenu={event => event.preventDefault()}>
                 {face}
                 <span className="hold-btn-red" aria-hidden="true">{face}</span>

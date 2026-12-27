@@ -161,7 +161,7 @@ test('a delete from a dialog is held and can be undone; what can simply be put b
   }
   for (const file of ['components/ConnectorsSettings.js', 'components/ConnectedApps.js']) assert.match(read(file), /<ConfirmDialog/, file);
   const dialog = read('components/DeleteDialog.js');
-  assert.match(dialog, /data-dialog-start onClick=\{close\}/, 'the safe button has the focus');
+  assert.match(dialog, /cancel\.current\.focus/, 'the safe button has the focus');
   assert.match(dialog, /setTimeout\(\(\) => closing\.current\(\), UNDO_MS\)/);
   assert.match(dialog, /if \(event\.detail === 0\) motion\.finish\(\)/, 'Enter, Space and a screen reader press it');
 });

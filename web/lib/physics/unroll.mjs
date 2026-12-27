@@ -56,9 +56,9 @@ export class Unroll extends Mover {
     paper.style.transform = `translate(${x}px, ${(WHEEL * thin) / 2}px)`;
     paper.style.opacity = smooth(this.end, this.end - 12, x);
     const size = 1 + this.squash.x + clamp(speed / 6000, 0, 0.12) * (this.open || closed < 0.9 ? 1 : 0);
-    button.style.transform = `translateX(${x}px) scale(${size})`;
+    button.style.transform = `translateX(${x - this.end}px) scale(${size})`;
     button.style.opacity = this.shine.x;
-    glyph.style.transform = `translateX(${x}px) scale(${size}) rotate(${-((this.end - x) / Math.max(1, this.end)) * this.turns}deg)`;
+    glyph.style.transform = `translateX(${x - this.end}px) scale(${size}) rotate(${-((this.end - x) / Math.max(1, this.end)) * this.turns}deg)`;
     for (const { node, k } of this.letters) {
       node.style.opacity = clamp(k.x * 1.5, 0, 1);
       node.style.transform = `translate(${(1 - k.x) * -9}px, ${(1 - k.x) * 9}px) rotate(${(1 - k.x) * -40}deg)`;

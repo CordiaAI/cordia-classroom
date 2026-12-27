@@ -60,12 +60,13 @@ export class Liquid extends Mover {
     this.on = on;
     this.build();
     this.timers = [];
-    this.beaten = false;
-    if (on) {
+    this.beaten = still();
+    if (this.beaten) this.level.to(on ? 1 : 0);
+    else if (on) {
       this.level.tune(0.85, 0.82).to(1);
       this.level.kick(1.6);
       this.splash(x, 100);
-      this.bubbles.forEach((bubble, i) => this.after(60 + i * 55, () => Object.assign(bubble, { r: still() ? 0 : 0.35 + ((i * 7) % 4) * 0.16, x: 7 + ((i * 5) % 11), y: 21, v: 17 + ((i * 3) % 5) * 3 })));
+      this.bubbles.forEach((bubble, i) => this.after(60 + i * 55, () => Object.assign(bubble, { r: 0.35 + ((i * 7) % 4) * 0.16, x: 7 + ((i * 5) % 11), y: 21, v: 17 + ((i * 3) % 5) * 3 })));
     } else {
       this.level.tune(0.8, 0.95).to(0);
       this.splash(24 - x, -70);
@@ -79,7 +80,6 @@ export class Liquid extends Mover {
     this.size.tune(0.3, 0.42).kick(5.2);
     this.flat.kick(1.2);
     this.after(190, () => this.size.kick(2.4));
-    if (still()) return;
     this.drops.forEach((drop, i) => {
       const angle = -Math.PI / 2 + (i - 4) * 0.42 + Math.sin(i * 9) * 0.12;
       const speed = 27 + ((i * 5) % 4) * 6;
