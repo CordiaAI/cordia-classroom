@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { prefersReducedMotion, visualPalette } from './palette';
+import { onStudentReset } from '../../lib/browserStore.mjs';
 import { ELEMENTS } from '../../lib/molecule.mjs';
 import { modelContents, preparedModel } from '../../lib/preparedModels.mjs';
 import { CHECK_FRAMES, drawVerdict, paintedShare, tooManyLosses } from '../../lib/drawCheck.mjs';
@@ -57,8 +58,8 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
   picked.current = { part, find };
   const readyKey = scene?.model ? JSON.stringify(scene.model) : '';
   const losses = useRef([]);
-  // Shown by a press on a button that is gone now: focus stays here instead of falling back to the page.
-  useEffect(() => { if (arrived) host.current?.focus({ preventScroll: true }); }, [arrived]);
+  // Shown by a press on a button that is gone now: focus goes to the model, unless the student has moved on.
+  const owed = useRef(arrived);
 
   useEffect(() => {
     const node = host.current;
@@ -109,6 +110,7 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
       describe(labelText.current);
       canvas.tabIndex = 0;
       canvasHost.prepend(canvas);
+      if (owed.current) { owed.current = false; if (document.activeElement === document.body) canvas.focus({ preventScroll: true }); }
 
       const world = new THREE.Scene();
       // A soft studio room reflected in metal and gloss, so steel reads as steel rather than grey paint.
@@ -1643,7 +1645,7 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
   return (
     // Explorable is a data attribute, not a class: the class list also holds is-drawn (set by the draw check), which a
     // className change when onPart arrives after a streamed build would wipe, hiding every label.
-    <div className={'cv-3d' + (fill ? ' cv-3d--fill' : '')} data-explorable={onPart ? '' : undefined} data-ready={readyKey ? '' : undefined} tabIndex={arrived ? -1 : undefined} ref={host}>
+    <div className={'cv-3d' + (fill ? ' cv-3d--fill' : '')} data-explorable={onPart ? '' : undefined} data-ready={readyKey ? '' : undefined} ref={host}>
       <div className="cv-3d-labels" ref={labelsRef} aria-hidden="true" />
       {waiting ? <p className="cv-3d-wait" role="status">Loading the model…</p> : null}
       <div className="cv-3d-hint" aria-hidden="true"><span className="is-mouse">Drag to turn · scroll to zoom</span><span className="is-touch">Drag to turn · pinch to zoom</span></div>
@@ -1657,6 +1659,7 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
 // A ready-made model with a notice (a nude statue) says so first, and is loaded only once the student chooses to see it.
 // Asked once per visit: the full-screen view and the same statue later in the chat then open as usual.
 const agreed = new Set();
+onStudentReset(() => agreed.clear()); // the next student on this computer is asked again
 export default function Scene3D(props) {
   const model = preparedModel(props.scene?.model?.id);
   const [arrived, setArrived] = useState(false);

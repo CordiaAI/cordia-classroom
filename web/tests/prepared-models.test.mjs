@@ -211,11 +211,16 @@ test('a nude statue says so first, is loaded only after a yes, and is never offe
   const nude = MODELS.filter(model => model.notice).map(model => model.id);
   assert.deepEqual(nude.sort(), ['greek-slave-powers', 'venus-de-milo']);
   for (const model of MODELS) if (/^(Full|Bare to)/.test(model.work?.nudity || '')) assert.ok(model.notice, model.id);
-  assert.equal(modelLines().split('never as an example of your own choosing').length - 1, nude.length);
+  const lines = modelLines().split(/(?="[a-z0-9-]+": )/);
+  for (const model of MODELS) {
+    const line = lines.find(text => text.startsWith(`"${model.id}"`));
+    assert.equal(line.includes('never as an example of your own choosing'), nude.includes(model.id), model.id);
+  }
   const scene = readFileSync(new URL('../components/visuals/Scene3D.js', import.meta.url), 'utf8');
   // The one way in: without a yes the scene that loads the file is never rendered.
   assert.match(scene, /export default function Scene3D\(props\) \{[\s\S]*if \(!model\?\.notice \|\| agreed\.has\(model\.id\)\) return <Scene \{\.\.\.props\}/);
   assert.ok(!/export function Scene\b/.test(scene));
+  assert.match(scene, /const agreed = new Set\(\);\nonStudentReset\(\(\) => agreed\.clear\(\)\);/);
 });
 
 test('the file is fetched only for a ready-made model, and if it fails the student gets the parts and a way to try again', () => {
