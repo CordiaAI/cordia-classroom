@@ -413,6 +413,7 @@
   :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-swatches { display: grid; grid-template-columns: repeat(4, 44px); justify-content: space-around; flex-basis: 100%; gap: 0; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-swatch { margin: 8px; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-size { flex: 1; margin: 0; }
+  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-size > :last-child { border-color: transparent !important; } /* a slider, not a box */
   :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-size input { flex: 1; min-width: 0; width: auto; height: 44px; padding: 0; background: none !important; box-shadow: none !important; }
 }
 @media (max-width: 767px) and (max-width: 359px) {
