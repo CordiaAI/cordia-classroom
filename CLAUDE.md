@@ -32,7 +32,7 @@ The owner is the decision-maker named in HANDOFF.
 
 ## Shipping
 - Work on a branch and open a pull request. Never push to `main` or merge; the owner merges. Don't deploy to production unless they ask for that exact step.
-- A pull request stays a draft until its review has passed and its checks are green on the final commit. Then mark it ready, and the owner merges it in GitHub. `main` requires `verify` and `CodeQL`.
+- A pull request stays a draft until its checks are green on the final commit and, for a risky change (HANDOFF, Reviews), its review has passed. Then mark it ready, and the owner merges it in GitHub. `main` requires `verify` and `CodeQL`.
 - Merging to `main` deploys the web app through Vercel, and the backend through `.github/workflows/deploy-backend.yml` once release checks pass. A backend fix isn't live until that workflow succeeds, so don't call it live before then. After a backend deploy, check `fly logs`.
 - When debugging the backend, start with `cd backend && fly logs`, then trace from capture to processing to generation and fix the earliest point where the problem exists.
 
