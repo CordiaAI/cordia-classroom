@@ -73,6 +73,17 @@
 .liquid-live .liquid-bubble { fill: color-mix(in srgb, white 55%, transparent); }
 .liquid-live .liquid-edge { fill: none; stroke: currentColor; }
 
+/* ---------- Pages land while a guide is made (components/GuidePages.js) ----------
+   The notice keeps room at its left for the pile, which stands a little proud of it. lib/physics/pages.mjs draws the
+   pages, and the sheet that leaves for the guide's own row. */
+.guide-jobs .guide-job.has-pages { position: relative; min-height: 58px; margin-top: 30px; padding-left: 86px; animation-fill-mode: backwards; transition: padding-left 420ms var(--ease-glide); }
+.guide-jobs .guide-job.has-pages.pages-left { padding-left: 14px; }
+.guide-pages { position: absolute; bottom: -22px; left: -46px; pointer-events: none; }
+.pages-book { position: fixed; top: 0; left: 0; z-index: var(--z-toast, 2200); overflow: hidden; box-shadow: var(--shadow-md); pointer-events: none; }
+.motion-copy { position: absolute; top: 0; left: 0; pointer-events: none; }
+.motion-copy > * > * { list-style: none; }
+.pages-book > canvas { position: absolute; top: 0; left: 0; width: 58px; height: 74px; }
+
 /* ---------- A row in the hand (lib/physics/carry.mjs) ---------- */
 [data-carried] { opacity: 0 !important; }
 .c-carried { position: fixed; inset: 0; z-index: calc(var(--z-toast, 2200) + 20); overflow: hidden; pointer-events: none; }

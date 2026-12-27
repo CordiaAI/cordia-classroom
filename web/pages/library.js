@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { LoadingArea, Reveal, useLoadGate } from '../components/CordiaLoader';
 import DuplicateBanner from '../components/DuplicateBanner';
 import { GUIDES_CHANGED } from '../lib/duplicates';
+import { useGuideJobs } from '../lib/guideJobs';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
@@ -227,6 +228,16 @@ export default function LibraryPage() {
     window.addEventListener(GUIDES_ORGANIZED, reload);
     return () => window.removeEventListener(GUIDES_ORGANIZED, reload);
   }, []);
+
+  // A guide made in the background is ready: it takes its place in the list behind the page.
+  const madeKey = useGuideJobs().filter(job => job.status === 'done').map(job => job.guideId).join(',');
+  const madeSeen = useRef(madeKey);
+  useEffect(() => {
+    if (madeKey === madeSeen.current) return;
+    const added = madeKey.length > madeSeen.current.length;
+    madeSeen.current = madeKey;
+    if (added && ready) loadData({ quiet: true });
+  }, [madeKey, ready]);
 
   // How many reads of the lists are out: the page says aria-busy meanwhile (assistive tech and the browser checks
   // wait on it rather than on a fixed time).
