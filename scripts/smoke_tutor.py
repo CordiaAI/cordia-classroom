@@ -7,7 +7,7 @@ This script does what a student's browser does: the CORS preflight, a real sign-
 COST: one run = THREE Tutor turns on the test account (three Claude Haiku answers: the one-line question, the 2,400-
 character message and the one-line question with a class picked) plus the small light calls around them (the status lines, the chat titles, maybe a memory note).
 The crisis and over-limit messages below send nothing to a model. Do not loop it. Never point it at a real student's
-account. The account must be in the server's UNLIMITED_USER_IDS (144 runs, about 432 Tutor turns, a day would pass any plan's monthly
+account. The account must be in the server's UNLIMITED_USER_IDS (about 52 runs, or 156 Tutor turns, a day would pass any plan's monthly
 Tutor cap), and its id in CORDIA_SMOKE_USER_ID.
 
 NEEDS L1: the /chat question limit is MESSAGE_LIMIT (20,000 characters, raised from 2,000 by L1). Against a server that

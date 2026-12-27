@@ -115,8 +115,9 @@ The id is the `X-Request-ID` the browser also sees, so a student's report can be
 ## The scheduled smoke test: cost, secrets, order of setup
 
 `.github/workflows/tutor-smoke.yml` runs every 30 minutes against production, started by the smoke timer (`ops/smoke-timer`), with a 6-hourly GitHub schedule as fallback. Each run is
-one Tutor turn on the test account (one Claude Haiku answer) plus a few small light calls around it: the status
-lines, the chat title, and maybe a memory note. The crisis message and the 2,500-character message in the same run
+three Tutor turns on the test account (three Claude Haiku answers: a short question, a 2,400-character message and
+a question with a class picked) plus a few small light calls around it: the status
+lines, the chat title, and maybe a memory note. The crisis message and the over-limit message in the same run
 send nothing to a model. At Haiku prices that is cents a day. The run is held to 200 s (`OVERALL_SECONDS`) inside a
 6-minute job timeout, and runs never overlap (`concurrency`).
 
@@ -131,7 +132,7 @@ send nothing to a model. At Haiku prices that is cents a day. The run is held to
   `UNLIMITED_USER_IDS` (comma-separated; add the same id to it).
 
 **Why `UNLIMITED_USER_IDS`.** Tutor turns are capped per month by plan (Free 10, Pro 300, top plan 1000), and the
-smoke test makes about 2,900 a month. Without the id in `UNLIMITED_USER_IDS` the account runs out of turns within a
+smoke test makes about 4,700 a month. Without the id in `UNLIMITED_USER_IDS` the account runs out of turns within a
 day or days, and the test then fails with `FAIL e: 402 limit_reached (smoke account out of Tutor turns, not an
 outage)`. That line means the setup is wrong, not that the service is down. `scripts/deploy.sh` refuses to deploy
 unless both Fly secret names exist (it cannot read their values; `FORCE=1` skips that check).
