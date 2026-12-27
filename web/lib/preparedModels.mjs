@@ -8,7 +8,9 @@ export const MODEL_IDS = MODELS.map(model => model.id);
 // Named at the start, at most; every part is named in the explorer and on a click.
 const MAX_KEYS = 17;
 
-const clean = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth'];
+const NTH = ['1st', '2nd', '3rd', ...Array.from({ length: 9 }, (_, i) => `${i + 4}th`)];
+const clean = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\b[a-z]+(?:st|nd|rd|th)\b/g, word => NTH[ORDINALS.indexOf(word)] || word); // "First rib" is the 1st rib
 const list = value => (Array.isArray(value) ? value : value ? [value] : []).slice(0, 250).map(clean).filter(Boolean);
 const byId = new Map(MODELS.map(model => [model.id, model]));
 export const preparedModel = id => byId.get(id) || null;

@@ -69,7 +69,8 @@ const foot = s => [`calcaneus-${s}`, `talus-${s}`, `navicular-${s}`, `cuboid-${s
 
 // Other usual names for some of the parts, by their nodes. "Left" or "Right" before a name keeps that side.
 const ALSO = [
-  [['sternum', 'breastbone'], /^(manubrium|sternum-body)$/], [['rib', 'ribs'], /^rib\d/], [['thorax', 'thoracic cage', 'ribcage', 'chest'], /^(rib\d|manubrium|sternum-body|t\d+$)/],
+  [['sternum', 'breastbone'], /^(manubrium|sternum-body)$/], [['rib', 'ribs'], /^rib\d/], [['thorax', 'thoracic cage', 'ribcage', 'chest'], /^(rib\d|manubrium|sternum-body)/],
+  [['true rib'], /^rib[1-7]-/], [['false rib'], /^rib([89]|1[0-2])-/], [['floating rib'], /^rib1[12]-/],
   [['vertebra', 'vertebrae'], /^[ctl]\d+$/], [['vertebral column', 'spinal column', 'backbone'], /^([ctl]\d+|sacrum|coccyx|disc-.*)$/],
   [['cervical vertebrae', 'cervical vertebra', 'cervical spine', 'neck'], /^c\d$/], [['thoracic vertebrae', 'thoracic vertebra', 'thoracic spine'], /^t\d+$/], [['lumbar vertebrae', 'lumbar vertebra', 'lumbar spine'], /^l\d$/],
   [['atlas', 'C1'], /^c1$/], [['axis', 'C2'], /^c2$/], [['tailbone'], /^coccyx$/], [['intervertebral disc', 'intervertebral discs', 'disc', 'lumbar disc'], /^disc-/],
@@ -77,8 +78,12 @@ const ALSO = [
   [['upper limb'], /^(clavicle|scapula|humerus|radius|ulna|scaphoid|lunate|triquetrum|pisiform|trapezium|trapezoid|capitate|hamate|metacarpal\d|finger-.*)-/], [['forearm', 'lower arm'], /^(radius|ulna)-/],
   [['carpal', 'carpals', 'carpal bone', 'wrist', 'wrist bone'], /^(scaphoid|lunate|triquetrum|pisiform|trapezium|trapezoid|capitate|hamate)-/],
   [['metacarpal', 'metacarpals', 'metacarpal bone'], /^metacarpal\d/], [['phalanx', 'phalanges'], /^(finger|toe)-/], [['finger', 'finger bone', 'finger phalanges', 'phalanges of the hand'], /^finger-/], [['toe', 'toe bone', 'toe phalanges', 'phalanges of the foot'], /^toe-/],
-  ...['thumb', 'index finger', 'middle finger', 'ring finger', 'little finger'].map((name, i) => [[name], new RegExp(`^finger-\\w+${i + 1}-`)]), [['big toe'], /^toe-\w+1-/],
-  [['hip', 'pelvic bone', 'coxal bone', 'os coxae'], /^hip-/], [['thigh bone', 'thighbone', 'thigh'], /^femur-/], [['kneecap', 'knee cap', 'patellae'], /^patella-/], [['shin bone', 'shinbone', 'shin'], /^tibia-/], [['lower limb'], /^(femur|patella|tibia|fibula|talus|calcaneus|navicular|cuboid|cuneiform-.*|metatarsal\d|toe-.*)-/],
+  ...['thumb', 'index finger', 'middle finger', 'ring finger', 'little finger'].map((name, i) => [[name], new RegExp(`^finger-\\w+${i + 1}-`)]), ...['big toe', '2nd toe', '3rd toe', '4th toe', 'little toe'].map((name, i) => [[name, ...(i === 4 ? ['5th toe'] : i ? [] : ['1st toe', 'great toe'])], new RegExp(`^toe-\\w+${i + 1}-`)]),
+  ...['proximal', 'middle', 'distal'].map(row => [[`${row} phalanx`, `${row} phalanges`], new RegExp(`^(finger|toe)-${row}`)]),
+  [['axial skeleton'], /^(frontal|parietal-.|occipital|temporal-.|sphenoid|ethmoid|zygomatic-.|maxilla-.|nasal-.|lacrimal-.|vomer|mandible|teeth-.*|[ctl]\d+|sacrum|coccyx|disc-.*|manubrium|sternum-body|rib\d+-.)$/],
+  [['appendicular skeleton'], /^(clavicle|scapula|humerus|radius|ulna|scaphoid|lunate|triquetrum|pisiform|trapezium|trapezoid|capitate|hamate|metacarpal\d|finger-.*|hip|femur|patella|tibia|fibula|talus|calcaneus|navicular|cuboid|cuneiform-.*|metatarsal\d|toe-.*)-[lr]$/],
+  [['humeri'], /^humerus-/], [['radii'], /^radius-/], [['ulnae'], /^ulna-/], [['femora'], /^femur-/], [['tibiae'], /^tibia-/], [['fibulae'], /^fibula-/],
+  [['hip', 'pelvic bone', 'coxal bone', 'os coxae', 'pelvic girdle'], /^hip-/], [['thigh bone', 'thighbone', 'thigh'], /^femur-/], [['kneecap', 'knee cap', 'patellae'], /^patella-/], [['shin bone', 'shinbone', 'shin'], /^tibia-/], [['lower limb'], /^(femur|patella|tibia|fibula|talus|calcaneus|navicular|cuboid|cuneiform-.*|metatarsal\d|toe-.*)-/],
   [['tarsal', 'tarsals', 'tarsal bone', 'ankle'], /^(talus|calcaneus|navicular|cuboid|cuneiform-.*)-/], [['heel bone', 'heel'], /^calcaneus-/], [['cuneiform', 'cuneiform bone'], /^cuneiform-/], [['metatarsal', 'metatarsals', 'metatarsal bone'], /^metatarsal\d/], [['feet'], /^(talus|calcaneus|navicular|cuboid|cuneiform-.*|metatarsal\d|toe-.*)-/],
   [['cranium', 'cranial bone', 'braincase'], /^(frontal|parietal-.|occipital|temporal-.|sphenoid|ethmoid)$/], [['facial bone', 'facial skeleton', 'face'], /^(zygomatic-.|maxilla-.|nasal-.|lacrimal-.|vomer|mandible)$/],
   [['jaw', 'jawbone', 'lower jaw'], /^mandible$/], [['upper jaw', 'maxillae'], /^maxilla-/], [['cheekbone', 'cheek bone', 'zygoma'], /^zygomatic-/], [['teeth', 'tooth'], /^teeth-/],
@@ -111,7 +116,7 @@ export default [
         ];
       }),
     ],
-    simplified: 'Leaves out the hyoid and the six tiny ear bones. The palatine bones and inferior nasal conchae are part of the maxillae here, the ribs include their cartilage, the body of the sternum includes the xiphoid process, and only the discs between the lumbar vertebrae are shown.',
+    simplified: 'Leaves out the hyoid and the six tiny ear bones. The palatine bones and inferior nasal conchae are part of the maxillae here, the ribs include their cartilage (the 10th rib’s is drawn reaching the sternum, when in a body it joins the cartilage of the rib above), the body of the sternum includes the xiphoid process, and only the discs between the lumbar vertebrae are shown.',
     credit: CREDIT,
   },
   {

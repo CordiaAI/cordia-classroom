@@ -851,7 +851,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
       controls.autoRotateSpeed = 0.8;
       controls.update();
       const home = { position: camera.position.clone(), target: controls.target.clone() };
-      controls.addEventListener('start', () => { flight = null; controls.autoRotate = false; moved = true; view.moving = false; limits(); setMoved(true); });
+      controls.addEventListener('start', () => { wake(); flight = null; controls.autoRotate = false; moved = true; view.moving = false; limits(); setMoved(true); });
 
       const onKey = event => {
         const step = 0.12;
