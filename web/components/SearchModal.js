@@ -269,7 +269,7 @@ export default function SearchModal({ onClose, instant = false }) {
           <Search size={20} strokeWidth={1.75} aria-hidden="true" />
           <label className="sr-only" htmlFor="c-search-input">Search</label>
           <input
-            id="c-search-input" ref={inputRef} className="search-input" type="search" placeholder={phone ? 'Guides, cards, notes, lectures' : 'Search guides, cards, notes and lectures'}
+            id="c-search-input" ref={inputRef} className="search-input" type="search" placeholder={phone ? 'Search everything' : 'Search guides, cards, notes and lectures'}
             value={query} onChange={event => changeQuery(event.target.value)} onKeyDown={onKeyDown}
             onFocus={() => setRinged(tabbedRef.current)} onBlur={() => setRinged(false)}
             role="combobox" aria-expanded={results.length > 0} aria-controls="c-search-results" aria-autocomplete="list"

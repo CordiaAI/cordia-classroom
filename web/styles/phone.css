@@ -382,9 +382,9 @@
   :root[data-shell='new'] .main-content .retain-sure > .c-btn { width: 100%; padding-inline: 8px; }
 
   /* After a miss: Next has the full width, the ways to get help share the line above it. */
-  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next) { display: flex; flex-wrap: wrap; gap: 8px; }
-  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next) > .c-btn { flex: 1 1 auto; gap: 6px; padding-inline: 10px !important; font-size: 0.875rem; }
-  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next) > .quiz-next { order: 1; flex-basis: 100%; }
+  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next:not(:only-child)) { display: flex; flex-wrap: wrap; gap: 8px; }
+  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next:not(:only-child)) > .c-btn { flex: 1 1 auto; gap: 6px; padding-inline: 10px !important; font-size: 0.875rem; }
+  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next:not(:only-child)) > .quiz-next { order: 1; flex-basis: 100%; }
 
   /* Over the student's own photo, at every glass level: the lines with no pane of their own take the one glass.css gives
      them at Clear, and the guide's name sits clear of the tool's. */
@@ -489,7 +489,7 @@
   :root[data-shell='new'][data-bg='own']:not([data-look]) .chat-home:not(.is-chat) .chat-home-top .chat-home-date:not(:empty) { margin-left: -16px; padding: 8px 14px; border-radius: var(--r-pill); }
   /* The Tutor's five modes on one line, so the thumb drags across all of them. */
   :root[data-shell='new'] .c-seg.tutor-mode-picker { display: flex; flex-wrap: nowrap; width: 100%; box-sizing: border-box; }
-  :root[data-shell='new'] .c-seg.tutor-mode-picker > button { flex: 1 1 auto; min-width: 0; padding-inline: 4px; font-size: 0.8125rem; }
+  :root[data-shell='new'] .c-seg.tutor-mode-picker > button { flex: 1 1 auto; min-width: 44px; padding-inline: 4px; font-size: 0.8125rem; }
 }
 /* The narrowest phones (320px): what sits side by side above goes back under each other. */
 @media (max-width: 767px) and (max-width: 359px) {
@@ -500,6 +500,8 @@
   :root[data-shell='new'] .settings-row:has(> .setting-text) > .c-btn { grid-area: auto / 1 / auto / -1; width: 100%; }
   :root[data-shell='new'] .settings-row:has(> .c-btn) > .setting-text > .c-section-title { grid-column: 2 / -1; }
   :root[data-shell='new'] .c-seg.tutor-mode-picker > button { padding-inline: 2px; font-size: 0.75rem; }
+}
+@media (max-width: 767px) and (max-width: 379px) {
   /* The message box has no room for the class's name, so the picker above it stays. */
   :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .c-class-picker { display: inline-flex; }
   :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .chat-home-date { display: none; }
