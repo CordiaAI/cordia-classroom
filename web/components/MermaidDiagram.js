@@ -113,6 +113,10 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
       const fit = fitWidth(natural, words);
       if (fit) drawn.style.minWidth = `${fit}px`;
       if (drawn) drawn.style.maxHeight = `${fitHeight(tall, words)}px`;
+      // In dark an edge label's backing (Mermaid draws it half see-through) is drawn whole, so the light line under the
+      // light words can't show through them (3.5:1 before, 4.5:1 or better now); light already reads at 5.6:1 with the
+      // frosted half-backing the Tutor's flowcharts use.
+      if (theme === 'dark') drawn?.querySelectorAll('.edgeLabel rect, .labelBkg').forEach(node => { node.style.opacity = '1'; });
       // Wider than the frame: a mind map opens on its centre idea, a top-down flowchart on its first box, others at their start.
       if (drawn && opensOnCentre(drawnCode)) {
         const frame = ref.current;

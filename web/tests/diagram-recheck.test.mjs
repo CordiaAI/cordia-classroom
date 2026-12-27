@@ -102,6 +102,7 @@ test('study aids, Tutor flowcharts and visuals all draw in the one visuals look 
   assert.match(mermaid, /export function mermaidConfig\(theme = currentTheme\(\)\) \{\s+return visualConfig\(theme\);\s+\}/);
   assert.doesNotMatch(mermaid, /theme: 'neutral'/);
   assert.doesNotMatch(mermaid, /tone/);
+  assert.match(mermaid, /if \(theme === 'dark'\) drawn\?\.querySelectorAll\('\.edgeLabel rect, \.labelBkg'\)\.forEach\(node => \{ node\.style\.opacity = '1'; \}\)/);
   assert.match(mermaid, /more\.hint/);
 });
 
