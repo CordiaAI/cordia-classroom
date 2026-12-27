@@ -43,6 +43,22 @@ const PEN_COLORS = [
 
 // Practice: /practice/{guideId} works from a guide. /practice works from a file picked in
 // Library › Practice (handed over in sessionStorage); without one it goes back to that filter.
+// The last row of a saved drawing that has ink, as a share of its height (1 when it can't be read).
+function inkBottom(image) {
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.min(200, image.naturalWidth);
+    canvas.height = Math.min(400, image.naturalHeight);
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+    for (let at = data.length - 1; at > 0; at -= 4) {
+      if (data[at]) return Math.min(1, (Math.floor(at / 4 / canvas.width) + 2) / canvas.height);
+    }
+    return 0;
+  } catch { return 1; }
+}
+
 export default function PracticeWorkspace() {
   const router = useRouter();
   const guideId = router.query.guideId || null;
@@ -103,6 +119,7 @@ export default function PracticeWorkspace() {
   const strokes = useRef([]);
   const live = useRef(null);
   const baseImage = useRef(null);
+  const baseInk = useRef(1); // how far down the saved drawing has ink, 0 to 1 (phones)
   const [penColor, setPenColor] = useState('--draw-ink');
   const [penSize, setPenSize] = useState(4);
   const pen = useRef({ color: penColor, size: penSize });
@@ -189,7 +206,7 @@ export default function PracticeWorkspace() {
     const snapshot = drawings.current[problemIndex] || '';
     if (snapshot) {
       const image = new Image();
-      image.onload = () => { baseImage.current = image; redraw(); };
+      image.onload = () => { baseImage.current = image; baseInk.current = phone ? inkBottom(image) : 1; redraw(); };
       image.src = snapshot;
     }
     const resize = () => {
@@ -239,6 +256,8 @@ export default function PracticeWorkspace() {
     return () => document.removeEventListener('pointerdown', onDown);
   }, [moreOpen, closeMore]);
   useEffect(() => { if (!floating) setMoreOpen(false); }, [floating]);
+  // On a phone the board comes fully into view with the tray, so a new symbol lands where it can be seen.
+  useEffect(() => { if (phone && moreOpen) stageRef.current?.scrollIntoView({ block: 'nearest' }); }, [phone, moreOpen]);
 
   const sourceTitle = upload?.title || guide?.title || 'Study material';
   const sourceText = readableText(upload?.content || guide?.study_guide || guide?.notes);
@@ -339,7 +358,12 @@ export default function PracticeWorkspace() {
     context.globalCompositeOperation = 'source-over';
     context.clearRect(0, 0, rect.width, rect.height);
     const { showBase, list } = visibleStrokes();
-    if (showBase) context.drawImage(baseImage.current, 0, 0, rect.width, rect.height);
+    if (showBase) {
+      // A drawing saved on a taller board keeps its shape when only blank paper runs past this one.
+      const image = baseImage.current;
+      const tall = image.naturalHeight * rect.width / image.naturalWidth;
+      context.drawImage(image, 0, 0, rect.width, tall > rect.height && tall * baseInk.current <= rect.height ? tall : rect.height);
+    }
     list.forEach(item => drawStroke(context, item, colorOf(item.color)));
   }
 
@@ -465,7 +489,8 @@ export default function PracticeWorkspace() {
   function addSymbol(symbol, kind = 'symbol') {
     const count = currentTokens.length;
     // On a phone the open tray covers the board's lower part, so tiles line up along its top.
-    const place = phone ? { x: 16 + (count % 6) * 46, y: 16 + Math.floor(count / 6) * 46 } : { x: 48 + count * 12, y: 54 + count * 10 };
+    const perRow = Math.max(1, Math.floor(((canvasRef.current?.clientWidth || 300) - 16) / 46));
+    const place = phone ? { x: 16 + (count % perRow) * 46, y: 8 + Math.floor(count / perRow) * 46 } : { x: 48 + count * 12, y: 54 + count * 10 };
     const next = { id: Date.now() + Math.random(), kind, value: symbol, ...place };
     setTokens(all => ({ ...all, [problemIndex]: [...(all[problemIndex] || []), next] }));
   }
@@ -655,7 +680,7 @@ export default function PracticeWorkspace() {
 
   return (
     <div className="practice-page">
-      <header className="c-page-head practice-head">
+      <header className={'c-page-head practice-head' + (problems.length ? ' has-set' : '')}>
         <div className="c-row practice-title-row">
           <button type="button" className="c-icon-btn" onClick={() => goBack(router, guideId ? '/guide/' + guideId : '/library?for=practice')} aria-label="Back" data-agent-target="practice.back"><ArrowLeft {...ICON} /></button>
           <h1 className="c-title">Practice</h1>
@@ -663,10 +688,10 @@ export default function PracticeWorkspace() {
         </div>
         <div className="c-row">
           <input ref={fileRef} type="file" hidden accept={UPLOAD_ACCEPT} onChange={event => useUploadedFile(event.target.files?.[0])} />
-          <button type="button" className="c-btn c-btn--quiet" onClick={() => fileRef.current?.click()} disabled={extracting} data-agent-target="practice.upload"><Upload {...ICON} />{extracting ? 'Reading…' : 'Upload'}</button>
+          <button type="button" className="c-btn c-btn--quiet" onClick={() => fileRef.current?.click()} disabled={extracting} data-agent-target="practice.upload"><Upload {...ICON} />{extracting ? 'Reading…' : <span className="practice-head-label">Upload</span>}</button>
           <button type="button" className={'c-btn ' + (problems.length ? 'c-btn--secondary' : 'c-btn--primary')} onClick={generateProblems} disabled={loading || !sourceText} data-agent-target="practice.generate">
             {problems.length ? <RefreshCw {...ICON} /> : <Sparkles {...ICON} />}
-            {loading ? 'Creating…' : problems.length ? 'Regenerate' : 'Generate'}
+            {loading ? 'Creating…' : <span className="practice-head-label">{problems.length ? 'Regenerate' : 'Generate'}</span>}
           </button>
         </div>
       </header>

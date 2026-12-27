@@ -144,3 +144,11 @@ test('phones: a sideways swipe on a flashcard belongs to the card, on its scroll
   const study = readFileSync(new URL('../styles/study.css', import.meta.url), 'utf8');
   assert.match(study, /\.fc-top :is\(\.fc-card, \.fc-face\) \{ touch-action: pan-y; \}/);
 });
+
+test('phones: Practice keeps its tools above the guide bar, and a drawing from a taller board keeps its shape', () => {
+  const phone = readFileSync(new URL('../styles/phone.css', import.meta.url), 'utf8');
+  assert.match(phone, /\.is-floating > \.practice-toolbar \{ position: sticky;[^}]*bottom: calc\(var\(--dock-bottom\) \+ var\(--dock-h\) \+ 8px\)/);
+  assert.match(phone, /\.practice-problem-panel \{[^}]*overflow: clip;/, 'overflow: hidden would stop the tools from sticking');
+  const practice = readFileSync(new URL('../components/PracticeWorkspace.js', import.meta.url), 'utf8');
+  assert.match(practice, /tall \* baseInk\.current <= rect\.height \? tall : rect\.height/);
+});

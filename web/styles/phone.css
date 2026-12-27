@@ -353,6 +353,12 @@
   :root[data-shell='new'] .practice-page .practice-title-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 8px; }
   :root[data-shell='new'] .practice-page .practice-title-row > :is(h1, .practice-source-name) { justify-self: start; }
   :root[data-shell='new'] .practice-page .practice-source-name { grid-column: 2; margin-top: -4px; }
+  /* With a set made, Upload and Regenerate are two round buttons beside the title, and the board moves up a row. */
+  :root[data-shell='new'] .practice-page .practice-head.has-set { flex-wrap: nowrap; align-items: flex-start; }
+  :root[data-shell='new'] .practice-page .practice-head.has-set > .practice-title-row { flex: 1 1 0; }
+  :root[data-shell='new'] .practice-page .practice-head.has-set > .c-row:last-child { flex: none; flex-wrap: nowrap; }
+  :root[data-shell='new'] .practice-page .practice-head.has-set .c-btn:has(.practice-head-label) { width: 44px; padding: 0 !important; justify-content: center; gap: 0; }
+  :root[data-shell='new'] .practice-page .practice-head.has-set .practice-head-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   :root[data-shell='new'] .quiz-page { gap: 16px; } /* Start stays on the first screen, clear of the bar */
   :root[data-shell='new'] .quiz-page > .quiz-guide { margin-top: -22px !important; }
@@ -393,28 +399,32 @@
 
   /* Practice: the board comes first. Its tools are one row under the paper, the rest open from the row's last button. */
   :root[data-shell='new'] .practice-page :is(.practice-problem-panel, .practice-source-panel) { padding: 16px 12px; }
-  :root[data-shell='new'] .practice-problem-panel { min-height: 0; }
+  :root[data-shell='new'] .practice-problem-panel { min-height: 0; overflow: clip; } /* clip, not hidden: the tools stick to the screen, not to the card */
   :root[data-shell='new'] .practice-problem-heading { flex-direction: row; gap: 8px; margin-bottom: 12px; padding-inline: 4px; }
-  :root[data-shell='new'] .practice-stage.is-floating { padding-bottom: calc(var(--bar-h) + 76px); }
-  :root[data-shell='new'] .practice-stage.is-floating .practice-board { min-height: 320px; }
-  :root[data-shell='new'] .practice-stage.is-floating > .practice-toolbar { left: 8px; right: 8px; flex-direction: column; align-items: stretch; gap: 8px; }
-  :root[data-shell='new'] .practice-stage.is-floating .practice-tools { justify-content: space-between; gap: 0; width: 100%; padding: 8px 4px; }
+  /* The tools stay just above the guide's bar while the paper is on screen, however long the question is. */
+  :root[data-shell='new'] .practice-stage.is-floating { padding-bottom: 8px; scroll-margin: calc(var(--dock-bottom) + var(--dock-h) + 8px) 0; }
+  :root[data-shell='new'] .practice-stage.is-floating .practice-board { min-height: 340px; }
+  :root[data-shell='new'] .practice-stage.is-floating > .practice-toolbar { position: sticky; left: auto; right: auto; bottom: calc(var(--dock-bottom) + var(--dock-h) + 8px); margin: 14px 8px 0; flex-direction: column; align-items: stretch; gap: 8px; }
+  :root[data-shell='new'] .practice-stage.is-floating .practice-tools { justify-content: space-between; gap: 0; width: 100%; padding: 8px 2px; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-tools .c-seg { padding: 4px; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-tidy { height: 44px; min-height: 44px; justify-content: center; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop { width: 100%; padding-inline: 6px; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-symbols { display: grid; grid-template-columns: repeat(6, 44px); justify-content: space-between; }
-  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-swatches { display: grid; grid-template-columns: repeat(8, 32px); justify-content: space-between; flex-basis: 100%; gap: 0; }
-  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-swatch { margin: 2px; }
+  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-swatches { display: grid; grid-template-columns: repeat(4, 44px); justify-content: space-around; flex-basis: 100%; gap: 0; }
+  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-swatch { margin: 8px; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-size { flex: 1; margin: 0; }
-  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-size input { flex: 1; min-width: 0; width: auto; }
+  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-size input { flex: 1; min-width: 0; width: auto; height: 44px; padding: 0; background: none !important; box-shadow: none !important; }
 }
 @media (max-width: 767px) and (max-width: 359px) {
   /* Draw, Erase and Type over Undo, Clear and More: one row would squeeze them under 44px. */
   :root[data-shell='new'] .practice-stage.is-floating { --bar-h: 116px; }
+  :root[data-shell='new'] .practice-stage.is-floating .practice-board { min-height: 300px; }
+  /* No room for tools over the paper here: they stay under it, and the tray scrolls so a new symbol shows above it. */
+  :root[data-shell='new'] .practice-stage.is-floating > .practice-toolbar { position: relative; bottom: auto; }
+  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop { max-height: 228px; overflow: hidden auto; overscroll-behavior: contain; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-tools { flex-wrap: wrap; justify-content: space-evenly; border-radius: 28px; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-tools .c-seg { flex: 1 0 100%; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-tools .c-seg button { flex: 1; }
-  :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-swatches { grid-template-columns: repeat(4, 36px); row-gap: 8px; justify-content: space-around; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-symbols { grid-template-columns: repeat(4, 44px); }
 }
 
