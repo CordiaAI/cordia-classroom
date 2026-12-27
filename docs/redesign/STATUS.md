@@ -21,6 +21,8 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **Voice mode upgrades** (VOICE-UI · VOICE): The new look and the mute button are merged. Next, the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.
 - **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER · #474): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely.
 - **Buttons, fields, menus and glass finish** (GLASS-FINISH · P1-B · P1-C · #466): One button, icon button and field; one main action per screen; One dialog, toast, empty state, date field and page header (empty state and date field are in #466); Glass circles on arrow buttons, no ring on click (FB2-3, FB2-4); "Study now" and "+ New" in accent-tinted glass; Subtle raised 3D icons and text on buttons; Dark "Clouds" tile matches what it draws (#466); No false "moved on in another tab" banner in Tutor chats (#466); Search box draws a second box inside itself.
+- **Real 3D skeleton and skull** (VISUALS · new): A ready-made model. Click a bone to learn it, then get quizzed.
+- **Famous statues in 3D** (VISUALS · new): From museum scans we're allowed to use. Research and test models come first.
 - **Lighter instructions for Claude** (#476): Less for Claude to load at the start of each session. No app code changes.
 - **Leftover audit fixes** (P1-L): One Practice answer box. Then any open smaller audit items.
 - **Scale and Canvas** (SCALE1 · S2): 100k-concurrent readiness: turning on the shared rate limits, job queue, staging, Canvas LTI. The load test, the Canvas plan and the server move are done. No spending and no production change without Jude's OK.
