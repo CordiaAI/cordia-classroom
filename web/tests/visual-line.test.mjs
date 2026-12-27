@@ -55,3 +55,8 @@ test('words on the visuals\' colors use the paper color, so they read in both th
   assert.match(source, /git0: ink, gitBranchLabel0: cssVar\('--draw-paper'\)/); // the centre idea reads in both themes
   assert.match(source, /`cScaleLabel\$\{at\}`, cssVar\('--draw-paper'\)/);
 });
+
+test("a drawing's words never take the dark photo halo (it only smudges them on the drawing's own paper)", () => {
+  const css = readFileSync(new URL('../styles/tokens.css', import.meta.url), 'utf8');
+  assert.match(css, /\[data-theme='dark'\]\[data-bg='own'\] :is\(\.nv-frame, \.study-aid-diagram, \.cv-mermaid, svg\) \{ text-shadow: none; \}/);
+});
