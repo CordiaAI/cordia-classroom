@@ -141,7 +141,7 @@ export function planText(plan) {
   const facts = (plan?.facts || []).map(fact => `- ${fact}`);
   const form = plan?.molecule ? ['Build it as scene.molecule (atoms and bonds only; the app places them). Never place atoms by hand.']
     : plan?.globe ? [`Build it as scene.globe with body "${plan.globe}" (layers, features by latitude and longitude, lines; the app draws the surface and layers). Never place spheres by hand.`]
-      : plan?.model ? [`Build it as scene.model with id "${plan.model}" (only, labels; the app shows its own ready-made model). Never build it from shapes.`] : [];
+      : plan?.model ? [`Build it as scene.model with id "${plan.model}" (only, labels; the app shows its own ready-made model), not from shapes unless a problem below says that model lacks what was asked.`] : [];
   // The facts come first, so a long plan never loses them to the cut.
   return [`Kind: ${plan?.kind}. Title: ${plan?.title}`, ...form, ...(facts.length ? ['Facts:', ...facts] : []), 'Parts:', ...lines].join('\n'); // bounded by MAX_ENTRIES and the clipped fields, so the build sees every part listed
 }

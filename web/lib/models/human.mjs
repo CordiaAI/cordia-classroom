@@ -67,10 +67,30 @@ const skullKeys = ['frontal', 'mandible', 'parietal-l', 'maxilla-l', 'zygomatic-
 const hand = s => [`metacarpal1-${s}`, `scaphoid-${s}`, `lunate-${s}`, `capitate-${s}`, `hamate-${s}`, `trapezium-${s}`, `triquetrum-${s}`, `metacarpal3-${s}`, `finger-proximal3-${s}`, `finger-middle3-${s}`, `finger-distal3-${s}`, `trapezoid-${s}`];
 const foot = s => [`calcaneus-${s}`, `talus-${s}`, `navicular-${s}`, `cuboid-${s}`, `metatarsal1-${s}`, `cuneiform-medial-${s}`, `toe-proximal1-${s}`, `toe-distal1-${s}`, `cuneiform-intermediate-${s}`, `cuneiform-lateral-${s}`, `metatarsal5-${s}`];
 
+// Other usual names for some of the parts, by their nodes. "Left" or "Right" before a name keeps that side.
+const ALSO = [
+  [['sternum', 'breastbone'], /^(manubrium|sternum-body)$/], [['rib', 'ribs'], /^rib\d/], [['thorax', 'thoracic cage', 'ribcage', 'chest'], /^(rib\d|manubrium|sternum-body|t\d+$)/],
+  [['vertebra', 'vertebrae'], /^[ctl]\d+$/], [['vertebral column', 'spinal column', 'backbone'], /^([ctl]\d+|sacrum|coccyx|disc-.*)$/],
+  [['cervical vertebrae', 'cervical vertebra', 'cervical spine', 'neck'], /^c\d$/], [['thoracic vertebrae', 'thoracic vertebra', 'thoracic spine'], /^t\d+$/], [['lumbar vertebrae', 'lumbar vertebra', 'lumbar spine'], /^l\d$/],
+  [['atlas', 'C1'], /^c1$/], [['axis', 'C2'], /^c2$/], [['tailbone'], /^coccyx$/], [['intervertebral disc', 'intervertebral discs', 'disc', 'lumbar disc'], /^disc-/],
+  [['shoulder', 'shoulder girdle', 'pectoral girdle'], /^(clavicle|scapula)-/], [['collarbone', 'collar bone'], /^clavicle-/], [['shoulder blade', 'scapulae'], /^scapula-/],
+  [['upper limb'], /^(clavicle|scapula|humerus|radius|ulna|scaphoid|lunate|triquetrum|pisiform|trapezium|trapezoid|capitate|hamate|metacarpal\d|finger-.*)-/], [['forearm', 'lower arm'], /^(radius|ulna)-/],
+  [['carpal', 'carpals', 'carpal bone', 'wrist', 'wrist bone'], /^(scaphoid|lunate|triquetrum|pisiform|trapezium|trapezoid|capitate|hamate)-/],
+  [['metacarpal', 'metacarpals', 'metacarpal bone'], /^metacarpal\d/], [['phalanx', 'phalanges'], /^(finger|toe)-/], [['finger', 'finger bone', 'finger phalanges', 'phalanges of the hand'], /^finger-/], [['toe', 'toe bone', 'toe phalanges', 'phalanges of the foot'], /^toe-/],
+  ...['thumb', 'index finger', 'middle finger', 'ring finger', 'little finger'].map((name, i) => [[name], new RegExp(`^finger-\\w+${i + 1}-`)]), [['big toe'], /^toe-\w+1-/],
+  [['hip', 'pelvic bone', 'coxal bone', 'os coxae'], /^hip-/], [['thigh bone', 'thighbone', 'thigh'], /^femur-/], [['kneecap', 'knee cap', 'patellae'], /^patella-/], [['shin bone', 'shinbone', 'shin'], /^tibia-/], [['lower limb'], /^(femur|patella|tibia|fibula|talus|calcaneus|navicular|cuboid|cuneiform-.*|metatarsal\d|toe-.*)-/],
+  [['tarsal', 'tarsals', 'tarsal bone', 'ankle'], /^(talus|calcaneus|navicular|cuboid|cuneiform-.*)-/], [['heel bone', 'heel'], /^calcaneus-/], [['cuneiform', 'cuneiform bone'], /^cuneiform-/], [['metatarsal', 'metatarsals', 'metatarsal bone'], /^metatarsal\d/], [['feet'], /^(talus|calcaneus|navicular|cuboid|cuneiform-.*|metatarsal\d|toe-.*)-/],
+  [['cranium', 'cranial bone', 'braincase'], /^(frontal|parietal-.|occipital|temporal-.|sphenoid|ethmoid)$/], [['facial bone', 'facial skeleton', 'face'], /^(zygomatic-.|maxilla-.|nasal-.|lacrimal-.|vomer|mandible)$/],
+  [['jaw', 'jawbone', 'lower jaw'], /^mandible$/], [['upper jaw', 'maxillae'], /^maxilla-/], [['cheekbone', 'cheek bone', 'zygoma'], /^zygomatic-/], [['teeth', 'tooth'], /^teeth-/],
+  ...['frontal', 'parietal', 'temporal', 'occipital', 'sphenoid', 'ethmoid', 'zygomatic', 'nasal', 'lacrimal'].map(name => [[name], new RegExp(`^${name}(-|$)`)]),
+].map(([names, nodes]) => ({ names, nodes }));
+
 export default [
   {
     id: 'human-skeleton',
     name: 'Human skeleton',
+    whole: ['Skeleton', 'Whole skeleton', 'Full skeleton'],
+    also: ALSO,
     covers: 'the bones of the human body: the whole adult skeleton, one region of it, or a single bone from it. It shows bones only: no muscles, tendons, ligaments, joints in motion, nerves, organs or skin, and no labels on features within one bone',
     file: '/visuals/models/human-skeleton.glb',
     surface: 'bone',
@@ -97,6 +117,8 @@ export default [
   {
     id: 'human-skull',
     name: 'Human skull',
+    whole: ['Skull', 'Whole skull', 'Head'],
+    also: ALSO,
     covers: 'the bones of the human skull (cranium, face, jaw, eye sockets and teeth) in finer detail than the skeleton, or one bone of it. It shows bones only: no brain, muscles, nerves or skin, and no labels on features within one bone',
     file: '/visuals/models/human-skull.glb',
     surface: 'bone',

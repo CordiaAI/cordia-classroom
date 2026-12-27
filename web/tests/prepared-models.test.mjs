@@ -100,6 +100,19 @@ test('left and right are the skeleton\'s own, and each bone sits where it does i
     assert.ok(z(`scapula-${s}`) < z(`clavicle-${s}`), 'the shoulder blade is at the back');
     assert.ok((x(`metatarsal1-${s}`) - x(`metatarsal5-${s}`)) * out < 0, 'the big toe is on the inside');
     assert.ok((x(`cuneiform-medial-${s}`) - x(`cuboid-${s}`)) * out < 0, 'the cuboid is on the outside');
+    // The forearm: the ulna's hook reaches higher and further back at the elbow; the radius ends over the thumb side of the wrist.
+    assert.ok(boxes.get(`ulna-${s}`).high[1] > boxes.get(`radius-${s}`).high[1], 'the ulna reaches past the radius at the elbow');
+    assert.ok(boxes.get(`ulna-${s}`).low[2] < boxes.get(`radius-${s}`).low[2], 'the ulna is at the back of the elbow');
+    assert.ok(z(`radius-${s}`) > z(`ulna-${s}`), 'the radius is on the thumb side');
+    // Fingers and toes in order, each with its bones in order.
+    for (let i = 2; i <= 5; i += 1) {
+      assert.ok(z(`metacarpal${i}-${s}`) < z(`metacarpal${i - 1}-${s}`), `metacarpal ${i} is behind metacarpal ${i - 1}`);
+      assert.ok((x(`metatarsal${i}-${s}`) - x(`metatarsal${i - 1}-${s}`)) * out > 0, `metatarsal ${i} is outside metatarsal ${i - 1}`);
+      falling([`metacarpal${i}-${s}`, `finger-proximal${i}-${s}`, `finger-middle${i}-${s}`, `finger-distal${i}-${s}`]);
+      const toes = [`metatarsal${i}-${s}`, `toe-proximal${i}-${s}`, `toe-middle${i}-${s}`, `toe-distal${i}-${s}`];
+      toes.slice(1).forEach((node, k) => assert.ok(z(node) > z(toes[k]), `${node} is in front of ${toes[k]}`));
+    }
+    falling([`metacarpal1-${s}`, `finger-proximal1-${s}`, `finger-distal1-${s}`]);
     // The hands hang with the thumb to the front: the radius and the scaphoid are on the thumb's side, the pisiform on the palm (toward the body).
     assert.ok(z(`metacarpal1-${s}`) > z(`metacarpal5-${s}`), 'the thumb is to the front');
     assert.ok(z(`scaphoid-${s}`) > z(`triquetrum-${s}`) && z(`trapezium-${s}`) > z(`hamate-${s}`), 'wrist bones run thumb side to little finger side');
@@ -125,8 +138,23 @@ test('a skeleton is shown whole, by region, by bone, or by both sides of a pair,
   assert.match(spec({ id: 'human-skeleton' }).alt, /^Human skeleton, a ready-made model\. Leaves out the hyoid/);
 });
 
+test('the usual names for bones and groups of bones are understood, by side too', () => {
+  const size = (id, ...only) => shown({ id, only }).length;
+  const counts = { Sternum: 2, Ribs: 24, 'Left ribs': 12, Vertebrae: 24, 'Cervical vertebrae': 7, 'Thoracic vertebrae': 12, Atlas: 1, Axis: 1, Carpals: 16, 'Left carpals': 8, Tarsals: 14,
+    Metacarpals: 10, Phalanges: 56, Wrist: 16, Feet: 52, Teeth: 2, Cranium: 8, 'Vertebral column': 30, Scapulae: 2, Patellae: 2, Maxillae: 2, 'Index finger': 6, 'Right index finger': 3, 'Left kneecap': 1, 'Left forearm': 2, Skull: 20, Jaw: 1, 'Temporal bones': 2 };
+  for (const [name, count] of Object.entries(counts)) assert.equal(size('human-skeleton', name), count, name);
+  assert.equal(size('human-skull', 'Skull'), 20);
+  assert.deepEqual(readModel({ id: 'human-skeleton', only: ['Skeleton'] }).only, []);
+  assert.deepEqual(readModel({ id: 'human-skeleton', only: ['Vertebral column'] }).only, ['Spine'], 'the piece it is, with its own view');
+  assert.deepEqual(readModel({ id: 'human-skeleton', labels: ['Atlas', 'Left femur'] }).labels, ['Atlas (C1 vertebra)', 'Left femur']);
+  // Every name in the list stands for something.
+  for (const model of MODELS) for (const { names } of model.also || []) for (const name of names) {
+    if (model.id === 'human-skeleton') assert.ok(size(model.id, name) > 0, name);
+  }
+});
+
 test('what no model holds is not shown as if it did: the reason tells the next try to build it from shapes', () => {
-  for (const model of [{ id: 'human-muscles' }, { id: 'human-skeleton', only: ['Biceps'] }, { id: 'human-skull', only: ['Brain'] }, {}]) {
+  for (const model of [{ id: 'human-muscles' }, { id: 'human-skeleton', only: ['Biceps'] }, { id: 'human-skeleton', only: ['Left femur', 'Biceps brachii'] }, { id: 'human-skull', only: ['Brain'] }, {}]) {
     assert.equal(spec(model), null);
     assert.match(specProblem({ kind: 'scene3d', scene: { model } }), /from shapes/);
   }

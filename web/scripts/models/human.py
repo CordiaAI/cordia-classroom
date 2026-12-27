@@ -251,7 +251,9 @@ TARSALS = {'navicular': (-.010, .005, .011), 'cuneiform-medial': (-.015, -.015, 
 for side in ('L', 'R'):
     s = side.lower()
     for name, level in (('clavicle', 2), ('shoulder_scapula', 2), ('arm_humerus', 2), ('arm_radius', 2), ('arm_ulna', 2), ('leg_femur', 2), ('leg_patella', 2), ('leg_tibula', 2), ('leg_fibula', 2), ('foot_talus', 2), ('foot_calcaneus', 2)):
-        node = {'tibula': 'tibia'}.get(name.split('_')[-1], name.split('_')[-1])
+        # The bundle has the two forearm bones' names the wrong way round: its "radius" has the hook at the elbow and ends at
+        # the little finger, which is the ulna.
+        node = {'tibula': 'tibia', 'radius': 'ulna', 'ulna': 'radius'}.get(name.split('_')[-1], name.split('_')[-1])
         bone(f'{node}-{s}', f'{name}.{side}', level)
     for name, wanted in (('hand_center', CARPALS), ('foot_center', TARSALS)):
         obj = bpy.data.objects[f'{BONE}{name}.{side}']

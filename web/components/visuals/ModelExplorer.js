@@ -191,9 +191,9 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
         .mx-labels-text > span { grid-area: 1 / 1; }
         .mx-labels-text > .is-off { visibility: hidden; }
         /* Hide labels: every name tag and its leader line go; a part still opens on a click, and turning, zoom and motion carry on. */
-        /* A model zoomed past the frame, or its shadow, fades out at the edges instead of being cut off. */
-        .cv-3d--fill .cv-3d-canvas { -webkit-mask: linear-gradient(transparent, black 28px, black calc(100% - 28px), transparent), linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); -webkit-mask-composite: source-in; mask: linear-gradient(transparent, black 28px, black calc(100% - 28px), transparent), linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); mask-composite: intersect; }
-        .cv-3d--fill .cv-3d-canvas:focus-visible { -webkit-mask: none; mask: none; }
+        /* A ready-made model zoomed past the frame, or its shadow, fades out at the edges instead of being cut off. */
+        .cv-3d--fill[data-ready] .cv-3d-canvas { -webkit-mask: linear-gradient(transparent, black 28px, black calc(100% - 28px), transparent), linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); -webkit-mask-composite: source-in; mask: linear-gradient(transparent, black 28px, black calc(100% - 28px), transparent), linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); mask-composite: intersect; }
+        .cv-3d--fill[data-ready] .cv-3d-canvas:focus-visible { -webkit-mask: none; mask: none; }
         .mx .cv-3d-labels { transition: opacity 160ms var(--ease), visibility 0s linear 0s; }
         .mx.is-bare .cv-3d-labels { opacity: 0; visibility: hidden; transition: opacity 160ms var(--ease), visibility 0s linear 160ms; }
         .mx-close { pointer-events: auto; background: var(--glass-fill-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow-rest); }
@@ -246,7 +246,8 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
           .mx-ask { flex-direction: column; gap: 4px; padding: 8px 4px; text-align: center; font-size: var(--fs-13); }
           .mx-panel:not(.is-part) .mx-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
-        @media (max-width: 760px), (pointer: coarse) { .mx-labels { min-height: 40px; } .mx-group-name, .mx-group .mx-part { min-height: 44px; } }
+        @media (max-width: 760px), (pointer: coarse) { .mx-labels { min-height: 40px; } }
+        @media (pointer: coarse) { .mx-group .mx-part { min-height: 44px; } }
         @media (prefers-reduced-motion: reduce) { .mx, .mx-wait span { animation: none; } .mx .cv-3d-labels, .mx.is-bare .cv-3d-labels, .mx-group-name svg { transition: none; } }
       `}</style>
     </BodyPortal>

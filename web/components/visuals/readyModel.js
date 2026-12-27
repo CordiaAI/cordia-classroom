@@ -2,9 +2,13 @@
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
+const LOAD_MS = 30000; // a stalled connection ends in "didn't load" and Try again, never an endless wait
+
 export async function loadReady(file) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  return (await loader.loadAsync(file)).scene;
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('the model file took too long')), LOAD_MS); });
+  try { return (await Promise.race([loader.loadAsync(file), late])).scene; } finally { clearTimeout(timer); }
 }
 
 // Each surface as a real-object color (lib/visualPalette.mjs), how far it leans to a second one, and its finish. A part's

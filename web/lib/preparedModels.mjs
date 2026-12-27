@@ -13,8 +13,10 @@ const list = value => (Array.isArray(value) ? value : value ? [value] : []).slic
 const byId = new Map(MODELS.map(model => [model.id, model]));
 export const preparedModel = id => byId.get(id) || null;
 
-// The parts a name stands for: one part, both sides of a pair ("Femur"), or a named piece of the model ("Left hand").
+// The parts a name stands for: the whole model, one part, both sides of a pair ("Femur"), a named piece of the model ("Left
+// hand"), or another usual name for some of its parts ("Cervical vertebrae", "Left kneecap": the model's own list).
 function named(model, wanted) {
+  if ([model.name, ...(model.whole || [])].some(name => clean(name) === wanted)) return model.parts;
   const exact = model.parts.filter(part => clean(part.name) === wanted || clean(part.node) === wanted);
   if (exact.length) return exact;
   const view = (model.views || []).find(item => clean(item.name) === wanted);
@@ -26,22 +28,32 @@ function named(model, wanted) {
   const pair = model.parts.filter(part => ['left', 'right'].some(side => [`${side} ${wanted}`, `${side} ${one}`].includes(clean(part.name))));
   if (pair.length) return pair;
   const views = (model.views || []).filter(item => ['left', 'right'].some(side => [`${side} ${wanted}`, `${side} ${one}`].includes(clean(item.name))));
-  return views.flatMap(item => named(model, clean(item.name)));
+  if (views.length) return views.flatMap(item => named(model, clean(item.name)));
+  const [, side, bare] = wanted.match(/^(?:(left|right) )?(.*)$/);
+  const known = (model.also || []).find(item => item.names.some(name => [bare, bare.replace(/s$/, '')].includes(clean(name))));
+  return known ? model.parts.filter(part => known.nodes.test(part.node) && (!side || part.node.endsWith(`-${side[0]}`))) : [];
 }
+
+// The pieces of a model by name: its views and the headings its parts are listed under.
+const pieces = model => [...new Set([...(model.views || []).map(view => view.name), ...model.parts.map(part => part.group)])].filter(Boolean);
 
 // What the scene asks for: { id, only, labels } with names the model has, or { problem } (what a retry should fix).
 export function readModel(raw) {
   const model = preparedModel(String(raw?.id ?? '').trim());
   if (!model) return { problem: `"model" shows only ${MODEL_IDS.join(' or ')}; build anything else from shapes.` };
-  const only = list(raw.only).flatMap(name => named(model, name));
-  // Asked for a piece this model doesn't have (a muscle, a feature within a bone): not shown as if it were the whole.
-  if (list(raw.only).length && !only.length) return { problem: `"${model.id}" has no part called ${JSON.stringify(raw.only)}. Name a part or piece it has, or build it from shapes.` };
+  const wanted = list(raw.only);
+  const only = wanted.flatMap(name => named(model, name));
+  // Asked for a piece this model doesn't have (a muscle, a feature within a bone): not shown as if that were all of it.
+  const missing = wanted.filter(name => !named(model, name).length);
+  if (missing.length) return { problem: `"${model.id}" has no part called ${missing.map(name => `"${name}"`).join(', ')}. If that is another name for something it has, use its name here: ${pieces(model).join(', ')}, or one part by its usual anatomical name. If not, build the whole picture from shapes.` };
   const names = parts => [...new Set(parts.map(part => part.name))];
-  // A whole named piece keeps its name (short in storage, and it brings its own view).
-  const whole = list(raw.only).length === 1 ? (model.views || []).find(view => clean(view.name) === list(raw.only)[0]) : null;
+  // A whole named piece keeps its name (short in storage, and it brings its own view); all of it is the model itself.
+  const chosen = new Set(only);
+  const all = chosen.size === model.parts.length;
+  const whole = (model.views || []).find(view => { const parts = named(model, clean(view.name)); return parts.length === chosen.size && parts.every(part => chosen.has(part)); });
   const shown = only.length ? only : model.parts;
   const labels = names(list(raw.labels).flatMap(name => named(model, name)).filter(part => shown.includes(part))).slice(0, MAX_KEYS);
-  return { id: model.id, only: whole ? [whole.name] : names(only), labels };
+  return { id: model.id, only: all ? [] : whole ? [whole.name] : names(only), labels };
 }
 
 // The parts to draw, the ones named at the start (most wanted first), and where it is seen from.

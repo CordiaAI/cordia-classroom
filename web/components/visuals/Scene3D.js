@@ -5,6 +5,7 @@ import { ELEMENTS } from '../../lib/molecule.mjs';
 import { modelContents } from '../../lib/preparedModels.mjs';
 import { CHECK_FRAMES, drawVerdict, paintedShare, tooManyLosses } from '../../lib/drawCheck.mjs';
 
+const SETTLE_MS = 400; // how long a ready-made model is still drawn after its last change
 const FIND_MS = 400; // the view's turn to a part picked from the list
 
 // A spec color: a palette role (follows the theme) or an element's CPK color (el-O, el-H...).
@@ -157,9 +158,11 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         const night = document.documentElement.getAttribute('data-theme') === 'dark';
         painted.forEach(({ material, role }) => { if (role !== 'surface') material.color.set(colorOf(role, now)); });
         sky.groundColor.set(night ? 0x1a1a1c : 0xd9dcd5);
-        sky.intensity = night ? 1.6 : 1.9;
-        sun.intensity = night ? 1.7 : 1.5;
+        // A ready-made model's shape is all in fine relief: less light from everywhere, more from one side, so bone reads as bone.
+        sky.intensity = contents ? 1 : night ? 1.6 : 1.9;
+        sun.intensity = contents ? 2.3 : night ? 1.7 : 1.5;
         renderer.toneMappingExposure = night ? 1.05 : 1.0;
+        if (contents) { tint(ready.byName.get(ready.lit)?.userData.worn); wake(); }
       };
       const geometryFor = ({ shape, size: [a = 1, b = a, c = a], points, closed, profile, outline, sides, turns, teeth, hole, cutaway, cap, surface }) => {
         switch (shape) {
@@ -648,7 +651,16 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         }
       };
       // A ready-made model: each part of its file is a mesh of its own, so it is clicked, named and lit like any part.
-      const ready = given ? { meshes: [], byName: new Map(), lit: '', over: '' } : null;
+      const ready = given ? { meshes: [], byName: new Map(), lit: '', over: '', woke: 0, pose: '' } : null;
+      // A ready-made model is a hundred thousand triangles that mostly stand still: it is drawn again only for a moment after
+      // something changed, and until its names have settled, so a phone isn't kept busy by a still picture.
+      const wake = () => { if (ready) ready.woke = performance.now(); };
+      const resting = () => {
+        if (!ready || !check.drawn) return false;
+        const pose = [...camera.position, ...camera.quaternion, ...camera.projectionMatrix.elements].map(v => Number(v).toFixed(4)).join();
+        if (pose !== ready.pose) { ready.pose = pose; wake(); }
+        return performance.now() - ready.woke > SETTLE_MS;
+      };
       const nameReady = (part, weight, mesh = ready.byName.get(part)) => {
         if (!mesh || labelled.some(entry => entry.text === part)) return;
         const anchor = new THREE.Object3D();
@@ -662,9 +674,6 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
       };
       if (ready) {
         const { root, tools } = given;
-        // Its shape is all in fine relief: less light from everywhere, more from one side, so bone reads as bone.
-        sky.intensity = 1;
-        sun.intensity = 2.3;
         world.environmentIntensity = 0.3;
         const shown = new Map(contents.parts.map(item => [item.node, item]));
         const made = new Map();
@@ -715,14 +724,16 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
       }
       // The part under the pointer is a shade brighter; the open one is in the drawing teal. A lit part inside others
       // (the vomer, the sacrum behind the hips) shows through them: the rest thins out while it can't be seen otherwise.
+      const tint = worn => { const now = visualPalette(); worn?.color.set(now.c3).lerp(new THREE.Color(now.white), 0.12); };
       const wear = (mesh, how) => {
         if (!mesh) return;
+        wake();
         mesh.userData.plain ??= mesh.material;
         if (mesh.userData.worn) { mesh.userData.worn.dispose(); mesh.userData.worn = null; }
         mesh.material = mesh.userData.plain;
         if (!how) { mesh.userData.plain = undefined; return; }
         const worn = mesh.userData.plain.clone();
-        if (how === 'lit') { worn.color.set(palette.c3).lerp(new THREE.Color(palette.white), 0.12); worn.map = null; worn.transparent = false; worn.opacity = 1; worn.depthWrite = true; }
+        if (how === 'lit') { tint(worn); worn.map = null; worn.transparent = false; worn.opacity = 1; worn.depthWrite = true; }
         else worn.emissive?.set(palette.tan).multiplyScalar(0.28);
         mesh.userData.worn = worn;
         mesh.material = worn;
@@ -730,6 +741,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
       const thin = on => {
         if (!ready || ready.thin === on) return;
         ready.thin = on;
+        wake();
         new Set(ready.meshes.map(mesh => mesh.userData.plain || mesh.material)).forEach(material => {
           material.transparent = on;
           material.opacity = on ? 0.16 : 1;
@@ -1069,6 +1081,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         const active = i => tags[i].classList.contains('is-active');
         // What shows of each part, read again when the view, the frame or the open part has changed (at most every 150 ms).
         const view = [...camera.matrixWorld.elements.map(v => v.toFixed(4)), Math.round(width), Math.round(height), ready.lit, ready.thin, labelled.length].join();
+        if (view !== ready.seen) wake(); // still to be read: not at rest yet
         if (view !== ready.seen && stamp - (ready.seenAt || 0) > 150) {
           ready.seen = view;
           ready.seenAt = stamp;
@@ -1190,6 +1203,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
             const { tag, entry } = item;
             const glide = still || !tag.at ? 1 : 0.25;
             tag.at = tag.at ? [tag.at[0] + (x - tag.at[0]) * glide, tag.at[1] + (at[k] - tag.at[1]) * glide] : [x, at[k]];
+            if (Math.abs(x - tag.at[0]) + Math.abs(at[k] - tag.at[1]) > 0.5) wake(); // still gliding
             tag.style.transform = `translate(-50%, -50%) translate(${tag.at[0]}px, ${tag.at[1]}px)`;
             entry.leader.setAttribute('x1', item.x.toFixed(1)); entry.leader.setAttribute('y1', item.y.toFixed(1));
             entry.leader.setAttribute('x2', (tag.at[0] - (side * w) / 2).toFixed(1)); entry.leader.setAttribute('y2', tag.at[1].toFixed(1));
@@ -1374,6 +1388,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         const { width, height } = canvasHost.getBoundingClientRect();
         if (!width || !height) return;
         renderer.setSize(width, height, false);
+        wake();
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
         // A new frame width (a phone turned, a panel resized) needs its own shift, while the student hasn't moved the view.
@@ -1499,6 +1514,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
           const mesh = ready.byName.get(ready.lit);
           thin(Boolean(mesh) && ready.eyes.share(mesh, [camera], 160)[0] < 0.2);
         }
+        if (resting()) { frame = requestAnimationFrame(draw); return; }
         placeClips();
         renderer.render(world, camera);
         verify(); // same task as the render, so the drawing buffer is still readable
@@ -1611,7 +1627,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
   return (
     // Explorable is a data attribute, not a class: the class list also holds is-drawn (set by the draw check), which a
     // className change when onPart arrives after a streamed build would wipe, hiding every label.
-    <div className={'cv-3d' + (fill ? ' cv-3d--fill' : '')} data-explorable={onPart ? '' : undefined} ref={host}>
+    <div className={'cv-3d' + (fill ? ' cv-3d--fill' : '')} data-explorable={onPart ? '' : undefined} data-ready={readyKey ? '' : undefined} ref={host}>
       <div className="cv-3d-labels" ref={labelsRef} aria-hidden="true" />
       {waiting ? <p className="cv-3d-wait" role="status">Loading the model…</p> : null}
       <div className="cv-3d-hint" aria-hidden="true"><span className="is-mouse">Drag to turn · scroll to zoom</span><span className="is-touch">Drag to turn · pinch to zoom</span></div>
