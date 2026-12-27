@@ -111,8 +111,8 @@ function withJoinedLook(server) {
   const theirs = server.set?.look || 0;
   const mine = state.set?.look || 0;
   const look = joinLooks(lookBase, state.look, server.look, theirs > mine);
-  // Later than both, so neither side's own copy counts as newer than the two together.
-  const last = Math.max(theirs, mine) + (sameValue(look, server.look) ? 0 : 1);
+  // Later than either side it differs from, so that side's own copy doesn't count as newer than the two together.
+  const last = Math.max(theirs, mine) + (sameValue(look, server.look) && sameValue(look, state.look) ? 0 : 1);
   return { ...server, look, set: { ...server.set, look: last } };
 }
 

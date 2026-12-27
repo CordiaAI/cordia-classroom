@@ -1,7 +1,7 @@
 // "Match my photo" in Make it yours: the accent colours a person would name when they look at their own background
 // photo. Everything happens on this device: the photo is read from the link the page already draws it with (or from
 // the file as it is added) and only the picked accent is saved, like any custom colour. Plain JS on RGBA pixels;
-// only holdPhoto and wallpaperColors need a browser.
+// only photoKeeper and wallpaperColors need a browser.
 import { PALE_LUMINANCE, deriveAccent, fromOklch, luminance, toHex, toOklch } from './accentMath.mjs';
 import { onStudentReset } from './browserStore.mjs';
 
@@ -192,18 +192,21 @@ function draw(source, part, side) {
 
 // The last photo read, small, in memory only: asking again, or after a new crop, downloads nothing.
 let held = null; // { path, canvas }
-let resets = 0; // a photo still being opened at sign-out is not kept
+let resets = 0;
 onStudentReset(() => { held = null; resets += 1; });
 
-export async function holdPhoto(path, blob) {
+// Asked for before the photo is sent or downloaded: what it returns keeps the photo, unless the student has signed out since.
+export function photoKeeper() {
   const from = resets;
-  const bitmap = await createImageBitmap(blob);
-  try {
-    if (from !== resets) throw new Error('signed out');
-    held = { path, canvas: draw(bitmap, { left: 0, top: 0, width: bitmap.width, height: bitmap.height }, KEEP_SIDE) };
-  } finally {
-    bitmap.close?.();
-  }
+  return async (path, blob) => {
+    const bitmap = await createImageBitmap(blob);
+    try {
+      if (from !== resets) throw new Error('signed out');
+      held = { path, canvas: draw(bitmap, { left: 0, top: 0, width: bitmap.width, height: bitmap.height }, KEEP_SIDE) };
+    } finally {
+      bitmap.close?.();
+    }
+  };
 }
 
 // The accents for a saved wallpaper, from what is in view. `url` is the signed link the page draws it with; the photo
@@ -211,10 +214,11 @@ export async function holdPhoto(path, blob) {
 export async function wallpaperColors(wallpaper, url) {
   if (held?.path !== wallpaper.path) {
     if (!url) throw new Error('no link');
+    const keepPhoto = photoKeeper();
     // no-store: the copy the page drew as a background was fetched without CORS and can't be read back.
     const response = await fetch(url, { mode: 'cors', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout?.(READ_TIMEOUT_MS) });
     if (!response.ok) throw new Error('not found');
-    await holdPhoto(wallpaper.path, await response.blob());
+    await keepPhoto(wallpaper.path, await response.blob());
   }
   const { canvas } = held;
   const small = draw(canvas, shownPart(wallpaper, canvas.width, canvas.height), READ_SIDE);

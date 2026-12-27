@@ -297,3 +297,22 @@ test("a look another tab picked is shown from the cache both share, not written 
   second.updateProgress(() => ({ look: { ...second.getProgress().look, accent: 'plum' } }));
   assert.equal(second.lookFromTab(), false, 'its own pick is its own');
 });
+
+test('a pick that ends up matching the account, or is undone, does not bring an older look back with it', async () => {
+  const cases = [
+    { phone: { font: 'bookish', appearance: 'dark' }, desk: [{ appearance: 'dark' }] },
+    { phone: { font: 'bookish' }, desk: [{ accent: 'plum' }, { accent: olive.accent }] },
+  ];
+  for (const { phone, desk } of cases) {
+    const cloud = account({ look: olive });
+    const [a, b] = [tab(cloud), tab(cloud)];
+    await a.loadProgress(); await b.loadProgress();
+    a.updateProgress(() => ({ look: { ...olive, ...phone } }));
+    await a.run();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    for (const pick of desk) b.updateProgress(() => ({ look: { ...olive, ...pick } }));
+    await b.run();
+    assert.deepEqual(cloud.server.look, { ...olive, ...phone });
+    assert.deepEqual(b.getProgress().look, { ...olive, ...phone });
+  }
+});

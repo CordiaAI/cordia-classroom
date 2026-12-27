@@ -5,7 +5,7 @@ import { WALL_LINK_EVENT, heldWallLink, holdWallLink, lookSettings, saveLook } f
 import { toasts, UNDO_MS } from '../lib/toasts';
 import { MAX_ZOOM, OWN_BG, wallBlur } from '../lib/wallpaper.mjs';
 import { measurePhoto } from '../lib/photoFrost.mjs';
-import { colorName, holdPhoto, wallpaperColors } from '../lib/photoColors.mjs';
+import { colorName, photoKeeper, wallpaperColors } from '../lib/photoColors.mjs';
 import { prepareWallpaper, removeWallpaper, uploadWallpaper } from '../lib/wallpaperUpload.js';
 
 // "Your own" background in Make it yours (W1): the tile that adds or picks the photo, and under the tiles while it is
@@ -56,6 +56,7 @@ export function useWallpaperUpload(settings, commit) {
     setNote('');
     setStatus('Adding your photo');
     let objectUrl = '';
+    const keepPhoto = photoKeeper();
     try {
       const prepared = await prepareWallpaper(file);
       objectUrl = URL.createObjectURL(prepared.blob);
@@ -63,7 +64,7 @@ export function useWallpaperUpload(settings, commit) {
       const stats = await measurePhoto(prepared.blob); // here, so the panes are right the moment the photo shows
       const stored = await uploadWallpaper(prepared.blob, latest.current.wallpaper?.path || '');
       holdWallLink(stored.path, stored.url, stored.expiresAt);
-      await holdPhoto(stored.path, prepared.blob).catch(() => { /* read from its link when it is asked for */ });
+      await keepPhoto(stored.path, prepared.blob).catch(() => { /* read from its link when it is asked for */ });
       commit({ ...latest.current, bg: OWN_BG, wallpaper: { path: stored.path, x: 50, y: 50, dim: 0, z: 1, ...stats } });
       setStatus('Your photo is the background');
     } catch (error) {

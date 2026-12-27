@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { PHOTO_COLORS, colorName, photoColors, shownPart } from '../lib/photoColors.mjs';
+import { PHOTO_COLORS, colorName, photoColors, shownPart, wallpaperColors } from '../lib/photoColors.mjs';
+import { resetStudentMemory } from '../lib/browserStore.mjs';
 import { SURFACES, contrast, deriveAccent, parseHex, toOklch } from '../lib/accentMath.mjs';
 import { validateSettings } from '../lib/themeSettings.mjs';
 
@@ -95,4 +96,21 @@ test('the photo is only downloaded: nothing in the module sends one', async () =
   const source = await readFile(new URL('../lib/photoColors.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /method:|toBlob|toDataURL|body:/);
   assert.equal([...source.matchAll(/fetch\(/g)].length, 1);
+});
+
+test('a photo still downloading at sign-out is not kept', async () => {
+  const before = { fetch: globalThis.fetch, createImageBitmap: globalThis.createImageBitmap, document: globalThis.document };
+  let answer;
+  globalThis.fetch = () => new Promise(resolve => { answer = () => resolve({ ok: true, blob: async () => ({}) }); });
+  globalThis.createImageBitmap = async () => ({ width: 2, height: 2 });
+  globalThis.document = { createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => ({ data: [30, 100, 200, 255] }) }) }) };
+  try {
+    const reading = wallpaperColors({ path: 'u/a.webp' }, 'https://photo.test');
+    resetStudentMemory();
+    answer();
+    await assert.rejects(reading, /signed out/);
+    await assert.rejects(wallpaperColors({ path: 'u/a.webp' }, null), /no link/);
+  } finally {
+    Object.assign(globalThis, before);
+  }
 });
