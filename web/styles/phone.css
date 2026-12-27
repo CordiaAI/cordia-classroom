@@ -475,6 +475,21 @@
   :root[data-shell='new'] .settings-row:has(> .c-btn) > .settings-export-note { grid-column: 1 / -1; }
 }
 
+/* ---------- Sheets and menus ---------- */
+@media (max-width: 767px) {
+  /* Search: one box, not a box in a box, and the first result is tinted, not outlined (a phone has no arrow keys). */
+  :root:root:root[data-shell='new'] .search-pill .search-input.search-input { border-radius: 0 !important; background: none !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  :root[data-shell='new'] .search-pill .search-input::placeholder { text-overflow: ellipsis; }
+  :root:root[data-shell='new'] .c-search-hit.is-active { outline: none !important; box-shadow: none !important; background: var(--glass-inner); }
+  /* Notifications: the page's own margins on both sides, not hung from the bell. */
+  :root[data-shell='new'] .nb-panel { left: 16px !important; right: 16px !important; width: auto !important; max-width: none !important; }
+  /* Home has the class picker in the message box, where it is used; the one above it said the same thing twice. */
+  :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .c-class-picker { display: none; }
+  :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .chat-home-date { display: block; margin: 0 auto 0 8px; }
+  /* Five modes: three over two, in a box whose corners suit two rows. */
+  :root[data-shell='new'] .c-seg.tutor-mode-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; border-radius: 28px; }
+}
+
 /* ---------- A class (components/ClassProject.js, the new shell's switch on) ----------
    The same page as on a wide screen, in one column. Its header is one line of cover, name and ⋯ with sharing under the
    name, and its four study tools are one row, so the tabs show without scrolling. */

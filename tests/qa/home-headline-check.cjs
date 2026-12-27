@@ -112,7 +112,7 @@ const geometry = page => page.evaluate(() => {
   };
 });
 async function pick(page, code) {
-  await page.locator('.chat-home-top .c-class-picker').click();
+  await page.locator('.chat-home-composer .c-class-picker').click();
   await page.getByRole('menuitem', { name: new RegExp(code) }).click();
 }
 const shot = async (page, name) => { if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await page.screenshot({ path: path.join(OUT, name + '.png') }); } };
@@ -227,7 +227,7 @@ async function contrast(page) {
 
   await check('a class change cross-fades over 150ms: both copies for a moment, the old one hidden from assistive tech', async () => {
     const { page, context } = await open(browser);
-    await page.locator('.chat-home-top .c-class-picker').click();
+    await page.locator('.chat-home-composer .c-class-picker').click();
     await page.evaluate(() => { window.__during = null; new MutationObserver(() => { const all = [...document.querySelectorAll('.chat-home-headline')]; if (all.length === 2 && !window.__during) window.__during = all.map(node => [node.textContent, Boolean(node.closest('[aria-hidden="true"]')), node.closest('.chat-home-copy').className]); }).observe(document.body, { childList: true, subtree: true }); });
     await page.getByRole('menuitem', { name: /BUS 210/ }).click();
     await page.waitForTimeout(60);
@@ -243,7 +243,7 @@ async function contrast(page) {
 
   await check('frame by frame: the two copies cross over linearly in 150ms, adding up to full strength, and the column does not move', async () => {
     const { page, context } = await open(browser);
-    await page.locator('.chat-home-top .c-class-picker').click();
+    await page.locator('.chat-home-composer .c-class-picker').click();
     await page.evaluate(() => {
       window.__frames = [];
       const top = () => document.querySelector('.chat-home-composer').getBoundingClientRect().top;
@@ -298,7 +298,7 @@ async function contrast(page) {
 
   await check('reduced motion: the words change at once, with no second copy and no animation', async () => {
     const { page, context } = await open(browser, { reduced: true });
-    await page.locator('.chat-home-top .c-class-picker').click();
+    await page.locator('.chat-home-composer .c-class-picker').click();
     await page.getByRole('menuitem', { name: /ENG 220/ }).click();
     await page.waitForTimeout(40);
     const words = await hero(page);
