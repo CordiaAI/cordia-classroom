@@ -9,9 +9,8 @@ import re
 import shutil
 import subprocess
 import sys
+import unittest
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -39,14 +38,19 @@ def _phrases():
     return sorted(text for text in found if tutor_crisis.is_crisis(text) or tutor_crisis.soft_hit(text))
 
 
-@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
-def test_no_phrase_the_crisis_screen_catches_moves():
-    phrases = _phrases()
-    assert len(phrases) > 150
-    script = (
-        "import { mayRise } from './web/lib/physics/rise.mjs';"
-        "let text = ''; for await (const part of process.stdin) text += part;"
-        "console.log(JSON.stringify(JSON.parse(text).filter(mayRise)));"
-    )
-    done = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(phrases), capture_output=True, text=True, cwd=ROOT, timeout=60, check=True)
-    assert json.loads(done.stdout) == []
+class MessageRiseCrisisTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_no_phrase_the_crisis_screen_catches_moves(self):
+        phrases = _phrases()
+        self.assertGreater(len(phrases), 150)
+        script = (
+            "import { mayRise } from './web/lib/physics/rise.mjs';"
+            "let text = ''; for await (const part of process.stdin) text += part;"
+            "console.log(JSON.stringify(JSON.parse(text).filter(mayRise)));"
+        )
+        done = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(phrases), capture_output=True, text=True, cwd=ROOT, timeout=60, check=True)
+        self.assertEqual(json.loads(done.stdout), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
