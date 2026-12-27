@@ -25,6 +25,7 @@ import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, sho
 import { isCrisisReply, sourceHref } from './tutorFormat.mjs';
 import { isCrisisSpoken } from './voiceMode.mjs';
 import { NEVER_LEAVE, crisisMark, crisisShown, onCrisisShown, unscreenedShown, whileScreening } from './crisisStay.mjs';
+import { movedHref } from './moved.mjs';
 import { QUEUE_FULL, createSendQueue, nextRefused, screenWhileBusy, showsStandingReply, withRestored, withoutSent } from './tutorQueue.mjs';
 import { onStudentReset, storeGet, storeRemove, studentSet } from './browserStore.mjs';
 
@@ -1038,7 +1039,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const spokenQuiz = voice ? quizTarget(data) : null;
     if (spokenQuiz) { /* stays in voice mode */ }
     else if (pane) trip = () => walkTo({ reply: data, pane, since, load: voice ? pageForPane(pane) : '', open: () => router.push(pageForPane(pane)) });
-    else if (data?.action === 'navigate' && data.link?.href) trip = () => walkTo({ reply: data, since, load: voice ? data.link.href : '', open: () => router.push(data.link.href) });
+    else if (data?.action === 'navigate' && data.link?.href) {
+      const href = movedHref(data.link.href); // a page that has moved (/canvas, /week): its new address, so the check that it loads is of the page that opens
+      trip = () => walkTo({ reply: data, since, load: voice ? href : '', open: () => router.push(href) });
+    }
     // Voice mode says the reply first, then goes (lib/useVoiceMode.js): the page change would cut the voice off.
     if (!voice) trip?.();
     // A renamed guide that is open refreshes like an edited outline does.

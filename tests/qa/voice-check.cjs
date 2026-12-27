@@ -505,12 +505,14 @@ const SIZES = [
 
       // Files that take too long, or are gone (a new version is out): nothing is pressed, whichever page on the way they belong to,
       // so Next's full page load never takes the student off voice mode, or off a 988 reply.
-      if (theme === 'light') for (const [what, answer] of [['too slow', null], ['gone', 404]]) {
+      if (theme === 'light') for (const [what, answer, moved] of [['too slow', null], ['gone', 404], ['gone, asked for at its old address,', 404, true]]) {
         await check(`${tag}: cursor: a page whose files are ${what} is not opened, and voice mode goes on`, async () => {
           const { page, state, context } = await session(browser, { ...size, theme, chatDelay: 300, speakShort: true });
-          state.chatReply = () => open;
+          state.chatReply = () => (moved ? { answer: 'Opening Canvas.', action: 'navigate', link: { href: '/canvas', label: 'Canvas' } } : open);
           await openVoice(page);
           await page.waitForFunction(() => location.pathname === '/chat/s1' && document.querySelector('.voice-state')?.textContent === 'Speaking', null, { timeout: 12000 });
+          // The old address itself loads: it is the page it sends on to that can't.
+          if (moved) await page.evaluate(() => window.next.router.pageLoader.loadPage('/canvas'));
           let loads = 0;
           page.on('load', () => { loads += 1; });
           await context.route(/_next\/static\/(chunks|css).*/, async route => {
