@@ -10,8 +10,11 @@ const BUDDHA_RECORD = 'https://www.si.edu/object/3d/buddha-draped-robes-portrayi
 const BUDDHA_GUIDE = 'https://asia.si.edu/education/educator-resources/encountering-religion-in-asian-art/explore-by-object/object/buddha-draped-in-robe-portraying-the-realm-of-desire';
 const LINCOLN_RECORD = 'https://www.si.edu/object/npg_NPG.71.26';
 const LINCOLN_BLOG = 'https://npg.si.edu/blog/lincoln-3-d';
+const LINCOLN_3D = 'https://si.edu/object/3d/abraham-lincoln%3Ac02c239d-5ebf-4a7a-a368-e2288bbf4b31';
 const LOUVRE = 'https://www.louvre.fr/en/explore/the-palace/ideal-greek-beauty';
 const ARROW_3D = 'https://3d.si.edu/es/object/3d/old-arrow-maker%3A082c87e9-1fe0-4772-b4c6-fe6d59bd6e74';
+const ARROW_STORY = 'https://artsandculture.google.com/story/edmonia-lewis-smithsonian-american-art-museum/xwVh3NKm3VagLg'; // by the museum
+const ARROW_NCMA = 'https://learn.ncartmuseum.org/artwork/old-indian-arrowmaker-and-his-daughter';
 const HOUDON = 'https://3d.si.edu/es/object/3d/george-washington:ff28cb3a-ad00-43b3-a928-fa61ab0a288f';
 const SLAVE = 'https://americanart.si.edu/artwork/model-greek-slave-20060';
 const SLAVE_3D = 'https://3d.si.edu/object/3d/model-greek-slave:8edffe56-c358-4c3a-a61f-019f615ccef0';
@@ -34,11 +37,11 @@ const STATUES = [
       { name: 'Sword held out', at: [518.63, 285.61, -24.58], note: 'He offers the sword hilt first: Washington handing military power back to the people after the Revolution.', noteSource: [VERNON, NMAH] },
       { name: 'Bare chest and drapery', at: [-50.2, 704.2, -515.1], note: 'Showing Washington half-draped like an ancient god offended many Americans, and others found it funny.', noteSource: [VERNON] },
       { name: 'Sandals', at: [499, -1326.9, 1298], note: 'Greenough gave him sandals to match the ancient dress, an unconventional way to show a president.', noteSource: [NMAH] },
-      { name: 'Infant Hercules', at: [874.2, -930, -859.6], note: 'This side of the chair shows Hercules saving himself and his brother Iphicles from a snake. It stands for courage.', noteSource: [NMAH] },
+      { name: 'Infant Hercules', at: [874.2, -930, -859.6], note: 'This side of the chair shows Hercules saving himself and his brother Iphicles from a snake. It stands for courage.', noteSource: [NMAH, NEWSDESK] },
       { name: 'Apollo in his chariot', at: [-571.6, -920.4, -1035.1], note: 'This side of the chair shows Apollo driving his chariot. It stands for American enlightenment.', noteSource: [NMAH] },
       { name: 'Christopher Columbus', at: [729.1, -86.3, -1105.7], note: 'The small figure of Columbus stands for the Old World, paired with the American Indian on the other side.', noteSource: [NEWSDESK] },
       { name: 'American Indian', at: [-444.8, -58.2, -1105.1], note: 'This small figure stands for the New World, paired with Columbus on the other side.', noteSource: [NEWSDESK] },
-      { name: 'Latin inscription', at: [158, -864.4, -1214.9], note: 'It says Greenough made this image as a great example of freedom, which will not last without freedom itself.', noteSource: [NMAH, 'https://en.wikipedia.org/wiki/George_Washington_(Greenough)'] },
+      { name: 'Latin inscription', at: [158, -864.4, -1214.9], note: 'It says Greenough made this image as a great example of freedom, which will not last without freedom itself.', noteSource: [NMAH] },
     ],
     simplified: 'A scan of the real statue with fine surface detail reduced. The dark block under it is its base.',
     credit: { title: 'George Washington', author: 'Horatio Greenough; scan by the Smithsonian Institution', licence: 'CC0 1.0', licenceUrl: CC0, source: 'Smithsonian American Art Museum', sourceUrl: 'https://si.edu/object/3d/george-washington%3A789cf90a-4387-4ac1-9e96-c7d6a7b9d26f', changed: CHANGED },
@@ -62,7 +65,7 @@ const STATUES = [
       { name: 'Summit of Mount Sumeru', at: [18, 498.2, 70], note: 'The top of Sumeru, the sacred mountain believed to connect heaven and earth.', noteSource: [BUDDHA_RECORD] },
       { name: 'Mount Sumeru', at: [-6.1, 395.7, 80.7], note: 'The mountain is carved as a pillar with two dragons, or naga, wrapped around it.', noteSource: [BUDDHA_GUIDE, BUDDHA_RECORD] },
       { name: 'Worn low relief', at: [-2.6, 75.2, 101.6], note: 'These edges are softer and more polished, largely because people took so many rubbings to record the carving.', noteSource: [BUDDHA_RECORD] },
-      { name: 'Row of Spirit Kings', at: [27.9, -296.0, 84.35], note: 'Ten Spirit Kings sit in a row across the robe. This is one of them.', noteSource: [BUDDHA_RECORD] },
+      { name: 'Dragon Spirit King', at: [44, -333.6, 75.2], note: 'One of ten Spirit Kings. This row on the front also has the Fish, Wind, Lion, Fire and Pearl kings.', noteSource: [BUDDHA_RECORD] },
       { name: 'Hells above the hem', at: [-18.4, -541.5, 62.2], note: 'The lowest scenes, just above the hem, show the tortures of hell.', noteSource: [BUDDHA_RECORD, BUDDHA_GUIDE] },
     ],
     simplified: 'A scan of the real sculpture with fine surface detail reduced. The head and hands were already lost.',
@@ -81,13 +84,13 @@ const STATUES = [
       scanOf: 'A plaster copy made about 1917 of the 1865 mask', nudity: 'None',
     },
     spots: [
-      { name: 'Closed eyes', at: [36.8, -14.1, 57.6], note: 'Lincoln was alive. Because the eyes are closed and the face is worn, people can mistake it for a death mask.', noteSource: [LINCOLN_RECORD] },
-      { name: 'Hollow cheek', at: [-44.8, -68.5, 45.9], note: 'His face is much more gaunt than in the mask made in 1860. He was about 56 here.', noteSource: [LINCOLN_BLOG] },
-      { name: 'Beard', at: [0, -138.9, 74.1], note: 'He grew the beard after the 1860 mask was made. Mills greased the whiskers before taking this one.', noteSource: [LINCOLN_BLOG, 'https://si.edu/object/3d/abraham-lincoln%3Ac02c239d-5ebf-4a7a-a368-e2288bbf4b31'] },
+      { name: 'Closed eyes', at: [36.8, -14.1, 57.6], note: 'This is not a death mask. Lincoln was alive when it was made, on February 11, 1865.', noteSource: [LINCOLN_RECORD] },
+      { name: 'Hollow cheek', at: [-44.8, -68.5, 45.9], note: 'His face is much more gaunt than in the mask made in 1860. He turned 56 the day after this one was made.', noteSource: [LINCOLN_BLOG, LINCOLN_3D] },
+      { name: 'Beard', at: [0, -138.9, 74.1], note: 'He grew the beard after the 1860 mask was made. Mills greased the whiskers before taking this one.', noteSource: [LINCOLN_BLOG, LINCOLN_3D] },
       { name: 'Cast from his face', at: [-1.5, 45.9, 62.5], note: 'The mold was taken from his own face about two months before his assassination, not carved by eye.', noteSource: [LINCOLN_RECORD, LINCOLN_BLOG] },
     ],
     simplified: 'A scan of a plaster copy made about 1917, not of the 1865 plaster. Turned upright from the way it was scanned.',
-    credit: { title: 'Abraham Lincoln', author: 'after Clark Mills; scan by the Smithsonian Institution', licence: 'CC0 1.0', licenceUrl: CC0, source: 'National Portrait Gallery, Smithsonian Institution', sourceUrl: 'https://si.edu/object/3d/abraham-lincoln%3Ac02c239d-5ebf-4a7a-a368-e2288bbf4b31', changed: `${CHANGED} Turned upright.` },
+    credit: { title: 'Abraham Lincoln', author: 'after Clark Mills; scan by the Smithsonian Institution', licence: 'CC0 1.0', licenceUrl: CC0, source: 'National Portrait Gallery, Smithsonian Institution', sourceUrl: LINCOLN_3D, changed: `${CHANGED} Turned upright.` },
   },
   {
     id: 'venus-de-milo',
@@ -98,16 +101,16 @@ const STATUES = [
     camera: [0.15, 0.05, 1],
     notice: 'This statue is partly nude.',
     work: {
-      artist: 'Unknown; a lost signature found with it is often read as Alexandros of Antioch', date: '2nd to early 1st century BCE; scholars differ', material: 'Original in Parian marble', size: 'About 204 cm tall',
+      artist: 'Unknown; a lost signature found with it is often read as Alexandros of Antioch', date: 'About 150–50 BCE; scholars differ', material: 'Original in Parian marble', size: 'About 204 cm tall',
       location: 'Original in the Louvre, Paris; this cast is in the Royal Cast Collection, SMK, Copenhagen, KAS434',
       scanOf: 'A plaster cast of the statue, not the marble itself', nudity: 'Bare to the hips',
     },
     spots: [
       { name: 'Head', at: [-0.0879, 1.8863, 0.2722], note: 'She is most likely Aphrodite, the goddess of love, whom the Romans called Venus.', noteSource: [LOUVRE] },
-      { name: 'Missing right arm', at: [-0.2277, 1.4782, 0.1875], note: 'The arms were carved separately and attached. The Louvre chose not to replace them, so as not to alter the work.', noteSource: [LOUVRE] },
+      { name: 'Missing right arm', at: [-0.2277, 1.4782, 0.1875], note: 'The arms were carved separately and attached. The Louvre gave up the idea of replacing them, for fear of changing the work.', noteSource: [LOUVRE] },
       { name: 'Missing left arm', at: [0.1371, 1.7877, -0.0133], note: 'A marble hand holding an apple was found nearby. It supports the idea that she is Aphrodite.', noteSource: [LOUVRE] },
-      { name: 'Where two blocks meet', at: [-0.0556, 1.1379, 0.1493], note: 'She was made from two blocks of marble: the bare upper half and the draped lower half.', noteSource: ['https://www.worldhistory.org/article/1377/disarming-aphrodite-rediscovering-the-venus-de-mil/', 'https://museum.classics.cam.ac.uk/node/3813'] },
-      { name: 'Drapery', at: [-0.056, 0.6877, 0.1181], note: 'The cloth covers only the lower half of the body. Its folds are carved more finely on one side than the other.', noteSource: ['https://en.wikipedia.org/wiki/Venus_de_Milo'] },
+      { name: 'Where two blocks meet', at: [-0.0556, 1.1379, 0.1493], note: 'Her body was carved in two parts, the bare upper half and the draped lower half. The folds at the hips hide the join.', noteSource: [LOUVRE, 'https://www.worldhistory.org/article/1377/disarming-aphrodite-rediscovering-the-venus-de-mil/'] },
+      { name: 'Drapery', at: [-0.056, 0.6877, 0.1181], note: 'The heavy cloth seems to slip off her hips. It contrasts with the softness of her upper body.', noteSource: ['https://www.worldhistory.org/article/1377/disarming-aphrodite-rediscovering-the-venus-de-mil/'] },
     ],
     simplified: 'A scan of a plaster cast, with fine surface detail reduced. The color here is not from the scan.',
     credit: { title: 'Venus de Milo (Aphrodite of Milos)', author: 'SMK, National Gallery of Denmark', licence: 'CC0 1.0', licenceUrl: CC0, source: 'Royal Cast Collection, SMK', sourceUrl: 'https://zenodo.org/records/10318081', changed: 'Cut from 274,243 to about 100,000 triangles, file compressed.' },
@@ -125,12 +128,12 @@ const STATUES = [
       scanOf: 'The original marble; Lewis carved more than one version', nudity: 'None (bare chest)',
     },
     spots: [
-      { name: 'The arrow maker', at: [0.1055, 0.435, 0.0245], note: "The father of Minnehaha in Longfellow's poem The Song of Hiawatha. Both figures face forward, showing confidence and pride.", noteSource: [ARROW_3D] },
+      { name: 'The arrow maker', at: [0.1055, 0.435, 0.0245], note: "The father of Minnehaha in Longfellow's poem The Song of Hiawatha. He sits at the doorway of his wigwam, making arrowheads.", noteSource: [ARROW_STORY, ARROW_3D] },
       { name: 'Flint and arrow', at: [0.081, 0.2995, -0.0143], note: 'His hands are posed as if he is making arrowheads.', noteSource: ['https://smarthistory.org/?p=70715'] },
-      { name: 'Minnehaha', at: [-0.0352, 0.3471, 0.0116], note: 'A Dakota woman in the poem. Lewis shows a quiet family moment, at a time when Native Americans were often shown as violent.', noteSource: [ARROW_3D] },
-      { name: 'Weaving', at: [-0.0546, 0.18, 0.0714], note: 'Minnehaha is plaiting a mat, a detail from the poem.', noteSource: ['https://smarthistory.org/?p=70715'] },
-      { name: 'Deer', at: [0.0263, 0.0622, 0.0942], note: 'The deer belongs to the scene in which Hiawatha greets Minnehaha and her father.', noteSource: [ARROW_3D, 'https://smarthistory.org/?p=70715'] },
-      { name: 'Moccasins', at: [0.0901, 0.0549, 0.122], note: 'Lewis was raised by her Mississauga aunts, who made moccasins and baskets to sell to tourists.', noteSource: [ARROW_3D] },
+      { name: 'Minnehaha', at: [-0.0352, 0.3471, 0.0116], note: "The arrow maker's daughter. She and her father look up to greet Hiawatha, who has just arrived.", noteSource: [ARROW_STORY] },
+      { name: 'Weaving', at: [-0.0546, 0.18, 0.0714], note: 'Minnehaha is plaiting a mat, a detail from the poem.', noteSource: [ARROW_NCMA, ARROW_STORY] },
+      { name: 'Deer', at: [0.0263, 0.0622, 0.0942], note: 'Hiawatha brought this deer as a gift. It signals that he wants to marry Minnehaha.', noteSource: [ARROW_NCMA, ARROW_STORY] },
+      { name: 'Moccasins', at: [0.0901, 0.0549, 0.122], note: 'These are Anishinaabe deer-hide moccasins, a hint of Native life. Lewis was Mississauga and African American, and her aunts raised her.', noteSource: ['https://new.artsmia.org/hearts-of-our-people-native-women-artists/hearts-of-our-people-audio-tour/edmonia-lewis'] },
     ],
     simplified: 'A scan of the real sculpture with fine surface detail reduced.',
     credit: { title: 'Old Arrow Maker', author: 'Edmonia Lewis; scan by the Smithsonian Institution', licence: 'CC0 1.0', licenceUrl: CC0, source: 'Smithsonian American Art Museum', sourceUrl: ARROW_3D, changed: CHANGED },
@@ -169,11 +172,11 @@ const STATUES = [
       scanOf: "The plaster made in Powers's studio from his clay model, and used to carve the marble versions", nudity: 'Full',
     },
     spots: [
-      { name: 'Lowered gaze', at: [0.264, 27.1598, 8.1047], note: 'Powers said she was a Greek woman captured by Ottoman forces during the War of Independence and put up for sale.', noteSource: [SLAVE] },
+      { name: 'Lowered gaze', at: [0.264, 27.1598, 8.1047], note: 'A Greek woman captured by Ottoman forces in the War of Independence and put up for sale. Powers turned her gaze down to show her modesty.', noteSource: [SLAVE] },
       { name: 'Studs and pencil marks', at: [-0.79, 12.2, 6.26], note: 'Carvers measured from metal studs and small pencil marks on this plaster to copy the figure into marble. Six full-size marbles were made.', noteSource: [SLAVE_3D, SLAVE] },
       { name: 'Where the chains hung', at: [-2.5021, -4.7137, 5.9096], note: 'Powers hung real metal chains on this plaster instead of modeling them. They scraped the right thigh.', noteSource: [SLAVE] },
       { name: 'Cross', at: [-6.4365, -6.8729, -0.1061], note: 'The cross shows her Christian faith. A locket stands for someone she loves. Both are only roughly shaped here.', noteSource: [SLAVE] },
-      { name: 'Fringed cloth', at: [-6.8516, -8.3203, -0.2231], note: 'The cloth over the post is one of the details that changes between the marble versions. Abolitionists used images of the statue for their cause.', noteSource: [SLAVE] },
+      { name: 'Fringed cloth', at: [-6.8516, -8.3203, -0.2231], note: 'The cloth over the post is one of the details that changes between the marble versions. Abolitionists used images of the statue for their cause.', noteSource: [SLAVE_3D, SLAVE] },
     ],
     simplified: 'A scan of the real plaster model with fine surface detail reduced. The finished marbles have carved chains, which this lacks.',
     credit: { title: 'Model of the Greek Slave', author: 'Hiram Powers; scan by the Smithsonian Institution', licence: 'CC0 1.0', licenceUrl: CC0, source: 'Smithsonian American Art Museum', sourceUrl: SLAVE_3D, changed: CHANGED },
