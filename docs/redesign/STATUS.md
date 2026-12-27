@@ -16,6 +16,7 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 
 ### In progress
 - **The 988 reply always comes, and stays** (#471 · high): Covers a crisis typed while making a guide, while another answer is running, or with no connection. The reply stays where the student can see it. Jude approved its table Dec 24.
+- **Voice mode on a class page keeps listening** (VOICE · high): On a computer, voice mode closed after the first spoken message on a class page, so what the student said next wasn't heard. It now stays open. An older chat that loads late also no longer takes the place of one the student has started, with its 988 reply. Changes a crisis case, so it waits for its table's OK.
 - **Phones: words over your own photo are readable** (MOBILE1 · GLASS-FINISH · #478): Text straight on the photo gets the same measured frost as desktop. The photo is never dimmed.
 - **One Today page** (SB1 · P1-A · #470 · old draft #335): Takes the place of Dashboard, Your week and the Canvas page, and old links lead to it. The sidebar and class page parts are merged.
 - **Voice mode upgrades** (VOICE-UI · VOICE): The new look and the mute button are merged. Next, the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.

@@ -30,6 +30,7 @@ import { LoadingArea, Reveal, useLoadGate } from './CordiaLoader';
 import { COVER_ICON_COMPONENTS } from './CoverArt';
 import { sidebarClasses } from './Sidebar';
 import Composer, { buildGuideFrom } from './Composer';
+import VoiceMode from './VoiceMode';
 import TutorMessages, { UnsentMessages } from './TutorMessages';
 import SegmentedControl from './SegmentedControl';
 import Menu from './Menu';
@@ -152,6 +153,7 @@ export default function ClassProject() {
   const routeChatRef = useRef(routeChat);
   routeChatRef.current = routeChat;
   const firstSend = useRef(false);
+  const restoring = useRef(''); // the ?chat= being read, '' once it is open or given up
 
   function showChatRoute(chatId) {
     if (routeChatRef.current === chatId) return;
@@ -163,6 +165,20 @@ export default function ClassProject() {
     if (!routeChatRef.current) return;
     if (pushedChat.current) { pushedChat.current = false; router.back(); return; }
     router.replace({ pathname: router.pathname, query: { id } }, undefined, { shallow: true, scroll: false });
+  }
+  // The student spoke or wrote while another chat was still loading: this conversation is the one they are in, so the late chat
+  // never takes its place (the answer, or a 988 reply, would go with it). Returns the chat it gave up.
+  function stayHere() {
+    const late = restoring.current;
+    if (!late || !alive.current) return ''; // (another page by now: it is never taken back here)
+    restoring.current = '';
+    setRestore('');
+    if (chatRef.current) { pushedChat.current = false; showChatRoute(chatRef.current.id); }
+    return late;
+  }
+  // No chat came of it (nothing was sent, or none could be made): the address is the class's again, not that of the chat given up.
+  function forget(late) {
+    if (late && alive.current && !chatRef.current && !restoring.current && routeChatRef.current === late) leaveChatRoute();
   }
 
   async function startNew({ session, material, question }) {
@@ -200,28 +216,55 @@ export default function ClassProject() {
     leaveChatRoute();
   }, [id]);
   const starting = !chat ? startNew : !chat.live && !chat.here ? openSaved : null;
-  const tutor = useTutorChat({
+  const conversation = useTutorChat({
     freshOnSend: true, scopeClassId: classId, chatContext, startWith: starting,
     realChat: { id: chat?.id || '', loaded: restore !== 'loading', from: chat?.from || '', started: Boolean(chat?.started) },
     startMessages: starting === openSaved ? chat?.messages || [] : [], onSendFailed,
     // After a crisis reply in a full chat, the next message starts a new chat in this class (lib/useTutorChat.js carryOn).
     startNewChat: startNew,
   });
+  const sends = send => async (...args) => {
+    const late = stayHere();
+    const result = await send(...args);
+    forget(late);
+    return result;
+  };
+  // Spoken words that were only screened, because voice mode closed on them: a 988 reply to them (or the line that says where to
+  // call, when the screen can't be reached) stays too.
+  const screenSpoken = async (...args) => {
+    const result = await conversation.screenSpoken(...args);
+    if (result?.crisis || result?.message) forget(stayHere());
+    return result;
+  };
+  const keepSpokenCrisis = (...args) => { conversation.keepSpokenCrisis(...args); forget(stayHere()); };
+  const tutor = {
+    ...conversation, sendMessage: sends(conversation.sendMessage), sendVoice: sends(conversation.sendVoice), ask: sends(conversation.ask),
+    screenSpoken, keepSpokenCrisis,
+  };
   useEffect(() => { if (tutor.messages.some(message => message.role !== 'user')) firstSend.current = false; }, [tutor.messages]);
+
+  // Voice mode is drawn here, not in a composer: the first spoken message swaps the class's composer for the chat's, and
+  // voice mode has to keep listening through that (what the student says next may need the 988 reply).
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const voice = { open: voiceOpen, setOpen: setVoiceOpen };
+  useEffect(() => { setVoiceOpen(false); }, [id]); // another class
 
   // The chat view was closed (Back): it stays closed until a message is sent or a chat is opened again.
   const [closed, setClosed] = useState(false);
   // ?chat=<id> on arrival (a reload): open that chat here, as the chat page does (pages/home.js loadChat).
-  const restoring = useRef('');
   useEffect(() => {
+    if (restoring.current && restoring.current !== routeChat) { restoring.current = ''; setRestore(''); } // Back, or another chat
     if (!ready || !routeChat || chatRef.current?.id === routeChat || restoring.current === routeChat) return;
     restoring.current = routeChat;
+    setVoiceOpen(false); // a different chat (Forward, a link): voice mode never carries into it
     setRestore('loading');
     const asked = crisisMark();
     (async () => {
+      const current = () => alive.current && restoring.current === routeChat;
       let result = await getChat(routeChat);
+      if (!current()) return;
       if (result.ok && result.mustOpen) result = await openChat(routeChat, {});
-      if (!alive.current) return;
+      if (!current()) return;
       restoring.current = '';
       if (crisisMark() !== asked) replyLeaving(); // a 988 reply came up in the chat before it meanwhile, which goes now, also when this one failed
       if (!result.ok) {
@@ -246,6 +289,7 @@ export default function ClassProject() {
   useEffect(() => {
     if (routeChat || !chatRef.current) return;
     setClosed(true);
+    setVoiceOpen(false); // the conversation it belongs to is closed
     setChat(null);
     setChatContext(null);
     tutor.setScopeGuide('');
@@ -580,6 +624,7 @@ export default function ClassProject() {
     if (routeChat) { leaveChatRoute(); return; }
     // Before the chat had its address (the first answer still coming): close it here.
     setClosed(true);
+    setVoiceOpen(false);
     setChat(null);
     keepOpenChat(null);
     window.dispatchEvent(new Event('cordia:tutor-new'));
@@ -893,9 +938,11 @@ export default function ClassProject() {
   // The server's title (the model's, else its cleaned-up fallback) once the list has it; never the raw first message.
   const savedChat = chat ? (allChats.chats || []).find(item => item.id === chat.id) : null;
   const chatName = chat && chat.renamed && chat.title ? chat.title : savedChat?.title || (chat && !chat.here && chat.title) || chatTitle(messages);
+  const voiceMode = voiceOpen && <VoiceMode key="voice" tutor={tutor} onClose={() => setVoiceOpen(false)} />;
   const shownTutor = messages === tutor.messages ? tutor : { ...tutor, messages };
   if (chatting) {
     return (
+      <>
       <div ref={tutor.rootRef} className={'chat-home is-chat cls-chat' + (tutor.attachDropActive ? ' is-drop' : '')}>
         <Head><title>{pageTitle(name)}</title></Head>
         <header className="chat-home-top">
@@ -929,16 +976,19 @@ export default function ClassProject() {
             </div>
           </div>
           <div className="chat-home-composer">
-            <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" docked autoFocus />
+            <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass voice={voice} variant="chat" docked autoFocus />
           </div>
         </div>
         <p className="chat-home-note">The Tutor answers from your class material. Check anything that matters before you rely on it.</p>
         {overlays}
       </div>
+      {voiceMode}
+      </>
     );
   }
 
   return (
+    <>
     <Reveal phase={gate}>
       <div ref={tutor.rootRef} className={'cls-v2' + (tutor.attachDropActive ? ' is-drop' : '')} aria-busy={reading > 0 ? 'true' : undefined}>
         <Head><title>{pageTitle(name)}</title></Head>
@@ -967,7 +1017,7 @@ export default function ClassProject() {
 
         <div className="cls-composer">
           <UnsentMessages tutor={tutor} />
-          <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass variant="chat" showError />
+          <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} lockClass voice={voice} variant="chat" showError />
           {/* The class's own study tools: each opens on this class's sets. */}
           {guides.length > 0 && (
             <nav className="cls-tools" aria-label="Study this class">
@@ -1035,6 +1085,8 @@ export default function ClassProject() {
       </div>
       <ClassProjectStyles />
     </Reveal>
+    {voiceMode}
+    </>
   );
 }
 

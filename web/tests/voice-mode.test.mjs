@@ -315,8 +315,20 @@ test('the microphone goes on only in start(), after the student opens voice mode
   const start = engine.slice(engine.indexOf('const start = useCallback'));
   assert.match(start, /getUserMedia\(/);
   assert.match(engine, /const end = useCallback[\s\S]*?getTracks\(\)\.forEach\(track => track\.stop\(\)\)/);
-  assert.match(composer, /\{voiceOpen && <VoiceMode tutor=\{tutor\} onClose=\{closeVoice\} \/>\}/);
+  assert.match(composer, /\{ownVoice && <VoiceMode tutor=\{tutor\} onClose=\{\(\) => setVoiceOpen\(false\)\} \/>\}/);
   assert.doesNotMatch(composer, /getUserMedia\(/);
+});
+
+test('on the class page voice mode outlives the composer it was opened from', () => {
+  // The first spoken message swaps the class's composer for the chat's: voice mode is the page's own, in both views, so it
+  // still hears what the student says next (tests/qa/crisis-stay-check.cjs, "class page, desktop: spoken").
+  const page = read('../components/ClassProject.js');
+  assert.equal((page.match(/\{voiceMode\}/g) || []).length, 2);
+  assert.equal((page.match(/<Composer /g) || []).length, (page.match(/lockClass voice=\{voice\}/g) || []).length);
+  assert.match(page, /<VoiceMode key="voice" tutor=\{tutor\}/);
+  // Back (with and without the chat's address), a different chat and another class each end it.
+  // Not when that chat finishes loading: the student may be talking by then, and what they say next has to be heard.
+  assert.equal((page.match(/^\s+setVoiceOpen\(false\);|\{ setVoiceOpen\(false\); \}, \[id\]/gm) || []).length, 4);
 });
 
 test('the view: dialog, Space and tap interrupt, Escape ends, live state, indicator, privacy line, T4b captions', () => {
