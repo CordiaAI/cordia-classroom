@@ -128,11 +128,6 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
               <>
                 <p className="mx-kicker"><Layers size={14} strokeWidth={1.75} aria-hidden="true" />{parts.length} {word}{parts.length === 1 ? '' : 's'}</p>
                 <p className="mx-lead" ref={headingRef} tabIndex={-1}>{ready?.spots ? 'Pick a detail or its label to learn about it.' : 'Pick a part or its label to learn what it does.'}</p>
-                {ready?.work ? (
-                  <dl className="mx-work">
-                    {[['Artist', ready.work.artist], ['Date', ready.work.date], ['Material', ready.work.material], ['Location', ready.work.location], ['Scanned from', ready.work.scanOf]].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
-                  </dl>
-                ) : null}
                 {groups ? groups.map((group, i) => (
                   <section key={group.name} className="mx-group">
                     <button type="button" className="mx-part mx-group-name" aria-expanded={open === group.name} aria-controls={`mx-group-${i}`} onClick={() => setOpen(now => (now === group.name ? '' : group.name))}>
@@ -147,6 +142,11 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
                     {parts.map(name => <li key={name}><button type="button" className="mx-part" onClick={() => pick(name, true)}>{name}</button></li>)}
                   </ul>
                 )}
+                {ready?.work ? (
+                  <dl className="mx-work">
+                    {[['Artist', ready.work.artist], ['Date', ready.work.date], ['Material', ready.work.material], ['Location', ready.work.location], ['Scanned from', ready.work.scanOf]].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
+                  </dl>
+                ) : null}
                 {ready ? (
                   <div className="mx-about">
                     <p>{ready.simplified}</p>
@@ -227,7 +227,7 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
         .mx-about { display: grid; gap: 6px; margin-top: 14px; color: var(--muted); font: 400 var(--fs-13)/1.5 var(--font-sans); }
         .mx-about p, .mx-source { margin: 0; }
         .mx-source { color: var(--muted); font: 400 var(--fs-13)/1.5 var(--font-sans); }
-        .mx-work { display: grid; gap: 6px; margin: 0; font: 400 var(--fs-14, 0.875rem)/1.45 var(--font-sans); }
+        .mx-work { display: grid; gap: 6px; margin: 14px 0 0; font: 400 var(--fs-14, 0.875rem)/1.45 var(--font-sans); }
         .mx-work div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; }
         .mx-work dt { color: var(--muted); }
         .mx-work dd { margin: 0; color: var(--ink); }
@@ -260,13 +260,13 @@ export default function ModelExplorer({ spec: given, label, theme, request = '',
           .mx-top { right: 0; padding: 12px 12px 0 20px; }
           .mx-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.2; }
           .mx-panel { margin: 0 8px 8px; max-height: 50vh; padding: 16px; }
-          .mx-study { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+          .mx-study { grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); }
           .mx-study .mx-kicker { grid-column: 1 / -1; }
           .mx-ask { flex-direction: column; gap: 4px; padding: 8px 4px; text-align: center; font-size: var(--fs-13); }
           .mx-panel:not(.is-part) .mx-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         @media (max-width: 760px), (pointer: coarse) { .mx-labels { min-height: 40px; } }
-        @media (pointer: coarse) { .mx-group .mx-part { min-height: 44px; } }
+        @media (pointer: coarse) { .mx-parts .mx-part, .mx-group-name { min-height: 44px; } }
         @media (prefers-reduced-motion: reduce) { .mx, .mx-wait span { animation: none; } .mx .cv-3d-labels, .mx.is-bare .cv-3d-labels, .mx-group-name svg { transition: none; } }
       `}</style>
     </BodyPortal>

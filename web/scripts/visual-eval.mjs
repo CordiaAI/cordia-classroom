@@ -34,6 +34,11 @@ const CASES = [
   { name: 'skull', request: 'can i see a human skull in 3d', text: 'The human skull and the bones that make it up.' },
   { name: 'hand-bones', request: 'make a 3d model of the bones in the hand', text: 'The bones of the hand and wrist: carpals, metacarpals and phalanges.' },
   { name: 'arm-muscles', request: 'make me a 3d model of the arm muscles', text: 'The muscles of the upper arm: the biceps and triceps on the humerus, and how they pull on the forearm.' },
+  // Museum scans (lib/models/statues.mjs): the first three are there; the last is not, and no other statue may stand in for it.
+  { name: 'venus', request: 'show me the venus de milo in 3d', text: 'The Venus de Milo: its pose, drapery and missing arms.' },
+  { name: 'lincoln', request: "can i see lincoln's life mask", text: "Abraham Lincoln's life mask of 1865." },
+  { name: 'greek-ideals', request: 'make a visual of how greek sculptors changed the human figure over time', text: 'How Greek sculpture moved from stiff kouroi to contrapposto and then Hellenistic drama.' },
+  { name: 'rodin-thinker', request: 'show me the thinker by rodin in 3d', text: "Rodin's The Thinker: its pose and what it stands for." },
   // Explore's "Model this part", word for word (lib/modelExplorer.mjs partAsks), as Jude pressed it (12-22).
   { name: 'just-moon', request: 'Make a 3D model of just the Moon, from the “Earth\'s Layers, Oceans, Atmosphere and Moon” model, with its own parts labeled.', text: 'Make a 3D model of just the Moon, from the “Earth\'s Layers, Oceans, Atmosphere and Moon” model, with its own parts labeled.' },
   { name: 'just-earth', request: 'Make a 3D model of just the Earth, from the “Solar System: Sun, Planets, Orbits” model, with its own parts labeled.', text: 'Make a 3D model of just the Earth, from the “Solar System: Sun, Planets, Orbits” model, with its own parts labeled.' },
