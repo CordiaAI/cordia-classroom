@@ -5,7 +5,7 @@ import { GUIDES_CHANGED } from '../lib/duplicates';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
-  ArrowUpDown, ArrowUpRight, AudioLines, BookOpen, ChevronDown, FileText, FolderInput, FolderPlus, ImageIcon, Layers, Mic, NotebookPen, Pencil, PencilRuler, Plus, Search, Star, Target, Trash2, Upload, X,
+  ArrowUp, ArrowUpDown, ArrowUpRight, AudioLines, BookOpen, ChevronDown, FileText, FolderInput, FolderPlus, ImageIcon, Layers, Mic, NotebookPen, Pencil, PencilRuler, Plus, Search, Star, Target, Trash2, X, Folder,
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
@@ -17,9 +17,9 @@ import { GUIDES_ORGANIZED, NO_CLASS, createLocalChanges, movedMessage, moveAndRe
 import ProgressRing from '../components/ProgressRing';
 import LiquidIcon from '../components/LiquidIcon';
 import ProgressButton from '../components/ProgressButton';
-import { dragCard } from '../lib/dragTilt';
+import { carryRow } from '../lib/physics/carry.mjs';
 import Menu from '../components/Menu';
-import ConfirmDialog from '../components/ConfirmDialog';
+import DeleteDialog from '../components/DeleteDialog';
 import AddClass from '../components/AddClass';
 import LectureList from '../components/LectureList';
 import { openNewSheet } from '../lib/newSheet';
@@ -300,10 +300,11 @@ export default function LibraryPage() {
 
   function deleteClass(folder) {
     setConfirm({
-      title: `Delete ${folder.name}?`,
+      title: 'Delete this class?',
+      item: { icon: Folder, name: folder.name },
       onConfirm: async () => {
-        const result = await removeClass(folder, { source: 'library' });
         setConfirm(null);
+        const result = await removeClass(folder, { source: 'library' });
         if (!result.ok) toasts.problem(result.message);
         loadData({ quiet: true });
       },
@@ -409,6 +410,7 @@ export default function LibraryPage() {
 
   function dropProps(folderId) {
     return {
+      'data-dropzone': '',
       onDragOver: event => { if (!dragId) return; event.preventDefault(); setDropId(folderId || 'none'); },
       onDragLeave: () => setDropId(current => (current === (folderId || 'none') ? null : current)),
       onDrop: event => {
@@ -442,7 +444,7 @@ export default function LibraryPage() {
         data-row={item.kind + ':' + item.id}
         className={'lib-row' + (dragId === item.id ? ' is-dragging' : '')}
         draggable={movable && !editing}
-        onDragStart={event => { dragCard(event, { title: item.title, icon: event.currentTarget.querySelector('.lib-kind svg') }); setDragId(item.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); }}
+        onDragStart={event => { carryRow(event, 'library'); setDragId(item.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', item.id); }}
         onDragEnd={() => { setDragId(null); setDropId(null); }}
       >
         {/* A guide shows how far it was read; one never opened shows its page icon, as the class page does. */}
@@ -540,7 +542,7 @@ export default function LibraryPage() {
       : filter === 'practice'
         ? <>
             <input ref={practiceFileRef} type="file" hidden accept={UPLOAD_ACCEPT} onChange={event => practiceFromFile(event.target.files?.[0])} />
-            <ProgressButton busy={readingFile} busyLabel="Reading your file" onClick={() => practiceFileRef.current?.click()}><Upload size={20} strokeWidth={1.75} aria-hidden="true" />Practice from a file</ProgressButton>
+            <ProgressButton upload busy={readingFile} busyLabel="Reading your file" onClick={() => practiceFileRef.current?.click()}><ArrowUp size={20} strokeWidth={2.1} aria-hidden="true" />Practice from a file</ProgressButton>
           </>
         : <button type="button" className="c-btn c-btn--primary" onClick={() => openNewSheet()} data-agent-target="library.new"><Plus size={20} strokeWidth={1.75} aria-hidden="true" />New</button>;
 
@@ -639,7 +641,7 @@ export default function LibraryPage() {
         <ClassCoverSheet folder={coverFor} titles={classTitles(coverFor.id)} onClose={() => setCoverFor(null)}
           onSaved={folder => { setFolders(current => current.map(item => (item.id === folder.id ? { ...item, ...folder } : item))); setCoverFor(null); toasts.say('Cover saved'); }} />
       )}
-      {confirm && <ConfirmDialog title={confirm.title} confirmLabel="Delete" onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}
+      {confirm && <DeleteDialog {...confirm} onCancel={() => setConfirm(null)} />}
 
       <style jsx global>{`
         .library > *, .library .c-page-head, .lib-head-actions { min-width: 0; max-width: 100%; }

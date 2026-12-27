@@ -96,12 +96,12 @@ test('the tool picker has no per-class count repeating the rows under it', () =>
   assert.doesNotMatch(picker, /tp-count/);
 });
 
-test('Learn and Flashcards turn a card over in the same 360ms, and Learn presses in', () => {
+test('Learn turns a card over in 360ms and presses in; a flashcard turns on its spring', () => {
   const learn = readFileSync(new URL('../pages/learn/[guideId].js', import.meta.url), 'utf8');
   const viewer = readFileSync(new URL('../components/FlashcardViewer.js', import.meta.url), 'utf8');
   assert.match(learn, /\.learn-flip-inner \{[^}]*transition: transform 360ms/);
-  assert.match(viewer, /\.fc-card \{ --flip-ms: 360ms; \}/);
+  assert.match(viewer, /front\.turn\(flipped\)/);
   assert.match(learn, /\.learn-flip:not\(:disabled\):active \{ transform: scale\(0\.99\); \}/);
   const glass = readFileSync(new URL('../styles/glass.css', import.meta.url), 'utf8');
-  assert.match(glass, /:is\(\.fc-face, \.learn-flip-face\) \{\n  background: var\(--glass-sheen\), var\(--glass-fill\) !important;/);
+  assert.match(glass, /:is\(\.fc-face, \.learn-flip-face\) \{\n[^}]*background: var\(--glass-sheen\), linear-gradient\(var\(--glass-fill\) 0 0\), var\(--card-solid\) !important;/);
 });

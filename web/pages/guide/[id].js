@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { goBack, isToolOf } from '../../lib/navBack.mjs';
 import {
-  ArchiveRestore, ArrowLeft, Brain, Copy, Download, ExternalLink, FileText, FolderInput, GraduationCap, Layers, NotebookText, PencilRuler, Pencil, Play, Printer, RefreshCw, Stethoscope, SquarePen, Trash2, X,
+  ArchiveRestore, ArrowLeft, Brain, Copy, Download, ExternalLink, FileText, FolderInput, GraduationCap, Layers, NotebookText, PencilRuler, Pencil, Play, Printer, RefreshCw, Stethoscope, SquarePen, Trash2, X, BookOpen,
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch, authHeaders } from '../../lib/api';
 import { useRequireAuth } from '../../lib/auth';
@@ -30,7 +30,7 @@ import Menu from '../../components/Menu';
 import LiquidIcon from '../../components/LiquidIcon';
 import ClassChip from '../../components/ClassChip';
 import VisibilityChip from '../../components/VisibilityChip';
-import ConfirmDialog from '../../components/ConfirmDialog';
+import DeleteDialog from '../../components/DeleteDialog';
 import AddToClassroom from '../../components/AddToClassroom';
 import { CLASSROOMS_ON } from '../../lib/featureFlags';
 import PrintQuizSheet from '../../components/PrintQuizSheet';
@@ -408,7 +408,7 @@ export default function GuidePage() {
     } else toasts.problem(result.message);
   }
 
-  async function deleteGuide() {
+  async function deleteGuide({ left }) {
     setConfirmDelete(false);
     // A guide moved in from an old note (pages/smartnotes.js) takes that note with it, or the note
     // would show in Library again and come back as a new guide when opened.
@@ -416,9 +416,9 @@ export default function GuidePage() {
     const result = await deleteGuideRequest(id, noteId ? ['/smart_notes/' + noteId] : []);
     // Partly done (the guide is gone, its note is not): this page is for something that no longer exists,
     // so Library shows what is left, with the reason.
-    if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
+    if (result.partial) { carryNotice(result.message); if (!left) router.push('/library'); return; }
     if (!result.ok) { toasts.problem(result.message); return; }
-    router.push('/library');
+    if (!left) router.push('/library');
   }
 
   async function saveCard(card) {
@@ -738,7 +738,7 @@ export default function GuidePage() {
           onClose={() => setSharingToRoom(false)}
           onAdded={room => { setSharingToRoom(false); setGuide(current => ({ ...current, visibility: current.visibility === 'private' || !current.visibility ? 'classroom' : current.visibility })); toasts.say(`Added to ${room?.name || 'the classroom'}`); }} />
       )}
-      {confirmDelete && <ConfirmDialog title={`Delete ${guide.title}?`} onConfirm={deleteGuide} onCancel={() => setConfirmDelete(false)} />}
+      {confirmDelete && <DeleteDialog title="Delete this guide?" item={{ icon: BookOpen, name: guide.title }} onConfirm={deleteGuide} onCancel={() => setConfirmDelete(false)} />}
 
       <style jsx>{`
         .guide { gap: 16px; }

@@ -58,6 +58,9 @@
   --ink: #171B18;
   --muted: rgba(23, 27, 24, 0.64);
   --muted-strong: rgba(23, 27, 24, 0.74);   /* small text straight on the bright clouds (the chat's footnote): 4.5:1 there */
+  --bone: rgba(23, 27, 24, 0.17);          /* a skeleton's bars (components/Handoff.js) */
+  --paper: #EEF2EC; --paper-edge: rgba(255, 255, 255, 0.8); --paper-back: #D3DCCD; /* a row about to be deleted: opaque, because it really crumples (components/DeleteDialog.js) */
+  --cast-rgb: 16, 24, 16;                  /* the shadow under something lifted off the page (lib/physics) */
   --canvas: #EDF2F4;                       /* 1 backdrop */
   --surface-card: rgba(255, 255, 252, 0.55); /* 2 glass card */
   --surface-raised: rgba(255, 255, 252, 0.86); /* 3 raised glass: nav, sheets, menus, Tutor */
@@ -511,8 +514,6 @@
      bright as the chosen pill. */
   --seg-hover: rgba(255, 255, 255, 0.24);
   /* The pill moves like every other state change (DESIGN-SPEC 6.1): 180ms, no overshoot. */
-  --seg-ease: var(--ease);
-  --seg-dur: var(--dur);
   --lg-shadow: var(--lg-depth);
   --hover-wash: var(--wash);
   --hover-edge: rgba(23, 27, 24, 0.16);
@@ -589,6 +590,8 @@
 @media (max-width: 767px) { :root { --settings-pad: 1.25rem; } }
 
 [data-theme='dark'] {
+  --bone: rgba(255, 255, 255, 0.22);
+  --paper: #3D3D40; --paper-edge: rgba(255, 255, 255, 0.09); --paper-back: #55585A;
   --cursor-tint-mix: #FFFFFF;
   --cursor-tint-amount: 16%;
   --cursor-alpha: 46%;

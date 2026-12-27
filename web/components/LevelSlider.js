@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { prefersReducedMotion } from '../lib/motion';
-import { rubberBand } from '../lib/motionMath.mjs';
-
-const PULL_MOST = 12; // px the lens gives past either end of the track
+import { Band } from '../lib/physics/band.mjs';
+import useMover, { useIsoLayoutEffect } from '../lib/physics/useMover';
 
 // One slider for Make it yours' Glass and Text size (V5 Parts B and E): a sunken track, a glass lens for a thumb,
 // and labelled stops under the track. Every look is a token in styles/tokens.css (--slider-*).
@@ -17,8 +15,9 @@ const PULL_MOST = 12; // px the lens gives past either end of the track
 //
 // A real slider: role="slider" with aria-valuemin/max/now/valuetext and aria-labelledby, keyboard as above, a 44px
 // thumb target. A press on the track jumps there (snapping to a stop within `snapWithin`); a drag is 1:1 with the
-// pointer and keeps going outside the track; pulled past an end, the lens gives a little, like elastic, and springs back. A keyboard change shows on the next frame; a click glides to its place
-// over --dur; with reduced motion the thumb snaps without easing.
+// pointer and keeps going outside the track; pulled past an end, the track stretches after the lens like a rubber band
+// and twangs back (lib/physics/band.mjs). A keyboard change shows on the next frame; a click springs to its place; with
+// reduced motion the thumb is simply there.
 export default function LevelSlider({
   value, min = 0, max = 100, step = 1, pageStep = 10, steps = null, stops = [], valueText = v => String(v),
   onChange, onCommit, labelledBy, describedBy, disabled = false, start = null, end = null, showValue = false,
@@ -27,9 +26,9 @@ export default function LevelSlider({
   const trackRef = useRef(null);
   const dragging = useRef(false);
   const moved = useRef(false);
-  const [glide, setGlide] = useState(false); // a click (not a drag or a key): the thumb eases to its place
-  const [pull, setPull] = useState(0); // px past an end, already eased
-  const [active, setActive] = useState(false); // pressed or dragging: the lens grows a little
+  const rootRef = useRef(null);
+  const speed = useRef({ x: 0, at: 0, v: 0 }); // the pointer's, in px/s
+  const instant = useRef(true); // the last change was a key's, or not made here: no travelling
   const latest = useRef(value);
   // The track's box when the press began. Text size rescales the whole sheet, track included, as it changes: reading
   // a fresh box on every move would map the same pointer to the other size and back, so the thumb flickered between
@@ -53,13 +52,6 @@ export default function LevelSlider({
     return clamp(min + Math.min(1, Math.max(0, ratio)) * (max - min));
   }, [clamp, min, max]);
 
-  function pullOf(event) {
-    const box = dragBox.current;
-    if (!box || prefersReducedMotion()) return 0;
-    if (event.clientX > box.right) return rubberBand(event.clientX - box.right, PULL_MOST);
-    return event.clientX < box.left ? -rubberBand(box.left - event.clientX, PULL_MOST) : 0;
-  }
-
   function emit(next, commit) {
     if (next === latest.current && !commit) return;
     latest.current = next;
@@ -76,26 +68,31 @@ export default function LevelSlider({
     dragging.current = true;
     dragBox.current = trackRef.current.getBoundingClientRect();
     moved.current = false;
-    setActive(true);
+    speed.current = { x: event.clientX, at: event.timeStamp, v: 0 };
+    motion().press();
     let next = snap(fromPointer(event));
     // A press near a labelled stop lands on it (clicks assist; drags stay exact).
     if (snapWithin) for (const stop of stops) if (Math.abs(stop.value - next) <= snapWithin) next = stop.value;
-    setGlide(true);
+    instant.current = false;
+    motion().aim(share(next));
     emit(next, false);
   }
   function onPointerMove(event) {
     if (!dragging.current) return;
     moved.current = true;
-    setGlide(false);
-    setPull(pullOf(event));
-    emit(snap(fromPointer(event)), false);
+    const last = speed.current;
+    const dt = Math.max(1, event.timeStamp - last.at) / 1000;
+    speed.current = { x: event.clientX, at: event.timeStamp, v: last.v + ((event.clientX - last.x) / dt - last.v) * (1 - Math.exp(-dt / 0.03)) };
+    const box = dragBox.current;
+    const at = fromPointer(event);
+    motion().drag(share(at), event.clientX - Math.min(box.right, Math.max(box.left, event.clientX)), speed.current.v);
+    emit(snap(at), false);
   }
-  function onPointerUp() {
+  function onPointerUp(event) {
     if (!dragging.current) return;
     dragging.current = false;
     dragBox.current = null;
-    setActive(false);
-    setPull(0);
+    motion().let(share(latest.current), moved.current && event.timeStamp - speed.current.at < 80 ? speed.current.v : 0, trackRef.current.offsetWidth);
     onCommit?.(latest.current);
   }
 
@@ -113,21 +110,28 @@ export default function LevelSlider({
     }
     if (next === null) return;
     event.preventDefault();
-    setGlide(false);
+    instant.current = true;
     emit(next, true);
   }
 
-  useEffect(() => { if (!glide) return undefined; const t = setTimeout(() => setGlide(false), 260); return () => clearTimeout(t); }, [glide, value]);
+  const share = v => (max === min ? 0 : (v - min) / (max - min));
+  const motion = useMover(() => {
+    const find = name => rootRef.current.querySelector(`.c-slider-${name}`);
+    return new Band({ root: rootRef.current, track: trackRef.current, rail: find('band.is-rail'), fill: find('band.is-level'), thumb: find('thumb'), lens: find('lens') }, share(value));
+  });
+  useIsoLayoutEffect(() => { if (!dragging.current) motion().aim(share(value), instant.current); instant.current = true; }, [value, min, max]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pct = max === min ? 0 : ((value - min) / (max - min)) * 100;
+  const pct = share(value) * 100;
   const text = valueText(value);
   return (
-    <div className={'c-slider' + (disabled ? ' is-disabled' : '') + (glide ? ' is-gliding' : '') + (active ? ' is-active' : '') + (start || end ? ' has-ends' : '') + (className ? ' ' + className : '')}
-      style={{ '--slider-at': `${pct}%`, '--slider-pull': `${pull}px`, '--slider-give': Math.abs(pull) / 100 }}>
+    <div ref={rootRef} className={'c-slider' + (disabled ? ' is-disabled' : '') + (start || end ? ' has-ends' : '') + (className ? ' ' + className : '')}
+      style={{ '--slider-at': `${pct}%` }}>
       {start && <span className="c-slider-end is-start" aria-hidden="true">{start}</span>}
       <div className="c-slider-body" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
         <div className="c-slider-track" ref={trackRef}>
           <span className="c-slider-fill" aria-hidden="true" />
+          <span className="c-slider-band is-rail" aria-hidden="true" />
+          <span className="c-slider-band is-level" aria-hidden="true" />
           {steps && steps.map(s => <span key={s} className="c-slider-tick" style={{ left: `${((s - min) / (max - min)) * 100}%` }} aria-hidden="true" />)}
           <span id={id} className="c-slider-thumb" role="slider" tabIndex={disabled ? -1 : 0}
             aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} aria-valuetext={text}
@@ -156,28 +160,29 @@ export default function LevelSlider({
         .c-slider-tick { position: absolute; top: 50%; width: var(--slider-tick-w); height: var(--slider-tick-h); border-radius: var(--r-pill); background: var(--slider-tick); transform: translate(-50%, -50%); }
         /* The thumb's target is 44px; what shows is the lens inside it. */
         .c-slider-thumb { position: absolute; top: 50%; left: var(--slider-at); width: 44px; height: 44px; margin: -22px 0 0 -22px; display: grid; place-items: center; border-radius: 50%; outline: none; cursor: grab; }
-        .c-slider.is-gliding .c-slider-thumb, .c-slider.is-gliding .c-slider-fill { transition: left var(--dur) var(--ease), width var(--dur) var(--ease); }
+        /* While it moves, the track and its fill are the band's (lib/physics/band.mjs). */
+        .c-slider-band { position: absolute; left: 0; top: 50%; visibility: hidden; pointer-events: none; }
+        .c-slider-band.is-rail { background: var(--slider-track); }
+        .c-slider-band.is-level { background: var(--slider-fill); }
+        .c-slider[data-moving] .c-slider-band { visibility: visible; }
+        .c-slider[data-moving] .c-slider-track { background: none; box-shadow: none; }
+        .c-slider[data-moving] .c-slider-fill { visibility: hidden; }
         .c-slider-lens {
           position: relative; width: var(--slider-lens); height: var(--slider-lens); border-radius: 50%;
           background: var(--slider-lens-fill); -webkit-backdrop-filter: var(--slider-lens-blur); backdrop-filter: var(--slider-lens-blur);
           box-shadow: inset 0 0 0 1px var(--slider-lens-edge), var(--slider-lens-shadow);
-          transition: transform var(--dur) var(--ease);
         }
         .c-slider-lens::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--glass-rim); -webkit-mask: var(--glass-rim-mask-webkit); -webkit-mask-composite: xor; mask: var(--glass-rim-mask); pointer-events: none; }
-        .c-slider-lens { transform: translateX(var(--slider-pull)); transition-duration: 380ms; transition-timing-function: cubic-bezier(0.34, 1.32, 0.64, 1); }
-        .c-slider.is-active .c-slider-lens { transform: translateX(var(--slider-pull)) scale(calc(1.12 + var(--slider-give)), calc(1.12 - var(--slider-give))); transition: transform 60ms linear; }
         .c-slider-thumb:focus-visible .c-slider-lens { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
         .c-slider-stops { position: relative; height: 1.25rem; margin: 18px calc(var(--slider-lens) / 2) 0; font: 600 0.8125rem/1.25 var(--font-sans); color: var(--muted); }
         .c-slider-stop { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; transition: color var(--dur) var(--ease); }
         .c-slider-stop:first-child { transform: translateX(calc(var(--slider-lens) / -2)); }
         .c-slider-stop:last-of-type:not(:first-child) { transform: translateX(calc(-100% + var(--slider-lens) / 2)); }
         .c-slider-stop.is-here { color: var(--ink); }
-        .c-slider-value { position: absolute; top: 0; left: var(--slider-at); transform: translateX(-50%); white-space: nowrap; color: var(--ink); }
-        .c-slider.is-gliding .c-slider-value { transition: left var(--dur) var(--ease); }
+        .c-slider-value { position: absolute; top: 0; left: var(--slider-seen, var(--slider-at)); transform: translateX(-50%); white-space: nowrap; color: var(--ink); }
         .c-slider-end { flex: none; display: grid; place-items: center; height: calc(var(--slider-track-h) + 24px); color: var(--muted); font-family: var(--font-sans); font-weight: 600; line-height: 1; }
         @media (prefers-reduced-motion: reduce) {
-          .c-slider.is-gliding .c-slider-thumb, .c-slider.is-gliding .c-slider-fill, .c-slider.is-gliding .c-slider-value, .c-slider-lens, .c-slider-stop { transition: none; }
-          .c-slider.is-active .c-slider-lens { transform: none; transition: none; }
+          .c-slider-stop { transition: none; }
         }
       `}</style>
     </div>

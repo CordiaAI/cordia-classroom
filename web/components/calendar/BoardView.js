@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { CalendarCheck, Flag, GripVertical, Plus } from 'lucide-react';
 import { clock, dayEntries, dueBy, dueSoon, dueWhen, hoursLabel, plannedHours, roomOn, sameDay, span, startOfDay, weekDays } from '../../lib/calendarViews.mjs';
 import { dayKey } from '../../lib/learnEngine.mjs';
-import { dragCard } from '../../lib/dragTilt';
+import { carryRow } from '../../lib/physics/carry.mjs';
 import { ClassTag, EmptyRing, ICON, MenuButton, ReadyRing, SMALL_ICON, toneStyle } from './parts';
 
 const DRAG_TYPE = 'application/x-cordia-deadline';
@@ -122,7 +122,7 @@ export default function BoardView({ deadlines, blocks, doneThisWeek, needs, read
                   triggerProps={{
                     draggable: true,
                     'aria-label': `${entry.title}${entry.cls ? `, ${entry.cls.code}` : ''}, due ${dueWhen(entry.at, now)}. Drag onto a day, or open to pick one.`,
-                    onDragStart: event => { dragCard(event, { title: entry.title }); event.dataTransfer.setData(DRAG_TYPE, entry.id); event.dataTransfer.setData('text/plain', entry.title); event.dataTransfer.effectAllowed = 'copy'; setDragging(entry.id); },
+                    onDragStart: event => { carryRow(event, 'bd-tray'); event.dataTransfer.setData(DRAG_TYPE, entry.id); event.dataTransfer.setData('text/plain', entry.title); event.dataTransfer.effectAllowed = 'copy'; setDragging(entry.id); },
                     onDragEnd: () => { setDragging(''); setOver(''); },
                   }}
                 />
@@ -143,7 +143,7 @@ export default function BoardView({ deadlines, blocks, doneThisWeek, needs, read
           const entries = dayEntries(day, deadlines, blocks);
           const canDrop = takes(day);
           return (
-            <section key={dayKey(day)} className={`bd-col${isToday ? ' is-today' : ''}${over === dayKey(day) ? ' is-over' : ''}${dragging && canDrop ? ' is-target' : ''}${open(day) ? '' : ' is-past'}`}
+            <section key={dayKey(day)} className={`bd-col${isToday ? ' is-today' : ''}${over === dayKey(day) ? ' is-over' : ''}${dragging && canDrop ? ' is-target' : ''}${open(day) ? '' : ' is-past'}`} data-dropzone={canDrop ? '' : undefined}
               aria-label={`${isToday ? 'Today, ' : ''}${longDay(day)}: ${hoursLabel(hours[index])} of study planned`}
               onDragOver={event => { if (canDrop && event.dataTransfer.types.includes(DRAG_TYPE)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
               onDragEnter={event => { if (canDrop && event.dataTransfer.types.includes(DRAG_TYPE)) setOver(dayKey(day)); }}

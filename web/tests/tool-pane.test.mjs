@@ -110,8 +110,9 @@ test('flashcard and Learn flips show one side: visibility switches at the midpoi
   assert.match(fc, /\.fc-back \{ transform: rotateY\(180deg\); visibility: hidden; \}/);
   assert.match(fc, /\.is-flipped \.fc-front \{ transform: rotateY\(-180deg\); visibility: hidden; \}/);
   assert.match(fc, /\.is-flipped \.fc-back \{ transform: rotateY\(0\); visibility: visible; \}/);
-  assert.match(fc, /visibility 0s linear calc\(var\(--flip-ms\) \/ 2\)/);
-  assert.match(fc, /prefers-reduced-motion: reduce\) \{\n\s+\.fc-card \{ --flip-ms: 0ms; \}/);
+  const deck = read('lib/physics/deck.mjs'); // the turn: only the facing side shows, and the engine lands at once with reduced motion
+  assert.match(deck, /const over = Math\.abs\(turn\) > 90;/);
+  assert.match(deck, /this\.front\.style\.visibility = over \? 'hidden' : 'visible';/);
   const learn = read('pages/learn/[guideId].js');
   assert.match(learn, /\.learn-flip-back \{ transform: rotateY\(180deg\); visibility: hidden;/);
   assert.match(learn, /\.learn-flip\.is-flipped \.learn-flip-front \{ visibility: hidden; \}/);

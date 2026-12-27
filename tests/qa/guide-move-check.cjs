@@ -542,7 +542,7 @@ async function main() {
     await openAt(page, `/folder/${MGT}`, 'Supply chains');
     await page.getByRole('button', { name: 'Class actions' }).click();
     await page.getByRole('menuitem', { name: /Delete class/ }).click();
-    await page.getByRole('button', { name: /^Hold to delete/ }).press('Enter'); // held with a pointer, one key press
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.waitForURL(/\/library/, { timeout: 8000 });
     await page.locator(".c-toast").getByText(/was deleted, but you are still in its shared class: Classroom ran into a problem\./).waitFor({ timeout: 5000 });
     expect(!state.folders.some(folder => folder.id === MGT), 'the class folder is still on the server');

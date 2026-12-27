@@ -78,7 +78,7 @@ export default function SavedRecordings({ takeFocus = false }) {
                     <button type="button" className="c-btn c-btn--secondary c-btn--danger c-btn--sm" onClick={() => drop(id)} aria-label={`Delete the recording from ${when}`}>Delete</button>
                   </> : <>
                     <button type="button" className="c-btn c-btn--quiet c-btn--sm" disabled={Boolean(busy)} onClick={() => setAsking(id)} aria-label={`Delete the recording from ${when}`}>Delete</button>
-                    <ProgressButton className="c-btn c-btn--secondary c-btn--sm" busy={busy === id} busyLabel="Uploading" disabled={Boolean(busy)} onClick={() => upload(id)} aria-label={busy === id ? undefined : `Upload the recording from ${when}`}>Upload now</ProgressButton>
+                    <ProgressButton upload className="c-btn c-btn--secondary c-btn--sm" busy={busy === id} busyLabel="Uploading" disabled={Boolean(busy)} onClick={() => upload(id)} aria-label={busy === id ? undefined : `Upload the recording from ${when}`}>Upload now</ProgressButton>
                   </>}
                 </div>
               </li>

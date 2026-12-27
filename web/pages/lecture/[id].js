@@ -3,12 +3,12 @@ import Head from 'next/head';
 import { pageTitle } from '../../lib/pageTitle';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { ArrowLeft, BookOpen, CalendarCheck, CalendarPlus, Check, Folder, Merge, MessageCircle, NotebookPen, Pencil, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, CalendarCheck, CalendarPlus, Check, Folder, Merge, MessageCircle, NotebookPen, Pencil, Sparkles, Trash2, X, AudioLines } from 'lucide-react';
 import { LoadingArea, Reveal, SectionLoader, useLoadGate } from '../../components/CordiaLoader';
 import StepLine from '../../components/StepLine';
 import Menu from '../../components/Menu';
 import SearchUnroll from '../../components/SearchUnroll';
-import ConfirmDialog from '../../components/ConfirmDialog';
+import DeleteDialog from '../../components/DeleteDialog';
 import MergeLectures from '../../components/MergeLectures';
 import { loadFolders } from '../../lib/folders';
 import { useRequireAuth } from '../../lib/auth';
@@ -142,10 +142,10 @@ export default function LecturePage() {
     window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { guideId: lecture.guide_id || null, prompt: `Help me understand my lecture "${lecture.title}". ${summary}`.trim(), send: false } }));
   }
 
-  async function remove() {
+  async function remove({ left }) {
     setConfirmDelete(false);
     await deleteLecture(id);
-    router.push('/library?tab=lectures');
+    if (!left) router.push('/library?tab=lectures');
   }
 
   if (error) {
@@ -345,7 +345,7 @@ export default function LecturePage() {
         if (await mayLeave(since)) router.push('/lecture/' + merged.id);
         else sayKept('Joined into one lecture, in your Library. This part was removed.');
       }} />}
-      {confirmDelete && <ConfirmDialog title={`Delete ${lecture.title}?`} onConfirm={remove} onCancel={() => setConfirmDelete(false)} />}
+      {confirmDelete && <DeleteDialog title="Delete this lecture?" item={{ icon: AudioLines, name: lecture.title }} onConfirm={remove} onCancel={() => setConfirmDelete(false)} />}
 
       <style jsx>{`
         .lecture { gap: 16px; }

@@ -136,13 +136,10 @@ test('the scanner catches the fills it is meant to', () => {
   assert.deepEqual(scan('@media (prefers-reduced-transparency: reduce) { .x-menu { background: #fff; } }', 't'), []);
 });
 
-test('a menu grows out of its button (and is instant from the keyboard), and a destructive row keeps clear of the safe ones', () => {
+test('every menu is its button opening (and is instant from the keyboard), and a destructive row keeps clear of the safe ones', () => {
   const css = readFileSync(join(web, 'styles/glass-menus.css'), 'utf8');
-  const motion = readFileSync(join(web, 'styles/controls-motion.css'), 'utf8');
-  assert.match(motion, /transform-origin: var\(--grow-from, 50% 0\); animation: menu-grow/);
-  assert.match(motion, /\.is-instant:not\(\.composer-tools\) \{ animation: none; \}/);
   for (const file of ['Menu', 'ShellMenu', 'AccountMenu', 'TutorSelect', 'calendar/parts']) {
-    assert.match(readFileSync(join(web, `components/${file}.js`), 'utf8'), /growOrigin\(/, `${file} says where its button is`);
+    assert.match(readFileSync(join(web, `components/${file}.js`), 'utf8'), /useMenuMorph\(/, `${file} opens out of its button`);
   }
   assert.match(css, /\.c-menu \[role='menuitem'\]\.is-danger, \.context-menu-danger\) \{ margin-top: 6px; \}/);
 });

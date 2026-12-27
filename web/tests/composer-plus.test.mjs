@@ -26,7 +26,7 @@ test('the + menu is the shared frosted menu with keyboard and Escape, and its mo
   const menu = read('components/Menu.js');
   assert.match(menu, /event\.key === 'Escape'/);
   assert.match(menu, /if \(focus\) buttonRef\.current\?\.focus\(\)/, 'closing returns focus to +');
-  assert.match(menu, /inert=\{leaving \|\| undefined\}/, 'a leaving menu takes no clicks or focus');
+  assert.match(menu, /inert=\{closing \|\| undefined\}/, 'a leaving menu takes no clicks or focus');
   assert.match(css, /\.c-menu\.composer-tools \{[^}]*animation: composer-tools-in 170ms/);
   assert.match(css, /\.c-menu\.composer-tools\[data-leaving\] \{[^}]*animation: composer-tools-out 120ms/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.composer-plus \.lucide \{ transition: none; \}\s*\.c-menu\.composer-tools, \.c-menu\.composer-tools\[data-leaving\] \{ animation: none; \}/);

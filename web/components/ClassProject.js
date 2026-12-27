@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { ArrowLeft, ArrowUpRight, AudioLines, BookOpen, CalendarCheck, Check, ChevronDown, FileText, FolderInput, GraduationCap, Hash, Image as ImageIcon, Layers, ListChecks, Lock, MessageCircle, NotebookPen, PenLine, Pencil, PencilLine, Play, Plus, RefreshCw, Star, Trash2, UserRound, Users } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, AudioLines, BookOpen, CalendarCheck, Check, ChevronDown, FileText, FolderInput, GraduationCap, Hash, Image as ImageIcon, Layers, ListChecks, Lock, MessageCircle, NotebookPen, PenLine, Pencil, PencilLine, Play, Plus, RefreshCw, Star, Trash2, UserRound, Users, Folder } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
 import { pageTitle } from '../lib/pageTitle';
@@ -32,7 +32,7 @@ import TutorMessages, { UnsentMessages } from './TutorMessages';
 import SegmentedControl from './SegmentedControl';
 import Menu from './Menu';
 import ProgressRing from './ProgressRing';
-import ConfirmDialog from './ConfirmDialog';
+import DeleteDialog from './DeleteDialog';
 import AddClass from './AddClass';
 import AddToClassroom from './AddToClassroom';
 import ClassCoverSheet from './ClassCoverSheet';
@@ -386,16 +386,17 @@ export default function ClassProject() {
 
   function deleteClass() {
     setConfirm({
-      title: `Delete ${name}?`,
-      onConfirm: async () => {
+      title: 'Delete this class?',
+      item: { icon: Folder, name },
+      onConfirm: async ({ left }) => {
+        setConfirm(null);
         // Deleting the class also leaves its shared class, so it doesn't come back as a link (lib/guideActions.js).
         const result = await removeClass({ ...folder, name }, { source: 'class' });
-        setConfirm(null);
         // Partly done (the class is gone, leaving its shared class failed): this page is for something that
         // no longer exists, so Library shows what is left, with the reason.
-        if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
+        if (result.partial) { carryNotice(result.message); if (!left) router.push('/library'); return; }
         if (!result.ok) { toasts.problem(result.message); return; }
-        router.push('/library');
+        if (!left) router.push('/library');
       },
     });
   }
@@ -477,7 +478,8 @@ export default function ClassProject() {
     const key = 'lecture:' + lecture.id;
     const next = neighbourOf(key);
     setConfirm({
-      title: `Delete ${lecture.title}?`,
+      title: 'Delete this lecture?',
+      item: { icon: AudioLines, name: lecture.title },
       onConfirm: async () => {
         setConfirm(null);
         const result = await deleteLecture(lecture.id);
@@ -868,7 +870,7 @@ export default function ClassProject() {
 
   const overlays = (
     <>
-      {confirm && <ConfirmDialog title={confirm.title} confirmLabel="Delete" onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}
+      {confirm && <DeleteDialog {...confirm} onCancel={() => setConfirm(null)} />}
       {coverOpen && (
         <ClassCoverSheet folder={folder} titles={data.guides.map(guide => guide.title)} onClose={() => setCoverOpen(false)}
           onSaved={saved => { update(current => ({ folder: { ...current.folder, ...saved }, folders: current.folders.map(item => (item.id === saved.id ? { ...item, ...saved } : item)) })); setCoverOpen(false); invalidateFolders(); toasts.say('Cover saved'); }} />

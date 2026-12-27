@@ -1,32 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import BodyPortal from './BodyPortal';
-import { growOrigin } from '../lib/growFrom';
+import useMenuMorph from '../lib/physics/useMenuMorph';
 
 const GAP = 8;
-const EXIT_MS = 130; // --dur-menu-out
 
-// The account menu: one pane of the app's menu glass (styles/glass-menus.css), growing out of its avatar and going
-// back into it (styles/controls-motion.css). Rendered on <body> so the bar's or sidebar's blur can't make it
+// The account menu: one pane of the app's menu glass (styles/glass-menus.css), running out of its avatar and
+// back into it (lib/physics/menu.mjs). Rendered on <body> so the bar's or sidebar's blur can't make it
 // see-through.
 // items: [{ key, label, icon, onSelect, separated }]
 export default function AccountMenu({ open, onClose, anchorRef, items, placement = 'below', instant = false }) {
   // below: right-aligned under a top-bar avatar. above: beside the sidebar's account row, its bottom on the row's.
   const above = placement === 'above';
-  const [phase, setPhase] = useState(open ? 'open' : 'closed'); // open | closing | closed
   const [anchor, setAnchor] = useState(null);
   const listRef = useRef(null);
-  const timer = useRef(null);
-
-  useEffect(() => {
-    clearTimeout(timer.current);
-    if (open) setPhase('open');
-    else setPhase(current => {
-      if (current === 'closed') return current;
-      timer.current = setTimeout(() => setPhase('closed'), EXIT_MS);
-      return 'closing';
-    });
-    return () => clearTimeout(timer.current);
-  }, [open]);
+  const [phase] = useMenuMorph({ open, placed: Boolean(anchor), instant, menuRef: listRef, buttonRef: anchorRef });
 
   // Sit right-aligned under the avatar.
   useLayoutEffect(() => {
@@ -43,12 +30,6 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
   }, [open, anchorRef, above]);
-
-  // It grows out of the avatar, wherever it was placed from it.
-  useLayoutEffect(() => {
-    const menu = listRef.current;
-    if (open && anchor && menu && anchorRef.current) menu.style.setProperty('--grow-from', growOrigin(anchorRef.current, { left: menu.offsetLeft, top: menu.offsetTop }));
-  }, [open, anchor, anchorRef]);
 
   // The first item takes focus; Escape and outside clicks close; focus goes back to the avatar.
   useEffect(() => {
@@ -86,8 +67,9 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
     <BodyPortal>
       <div
         ref={listRef}
-        className={`c-menu acct-menu is-${phase}${above ? ' is-above' : ''}${instant ? ' is-instant' : ''}`}
+        className={`c-menu acct-menu is-${phase}${above ? ' is-above' : ''}`}
         role="menu"
+        inert={phase === 'closing' || undefined}
         aria-label="Account"
         style={above ? { bottom: anchor.bottom, left: anchor.left, maxHeight: anchor.maxHeight } : { top: anchor.top, right: anchor.right }}
         onKeyDown={onKeyDown}
@@ -104,7 +86,7 @@ export default function AccountMenu({ open, onClose, anchorRef, items, placement
             aria-label={item.badge ? `${item.label}, ${item.badgeLabel || item.badge}` : item.dot ? `${item.label}, ${item.dotLabel || 'new'}` : undefined}
           >
             <item.icon size={20} strokeWidth={1.75} aria-hidden="true" />
-            {item.label}
+            <span>{item.label}</span>
             {item.badge ? <span className="acct-badge" aria-hidden="true">{item.badge}</span> : item.dot ? <span className="acct-dot" aria-hidden="true" /> : null}
           </button>
         ))}

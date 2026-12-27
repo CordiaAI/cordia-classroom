@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { MessageCircle, Smartphone, X } from 'lucide-react';
+import { MessageCircle, Smartphone, X, Brain } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
-import ConfirmDialog from './ConfirmDialog';
+import DeleteDialog from './DeleteDialog';
 
 // Settings › Tutor: "What Cordia remembers". One memory shared by the Tutor and the Assistant
 // (public.student_memory): things a student shared about themselves that help explain things to them,
@@ -64,11 +64,12 @@ export default function MemorySettings() {
       ) : <p className="c-meta mem-note">Nothing yet. Tell the Tutor what you’re studying for or what you’re into, and it’ll remember.</p>}
       {error && <p className="retain-action-error" role="alert">{error}</p>}
       {clearing && (
-        <ConfirmDialog
+        <DeleteDialog
           title="Clear everything Cordia remembers?"
-          message={`All ${memories.length === 1 ? 'of it' : `${memories.length} things`} will be forgotten for good${fromAssistant ? ', including what your Assistant remembers' : ''}. This can't be undone.`}
-          confirmLabel="Clear all"
-          hold
+          message={fromAssistant ? 'What your Assistant remembers goes too.' : ''}
+          item={{ icon: Brain, name: memories.length === 1 ? '1 memory' : `${memories.length} memories` }}
+          verb="clear"
+          done="Cleared"
           onConfirm={forgetAll}
           onCancel={() => setClearing(false)}
         />

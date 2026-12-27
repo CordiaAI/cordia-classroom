@@ -643,8 +643,10 @@ body { touch-action: manipulation; }
 
 /* Card faces flip in 3D, where a backdrop blur breaks the flip: raised fill, sheen, shadow and the
    rim (on ::before; ::after is the flashcard's own sweep), no frost. The fill is the plain glass fill, so a card over the sky reads as glass, not a white slab. */
+/* A card moving over the next one has no frost to hide it, so it is as solid as it is far (--solid: lib/physics/deck.mjs). */
 :is(.fc-face, .learn-flip-face) {
-  background: var(--glass-sheen), var(--glass-fill) !important;
+  --card-solid: linear-gradient(color-mix(in srgb, var(--glass-solid) calc(var(--solid, 0) * 96%), transparent) 0 0);
+  background: var(--glass-sheen), linear-gradient(var(--glass-fill) 0 0), var(--card-solid) !important;
   border-color: transparent !important;
   box-shadow: var(--glass-shadow) !important;
   -webkit-backdrop-filter: none;
@@ -1039,7 +1041,7 @@ textarea:not(.c-input) {
 :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .main-content :is(.quiz-count, .quiz-note, .learn-ways > p.c-meta):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) { width: fit-content; max-width: 100%; }
 :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .main-content .fb-label:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) { align-self: center; }
 :root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .main-content .learn-how:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) { padding-block: 12px; padding-inline: 32px 18px; }
-:root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .fc-face { background: var(--glass-sheen), var(--card-fill) !important; }
+:root[data-bg='own']:not([data-look]):is([data-glass='clear'], [data-glass='level'], [data-glass='clearer']) .fc-face { background: var(--glass-sheen), linear-gradient(var(--card-fill) 0 0), var(--card-solid) !important; }
 
 /* The Home heading's pane keeps that charcoal in dark when it has a small line under the headline too. */
 :root[data-bg='own'][data-theme='dark'] .chat-home .chat-home-copy-stack { --photo-fill: var(--glass-fill-strong); }

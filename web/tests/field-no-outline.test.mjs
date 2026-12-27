@@ -36,7 +36,7 @@ test('glass-buttons.css is the last stylesheet that draws controls', () => {
   const app = readFileSync(join(styles, '..', 'pages', '_app.js'), 'utf8');
   const order = [...app.matchAll(/import '\.\.\/styles\/([^']+)'/g)].map(match => match[1]);
   const after = order.slice(order.indexOf('glass-buttons.css') + 1);
-  for (const name of after) assert.doesNotMatch(read(name), /(input|textarea|\.c-input)[^{]*\{[^}]*border(-color)?\s*:\s*(?!0|none|transparent)/, `${name} outlines a text box after GL-BORDER`);
+  for (const name of after) assert.doesNotMatch(read(name), /(input|textarea|\.c-input)[^{]*\{[^}]*border(-color)?\s*:(?!\s*(0|none|transparent))/, `${name} outlines a text box after GL-BORDER`);
 });
 
 test('the Library search is a pill', () => {
