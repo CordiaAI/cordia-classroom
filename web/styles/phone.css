@@ -201,7 +201,7 @@
   .practice-page :is(.practice-source-answer, textarea) { min-height: 44px; }
   .vis.vis .c-icon-btn { height: 44px; min-height: 44px; }
   nav.settings-links a { display: inline-flex; align-items: center; min-height: 44px; }
-  .library .lib-group-name, .today-due .today-due-link { padding-block: 11px; margin-block: -11px; }
+  .library .lib-group-name, .today-due .today-due-link { padding-block: 12px; margin-block: -12px; }
 }
 
 /* ---------- Chat ---------- */
@@ -480,14 +480,28 @@
   /* Search: one box, not a box in a box, and the first result is tinted, not outlined (a phone has no arrow keys). */
   :root:root:root[data-shell='new'] .search-pill .search-input.search-input { border-radius: 0 !important; background: none !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
   :root[data-shell='new'] .search-pill .search-input::placeholder { text-overflow: ellipsis; }
-  :root:root[data-shell='new'] .c-search-hit.is-active { outline: none !important; box-shadow: none !important; background: var(--glass-inner); }
+  :root:root[data-shell='new'] .c-search-hit.is-active:not(.is-keys) { outline: none !important; box-shadow: none !important; background: var(--glass-inner); }
   /* Notifications: the page's own margins on both sides, not hung from the bell. */
   :root[data-shell='new'] .nb-panel { left: 16px !important; right: 16px !important; width: auto !important; max-width: none !important; }
   /* Home has the class picker in the message box, where it is used; the one above it said the same thing twice. */
   :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .c-class-picker { display: none; }
   :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .chat-home-date { display: block; margin: 0 auto 0 8px; }
-  /* Five modes: three over two, in a box whose corners suit two rows. */
-  :root[data-shell='new'] .c-seg.tutor-mode-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; border-radius: 28px; }
+  /* The Tutor's five modes on one line, so the thumb drags across all of them. */
+  :root[data-shell='new'] .c-seg.tutor-mode-picker { display: flex; flex-wrap: nowrap; width: 100%; box-sizing: border-box; }
+  :root[data-shell='new'] .c-seg.tutor-mode-picker > button { flex: 1 1 auto; min-width: 0; padding-inline: 4px; font-size: 0.8125rem; }
+}
+/* The narrowest phones (320px): what sits side by side above goes back under each other. */
+@media (max-width: 767px) and (max-width: 359px) {
+  :root[data-shell='new'] .cal-head { grid-template: "title" auto "range" auto "nav" auto "done" auto "plan" auto / minmax(0, 1fr); }
+  :root[data-shell='new'] .cal-head .c-toggle { justify-self: start; }
+  :root[data-shell='new'] .cal-head .cal-plan { width: 100%; margin-top: 12px; }
+  :root[data-shell='new'] .ag .ag-row { grid-template: "icon main" auto "icon time" auto ". action" auto / 2.75rem minmax(0, 1fr); }
+  :root[data-shell='new'] .settings-row:has(> .setting-text) > .c-btn { grid-area: auto / 1 / auto / -1; width: 100%; }
+  :root[data-shell='new'] .settings-row:has(> .c-btn) > .setting-text > .c-section-title { grid-column: 2 / -1; }
+  :root[data-shell='new'] .c-seg.tutor-mode-picker > button { padding-inline: 2px; font-size: 0.75rem; }
+  /* The message box has no room for the class's name, so the picker above it stays. */
+  :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .c-class-picker { display: inline-flex; }
+  :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .chat-home-date { display: none; }
 }
 
 /* ---------- A class (components/ClassProject.js, the new shell's switch on) ----------
