@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LoadingArea, Reveal, useLoadGate } from '../components/CordiaLoader';
+import { closeClass } from '../lib/physics/classcard.mjs';
+import { useIsoLayoutEffect } from '../lib/physics/useMover';
 import DuplicateBanner from '../components/DuplicateBanner';
 import { GUIDES_CHANGED } from '../lib/duplicates';
 import { useGuideJobs } from '../lib/guideJobs';
@@ -220,6 +222,15 @@ export default function LibraryPage() {
     window.addEventListener(GUIDES_CHANGED, reload);
     return () => window.removeEventListener(GUIDES_CHANGED, reload);
   }, []);
+
+  // Coming back from a class: its page draws in to its card (lib/physics/classcard.mjs), once, when the cards are there.
+  const cards = useRef(null);
+  const drawnBack = useRef(false);
+  useIsoLayoutEffect(() => {
+    if (drawnBack.current || !cards.current) return;
+    drawnBack.current = true;
+    closeClass(cards.current);
+  });
 
   // A guide was moved or deleted from the Tutor or another page: read the lists again behind this one.
   // Moves and deletes made here (source 'library') are already in the lists, so they cost no reload.
@@ -620,7 +631,7 @@ export default function LibraryPage() {
       ) : (
         <div className="c-stack" data-spot={filter === 'practice' ? 'practice-picker' : undefined}>
           {view === 'cards' && !narrowed && (groups.length > 0 || looseClasses.length > 0 || unfiled.length > 0) && (
-            <div className="lib-cards">
+            <div className="lib-cards" ref={cards}>
               {groups.map(({ folder, list }) => (
                 <ClassCard key={folder.id} folder={folder} name={folder.name} href={'/folder/' + folder.id} agentTarget={`library.class:${folder.id}`} count={list.length} titles={classTitles(folder.id)}
                   menuItems={classMenu(folder)} dropProps={dropProps(folder.id)} isDrop={dropId === folder.id} />

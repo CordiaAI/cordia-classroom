@@ -90,6 +90,11 @@
 .cal-view[data-moving] .mo-grid-card.mo-grid-card::before, .cal-view[data-moving] .mo-grid-card.mo-grid-card::after { opacity: 0; }
 .cal-view[data-moving] :is(.mo-cell, .wk-block) { transition: none; }
 
+/* ---------- A class card opens into its page (lib/physics/classcard.mjs) ----------
+   A copy of the cards, over the page, that nothing can press. */
+.cc-opening :is(.cc-card, .ca-i, .c-btn) { transition: none; }
+.cc-opening > .cc-card { will-change: transform; }
+
 /* ---------- A row in the hand (lib/physics/carry.mjs) ---------- */
 [data-carried] { opacity: 0 !important; }
 .c-carried { position: fixed; inset: 0; z-index: calc(var(--z-toast, 2200) + 20); overflow: hidden; pointer-events: none; }
