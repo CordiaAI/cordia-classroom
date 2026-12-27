@@ -152,10 +152,10 @@ test('Layout renders the new shell or today\'s navigation, and only the new shel
   assert.match(read('styles/system.css'), /:where\(:root\[data-shell='new'\]\) \{/);
 });
 
-test('signed-in students land on the home only with the switch on and a wide window, asked first', () => {
+test('signed-in students land on the home only with the switch on, asked first', () => {
   const runtime = read('lib/useNewShell.js');
   assert.match(runtime, /return shellFlag\(\) && window\.matchMedia\(WIDE_QUERY\)\.matches;/);
-  assert.match(runtime, /shellActive\(\) \? HOME_ROUTE : '\/dashboard'/);
+  assert.match(runtime, /shellFlag\(\) \? HOME_ROUTE : '\/dashboard'/);
   assert.match(runtime, /export async function landingRoute\(\) \{\n  await Promise\.race\(\[refreshShell\(\)/);
   // Only a verified answer is kept, for the account that asked.
   assert.match(runtime, /typeof body\?\.newShell === 'boolean' && getUserId\(\) === userId/);
