@@ -20,9 +20,10 @@ description: Map of the Cordia Classroom repo. Use when a task needs the test co
 When you learn something durable, add it to the matching reference, not here.
 
 ## Talking to the owners
+- Sign-offs come from the decision-maker named in `docs/CORDIA-HANDOFF.md`.
 - They don't write the code; Claude does, and they prompt and test. Explain in plain language: "the live version" not "main", "saved changes" not "commits", "old draft copies" not "stale branches".
 - Say what it means for the product and what decision is needed, not the git mechanics.
-- Their picture of it: the owner clicks Merge in GitHub, then the website and the backend go live by themselves once checks pass.
+- Their picture of it: the owner clicks Merge in GitHub, then the website goes live by itself, and a backend change follows once checks pass.
 
 ## Verify before every push (mirrors `.github/workflows/release-checks.yml`, which runs on PRs)
 ```sh
