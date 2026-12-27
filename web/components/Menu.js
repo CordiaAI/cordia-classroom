@@ -79,7 +79,7 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
   const byPointer = useRef(false); // the menu was opened by a click or tap, not a key
   const [phase, settle] = useMenuMorph({ open: open && !leaveMs, placed: Boolean(place), instant, covers: Boolean(place?.covers), menuRef, buttonRef });
   const closing = leaveMs ? leaving : phase === 'closing';
-  const mounted = open || closing;
+  const mounted = open || leaving || phase !== 'closed'; // also in the one render between closing and its motion
 
   // Where the menu goes for where its button is now: { top, left } in the window, or null.
   function placeFor() {
