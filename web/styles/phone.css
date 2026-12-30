@@ -315,7 +315,7 @@
   :root:root[data-shell='new']:has(.guide-dock) .c-tutor-bubble-label { display: none; }
   /* The page ends, and messages sit, clear of the bar. */
   :root:has(.guide-dock) .app-shell .main-content { padding-bottom: calc(var(--dock-top) + 24px) !important; }
-  :root:has(.guide-dock) :is(.crisis-reply, .study-aid-error, .retain-action-error) { scroll-margin: calc(var(--bar-h) + 16px) 0 calc(var(--dock-top) + 24px); }
+  :root:has(.guide-dock) :is(.crisis-reply, .crisis-line, .study-aid-error, .retain-action-error) { scroll-margin: calc(var(--bar-h) + 16px) 0 calc(var(--dock-top) + 24px); }
   :root:has(.guide-dock) .guide-jobs.guide-jobs { bottom: calc(var(--dock-top) + 12px); }
   :root:has(.guide-dock) :is(.c-toast, .wt-resume) { bottom: calc(var(--dock-top) + 12px); }
 

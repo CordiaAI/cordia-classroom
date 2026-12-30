@@ -4,6 +4,7 @@ import { apiFetch } from '../lib/api';
 import { DEFAULT_MINUTES, MINUTE_CHOICES, buildTest, clock, timeLimitSeconds } from '../lib/timedTest.mjs';
 import { markAll, scoreRows } from '../lib/submitQuiz.mjs';
 import { CRISIS_LINE, screenMarked } from '../lib/tutorCrisis.mjs';
+import { clearOfBar } from '../lib/clearOfBar';
 import CrisisReply from './CrisisReply';
 import CordiaLoader from './CordiaLoader';
 import FeedbackChoice, { useFeedbackChoice } from './FeedbackChoice';
@@ -188,7 +189,7 @@ export default function TimedTest({ guideId, questions, types, onDone, onExit, o
         <ScoreRing value={score.score} />
         <p className="c-meta">{score.right} of {score.marked} right</p>
         <p className="tt-total"><Clock {...ICON} />{clock(result.used)} of {clock(limit)} used</p>
-        {score.unchecked.length > 0 && !support && <p className="c-meta">{score.unchecked.length === 1 ? '1 written answer' : `${score.unchecked.length} written answers`} couldn&rsquo;t be checked by AI right now. Check {score.unchecked.length === 1 ? 'it' : 'them'} yourself below; until then {score.unchecked.length === 1 ? 'it isn’t' : 'they aren’t'} in the score.{unscreened && ` ${CRISIS_LINE}`}</p>}
+        {score.unchecked.length > 0 && !support && <p ref={unscreened ? clearOfBar : undefined} className={unscreened ? 'c-meta crisis-line' : 'c-meta'}>{score.unchecked.length === 1 ? '1 written answer' : `${score.unchecked.length} written answers`} couldn&rsquo;t be checked by AI right now. Check {score.unchecked.length === 1 ? 'it' : 'them'} yourself below; until then {score.unchecked.length === 1 ? 'it isn’t' : 'they aren’t'} in the score.{unscreened && ` ${CRISIS_LINE}`}</p>}
         {score.missed.length > 0
           ? <p className="c-meta">The ones you missed are back in Learning, so your next rounds start with them.</p>
           : <p className="c-meta">Nothing missed.</p>}
