@@ -227,10 +227,12 @@ function GuidesPanel({ q, filters, onFilter, onClear, suggestions, loadSuggestio
       )}
       <style jsx>{`
         .exg-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; align-items: center; }
+        /* Four to a row at most, so the longest fixed choice fits; phones keep two to a row. */
+        @media (min-width: 641px) { .exg-filters { grid-template-columns: repeat(auto-fill, minmax(max(200px, (100% - 24px) / 4), 1fr)); } }
         /* The same pill as the dropdowns beside it. The switch fills it, so all of it can be tapped. */
-        .exg-mine { grid-column: 1 / -1; justify-self: start; max-width: 100%; height: 44px; padding: 0; border-radius: var(--r-pill) !important; -webkit-backdrop-filter: var(--lg-filter); backdrop-filter: var(--lg-filter); }
+        .exg-mine { grid-column: span 2; justify-self: start; max-width: 100%; height: 44px; padding: 0; border-radius: var(--r-pill) !important; -webkit-backdrop-filter: var(--lg-filter); backdrop-filter: var(--lg-filter); }
         .exg-mine :global(.c-toggle) { width: 100%; height: 100%; padding: 0 10px 0 16px; justify-content: space-between; font-weight: 500; }
-        @media (max-width: 640px) { .exg-mine { justify-self: stretch; } .exg-mine :global(.c-toggle) { font-size: 1rem; } }
+        @media (max-width: 640px) { .exg-mine { grid-column: 1 / -1; justify-self: stretch; } .exg-mine :global(.c-toggle) { font-size: 1rem; } }
         .exg-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
         .exg-more { justify-self: center; }
       `}</style>
