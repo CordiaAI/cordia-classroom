@@ -125,6 +125,7 @@ export const AGENT_TARGETS = [
   { id: 'settings.phone', file: 'components/PhoneSettings.js', what: 'Add or change phone' },
   // TU4a: the shell's own places, so the cursor can walk to the opens the Tutor does today (lib/agentPaths.mjs).
   { id: 'composer.input', file: 'components/Composer.js', what: 'The message box (where the cursor starts and ends)' },
+  { id: 'class.back', file: 'components/ClassProject.js', what: "Class page: close the chat open there, back to the class" },
   { id: 'phone.menu', file: 'components/PhoneMenu.js', what: 'Phones: open the menu (the top bar, and a chat\'s own header)' },
   { id: 'phone.new', file: 'components/LegacySidebar.js', what: 'Phone top bar: New' },
   { id: 'menu.more', file: 'components/PhoneMenu.js', what: 'Phone menu: More (shows its other tools)' },
@@ -184,7 +185,7 @@ export const AGENT_TARGET_PATTERNS = [
   { pattern: 'sidebar.class:<id>', file: 'components/SidebarClasses.js', source: "'sidebar.class:' + item.id", what: 'Sidebar: open a class (also its dot in the folded sidebar)' },
   { pattern: 'sidebar.class.toggle:<id>', file: 'components/SidebarClasses.js', source: "'sidebar.class.toggle:' + item.id", what: "Sidebar: open or close a class's chats (open sidebar only)" },
   { pattern: 'sidebar.class.chat:<id>', file: 'components/SidebarClasses.js', source: "'sidebar.class.chat:' + chat.id", what: 'Sidebar: open a chat under its class' },
-  { pattern: 'class.tab.<tab>', file: 'components/ClassProject.js', source: "'class.tab.' + item.key", keys: ['chats', 'guides', 'files', 'deadlines', 'grades'], what: "Class page: a tab (Files and Grades with Canvas). Phones and today's navigation: 'guides' is Your material (components/ClassPageLegacy.js)" },
+  { pattern: 'class.tab.<tab>', file: 'components/ClassProject.js', source: "'class.tab.' + item.key", keys: ['chats', 'guides', 'files', 'deadlines', 'grades'], what: "Class page: a tab (Files and Grades with Canvas). Today's navigation: 'guides' is Your material (components/ClassPageLegacy.js)" },
   { pattern: 'guide.row:<id>', file: 'components/ClassProject.js', source: "'guide.row:' + guide.id", what: "Class page › Guides: open a guide's row" },
   { pattern: 'nav.<place>', file: 'components/LegacySidebar.js', source: "'nav.' + item.key", keys: ['dashboard', 'library', 'calendar', 'progress', 'assistant'], what: "Today's navigation, wide windows: a place" },
   { pattern: 'tabbar.<place>', file: 'components/LegacySidebar.js', source: "'tabbar.' + item.key", keys: ['dashboard', 'library', 'calendar', 'assistant'], what: 'Phone tab bar: a place' },

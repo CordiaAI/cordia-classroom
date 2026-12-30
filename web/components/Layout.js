@@ -39,7 +39,7 @@ export default function Layout({ children, timerState, setTimerState }) {
   // The Tutor page and the home show the Tutor full size, so the side panel stays out of the way there.
   // So does a chat, and a class page in the new shell: its own composer talks to the Tutor (components/ClassProject.js).
   const pageOwnsTutor = OWNS_TUTOR.includes(router.pathname) || CHAT_ROUTES.includes(router.pathname)
-    || Boolean(shell && router.pathname === '/folder/[id]');
+    || Boolean((shell || phone) && router.pathname === '/folder/[id]');
   const activeGuideId = router.query.guideId || (router.pathname === '/guide/[id]' ? router.query.id : '');
   const activeNoteId = router.pathname === '/smartnotes' ? router.query.id : '';
   // Remount the page when the material changes (guide A -> guide B), not on every query tweak.

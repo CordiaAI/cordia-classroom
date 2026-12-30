@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 // box under the keyboard (styles/system.css, .chat-home.is-chat).
 // The keyboard takes half the thread: when the newest reply is the crisis one, it stays in view from its first line, so its
 // numbers are never behind the message box.
-function keepCrisisInView() {
+export function keepCrisisInView() {
   const thread = document.querySelector('.chat-home-thread');
   const last = [...(thread?.querySelectorAll('.cordia-tutor-message.ai') || [])].at(-1);
   if (!last?.matches('[data-crisis="true"], .is-crisis')) return;

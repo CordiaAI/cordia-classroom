@@ -966,10 +966,11 @@ async function shot(page, name) {
     await context.close();
   });
 
-  // Today's page (phones, under 768px): it has no Undo of its own, and its messages go through the same stack.
+  // The older page (the new shell's switch off): it has no Undo of its own, and its messages go through the same stack.
   for (const [width, height] of [[760, 900], [390, 844]]) {
     await check(`legacy class page at ${width}px: a failed move shows its reason in the toast stack`, async () => {
       const { page, state, problems, context } = await session(browser, { width, height });
+      state.newShell = false;
       state.failRoute = (method, p) => (method === 'PATCH' && /\/move$/.test(p) ? { status: 503, json: { detail: 'upstream connect error' } } : undefined);
       await page.goto(`${BASE}/folder/${CALC}`);
       await page.waitForSelector('.cls-page', { timeout: 60000 });

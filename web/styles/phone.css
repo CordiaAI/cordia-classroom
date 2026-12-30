@@ -340,3 +340,72 @@
   :root[data-shell='new'] .c-topbar .c-brand > span { display: none; } /* the butterfly alone: the name ran under Search */
   :root[data-shell='new'] .guide-head .guide-study-now { gap: 6px; padding: 0 14px; }
 }
+
+/* ---------- A class (components/ClassProject.js, the new shell's switch on) ----------
+   The same page as on a wide screen, in one column. Its header is one line of cover, name and ⋯ with sharing under the
+   name, and its four study tools are one row, so the tabs show without scrolling. */
+@media (max-width: 767px) {
+  .cls-v2.cls-v2 { gap: 16px; padding: 0 0 16px; }
+  .cls-v2 .cls-head { display: grid; grid-template: "cover name name menu" minmax(48px, auto) "share share meta meta" auto / 48px auto minmax(0, 1fr) 44px; gap: 12px; padding: 0; }
+  .cls-v2 .cls-cover { grid-area: cover; width: 48px; height: 48px; border-radius: 14px; }
+  .cls-v2 :is(.cls-head-text, .cls-head-actions) { display: contents; }
+  .cls-v2 .cls-head :is(h1.cls-name, form) { grid-area: name; align-self: center; min-width: 0; }
+  .cls-v2 .cls-head h1.cls-name { font-size: 1.75rem !important; }
+  .cls-v2 .cls-head .cls-name-input { height: 48px; font-size: 1.375rem; }
+  .cls-v2 .cls-head-meta { grid-area: meta; align-self: center; text-wrap: balance; }
+  .cls-v2 .cls-head-actions > .c-menu-wrap:first-child { grid-area: share; }
+  .cls-v2 .cls-head-actions > .c-menu-wrap:last-child { grid-area: menu; align-self: center; }
+  .cls-v2 .cls-head-actions .cls-share { height: 44px; min-height: 44px; }
+
+  .cls-v2 .cls-composer { grid-template-columns: minmax(0, 1fr); }
+  .cls-v2 .composer-row .c-class-picker { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  .cls-v2 .tutor-unsent .is-crisis { scroll-margin-top: calc(env(safe-area-inset-top) + 80px); } /* clear of the top bar */
+  .cls-v2 .cls-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cls-v2 .cls-tools .c-btn { flex-direction: column; gap: 6px; height: auto !important; min-height: 64px !important; padding: 10px 2px; border-radius: 18px; font-size: 0.8125rem; line-height: 1.1; }
+
+  /* Five tabs with a Canvas class: all of them fit at 390px; a narrower phone scrolls them. */
+  .cls-v2 .cls-main .cls-tabs { align-self: stretch; }
+  .cls-v2 .cls-main .cls-tabs button { flex: 1 0 auto; justify-content: center; gap: 4px; padding-inline: 8px; font-size: 0.8125rem; }
+
+  /* Rows: the ⋯ is always shown on a phone, so it is quiet; a button on every row would outweigh the titles. */
+  :root:root .cls-v2 :is(.cls-row, .cls-due-item, .cp-deadline) .cls-more:not([aria-expanded='true']) { background: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .cls-v2 .cls-row { gap: 12px; padding: 12px 8px; }
+  /* A guide's Learn shares the mastery bar's line, so the title keeps the row's width. */
+  .cls-v2 .cls-main .cls-row:has(.cls-learn) { display: grid; grid-template: "tile main main more" auto ". bar learn learn" auto / 40px minmax(0, 1fr) auto 44px; column-gap: 12px; row-gap: 4px; }
+  .cls-v2 .cls-main .cls-row:has(.cls-learn) > .cls-row-main { grid-area: main; }
+  .cls-v2 .cls-main .cls-row:has(.cls-learn) > .c-menu-wrap { grid-area: more; }
+  .cls-v2 .cls-main .cls-row > .cls-learn { grid-area: learn; }
+  /* Cards: two to a row, the name over its numbers. */
+  .cls-v2 .cls-view { display: flex; justify-content: flex-end; }
+  .cls-v2 .cls-main .cls-rows.is-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .cls-v2 .cls-main .cls-rows.is-cards > .cls-row { display: grid; grid-template: "tile . more" auto "main main main" 1fr "bar bar bar" auto "learn learn learn" auto / 40px minmax(0, 1fr) 44px; gap: 8px 0; padding: 12px; border-radius: 14px; background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); }
+  .cls-v2 .cls-main .cls-rows.is-cards > .cls-row > :is(.cls-tile, .cls-row-ring) { grid-area: tile; align-self: center; }
+  .cls-v2 .cls-main .cls-rows.is-cards > .cls-row > .cls-row-main { grid-area: main; align-self: start; }
+  .cls-v2 .cls-main .cls-rows.is-cards > .cls-row > .c-menu-wrap { grid-area: more; }
+  .cls-v2 .cls-main .cls-rows.is-cards > .cls-row > .cls-mastery { grid-area: bar; flex-direction: column; align-items: flex-start; gap: 6px; }
+  .cls-v2 .cls-main .cls-rows.is-cards .cls-bar { width: 100%; }
+
+  /* A deadline's date goes under its name, which took what the date left it. */
+  .cls-v2 .cls-main .cp-deadline { display: grid; grid-template-columns: 26px minmax(0, 1fr) 44px; column-gap: 14px; row-gap: 2px; padding: 12px 4px 12px 0; }
+  .cls-v2 .cls-main .cp-deadline > :is(.done-check, .c-menu-wrap) { grid-row: 1 / 3; }
+  .cls-v2 .cls-main .cp-deadline > .c-menu-wrap { grid-column: 3; }
+  .cls-v2 .cls-main .cp-deadline > .cp-due { grid-area: 2 / 2; }
+  .cls-v2 .cls-main .cp-deadline .cp-open { position: relative; }
+  .cls-v2 .cls-main .cp-deadline .cp-open::after { content: ''; position: absolute; inset: -12px 0 -32px; } /* the name and its date, one target */
+  .cls-v2 .cls-main .cp-deadline .cp-title { white-space: normal; overflow-wrap: anywhere; }
+  .cls-v2.cls-v2 :is(.cls-learn, .cls-small-btn) { height: 44px; min-height: 44px; }
+
+  /* Over the student's own photo the words with no pane of their own sit on the measured frost, as other pages' do. */
+  :root[data-bg='own']:not([data-look]) .cls-v2 :is(.cls-head h1.cls-name, .cls-head-meta, .cls-files-head > .c-meta, .cls-sets-hint, .cg > .c-meta, .cls-panel > .cp-line) {
+    justify-self: start; padding: 6px 14px; border-radius: 22px; background: var(--glass-sheen), var(--photo-fill); box-shadow: var(--glass-shadow-rest); text-shadow: none;
+    -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost);
+  }
+
+  /* An open chat's bar: ← at one end and ⋯ at the other, with no New chat between them (← goes to the class's own box). */
+  .chat-home.is-chat.cls-chat .chat-home-top { grid-template-columns: 44px minmax(0, 1fr) 0 44px; column-gap: 4px; }
+  .chat-home.is-chat.cls-chat .chat-home-menu { grid-column: 4; }
+}
+@media (max-width: 767px) and (max-width: 359px) {
+  .cls-v2 .composer-row { gap: 0; }
+  .cls-v2 .cls-tools { gap: 6px; }
+}

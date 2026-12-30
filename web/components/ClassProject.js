@@ -16,10 +16,15 @@ import { CLASSROOMS_ON } from '../lib/featureFlags';
 import { useUndoDelete } from '../lib/undoDelete';
 import { fromKeyboard, toasts } from '../lib/toasts';
 import { GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, offerMoveUndo, removeClass, undoLine } from '../lib/guideActions';
+import { useListView } from '../lib/listView';
+import useScrollerTabs from '../lib/useScrollerTabs';
 import { useTutorChat } from '../lib/useTutorChat';
+import { usePhoneShell } from '../lib/useNewShell';
+import { keepCrisisInView, useVisibleHeight } from '../lib/visibleHeight';
 import { scopeFromChat } from '../lib/chatScope.mjs';
 import { replyLeaving } from '../lib/crisisCard.mjs';
-import { crisisMark } from '../lib/crisisStay.mjs';
+import { crisisMark, onCrisisShown } from '../lib/crisisStay.mjs';
+import { showsStandingReply } from '../lib/tutorQueue.mjs';
 import { chatHref, classChats, deleteChat, getChat, keepOpenChat, moveChat, onChatsChanged, openChat, renameChat, showChatMessage, startChat, useChats } from '../lib/chats';
 import { GUIDE_TABS, chatTitle, classToolHref } from '../lib/shellTools.mjs';
 import { loadClassPage } from '../lib/classPageData';
@@ -31,8 +36,9 @@ import { COVER_ICON_COMPONENTS } from './CoverArt';
 import { sidebarClasses } from './Sidebar';
 import Composer, { buildGuideFrom } from './Composer';
 import VoiceMode from './VoiceMode';
-import TutorMessages, { UnsentMessages } from './TutorMessages';
+import TutorMessages, { UnsentMessages, hasUnsent } from './TutorMessages';
 import SegmentedControl from './SegmentedControl';
+import ViewToggle from './ViewToggle';
 import Menu from './Menu';
 import ProgressRing from './ProgressRing';
 import ConfirmDialog from './ConfirmDialog';
@@ -303,6 +309,22 @@ export default function ClassProject() {
   const live = !chat || chat.here || chat.live;
   const messages = live || tutor.loading ? tutor.messages : tutor.withCrisis(chat.messages || []);
   const chatting = !closed && (Boolean(chat) || (tutor.sentHere && tutor.messages.length > 0));
+  // On a phone the open chat fills the window and follows the keyboard, as the chat page does (pages/home.js).
+  const phone = usePhoneShell();
+  useVisibleHeight(Boolean(phone) && chatting);
+  // A 988 reply above the class's own box comes into view from its first line, each time one comes, also under a message that
+  // was already waiting: on a small phone with the keyboard up and a long class name, its numbers could be under the keyboard.
+  const standing = Boolean(phone) && showsStandingReply(tutor.queued, tutor.unsent, tutor.unscreened);
+  const [verdicts, setVerdicts] = useState(0);
+  useEffect(() => onCrisisShown(() => setVerdicts(count => count + 1)), []);
+  useEffect(() => {
+    if (standing && !chatting) document.querySelector('.cls-composer .tutor-unsent .is-crisis')?.scrollIntoView({ block: 'start' });
+  }, [standing, chatting, verdicts, tutor.queued?.length, tutor.unsent?.length]);
+  // An older chat that opens under it (Forward, a link) starts at its first line: the reply at its end comes into view.
+  const opened = Boolean(phone) && chatting && messages.length > 0;
+  useEffect(() => { if (opened) keepCrisisInView(); }, [opened, chat?.id]);
+  // Rows or cards, the choice Library keeps; a phone's class page has had it, a wide one shows rows.
+  const [listView, chooseListView] = useListView();
   // While the chat shows here, Recent chats keeps it as the open one.
   useEffect(() => { keepOpenChat(chat && chatting ? { ...chat, title: chat.title || chatTitle(messages) } : null); }, [chat?.id, chat?.title, chatting, messages[0]?.text]);
   useEffect(() => () => keepOpenChat(null), []);
@@ -352,6 +374,9 @@ export default function ClassProject() {
     const off = onChatsChanged(refresh);
     return () => { clearTimeout(timer); off(); };
   }, [folderId]);
+
+  // On a phone the tabs can be wider than the page: the open one stays in view, and the edge with more fades.
+  const tabsRef = useScrollerTabs(pickTab(router.query.tab, Boolean(data?.course)));
 
   // Library's "Rename class" lands here with ?rename=1.
   useEffect(() => {
@@ -870,10 +895,13 @@ export default function ClassProject() {
     guides: (
       <>
         {guides.length + others.length > 0 ? (
-          <ul className="cls-pane cls-rows">
-            {guides.map(guideRow)}
-            {others.map(otherRow)}
-          </ul>
+          <>
+            {phone && <div className="cls-view"><ViewToggle view={listView} onChange={chooseListView} /></div>}
+            <ul className={'cls-pane cls-rows' + (phone && listView === 'cards' ? ' is-cards' : '')}>
+              {guides.map(guideRow)}
+              {others.map(otherRow)}
+            </ul>
+          </>
         ) : (
           <div className="cls-pane cls-empty">
             <BookOpen size={24} strokeWidth={1.75} aria-hidden="true" />
@@ -946,7 +974,7 @@ export default function ClassProject() {
       <div ref={tutor.rootRef} className={'chat-home is-chat cls-chat' + (tutor.attachDropActive ? ' is-drop' : '')}>
         <Head><title>{pageTitle(name)}</title></Head>
         <header className="chat-home-top">
-          <button type="button" className="c-icon-btn" onClick={backToClass} aria-label={`Back to ${name}`}><ArrowLeft {...ICON} /></button>
+          <button type="button" className="c-icon-btn chat-home-back" data-agent-target="class.back" onClick={backToClass} aria-label={`Back to ${name}`}><ArrowLeft {...ICON} /></button>
           {renamingChat ? (
             <input className="chat-home-rename" defaultValue={chatName} aria-label="Chat title" maxLength={120} autoFocus
               onFocus={event => event.currentTarget.select()}
@@ -1023,7 +1051,7 @@ export default function ClassProject() {
             <nav className="cls-tools" aria-label="Study this class">
               {GUIDE_TABS.filter(tool => CLASS_TOOL_ICONS[tool.key]).map(tool => {
                 const Icon = CLASS_TOOL_ICONS[tool.key];
-                return <Link key={tool.key} className="c-btn c-btn--secondary c-btn--sm" href={classToolHref(tool.key, classId)} data-agent-target={'class.tool.' + tool.key}><Icon {...SMALL} />{tool.label}</Link>;
+                return <Link key={tool.key} className="c-btn c-btn--secondary c-btn--sm" href={classToolHref(tool.key, classId)} data-agent-target={'class.tool.' + tool.key}><Icon {...SMALL} />{(phone && tool.short) || tool.label}</Link>;
               })}
             </nav>
           )}
@@ -1031,7 +1059,7 @@ export default function ClassProject() {
 
         <div className="cls-cols">
           <section className="cls-main" aria-label="Class material">
-            <SegmentedControl kind="tabs" label="Class sections" className="cls-tabs" scroller>
+            <SegmentedControl kind="tabs" label="Class sections" className="cls-tabs" scroller innerRef={tabsRef}>
               {classTabs(Boolean(course)).map(item => (
                 <button key={item.key} id={'cls-tab-' + item.key} type="button" role="tab" aria-selected={tab === item.key} aria-controls="cls-panel" className={tab === item.key ? 'is-active' : ''} data-agent-target={'class.tab.' + item.key} onClick={() => setTab(item.key)}>
                   {item.label}{item.key === 'guides' && <span className="cls-count">{guides.length + others.length}</span>}
