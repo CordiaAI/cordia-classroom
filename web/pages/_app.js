@@ -36,8 +36,7 @@ import { storeGet } from '../lib/browserStore.mjs';
 import { scheduleProactiveRefresh, getToken, watchOtherTabs } from '../lib/api';
 import { applyTheme, syncThemeFromAccount } from '../lib/theme';
 import { useProgress } from '../lib/progress';
-import { Analytics } from '@vercel/analytics/react';
-import { SpeedInsights } from '@vercel/speed-insights/next';
+import SiteAnalytics from '../components/SiteAnalytics';
 
 export default function App({ Component, pageProps }) {
   const router = useRouter();
@@ -144,7 +143,7 @@ export default function App({ Component, pageProps }) {
   const crisisCard = <CrisisCard key="crisis-card" />;
 
   if (isLoginPage) {
-    return <>{brandHead}{crisisCard}<Component {...pageProps} /><ToastHost />{usedApp && newSheet}<Analytics /><SpeedInsights /></>;
+    return <>{brandHead}{crisisCard}<Component {...pageProps} /><ToastHost />{usedApp && newSheet}<SiteAnalytics /></>;
   }
 
   return (
@@ -163,8 +162,7 @@ export default function App({ Component, pageProps }) {
       <RecordingsPrompt />
       {/* Cordia's cursor: mounted once at the app root, so it survives route changes (TU4a). */}
       <AgentCursor />
-      <Analytics />
-      <SpeedInsights />
+      <SiteAnalytics />
     </>
   );
 }
