@@ -24,13 +24,14 @@ const sideless = part => part.name.replace(/^(Left|Right) /, '');
 const turns = lists => Array.from({ length: Math.max(0, ...lists.map(items => items.length)) }, (_, i) => lists.map(items => items[i]).filter(Boolean)).flat();
 
 // The parts to name for a label: of many ("Skull", "Axial skeleton"), the best known first; asked for without a side
-// ("Hand", "Scaphoid"), one of each pair (the other is named instead when only it can be seen).
-function toName(model, wanted, parts) {
-  if (!/^(left|right) /.test(wanted)) {
-    const pairs = new Set();
-    return byRank(model, parts).filter(part => part.name === sideless(part) || (!pairs.has(sideless(part)) && pairs.add(sideless(part))));
-  }
-  return byRank(model, parts);
+// ("Hand", "Scaphoid"), one of each pair, on the side another label names (the other one is named when only it can be seen).
+const SIDE = /^(left|right) /;
+function toName(model, wanted, parts, side) {
+  const ranked = byRank(model, parts);
+  if (SIDE.test(wanted)) return ranked;
+  const one = new Map(); // by its name without a side
+  ranked.forEach(part => { if (!one.has(sideless(part))) one.set(sideless(part), ranked.find(item => side && clean(item.name) === side + clean(sideless(part))) || part); });
+  return [...one.values()];
 }
 function byRank(model, parts) {
   if (parts.length < 3) return parts;
@@ -84,8 +85,10 @@ export function readModel(raw) {
   const all = chosen.size === model.parts.length;
   const whole = (model.views || []).find(view => { const parts = named(model, clean(view.name)); return parts.length === chosen.size && parts.every(part => chosen.has(part)); });
   const shown = only.length ? only : model.parts;
+  const asked = list(raw.labels);
+  const side = asked.map(name => name.match(SIDE)?.[0]).find(Boolean) || '';
   const labels = model.spots ? [...new Set(points)] : cutOff(raw.labels) ? []
-    : names(turns(list(raw.labels).map(name => toName(model, name, named(model, name).filter(part => shown.includes(part)))))).slice(0, MAX_LABELS);
+    : names(turns(asked.map(name => toName(model, name, named(model, name).filter(part => shown.includes(part)), side)))).slice(0, MAX_LABELS);
   return { id: model.id, only: all ? [] : whole ? [whole.name] : names(only), labels };
 }
 

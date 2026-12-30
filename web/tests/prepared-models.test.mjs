@@ -172,13 +172,14 @@ test('names asked for are spread over the body, and the view opens on a small re
     assert.ok(view.close.includes(name), labels.join());
     assert.equal(view.parts.length, 202, 'the rest of the body is still there');
   }
-  assert.ok(open(['Skull']).keys.some(part => part.name === 'Mandible'));
+  assert.deepEqual(open(['Skull']).keys.slice(0, 4).map(part => part.name), ['Frontal bone', 'Mandible', 'Left parietal bone', 'Left maxilla'], 'the best known first');
   // Both hands: it opens on the first one named. Different bones of each hand: none is left out of view. Without a side, one of each pair is enough.
   const hands = open(['Right hand', 'Left hand']);
   assert.ok(hands.close.includes('Right lunate') && hands.keys.length >= 6 && hands.keys.every(part => hands.close.includes(part.name)));
   for (const labels of [['Left scaphoid', 'Right lunate', 'Right hamate'], ['Left hand', 'Right foot']]) assert.equal(open(labels).close, undefined, labels.join());
   assert.deepEqual(open(['scaphoid', 'lunate', 'hamate']).keys.map(part => part.name), ['Left scaphoid', 'Left lunate', 'Left hamate']);
   assert.equal(open(['scaphoid', 'lunate', 'hamate']).close?.length, 27);
+  assert.ok(open(['Right scaphoid', 'lunate', 'hamate']).close.includes('Right lunate'), 'the side one of them names');
   assert.equal(new Set(open(['Ribs']).keys.map(part => part.node.split('-')[0])).size, 12, 'twelve different ribs');
   // One or two names, or names on a long limb, read well on the whole body; a region shown alone fills the frame anyway.
   for (const view of [open([]), open(['Mandible']), open(['Left femur', 'Left tibia', 'Left patella']), open(['scaphoid', 'lunate', 'hamate'], ['Left hand'])]) assert.equal(view.close, undefined);

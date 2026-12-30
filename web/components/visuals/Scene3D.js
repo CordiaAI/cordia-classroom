@@ -1595,6 +1595,7 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
       if (ready && picked.current.part) light(picked.current.part, picked.current.find);
 
       cleanup = () => {
+        canvasHost.removeAttribute('data-close');
         cancelAnimationFrame(frame);
         sizeObserver.disconnect();
         viewObserver.disconnect();
