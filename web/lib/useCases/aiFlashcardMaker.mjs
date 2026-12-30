@@ -25,7 +25,7 @@ export default {
   ],
   screenshots: [
     { src: '/use-cases/flashcards.webp', width: 1600, height: 575, alt: 'A flashcard from the guide How Memory Works showing the term Retrieval practice, with Still learning and Got it counts and a Flip button', caption: 'Flashcards made from the guide.' },
-    { src: '/use-cases/learn.webp', width: 1600, height: 775, alt: 'Learn for the guide, showing 0% ready, a test date field and the ways to learn: Choice, Type it, Fill the blank and Flashcards', caption: 'Learn: pick how you want to be asked.' },
+    { src: '/use-cases/learn.webp', width: 1600, height: 775, alt: 'Learn for the guide, showing 0% ready, a test date field and the ways to learn: Multiple choice, Written, Fill in the blank and Flashcards', caption: 'Learn: pick how you want to be asked.' },
   ],
   screenshotNote: "Screenshots show Cordia's built-in sample guide, How Memory Works.",
   sections: [
@@ -68,7 +68,7 @@ export default {
       question: 'What is Learn mode, and why does only recall master an idea?',
       answer: `Learn moves each idea through ${listText(LEVELS)}: picking from choices takes an idea to Familiar, and answering from memory masters it.`,
       paragraphs: [
-        'With Learn\'s default ways of asking (Choice, Fill the blank and Type it), new ideas start as choices and familiar ones are asked from memory, because recalling an answer sticks better for a test than recognising it. A right answer you marked as a guess doesn\'t move the idea up, and a miss drops it back to Learning.',
+        'With Learn\'s default ways of asking (Multiple choice, Fill in the blank and Written), new ideas start as choices and familiar ones are asked from memory, because recalling an answer sticks better for a test than recognising it. A right answer you marked as a guess doesn\'t move the idea up, and a miss drops it back to Learning.',
         `Mastered ideas come back after ${FADE_DAYS} days so they stay fresh, and if you add a test date, Learn paces you to master everything the day before. If you turn on only Choice, a right pick on a familiar idea masters it, and Learn tells you so.`,
       ],
     },

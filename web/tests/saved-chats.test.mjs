@@ -287,6 +287,10 @@ test('another tab: carrying on a chat whose conversation moved on answers "moved
   assert.equal(sameConversation(chat, []), false, 'another tab started a new chat');
   assert.equal(sameConversation(chat, [{ role: 'user', text: 'Thesis for the EH 101 essay' }]), false, 'another tab opened a different chat');
   assert.equal(sameConversation([], [{ role: 'user', text: 'Anything' }]), true, 'a new chat takes its first message');
+  // A crisis turn the server could not save is kept on this page only (local): it is never the session's first question.
+  const kept = [{ role: 'user', text: 'the unsaved words', local: true }, { role: 'ai', text: 'the reply', local: true }];
+  assert.equal(sameConversation(kept, [{ role: 'user', text: 'Anything' }]), true, 'a chat holding only a kept turn takes its next message');
+  assert.equal(sameConversation([...kept, ...chat], chat), true, 'a kept turn before the first question changes nothing');
 });
 
 test('another tab: rename, move or delete a chat that is already gone puts nothing back and says so', async () => {

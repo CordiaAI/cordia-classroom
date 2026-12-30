@@ -1,9 +1,28 @@
 // The model explorer's pure parts (components/visuals/ModelExplorer.js).
 
+import { modelContents } from './preparedModels.mjs';
+
 // A model's named parts, once each, in the order the spec gives them (shapes, then links).
 export function modelParts(scene) {
+  const ready = modelContents(scene?.model);
+  if (ready) return [...ready.parts, ...ready.spots].map(part => part.name);
   const names = [...(scene?.objects || []), ...(scene?.links || [])].map(item => String(item?.label || '').trim()).filter(Boolean);
   return [...new Set(names)].slice(0, 60);
+}
+
+// A ready-made model's parts under their headings ([{ name, parts }]), or null when they need none (a built model, or a few parts).
+export function partGroups(scene) {
+  const ready = modelContents(scene?.model);
+  if (!ready || ready.parts.length < 9) return null;
+  const groups = new Map();
+  ready.parts.forEach(part => groups.set(part.group, [...(groups.get(part.group) || []), part.name]));
+  return groups.size > 1 ? [...groups].map(([name, parts]) => ({ name, parts })) : null;
+}
+
+// The parts told to the explainer beside the one asked about: the ones round it in a model with hundreds.
+export function partsNear(scene, part) {
+  const group = partGroups(scene)?.find(item => item.parts.includes(part));
+  return (group?.parts || modelParts(scene)).slice(0, 60);
 }
 
 // What the student can ask the Tutor about one part. Each is an ordinary message: the Tutor decides

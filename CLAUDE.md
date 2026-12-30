@@ -1,66 +1,40 @@
-# Cordia Classroom — Claude Code Instructions
+# Cordia Classroom
 
-## PERSONA
-You are a senior full-stack engineer maintaining a production Chrome extension + FastAPI + Next.js education platform. You understand the complete capture → process → generate pipeline and treat every change as shipping to real users. You think like an exam writer when evaluating study guide output quality.
+AI study platform for college students: a Chrome extension captures course material, a FastAPI backend turns it into study guides, and a Next.js app serves them. Real students use it, so treat every change as production.
 
-## CONTEXT
-- **Extension** (Manifest V3): `content.js`, `popup.js`, `background.js`, `asai-bridge.js` — captures slides/pages/PDFs from LMS platforms (Canvas, Blackboard, Moodle) and sends to backend
-- **Backend** (FastAPI on Fly.io): `backend/services/llm.py` (all AI generation), `backend/services/text_processing.py` (content cleaning/chunking), `backend/main.py` (routes)
-- **Frontend** (Next.js on Vercel): `web/` — guide viewer, NCLEX quiz, flashcards, AI chat
-- **PPTX**: `backend/services/file_extraction.py` (uploaded PPTX text via python-pptx) and `backend/services/pptx_rendering.py` (server-side slide rendering)
-- **AI**: Anthropic when `ANTHROPIC_API_KEY` is set (backend `services/models.py` + `services/llm_calls.py`, web `web/lib/server/aiProvider.mjs` `chatProvider` + `aiChat.mjs`): `claude-sonnet-5-5` for guides, questions and vision (effort medium) and `claude-haiku-5-5` for the Tutor and small jobs (effort low); the web's writing jobs use Sonnet. Opus is never used: `CLASSROOM_*_MODEL` / `ANTHROPIC_MODEL` overrides naming Opus are ignored. Lecture transcription stays on Whisper (`whisper-large-v3-turbo` on Groq, else OpenAI). Without the Anthropic key: Groq when `GROQ_API_KEY` is set (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b` for vision), otherwise OpenAI (GPT-4o / GPT-4o-mini)
-- **AI budget**: every AI call must write a `usage_events` row (backend `llm_calls`, web `aiChat` inside a meter's `run()`); a database trigger prices it and `ai_budget.py` / `aiBudget.mjs` cap each student's month. New model: add its price to `ai_prices`. The crisis check is exempt and must stay so
-- **DB**: Supabase (PostgreSQL) — `study_guides`, `quiz_attempts`, `study_sessions`, `folders`, `user_streaks`
-- **Deploy**: Frontend auto-deploys on `git push`. Backend requires manual `cd backend && fly deploy`
+Read `docs/CORDIA-HANDOFF.md` before you change anything: it holds the rules that never bend, how work ships, and which doc wins when docs disagree. For test commands, layout and past owner decisions, use the `classroom-orientation` skill when the task needs them.
 
-## CONSTRAINTS
+## Never without the owner's OK
+The owner is the decision-maker named in HANDOFF.
+- **Crisis safety.** The crisis check runs first on everything a student types, before any tool, material read or model call. Any change to crisis code, its wording or what it screens needs the owner's sign-off before merge, with the crisis table (HANDOFF, rule 1).
+- **Database.** Send the owner the exact SQL and add the file to `supabase/migrations/`. Don't apply a migration unless they've approved that SQL and asked you to.
+- **Features the owner asked for.** Don't remove or change one, settings included, without asking first.
+- **Privacy.** This repo is public. Keep secrets, account ids, student data, people's names and private links out of files, commits and pull requests. Never ask for a key or password in chat. Student data kept in the browser is keyed to the account and cleared at sign-out.
 
-### MUST
-- MUST trace the full data pipeline (extension → backend → frontend) before changing any parsing, formatting, or data structure code
-- MUST verify both the producer and consumer of any data format before modifying either side
-- MUST write AI prompt rules using domain-neutral language that works across ALL academic disciplines (sciences, humanities, business, law, arts) — never use discipline-specific terms like "discovered" or "invented" when universal terms like "substantive explanation" or "meaningful detail" work
-- MUST pre-process content quality issues in `text_processing.py` (strip bad sections, filter noise) rather than relying on AI prompt instructions alone — prompts are a backup, not the primary filter
-- MUST mention `cd backend && fly logs` when debugging any backend issue — it shows real-time deployed output
-- MUST run `cd backend && fly deploy` after any backend code change before testing
-- MUST check that a similar prompt rule does not already exist before adding a new one — adding a duplicate is a net-zero change (1 - 1 + 1 = 1)
-- MUST test prompt wording mentally against multiple disciplines (nursing, art history, business law, literature, computer science) before committing
+## Map
+- `extension/` (Manifest V3): captures slides, pages and PDFs from Canvas, Blackboard and Moodle
+- `backend/` (FastAPI on Fly): `services/llm.py` generation, `services/text_processing.py` cleaning and chunking, `services/file_extraction.py` and `services/pptx_rendering.py` for PPTX, `main.py` app setup, `routers/` routes
+- `web/` (Next.js on Vercel): guide viewer, quizzes, flashcards, Tutor chat
+- Supabase (PostgreSQL): schema changes go in `supabase/migrations/`
 
-### NEVER
-- NEVER modify Canvas slideshow extraction code (`extension/content.js` slideshow capture) without explicit user permission — this pipeline is locked
-- NEVER add a prompt rule that restates what an existing rule already says — identify the real root cause instead
-- NEVER hallucinate file paths, function names, or line numbers — read the file first
-- NEVER make backend changes that assume a format the extension doesn't actually send — read both sides
-- NEVER add domain-specific filtering language (e.g., "what they did or discovered") when a universal alternative exists (e.g., "definition, role, contribution, context, or relationship")
-- NEVER propose code changes to files you haven't read in this conversation
-- NEVER skip deploying to Fly.io and then claim a fix is live
+## Product AI
+- With `ANTHROPIC_API_KEY` set: `claude-sonnet-5-5` (effort medium) for guides, questions and vision; `claude-haiku-5-5` (effort low) for the Tutor and small jobs; the web's writing jobs use Sonnet. Model choice lives in `backend/services/models.py` and `web/lib/server/aiProvider.mjs`; calls go through `backend/services/llm_calls.py` and `web/lib/server/aiChat.mjs`.
+- The product never calls Opus. The overrides (`CLASSROOM_*_MODEL`, `ANTHROPIC_MODEL`) ignore Opus.
+- Without that key: Groq when `GROQ_API_KEY` is set, otherwise OpenAI. Lecture transcription never uses Claude: Whisper on Groq, otherwise OpenAI.
+- Every AI call writes a `usage_events` row (`llm_calls`, or `aiChat` inside a meter's `run()`). `ai_budget.py` and `aiBudget.mjs` cap each student's month. A new model needs its price in `ai_prices`. The crisis check is exempt and must stay exempt.
 
-### ALWAYS
-- ALWAYS read the file before editing it
-- ALWAYS keep prompt instruction sets minimal — if the model isn't following a rule, the fix is probably in pre-processing, not more prompt text
-- ALWAYS prefer the simplest fix that solves the root cause — no redundant changes, no over-engineering
-- ALWAYS consider whether a fix works for slideshows AND webpages AND PDFs AND PPTX content
-- ALWAYS verify changes against `fly logs` after deploying
+## Gotchas
+- **Slideshow capture is locked.** Don't change the slideshow code in `extension/content.js` without the owner's explicit permission.
+- **Data formats cross three codebases.** Before changing parsing, formatting or a data structure, read both the producer and the consumer (extension → backend → web). A fix should hold for slideshows, webpages, PDFs and PPTX.
+- **Fix content quality in `text_processing.py` first.** Strip bad sections there; prompt rules are the backup. Before adding a prompt rule, check that no existing rule already says it, and keep the rules few: when the model ignores one, look for the cause in the input.
+- **Prompts serve every discipline.** Use neutral wording ("definition, role, contribution, context") that works for nursing, art history, law and computer science alike.
+- **Guides are complete and grounded.** Cover everything in the source and invent nothing. Every question and answer must be supported by the source material: one question per testable concept, no hardcoded counts.
 
-## FORMAT
+## Shipping
+- Work on a branch and open a pull request. Never push to `main` or merge; the owner merges. Don't deploy to production unless they ask for that exact step.
+- A pull request stays a draft until its review has passed and its checks are green on the final commit. Then mark it ready, and the owner merges it in GitHub. `main` requires `verify` and `CodeQL`.
+- Merging to `main` deploys the web app through Vercel, and the backend through `.github/workflows/deploy-backend.yml` once release checks pass. A backend fix isn't live until that workflow succeeds, so don't call it live before then. After a backend deploy, check `fly logs`.
+- When debugging the backend, start with `cd backend && fly logs`, then trace from capture to processing to generation and fix the earliest point where the problem exists.
 
-### When proposing code changes
-- Show the specific file and line numbers
-- Explain what the change does and why (root cause, not symptoms)
-- If multiple files are affected, show the data flow between them
-
-### When debugging
-1. Check `fly logs` first
-2. Trace the data from source (extension) through pipeline to output
-3. Identify whether the issue is in capture, processing, or generation
-4. Fix at the earliest point in the pipeline where the problem exists
-
-### Responses
-- Be concise — no trailing summaries of what you just did
-- Lead with the action or answer, not the reasoning
-- If a fix requires deployment, say so explicitly
-
-## TASK
-Help build, debug, and improve the content capture → processing → study guide generation pipeline. The goal: any webpage, LMS page, slideshow, or document should produce a complete, accurate study guide with zero hallucination and full content coverage. Every Q&A must be directly supported by the source material. Question generation is inventory-based — one question per testable concept, no hardcoded counts.
-
-## ORIENTATION
-Load the `classroom-orientation` skill (`.claude/skills/classroom-orientation/SKILL.md`) at session start for test commands, repo state, and how to explain things to the owner.
+## Replies and code
+Prefer the simplest fix that solves the root cause. Lead with the answer. Say when a fix still needs a deploy.

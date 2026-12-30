@@ -289,7 +289,7 @@ export function createExecutor(env) {
     }
   }
 
-  // walk({ steps, open, tool, settings, arrive }) -> { status: 'done' | 'stopped' | 'missed' | 'turn', done, at, reason }
+  // walk({ steps, open, tool, settings, arrive, loadFirst }) -> { status: 'done' | 'stopped' | 'missed' | 'turn', done, at, reason }
   // Every step is walked: the app's own navigation, one real click after another, however long a page takes to load
   // (up to TIMING.waitForTarget, with "Loading…" shown). A step may carry `reveal` (ids of a closed control that holds
   // its target) and `revealCaption`: if the target is not there but a closed control is, that control is clicked first.
@@ -297,7 +297,7 @@ export function createExecutor(env) {
   // (no open, no event, no caption), and the status is 'stopped' (H1). arrive({ stopped, loading }) ends when the run
   // stops; it calls loading() when the destination is slow to arrive.
   // token (optional): token.run is this run, so the caller can ask afterwards whether the student stopped it.
-  async function walk({ steps, open, tool = '', settings = {}, arrive, token }) {
+  async function walk({ steps, open, tool = '', settings = {}, arrive, token, loadFirst = false }) {
     const profile = motionProfile(settings);
     const me = { stopped: false, reason: '', turn: false, turnElement: null };
     if (token) token.run = me;
@@ -353,6 +353,7 @@ export function createExecutor(env) {
       // A page that just opened is still drawing: the glide waits for a few calm frames (at most 600ms) so it never stutters.
       if (env.settle) { await env.settle(); check(); }
       if (waitHolder(found)) { await studentsTurn(found, profile); return finish('turn'); }
+      if (!(await pageBehind(found))) return miss(step, 'page not loaded');
       const there = await moveTo(step.target, found, profile);
       if (!there) return miss(step, 'gone');
       const { element, point } = there;
@@ -378,6 +379,19 @@ export function createExecutor(env) {
         }
       }
       return null;
+    }
+
+    // loadFirst: a link is pressed only once its page has loaded, so a stop is before the press or after the page is open, never
+    // between the two (env.ready; lib/agentCursor.js pageReady). A page on the way that doesn't load is a miss: straight to the
+    // destination, which walkTo has loaded.
+    async function pageBehind(element) {
+      if (!loadFirst || !env.ready) return true;
+      let ready = null;
+      env.ready(element).then(answer => { ready = answer; }, () => { ready = false; });
+      await sleep(0);
+      while (ready === null) await sleep(50);
+      check();
+      return ready;
     }
 
     // A target that never appears within the ceiling (or stays covered): straight to the destination, and the miss is

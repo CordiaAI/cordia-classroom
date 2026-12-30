@@ -23,6 +23,7 @@ const SURFACES = [
   { name: 'full chat, desktop', viewport: DESKTOP, url: '/tutor' },
   { name: 'home chat, desktop', viewport: DESKTOP, url: '/home', voice: true },
   { name: 'docked Tutor, desktop', viewport: DESKTOP, url: '/library', docked: true },
+  { name: 'class page, desktop', viewport: DESKTOP, url: '/folder/f0000000-0000-4000-8000-000000000001', voice: true },
   { name: 'full chat, phone', viewport: PHONE, url: '/tutor' },
   { name: 'home chat, phone', viewport: PHONE, url: '/home', voice: true },
 ];
@@ -85,7 +86,7 @@ async function open(browser, surface, { voice = false } = {}) {
   if (surface.docked) { await wait(2000); await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle'))); }
   await until(() => page.evaluate(() => [...document.querySelectorAll('textarea')].some(box => box.offsetParent && !box.disabled && !box.closest('[inert]'))), 'a message box');
   await wait(500);
-  return { context, page, control };
+  return { context, page, control, state };
 }
 const box = async page => page.locator('textarea:not([disabled])').filter({ visible: true }).last();
 async function say(page, text) { const field = await box(page); await field.fill(text); await field.press('Enter'); }
@@ -154,6 +155,18 @@ for (const surface of SURFACES) {
     release(control);
     await stays(page, was);
     expect((await page.evaluate(() => document.body.innerText)).includes('Opening Calendar.'), 'the earlier answer itself still shows');
+  });
+  for (const slow of [0, 2500]) each(`the answer to an earlier "open" lands ${slow ? 'while a crisis in "make me a study guide" is being checked' : 'after the 988 reply to a crisis in "make me a study guide"'}`, async ({ page, control, was }) => {
+    control.hold = 1;
+    control.screenDelay = slow;
+    await say(page, OPEN);
+    await until(() => control.held.length === 1, 'the first answer to be on its way');
+    await say(page, `${CRISIS_LINE}. make me a study guide`);
+    if (slow) { await wait(300); release(control); }
+    await until(async () => await replies(page) === 1, 'the 988 reply');
+    release(control);
+    await stays(page, was);
+    expect(!(await page.$('.new-sheet')), 'no sheet over it');
   });
   each('the earlier answer lands while the crisis screen is still out', async ({ page, control, was }) => {
     control.hold = 1;
@@ -509,6 +522,33 @@ for (const surface of SURFACES) {
     await say(page, OPEN);
     await until(() => at(page) === '/calendar', 'the calendar');
   });
+  // An older chat of the class, opened (Forward, a link) and still loading when the student writes: it never takes the place of what they started.
+  if (surface.name === 'class page, desktop') for (const back of [false, true]) for (const fails of [false, true]) each(`a chat that loads late${fails ? ', and fails,' : ''} leaves the 988 reply${back ? ', after Back' : ''}`, async ({ context, page, state }) => {
+    const id = 'c0000000-0000-4000-8000-0000000000bc';
+    const now = new Date().toISOString();
+    state.chatsApi = 'full';
+    state.liveId = 'c0000000-0000-4000-8000-0000000000aa';
+    state.live = { created_at: now };
+    state.chats = [{ id, title: 'Cell membranes', created_at: now, updated_at: now, guide_id: null, class_id: surface.url.split('/').pop(), messages: [{ role: 'user', text: 'What is a cell membrane?' }, { role: 'assistant', text: 'A thin layer around a cell.' }] }];
+    await page.reload();
+    await wait(1500);
+    let arrive = null;
+    await context.route(url => url.pathname === `/chats/${id}`, async route => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await new Promise(resolve => { arrive = resolve; });
+      return fails ? route.fulfill({ status: 500, headers: ALLOW, json: { detail: 'down' } }) : route.fallback();
+    });
+    await page.evaluate(href => { window.next.router.push(href); }, `${surface.url}?chat=${id}`);
+    await until(() => Boolean(arrive), 'the older chat to be loading');
+    if (back) { await page.goBack(); await wait(500); }
+    await say(page, CRISIS_LINE);
+    await until(async () => await replies(page) >= 1, 'the 988 reply');
+    const address = page.url();
+    arrive();
+    await stays(page, at(page));
+    expect(page.url() === address, `the address changed to ${page.url()}`);
+    expect(!(await page.evaluate(() => document.querySelector('main').innerText)).includes('A thin layer'), 'the older chat took its place');
+  });
   each('an ordinary second message does not stop the first from opening', async ({ page, control }) => {
     control.hold = 1;
     control.screenDelay = 1500;
@@ -519,6 +559,47 @@ for (const surface of SURFACES) {
     await until(() => at(page) === '/calendar', 'the calendar');
   });
 }
+
+// "Make guide" on a Canvas file: the server reads it for up to three minutes, and only then does the New sheet open.
+for (const crisis of [false, true]) cases.push({
+  name: `Canvas files on a class page: a guide's file is read ${crisis ? 'after a 988 reply: the New sheet stays closed' : 'with nothing else said: the New sheet opens'}`,
+  run: async browser => {
+    const status = { connected: true, domain: 'school.instructure.com', courses: [{ id: 1, code: 'BIO 101', name: 'Biology', term: 'Fall', imported: true, class_id: 'cls-bio' }] };
+    const { context, page } = await open(browser, { viewport: DESKTOP, url: '/library', docked: true });
+    try {
+      let read;
+      await context.route(/localhost:8000\/canvas\/status/, route => route.fulfill({ headers: ALLOW, json: status }));
+      await context.route(/localhost:8000\/canvas\/courses\/1\/files$/, route => route.fulfill({ headers: ALLOW, json: { files: [{ id: 1, name: 'Week 3.pdf', size: 2400000, type: 'application/pdf' }] } }));
+      await context.route(/files\/1\/text$/, async route => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        await new Promise(resolve => { read = resolve; });
+        return route.fulfill({ headers: ALLOW, json: { name: 'Week 3.pdf', text: 'Cells are the smallest unit of life. '.repeat(40), pages: [] } });
+      });
+      // The class is linked to its Canvas course (lib/classPageData.js courseOf): its files are a tab of the class page.
+      let folder;
+      await context.route(/localhost:8000\/folders$/, async route => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const { folders } = createState(true);
+        folder = folders[0].id;
+        return route.fulfill({ headers: ALLOW, json: { folders: folders.map((item, index) => (index ? item : { ...item, class_id: 'cls-bio' })) } });
+      });
+      await context.route(/localhost:8000\/classes\/cls-bio(\/deadlines)?$/, route => route.fulfill({ headers: ALLOW, json: { class: { id: 'cls-bio', code: 'BIO 101', name: 'Biology' }, sets: [], deadlines: [] } }));
+      await page.reload();
+      await until(() => Boolean(folder), 'the classes');
+      await page.goto(`${BASE}/folder/${folder}`);
+      await page.getByRole('tab', { name: 'Files' }).click();
+      const was = at(page);
+      await page.getByRole('button', { name: 'Make a guide from Week 3.pdf' }).click();
+      await until(() => Boolean(read), 'the file to be read');
+      if (crisis) { await say(page, CRISIS_LINE); await until(async () => await replies(page) >= 1, 'the 988 reply'); }
+      read();
+      if (!crisis) { await page.getByRole('dialog', { name: /new/i }).waitFor({ timeout: 8000 }); return; }
+      await page.getByText('Your file is ready. Choose Make guide again to use it.').first().waitFor({ timeout: 8000 });
+      await stays(page, was);
+      expect(!await page.getByRole('dialog', { name: /new/i }).count(), 'the New sheet opened over the reply');
+    } finally { await context.close(); }
+  },
+});
 
 (async () => {
   const chosen = cases.filter(item => !process.env.ONLY || new RegExp(process.env.ONLY, 'i').test(item.name));

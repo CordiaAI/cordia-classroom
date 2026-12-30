@@ -25,7 +25,7 @@ async function session(browser, width = 1440) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, acceptDownloads: true });
   const state = createState(true);
   await install(context, state);
-  await context.route(/cdn\.jsdelivr\.net\/npm\/@mediapipe\/tasks-vision@1\.0\.1\/wasm\/(.+)$/, route => {
+  await context.route(/cdn\.jsdelivr\.net\/npm\/@mediapipe\/tasks-vision@[^/]+\/wasm\/(.+)$/, route => {
     const file = path.join(WASM_DIR, route.request().url().split('/wasm/')[1].split('?')[0]);
     route.fulfill({ body: fs.readFileSync(file), contentType: file.endsWith('.wasm') ? 'application/wasm' : 'text/javascript' });
   });

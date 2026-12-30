@@ -19,7 +19,7 @@ import { WhatsNewWatcher } from './WhatsNew';
 import MakeItYoursHost from './MakeItYours';
 import EditSidebarHost from './EditSidebar';
 
-const WIDE = ['/guide/[id]', '/practice', '/practice/[guideId]', '/smartnotes', '/canvas', '/tutor'];
+const WIDE = ['/guide/[id]', '/practice', '/practice/[guideId]', '/smartnotes', '/tutor'];
 // Study screens run in focus mode: no top bar or tab bar, just the screen's own exit.
 const FOCUS = FOCUS_ROUTES;
 // Pages that show the Tutor themselves: the full Tutor page and the chat home.

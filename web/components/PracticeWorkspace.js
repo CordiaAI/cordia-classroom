@@ -19,6 +19,7 @@ import SegmentedControl from './SegmentedControl';
 import CrisisReply from './CrisisReply';
 import { crisisLineIf, screenMarked, screenTyped } from '../lib/tutorCrisis.mjs';
 import { useNewShell } from '../lib/useNewShell';
+import { ANSWER_MAX, gradeRequest, savedAnswers, typedAnswer } from '../lib/practiceAnswer.mjs';
 import { studentSet } from '../lib/browserStore.mjs';
 import { noteGuide } from '../lib/guideInfo';
 
@@ -76,7 +77,6 @@ export default function PracticeWorkspace() {
   const [practiceInfo, setPracticeInfo] = useState(null);
   const [problemIndex, setProblemIndex] = useState(0);
   const [tool, setTool] = useState('pen');
-  const [workText, setWorkText] = useState({});
   const [tokens, setTokens] = useState({});
   const [answers, setAnswers] = useState({});
   const [revealed, setRevealed] = useState({});
@@ -140,10 +140,9 @@ export default function PracticeWorkspace() {
       setProblems(saved.problems);
       setPracticeInfo({ subjectArea: saved.subject_area, domain: saved.domain, truthNote: saved.truth_note });
       setProblemIndex(firstOpen === -1 ? 0 : firstOpen);
-      setAnswers(keep(progress.answers));
+      setAnswers(savedAnswers(keep(progress.answers), keep(progress.workText)));
       setEvaluations(keep(progress.evaluations));
       setRevealed(keep(progress.revealed));
-      setWorkText(keep(progress.workText));
       setTokens(keep(progress.tokens));
       setReported(progress.reported || {});
       try { drawings.current = keep(JSON.parse(localStorage.getItem(drawingsKey(guideId)) || '{}')); } catch { drawings.current = {}; }
@@ -154,7 +153,7 @@ export default function PracticeWorkspace() {
   const pendingSave = useRef(null);
   const sendSave = ({ guideId: id, progress }) => apiFetch('/practice/' + id + '/state', { method: 'PUT', body: JSON.stringify({ progress }) });
   const saveable = !upload && Boolean(guideId) && problems.length === 10;
-  const progressNow = { problemIndex, answers, evaluations, revealed, workText, tokens, reported };
+  const progressNow = { problemIndex, answers, evaluations, revealed, tokens, reported };
   useEffect(() => {
     if (!saveable) return;
     if (restoring.current) {
@@ -168,7 +167,7 @@ export default function PracticeWorkspace() {
       sendSave(save);
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [problemIndex, answers, evaluations, revealed, workText, tokens, reported, problems, upload, guideId]);
+  }, [problemIndex, answers, evaluations, revealed, tokens, reported, problems, upload, guideId]);
   // Leaving the page sends a change still waiting for its moment.
   useEffect(() => () => {
     if (pendingSave.current) sendSave(pendingSave.current);
@@ -249,6 +248,10 @@ export default function PracticeWorkspace() {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
   const currentTokens = tokens[problemIndex] || [];
+  // Ink on this problem's board.
+  const drawn = Boolean(drawings.current[problemIndex]);
+  // Tidy and progress saved with two boxes can fill the box past what the grader accepts.
+  const tooLong = typedAnswer(answers, problemIndex).length > ANSWER_MAX;
   // Each question stays in view; each answer is hidden until it is clicked, and a second click hides it again.
   const sources = sourceItems(sourceText);
   const anyShown = Object.values(shownBlocks).some(Boolean);
@@ -276,7 +279,6 @@ export default function PracticeWorkspace() {
       setSupport({});
       gradedAnswers.current = {};
       setTokens({});
-      setWorkText({});
       setReported({});
       drawings.current = {};
       try { localStorage.removeItem(drawingsKey(guideId)); } catch { /* storage blocked: nothing was saved */ }
@@ -438,7 +440,9 @@ export default function PracticeWorkspace() {
   }
 
   function changeProblem(nextIndex) {
-    if (canvasRef.current) drawings.current[problemIndex] = canvasRef.current.toDataURL();
+    // Finish a stroke still in the air; an untouched board saves nothing, so it never counts as handwriting.
+    endStroke();
+    if (strokes.current.length) saveSnapshot();
     setProblemIndex(Math.max(0, Math.min(problems.length - 1, nextIndex)));
   }
 
@@ -480,7 +484,7 @@ export default function PracticeWorkspace() {
       return;
     }
     if (!data.text) return;
-    setWorkText(all => ({ ...all, [index]: [all[index], data.text].filter(Boolean).join('\n') }));
+    setAnswers(all => ({ ...all, [index]: [all[index], data.text].filter(Boolean).join('\n') }));
     strokes.current = [];
     baseImage.current = null;
     setCanUndo(false);
@@ -510,13 +514,13 @@ export default function PracticeWorkspace() {
 
   function clearWork() {
     clearDrawing();
-    setWorkText(all => ({ ...all, [problemIndex]: '' }));
+    setAnswers(all => ({ ...all, [problemIndex]: '' }));
     setTokens(all => ({ ...all, [problemIndex]: [] }));
   }
 
   async function checkAnswer(event) {
     event.preventDefault();
-    const studentAnswer = String(answers[problemIndex] || '').trim();
+    const studentAnswer = typedAnswer(answers, problemIndex);
     if (!current || !studentAnswer) return;
     const index = problemIndex;
     const timing = answerClock.current?.done() || null;
@@ -525,15 +529,9 @@ export default function PracticeWorkspace() {
     setSupport(all => ({ ...all, [index]: '' }));
     const data = await apiFetch('/practice/grade', {
       method: 'POST',
-      body: JSON.stringify({
-        prompt: current.prompt,
-        reference: current.answer,
-        worked_solution: current.worked_solution || '',
-        student_answer: studentAnswer,
-        work: workText[index] || '',
-      }),
+      body: JSON.stringify(gradeRequest(current, studentAnswer)),
     });
-    const { reply, failed } = await screenMarked(apiFetch, data, [studentAnswer, workText[index]]);
+    const { reply, failed } = await screenMarked(apiFetch, data, [studentAnswer]);
     setGrading(false);
     if (reply) {
       // The Tutor's supportive reply, as a normal message: no grade, no "Not quite", nothing logged as an answer.
@@ -703,12 +701,15 @@ export default function PracticeWorkspace() {
           )}
           <div ref={boardRef} className="practice-board" data-tool={tool} data-spot="practice-canvas">
             <textarea
-              aria-label="Typed work"
-              maxLength={6000}
-              data-agent-target="practice.typed"
-              value={workText[problemIndex] || ''}
-              onChange={event => setWorkText(all => ({ ...all, [problemIndex]: event.target.value }))}
-              placeholder={tool === 'type' ? 'Type here' : ''}
+              id="practice-answer-input"
+              maxLength={ANSWER_MAX}
+              aria-label="Your answer"
+              data-agent-target="practice.answer"
+              value={answers[problemIndex] || ''}
+              onChange={event => setAnswers(all => ({ ...all, [problemIndex]: event.target.value }))}
+              onKeyDown={() => answerClock.current?.key()}
+              onFocus={() => setTool('type')}
+              placeholder={tool === 'type' ? current?.answer_format || 'Type your answer' : ''}
               readOnly={tool !== 'type'}
             />
             <canvas
@@ -781,21 +782,11 @@ export default function PracticeWorkspace() {
           {floating && handError && <div className="retain-action-error" role="alert">{handError}</div>}
 
           <form className="practice-answer practice-answer-inline" onSubmit={checkAnswer}>
-            <label htmlFor="practice-answer-input">Your answer</label>
-            <textarea
-              id="practice-answer-input"
-              maxLength={4000}
-              data-agent-target="practice.answer"
-              className="c-input"
-              value={answers[problemIndex] || ''}
-              onChange={event => setAnswers(all => ({ ...all, [problemIndex]: event.target.value }))}
-              onKeyDown={() => answerClock.current?.key()}
-              placeholder={current?.answer_format || 'Answer'}
-              disabled={!current}
-            />
-            <button type="submit" className="c-btn c-btn--primary" data-agent-target="practice.check" disabled={!current || grading || !answers[problemIndex]?.trim()}>
+            <button type="submit" className="c-btn c-btn--primary" data-agent-target="practice.check" disabled={!current || grading || !typedAnswer(answers, problemIndex) || tooLong}>
               {grading ? 'Checking…' : 'Check answer'}
             </button>
+            {/* Kept in the layout, so the first keystroke never moves what is below. */}
+            {current && <p className="c-meta practice-answer-hint" style={{ visibility: typedAnswer(answers, problemIndex) && !tooLong ? 'hidden' : 'visible' }}>{tooLong ? `Shorten your answer to ${ANSWER_MAX.toLocaleString('en-US')} characters to check it` : drawn ? 'Tidy your handwriting to check it' : tool !== 'type' ? 'Choose Type to type your answer' : 'Type your answer on the board'}</p>}
             <CrisisReply text={support[problemIndex]} />
             {evaluations[problemIndex] && !support[problemIndex] && (
               <div className={`practice-evaluation ${evaluations[problemIndex].status}`} role="status">
@@ -884,10 +875,8 @@ export default function PracticeWorkspace() {
         .practice-page :global(.practice-size) { display: inline-flex; align-items: center; gap: 8px; }
         .practice-page :global(.practice-size input) { width: 112px; }
         .practice-evaluation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-        /* The answer sits on the card itself, in a rounded box like the board above it. */
-        .practice-answer-inline { background: transparent; }
-        .practice-answer-inline textarea { min-height: 96px; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--surface-card); }
         .practice-answer-inline button[type='submit'] { justify-self: end; min-width: 160px; }
+        .practice-answer-hint { justify-self: end; margin: 0; }
       `}</style>
     </div>
   );

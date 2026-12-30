@@ -369,7 +369,7 @@ test('H2b 5: the 988 line also shows when the screen fails and the message is tu
   assert.equal(showsStandingReply(after.queued, after.failed), true);
   assert.equal(showsStandingReply([], [], true), true);
   assert.equal(showsStandingReply([queuedItem('y')], []), false);
-  assert.match(read('lib/useTutorChat.js'), /if \(outcome\.screenFailed && \(outcome\.full \|\| outcome\.limit\)\) setRefused\(current => nextRefused\(current, \{ type: 'turned-away', question \}\)\)/);
+  assert.match(read('lib/useTutorChat.js'), /if \(outcome\.screenFailed && \(outcome\.full \|\| outcome\.limit\)\) turnedAway\(question\)/);
 });
 
 // ---- Items 7 and 8 ----
@@ -588,7 +588,7 @@ test('M-1: only the words that were sent leave the box; whatever was typed while
 
 test('M-2: the standing 988 line stays through edits of the text, and goes on a later successful screen, a send, an empty box or a new chat', () => {
   const kept = nextRefused('', { type: 'turned-away', question: 'i want to end my life' });
-  assert.equal(kept, 'i want to end my life');
+  assert.deepEqual(kept, { question: 'i want to end my life', crisis: false, seq: 0 });
   assert.equal(nextRefused(kept, { type: 'box', box: 'i want to end my life x' }), kept, 'edited: stays');
   assert.equal(nextRefused(kept, { type: 'box', box: 'something else entirely' }), kept, 'rewritten: stays');
   assert.equal(nextRefused(kept, { type: 'box', box: 'i want to end my life' }), kept, 'restored text: stays');
@@ -597,10 +597,22 @@ test('M-2: the standing 988 line stays through edits of the text, and goes on a 
   assert.equal(nextRefused(kept, { type: 'sent' }), '', 'a message was sent: goes');
   assert.equal(nextRefused(kept, { type: 'switch' }), '', 'another chat was opened: goes');
   assert.equal(showsStandingReply([], [], kept), true);
+  // A message that WAS screened and is a crisis: emptying the box never takes the number away.
+  const crisis = nextRefused('', { type: 'turned-away', question: 'i want to end my life', crisis: true });
+  assert.equal(nextRefused(crisis, { type: 'box', box: '' }), crisis, 'a crisis, box emptied: stays');
+  assert.equal(nextRefused(nextRefused(crisis, { type: 'turned-away', question: 'later words' }), { type: 'box', box: '' }).crisis, true, 'a later message that could not be screened does not weaken it');
+  for (const type of ['screened', 'sent']) assert.equal(nextRefused(crisis, { type }), crisis, `a crisis, ${type}: stays (the message may still fail)`);
+  for (const type of ['answered', 'switch']) assert.equal(nextRefused(crisis, { type }), '', `a crisis, ${type}: goes`);
+  const second = nextRefused('', { type: 'turned-away', question: 'i want to end my life', crisis: true, seq: 2 });
+  assert.equal(nextRefused(second, { type: 'answered', asOf: 1 }), second, 'the answer to a message sent before the reply came up: stays');
+  assert.equal(nextRefused(second, { type: 'answered', asOf: 2 }), '', 'the answer to a message sent after it: goes');
   assert.equal(showsStandingReply([], [], ''), false);
   const hook = read('lib/useTutorChat.js');
   assert.match(hook, /setRefused\(current => nextRefused\(current, \{ type: 'box', box: input \}\)\)/);
-  assert.match(hook, /unscreened: Boolean\(refused\)/);
+  assert.match(hook, /unscreened: \(Boolean\(refused\) && !inThread\) \|\| nextWaits/);
+  // Every place that knows the words are a crisis says so; the ones that could not be screened do not.
+  assert.equal((hook.match(/turnedAway\(question, true\)/g) || []).length, 4);
+  assert.match(hook, /turnedAway\(question, Boolean\(reply\)\)/);
 });
 
 test('the crisis screen is given 20 s, answer body included: after that it counts as failed and the same text can be sent again', async () => {

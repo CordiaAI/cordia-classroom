@@ -213,6 +213,27 @@ class Stage8(unittest.TestCase):
         self.assertFalse(people["gus"]["can_follow"], "minors take follows from friends only")
         self.assertEqual(data["courses"], ["BIO 101"])
 
+    def test_classmates_carry_only_shared_classes_and_card_fields(self):
+        self._classmates()
+        self.db.rows("class_memberships").extend([
+            {"user_id": BEN, "class_term_id": T2},    # Ben also takes CHEM 120, which Ana doesn't
+            {"user_id": EVE, "class_term_id": T2}])   # Eve shares no class with Ana this term
+        out = self.get("ana", "/classrooms/suggestions")
+        data = out.json()
+        people = {p["username"]: p for p in data["classmates"]}
+        self.assertEqual(set(people), {"ben", "gus"}, "no shared class, not listed")
+        self.assertEqual(people["ben"]["courses"], ["BIO 101"])
+        for person in data["classmates"]:
+            self.assertEqual(set(person), {"user_id", "username", "display_name", "initials", "courses",
+                                           "can_follow", "follows_need_approval", "can_friend"})
+        for secret in ("CHEM 120", "Chemistry", C2, T2, "@school.edu"):
+            self.assertNotIn(secret, out.text)
+
+        self.db.rows("class_memberships").append({"user_id": ANA, "class_term_id": T2})  # once Ana takes it too
+        people = {p["username"]: p for p in self.get("ana", "/classrooms/suggestions").json()["classmates"]}
+        self.assertEqual(people["ben"]["courses"], ["BIO 101", "CHEM 120"])
+        self.assertEqual(people["eve"]["courses"], ["CHEM 120"])
+
     def test_a_minor_gets_no_people(self):
         self._classmates()
         self.db.rows("user_profiles")[0]["is_minor"] = True
