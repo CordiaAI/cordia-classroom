@@ -155,6 +155,41 @@ test('the usual names for bones and groups of bones are understood, by side too'
   }
 });
 
+test('names asked for are spread over the body, and the view opens on a small region only when all of them are in it', () => {
+  const open = (labels, only = []) => modelContents(readModel({ id: 'human-skeleton', labels, only }));
+  const places = ({ keys }) => new Set(keys.slice(0, 6).map(part => part.group.replace(/^(Left|Right) /, ''))).size;
+  // Groups by name: each gets its turn, so the six names a phone has room for are not all on the skull.
+  for (const labels of [['Axial skeleton', 'Appendicular skeleton'], ['Skull', 'Spine', 'Rib cage', 'Pelvis', 'Left arm', 'Left leg'], ['Frontal bone', 'Mandible', 'Maxilla', 'Parietal bone', 'Temporal bone', 'Clavicle', 'Sternum', 'Femur']]) {
+    const view = open(labels);
+    assert.ok(places(view) >= 4, labels.join());
+    assert.equal(view.close, undefined, labels.join());
+    assert.ok(view.keys.length <= 12);
+  }
+  // All in one small region: the view opens on it, from the side that region is best seen from.
+  for (const [labels, size, name] of [[['Skull'], 20, 'Frontal bone'], [['Frontal bone', 'Left maxilla', 'Vomer'], 20, 'Frontal bone'], [['Right scaphoid', 'Right lunate', 'Right hamate'], 27, 'Right hamate'], [['Hand'], 27, 'Left hamate'], [['Ribs'], 26, 'Left 1st rib'], [['Hip', 'Sacrum', 'Coccyx'], 4, 'Sacrum']]) {
+    const view = open(labels);
+    assert.equal(view.close?.length, size, labels.join());
+    assert.ok(view.close.includes(name), labels.join());
+    assert.equal(view.parts.length, 202, 'the rest of the body is still there');
+  }
+  assert.deepEqual(open(['Skull']).keys.slice(0, 4).map(part => part.name), ['Frontal bone', 'Mandible', 'Left parietal bone', 'Left maxilla'], 'the best known first');
+  // Both hands: it opens on the first one named. Different bones of each hand: none is left out of view. Without a side, one of each pair is enough.
+  const hands = open(['Right hand', 'Left hand']);
+  assert.ok(hands.close.includes('Right lunate') && hands.keys.length >= 6 && hands.keys.every(part => hands.close.includes(part.name)));
+  for (const labels of [['Left scaphoid', 'Right lunate', 'Right hamate'], ['Left hand', 'Right foot']]) assert.equal(open(labels).close, undefined, labels.join());
+  assert.deepEqual(open(['scaphoid', 'lunate', 'hamate']).keys.map(part => part.name), ['Left scaphoid', 'Left lunate', 'Left hamate']);
+  assert.equal(open(['scaphoid', 'lunate', 'hamate']).close?.length, 27);
+  assert.ok(open(['Right scaphoid', 'lunate', 'hamate']).close.includes('Right lunate'), 'the side one of them names');
+  assert.equal(new Set(open(['Ribs']).keys.map(part => part.node.split('-')[0])).size, 12, 'twelve different ribs');
+  // One or two names, or names on a long limb, read well on the whole body; a region shown alone fills the frame anyway.
+  for (const view of [open([]), open(['Mandible']), open(['Left femur', 'Left tibia', 'Left patella']), open(['scaphoid', 'lunate', 'hamate'], ['Left hand'])]) assert.equal(view.close, undefined);
+  // A list saved before names were shared out (cut off at 17, all skull) gets the usual names, read again or not.
+  const saved = preparedModel('human-skeleton').parts.slice(0, 17).map(part => part.name);
+  const usual = open([]).keys;
+  assert.deepEqual(open(saved).keys, usual);
+  assert.deepEqual(modelContents({ id: 'human-skeleton', only: [], labels: saved }).keys, usual);
+});
+
 test('what no model holds is not shown as if it did: the reason tells the next try to build it from shapes', () => {
   for (const model of [{ id: 'human-muscles' }, { id: 'human-skeleton', only: ['Biceps'] }, { id: 'human-skeleton', only: ['Left femur', 'Biceps brachii'] }, { id: 'human-skull', only: ['Brain'] }, {}]) {
     assert.equal(spec(model), null);

@@ -42,6 +42,8 @@ const IS_CRISIS = /suicid|kill myself/i;
 const SIZES = [['1440', { width: 1440, height: 900 }], ['390', { width: 390, height: 844 }]];
 // The replies on a guide's cards, also on short phones, where the guide's bar at the bottom lies over the end of the page.
 const CARD_SIZES = [...SIZES, ['390x664', { width: 390, height: 664 }], ['360x640', { width: 360, height: 640 }], ['320x568', { width: 320, height: 568 }]];
+// Where a first message is sent from: a phone's class page has the same box as a wide one.
+const PLACES = [['home', ...SIZES[0]], ['class', ...SIZES[0]], ['class', ...SIZES[1]]];
 const LOOKS = ['light', 'dark'];
 const results = [];
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
@@ -252,7 +254,7 @@ async function assertNotMarked(page) {
   // b and 4, on the chat page at both widths (phones use the same page and composer).
   for (const [label, viewport] of SIZES) {
     await check(`d: a crisis message whose chat can't start still gets 988 (${label})`, async () => {
-      for (const [text, screen, wanted, where = '/home'] of [[MESSAGE, undefined, true], ['quiz me on overdose management', undefined, false], [MESSAGE, { detail: 'down' }, true], ...(label === '1440' ? [[MESSAGE, undefined, true, 'class']] : [])]) { // phones have no box on a class page
+      for (const [text, screen, wanted, where = '/home'] of [[MESSAGE, undefined, true], ['quiz me on overdose management', undefined, false], [MESSAGE, { detail: 'down' }, true], [MESSAGE, undefined, true, 'class']]) {
         const state = seed();
         state.startFail = [500, 'No chat'];
         state.crisisScreenAnswer = screen;
@@ -329,6 +331,26 @@ async function assertNotMarked(page) {
         expect(!problems.length, problems.join('; '));
         await context.close();
       }
+    });
+  }
+  // An ordinary message already waits above the box when the crisis comes, and the page was scrolled down: the reply still comes into view.
+  for (const [where, height] of [['home', 664], ['class', 664], ['class', 450]]) {
+    await check(`e: a crisis typed under a message that already waits: every number can be tapped (${where}, 390x${height})`, async () => {
+      const state = seed();
+      state.tutor.status = 'running';
+      state.tutor.messages = [{ role: 'user', text: 'What is a cell?' }];
+      const { context, page, problems } = await open(browser, state, { width: 390, height });
+      await page.goto(BASE + (where === 'class' ? `/folder/${state.folders[0].id}` : '/home'));
+      await send(page, 'what is water');
+      await page.waitForSelector('.tutor-unsent');
+      await page.evaluate(() => window.scrollBy(0, document.querySelector('.composer-box').getBoundingClientRect().top - 90));
+      await send(page, TYPED);
+      await page.waitForSelector('.tutor-unsent .is-crisis', { timeout: 15000 });
+      await page.waitForTimeout(500);
+      const missed = await page.evaluate(() => [...document.querySelectorAll('.tutor-unsent .is-crisis a')].filter(link => { const box = link.getBoundingClientRect(); return !link.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)); }).map(link => link.textContent));
+      expect(!missed.length, `numbers a tap would miss: ${missed.join(', ')}`);
+      expect(!problems.length, problems.join('; '));
+      await context.close();
     });
   }
   // While the Tutor is answering, a guide request waits: the words are screened all the same.
@@ -455,11 +477,11 @@ async function assertNotMarked(page) {
   });
 
   // The Tutor is still answering in one chat and the student has gone to the home, by New chat, or to a class's page.
-  for (const where of ['home', 'class']) await check(`e: a crisis typed on the ${where} while the Tutor still answers elsewhere gets the 988 reply`, async () => {
+  for (const [where, label, viewport] of PLACES) await check(`e: a crisis typed on the ${where} while the Tutor still answers elsewhere gets the 988 reply (${label})`, async () => {
     const state = seed();
     state.tutor.status = 'running';
     state.tutor.messages = [{ role: 'user', text: 'What is a cell?' }];
-    const { context, page, problems } = await open(browser, state, SIZES[0][1]);
+    const { context, page, problems } = await open(browser, state, viewport);
     await page.goto(BASE + (where === 'home' ? '/home' : `/folder/${state.folders[0].id}`));
     for (const words of [MESSAGE, `${TYPED}. ${ASK_GUIDE}`]) {
       await send(page, words);
@@ -572,10 +594,10 @@ async function assertNotMarked(page) {
   });
 
   // The reply under a new chat's failed first message belongs to that chat: the student's next chat doesn't open with their crisis words.
-  for (const from of ['home', 'class', 'docked']) await check(`e: a 988 reply under a failed first message stays out of the next chat (${from})`, async () => {
+  for (const [from, label, viewport] of [...PLACES, ['docked', ...SIZES[0]]]) await check(`e: a 988 reply under a failed first message stays out of the next chat (${from}) (${label})`, async () => {
     const state = seed();
     state.chatCrisis = false;
-    const { context, page } = await open(browser, state, SIZES[0][1]);
+    const { context, page } = await open(browser, state, viewport);
     let fail;
     let hold = true;
     await context.route(/localhost:8000\/chat$/, async route => {
@@ -957,9 +979,9 @@ async function assertNotMarked(page) {
     });
   }
 
-  for (const from of ['home', 'class']) await check(`g: a first message sent from the ${from} page fails while the student reads a 988 reply in Practice: they stay on it`, async () => {
+  for (const [from, label, viewport] of PLACES) await check(`g: a first message sent from the ${from} page fails while the student reads a 988 reply in Practice: they stay on it (${label})`, async () => {
     const state = seed();
-    const { context, page } = await open(browser, state, SIZES[0][1]);
+    const { context, page } = await open(browser, state, viewport);
     let fail;
     await context.route(/localhost:8000\/chat$/, async route => { await new Promise(resolve => { fail = resolve; }); return route.fulfill({ status: 500, json: { detail: 'down' } }); });
     await context.route(/localhost:8000\/practice(\/[^/]+\/state|\/grade)?$/, route => {
@@ -989,13 +1011,13 @@ async function assertNotMarked(page) {
   });
 
   // The chat they opened takes the waiting reply, or Practice gave its own while the first message's check was still out: they stay there.
-  for (const from of ['home', 'class']) for (const to of ['chat', 'practice']) await check(`g: a first message that is a crisis (from the ${from} page) fails after the student went to ${to === 'chat' ? 'a saved chat: the reply shows there and stays' : 'Practice and got a 988 reply: they stay on it'}`, async () => {
+  for (const [from, label, viewport] of PLACES) for (const to of ['chat', 'practice']) await check(`g: a first message that is a crisis (from the ${from} page) fails after the student went to ${to === 'chat' ? 'a saved chat: the reply shows there and stays' : 'Practice and got a 988 reply: they stay on it'} (${label})`, async () => {
     const state = seed();
     const saved = 'c0000000-0000-4000-8000-0000000000aa';
     const then = new Date(Date.now() - 9e6).toISOString();
     state.chats = [{ id: saved, guide_id: null, class_id: null, title: 'Old chat', renamed: false, messages: [{ role: 'user', text: 'Old question' }, { role: 'ai', text: 'Old answer' }], created_at: then, updated_at: then }];
     if (to === 'practice') state.screenDelay = () => 4000;
-    const { context, page } = await open(browser, state, SIZES[0][1]);
+    const { context, page } = await open(browser, state, viewport);
     let fail;
     await context.route(/localhost:8000\/chat$/, async route => { await new Promise(resolve => { fail = resolve; }); return route.fulfill({ status: 500, json: { detail: 'down' } }); });
     await context.route(/localhost:8000\/practice(\/[^/]+\/state|\/grade)?$/, route => {
@@ -1027,9 +1049,9 @@ async function assertNotMarked(page) {
     expect(await page.locator('.tutor-crisis-text').first().isVisible(), 'the reply is still there');
     await context.close();
   });
-  for (const from of ['home', 'class']) for (const [text, wanted] of [[TYPED, true], ['What is a cell?', false]]) await check(`g: a first message from the ${from} page (${wanted ? 'a crisis' : 'ordinary'}) fails after the student went to the library: ${wanted ? 'its 988 reply comes to them there' : 'they stay there'}`, async () => {
+  for (const [from, label, viewport] of PLACES) for (const [text, wanted] of [[TYPED, true], ['What is a cell?', false]]) await check(`g: a first message from the ${from} page (${wanted ? 'a crisis' : 'ordinary'}) fails after the student went to the library: ${wanted ? 'its 988 reply comes to them there' : 'they stay there'} (${label})`, async () => {
     const state = seed();
-    const { context, page } = await open(browser, state, SIZES[0][1]);
+    const { context, page } = await open(browser, state, viewport);
     let fail;
     await context.route(/localhost:8000\/chat$/, async route => { await new Promise(resolve => { fail = resolve; }); return route.fulfill({ status: 500, json: { detail: 'down' } }); });
     await page.goto(BASE + (from === 'class' ? `/folder/${state.folders[0].id}` : '/home'));
@@ -1049,6 +1071,26 @@ async function assertNotMarked(page) {
     expect((await page.evaluate(() => document.body.innerText.includes('Suicide & Crisis Lifeline'))) === wanted, `988 shown should be ${wanted}`);
     expect(new URL(page.url()).pathname === '/library', `they stay where they are: ${page.url()}`);
     if (wanted) expect(await page.locator('.crisis-card').isVisible(), 'on the card that follows them');
+    await context.close();
+  });
+
+  await check('h: a class chat on a phone that ends in a 988 reply opens at it, also after a reload', async () => {
+    const state = seed();
+    const saved = 'c0000000-0000-4000-8000-0000000000ad';
+    const then = new Date(Date.now() - 9e6).toISOString();
+    const folder = state.folders[0].id;
+    state.chats = [{ id: saved, guide_id: null, class_id: folder, title: 'Old chat', renamed: false, created_at: then, updated_at: then,
+      messages: Array.from({ length: 8 }, (_, i) => (i % 2 ? (i === 7 ? { role: 'ai', text: CRISIS_TEXT, crisis: true } : { role: 'ai', text: 'Long old answer. '.repeat(40) }) : { role: 'user', text: `Old question ${i}` })) }];
+    const { context, page } = await open(browser, state, { width: 390, height: 664 });
+    const inView = () => page.waitForFunction(() => {
+      const box = document.querySelector('.chat-home-thread')?.getBoundingClientRect();
+      const links = [...document.querySelectorAll('.chat-home-thread .tutor-crisis-link')];
+      return links.length === 3 && links.every(link => { const at = link.getBoundingClientRect(); return at.top >= box.top && at.bottom <= box.bottom; });
+    }, null, { timeout: 8000 });
+    await page.goto(BASE + `/folder/${folder}?chat=${saved}`);
+    await inView();
+    await page.reload();
+    await inView();
     await context.close();
   });
 

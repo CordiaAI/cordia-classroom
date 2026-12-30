@@ -26,6 +26,7 @@ const SURFACES = [
   { name: 'class page, desktop', viewport: DESKTOP, url: '/folder/f0000000-0000-4000-8000-000000000001', voice: true },
   { name: 'full chat, phone', viewport: PHONE, url: '/tutor' },
   { name: 'home chat, phone', viewport: PHONE, url: '/home', voice: true },
+  { name: 'class page, phone', viewport: PHONE, url: '/folder/f0000000-0000-4000-8000-000000000001', voice: true },
 ];
 
 // Spoken turns: a stand-in microphone (0.6 s quiet, 1.6 s of sound, quiet), and each turn's words from control.spoken.
@@ -523,7 +524,7 @@ for (const surface of SURFACES) {
     await until(() => at(page) === '/calendar', 'the calendar');
   });
   // An older chat of the class, opened (Forward, a link) and still loading when the student writes: it never takes the place of what they started.
-  if (surface.name === 'class page, desktop') for (const back of [false, true]) for (const fails of [false, true]) each(`a chat that loads late${fails ? ', and fails,' : ''} leaves the 988 reply${back ? ', after Back' : ''}`, async ({ context, page, state }) => {
+  if (surface.name.startsWith('class page')) for (const back of [false, true]) for (const fails of [false, true]) each(`a chat that loads late${fails ? ', and fails,' : ''} leaves the 988 reply${back ? ', after Back' : ''}`, async ({ context, page, state }) => {
     const id = 'c0000000-0000-4000-8000-0000000000bc';
     const now = new Date().toISOString();
     state.chatsApi = 'full';
