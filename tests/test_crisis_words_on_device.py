@@ -74,7 +74,9 @@ class DeviceScreenTests(unittest.TestCase):
                               input=json.dumps(texts), capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         device = json.loads(done.stdout)
-        server = [[chat_titles.is_crisis(text), bool(tutor_crisis.soft_hit(text))] for text in texts]
+        # The device stands in for the server when its light check can't run, so its soft phrases are the ones the server
+        # acts on then: the owner's own (owner_soft_hit). A wider-tier phrase only ever asks the check (CRISIS-TABLE-WORDS).
+        server = [[chat_titles.is_crisis(text), bool(tutor_crisis.owner_soft_hit(text))] for text in texts]
         wrong = [(text[:200], mine, theirs) for text, mine, theirs in zip(texts, device, server) if mine != theirs]
         self.assertEqual(wrong[:10], [], f"{len(wrong)} of {len(texts)} differ (text, device, server)")
         fired = sum(1 for crisis, _soft in server if crisis)
