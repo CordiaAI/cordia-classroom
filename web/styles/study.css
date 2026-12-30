@@ -38,6 +38,7 @@
 .practice-evaluation { padding: 10px 14px; border-radius: 12px; color: var(--ink); font-size: 0.875rem; line-height: 1.5; }
 .practice-evaluation.correct { background: linear-gradient(var(--state-right-fill), var(--state-right-fill)), var(--glass-control); }
 .practice-evaluation.retry { background: linear-gradient(var(--state-wrong-fill), var(--state-wrong-fill)), var(--glass-control); }
+.practice-evaluation.ungraded { margin: 0; background: var(--glass-control); }
 .practice-evaluation.correct > strong { color: var(--success); }
 .practice-evaluation.retry > strong { color: var(--error); }
 .practice-evaluation .c-btn { padding-inline: 12px; }

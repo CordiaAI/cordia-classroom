@@ -925,6 +925,26 @@ const SIZES = [
     }
   }
 
+  // An answer nobody could mark or screen (no connection at all): it is not called wrong, and the error says where to call.
+  await check('desktop-light: a quiz answer nobody could mark, with the screen out of reach, says where to call', async () => {
+    const { page, state, context, problems } = await session(browser, { ...SIZES[0], theme: 'light', chatDelay: 300, speakShort: true });
+    state.chatReply = () => ({ answer: 'Opening Quiz for Informational interviews.', action: 'navigate', link: { href: '/quiz/g1', label: 'Informational interviews' }, pane: { tool: 'quiz', guide_id: 'g1', title: 'Informational interviews' } });
+    await context.route(/localhost:8000\/tutor\/voice-quiz\/start/, async route => {
+      await context.route(/localhost:8000\/(chat|tutor\/crisis-screen)$/, gone => gone.abort('failed'));
+      return route.fulfill({ json: { title: 'Informational interviews', order: [0, 1], total: 2, say: 'Question 1. What is an informational interview?', saved: true } });
+    });
+    await context.route(/localhost:8000\/tutor\/voice-quiz\/turn/, route => route.abort('failed'));
+    await openVoice(page);
+    await page.waitForFunction(() => document.querySelector('.voice-quiz-step')?.textContent === 'Question 1 of 2', null, { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelector('.voice-view')?.classList.contains('is-listening'), null, { timeout: 20000 });
+    await page.evaluate(() => window.__talk());
+    await page.waitForFunction(() => /call or text 988/.test(document.querySelector('.voice-view [role="alert"]')?.textContent || ''), null, { timeout: 20000 });
+    expect(!/Not quite/.test(await page.textContent('.voice-view')), 'not called wrong');
+    await shot(page, 'voice-quiz-unanswered-down');
+    expect(!problems.length, problems.join(' | '));
+    await context.close();
+  });
+
   // The quiz question on Clouds and on a wallpaper, light and dark, desktop and phone: the 8-cell matrix.
   if (MATRIX) {
     fs.mkdirSync(MATRIX, { recursive: true });
