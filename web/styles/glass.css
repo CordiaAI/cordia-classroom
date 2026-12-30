@@ -902,7 +902,7 @@ textarea:not(.c-input) {
 :root[data-bg='own']:not([data-theme='dark']) .chat-home-thread .cordia-tutor-message:is(.ai, .tutor-thinking):not([data-crisis], .is-crisis),
 :root[data-bg='own'] .chat-home :is(.chat-home-copy-stack, .chat-home-missing, .chat-home-pill, .chat-notice, .chat-home-note, .chat-home-assignment),
 :root[data-bg='own'] :is(.guide-title-btn, .guide-meta),
-:root[data-bg='own'] .main-content :is(.c-section-title, .c-btn--quiet, h1.c-title:not(.guide-title), .cal-range, .cal-tools-note, .c-toggle, .today-line, .settings-links > a, .c-empty, .lib-empty-group, .bd-summary):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) {
+:root[data-bg='own'] .main-content :is(.c-section-title, .c-btn--quiet, h1.c-title:not(.guide-title), .cal-range, .cal-tools-note, .c-toggle:not(.c-chip > *), .today-line, .settings-links > a, .c-empty, .lib-empty-group, .bd-summary):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) {
   background: var(--glass-sheen), var(--photo-fill) !important; box-shadow: var(--glass-shadow-rest); text-shadow: none;
 }
 :root[data-bg='own'] .main-content .c-empty:not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .card *, .c-empty *, .cls-pane, .cls-pane *) { border-radius: var(--r-card); }
@@ -914,7 +914,7 @@ textarea:not(.c-input) {
 :root[data-bg='own'] .main-content .bd-col { background: var(--glass-sheen), var(--photo-fill); }
 /* Frosted too, where no menu opens from inside (a frost on a parent would take the menu's own away). */
 :root[data-bg='own'] .chat-home :is(.chat-home-copy-stack, .chat-home-note, .chat-home-date, .chat-home-assignment),
-:root[data-bg='own'] .main-content :is(.c-section-title, h1.c-title:not(.guide-title), .cal-range, .cal-tools-note, .c-toggle, .today-line, .settings-links > a, .lib-empty-group, .bd-summary):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost); }
+:root[data-bg='own'] .main-content :is(.c-section-title, h1.c-title:not(.guide-title), .cal-range, .cal-tools-note, .c-toggle:not(.c-chip > *), .today-line, .settings-links > a, .lib-empty-group, .bd-summary):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { -webkit-backdrop-filter: var(--overlay-frost); backdrop-filter: var(--overlay-frost); }
 /* The controls keep their hover and open states: the inner glass lightens the pane, the pills keep their lift. */
 @media (hover: hover) {
   :root[data-bg='own'] :is(.chat-home .c-class-picker, .main-content .c-btn--quiet:not(:disabled, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *)):hover,
@@ -931,7 +931,7 @@ textarea:not(.c-input) {
 :root[data-bg='own'] .chat-home .chat-home-copy-stack { justify-self: start; padding: 16px 24px; margin-inline: -8px; border-radius: 24px; } /* one still pane, to the composer's edges at most; the words cross-fade on it */
 :root[data-bg='own'] .chat-home .chat-home-missing { padding: 16px 24px; border-radius: 24px; }
 :root[data-bg='own'] .chat-home .chat-home-note { align-self: center; max-width: calc(100% - 32px); padding: 6px 14px; border-radius: var(--r-pill); }
-:root[data-bg='own'] .main-content :is(.c-section-title, h1.c-title:not(.guide-title), .cal-range, .cal-tools-note, .c-toggle, .today-line, .settings-links > a, .lib-empty-group, .bd-summary):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { width: fit-content; max-width: 100%; padding: 4px 16px; border-radius: 22px; }
+:root[data-bg='own'] .main-content :is(.c-section-title, h1.c-title:not(.guide-title), .cal-range, .cal-tools-note, .c-toggle:not(.c-chip > *), .today-line, .settings-links > a, .lib-empty-group, .bd-summary):not(.c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { width: fit-content; max-width: 100%; padding: 4px 16px; border-radius: 22px; }
 :root[data-bg='own'] .main-content h1.c-title:not(.guide-title, .c-card *, .c-glass *, .c-sheet *, .c-menu *, .create-split-grid *, .card *, .c-empty *, .cls-pane, .cls-pane *) { padding: 4px 20px; border-radius: var(--r-pill); }
 :root[data-bg='own'] .guide-title-btn { padding: 2px 18px; border-radius: 24px; }
 :root[data-bg='own'] .guide-meta { width: fit-content; max-width: calc(100% - 48px); padding: 4px 8px 4px 16px; border-radius: var(--r-pill); }

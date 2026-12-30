@@ -11,6 +11,7 @@ import { DiscoverEmpty, DiscoverLoading, DiscoverRetry, SetCard, SetGroup } from
 import { FILTERS, SUGGESTION_LIMIT, discoverClassrooms, discoverGuides, discoverPeople, emptySetsCopy, explorePath, isSetList, narrowing, suggestionGroups } from '../lib/discover';
 import { KIND_LABELS, joinMessage, requestJoin } from '../lib/classrooms';
 import SegmentedControl from '../components/SegmentedControl';
+import Toggle from '../components/Toggle';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const TABS = [
@@ -206,7 +207,9 @@ function GuidesPanel({ q, filters, onFilter, onClear, suggestions, loadSuggestio
         <Select label="Made by" value={filters.creator_type} options={MADE_BY} onChange={value => set('creator_type', value)} wide />
         <Select label="Length" value={filters.size} options={LENGTHS} onChange={value => set('size', value)} wide />
         {CLASSROOMS_ON && (
-          <label className="exg-check"><input type="checkbox" checked={filters.from_my_classrooms === 'true'} onChange={event => set('from_my_classrooms', event.target.checked ? 'true' : '')} /><span>From my classrooms</span></label>
+          <span className="c-chip exg-mine">
+            <Toggle label="From my classrooms" checked={filters.from_my_classrooms === 'true'} onChange={on => set('from_my_classrooms', on ? 'true' : '')} />
+          </span>
         )}
       </div>
       {failed && <DiscoverRetry what="public sets" onRetry={() => setTries(count => count + 1)} />}
@@ -224,9 +227,10 @@ function GuidesPanel({ q, filters, onFilter, onClear, suggestions, loadSuggestio
       )}
       <style jsx>{`
         .exg-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; align-items: center; }
-        .exg-check { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--ink); cursor: pointer; }
-        .exg-check input { width: 18px; height: 18px; accent-color: var(--olive); flex: none; }
-        @media (max-width: 640px) { .exg-check { grid-column: 1 / -1; } }
+        /* The same pill as the dropdowns beside it. The switch fills it, so all of it can be tapped. */
+        .exg-mine { grid-column: 1 / -1; justify-self: start; max-width: 100%; height: 44px; padding: 0; border-radius: var(--r-pill) !important; -webkit-backdrop-filter: var(--lg-filter); backdrop-filter: var(--lg-filter); }
+        .exg-mine :global(.c-toggle) { width: 100%; height: 100%; padding: 0 10px 0 16px; justify-content: space-between; font-weight: 500; }
+        @media (max-width: 640px) { .exg-mine { justify-self: stretch; } .exg-mine :global(.c-toggle) { font-size: 1rem; } }
         .exg-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
         .exg-more { justify-self: center; }
       `}</style>
