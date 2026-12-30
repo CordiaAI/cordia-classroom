@@ -909,6 +909,7 @@ async function assertNotMarked(page) {
     await until(() => fail, 'the first message to go out');
     await page.evaluate(id => window.next.router.push('/practice/' + id), GUIDE);
     await page.waitForSelector('#practice-answer-input', { timeout: 30000 });
+    await page.click('[data-agent-target="practice.tool.type"]');
     await page.fill('#practice-answer-input', TYPED);
     await page.click('[data-agent-target="practice.check"]');
     await page.waitForSelector('.crisis-reply');
@@ -948,6 +949,7 @@ async function assertNotMarked(page) {
     else {
       await page.waitForSelector('#practice-answer-input', { timeout: 30000 });
       fail();
+      await page.click('[data-agent-target="practice.tool.type"]');
       await page.fill('#practice-answer-input', TYPED);
       await page.click('[data-agent-target="practice.check"]');
     }
