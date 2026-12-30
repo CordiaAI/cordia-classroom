@@ -4,6 +4,7 @@ import { useDeleteDialog } from './DeleteDialog';
 import TutorSelect from './TutorSelect';
 import CordiaLoader from './CordiaLoader';
 import DictationLine from './DictationLine';
+import { StopButton } from './StreamingReply';
 import TutorMessages from './TutorMessages';
 import { UPLOAD_ACCEPT } from '../lib/uploadTypes.mjs';
 import { messageProblem } from '../lib/tutorLimits.mjs';
@@ -178,6 +179,7 @@ export default function AIChatWidget(props) {
             <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" fill="currentColor" /><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5" stroke="currentColor" strokeWidth="1.4" fill="none" /></svg>
           </button>
         )}
+        <StopButton tutor={tutor} className="cordia-tutor-send" />
         {input.trim() && (
           <button type="button" className="cordia-tutor-send" onClick={sendMessage} disabled={!canSubmit || !session} aria-label="Send">
             <ArrowUp size={20} strokeWidth={1.75} aria-hidden="true" />

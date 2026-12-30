@@ -96,6 +96,14 @@ def viewable(db, viewer: Optional[str], guide_id: str) -> dict:
     return guide
 
 
+def author_card(card: Optional[dict]) -> Optional[dict]:
+    """A named author's card for others. None (shown as Anonymous) when the profile has neither a name
+    nor a username: there is nobody to name, and cards() would call them "Someone" with a "?"."""
+    if not card or (not card.get("username") and card["display_name"] == "Someone"):
+        return None
+    return {"username": card.get("username"), "display_name": card["display_name"], "initials": card["initials"]}
+
+
 def author(db, guide: dict) -> Optional[dict]:
     """The author as shown to others: None when anonymous (nothing about them leaves the server),
     and "A classmate" when the author is a minor (services/minors.py)."""
@@ -103,12 +111,11 @@ def author(db, guide: dict) -> Optional[dict]:
         return None
     if minors.is_minor(db, guide["user_id"]):
         return dict(minors.CLASSMATE)
-    card = cards(db, [guide["user_id"]]).get(guide["user_id"])
+    card = author_card(cards(db, [guide["user_id"]]).get(guide["user_id"]))
     if not card:
         return None
     from services.instructors import verified_ids
-    return {"username": card.get("username"), "display_name": card["display_name"], "initials": card["initials"],
-            "verified": guide["user_id"] in verified_ids(db, [guide["user_id"]])}
+    return {**card, "verified": guide["user_id"] in verified_ids(db, [guide["user_id"]])}
 
 
 def question_count(guide: dict) -> int:

@@ -362,10 +362,15 @@ class L5NoCallAfterTheReadGaveUp(unittest.TestCase):
             with self.assertRaises(HTTPException) as caught:
                 nt.read_page("ca", USER, PAGE, deadline=deadline)
         self.assertEqual(caught.exception.status_code, 502)
-        self.assertEqual(calls, [])
         release.set()
         [thread.join() for thread in holders]
+        # The read answers at its deadline; the call it gave up on hits the same deadline in its own thread and
+        # leaves the gate a moment later. Wait for that, so the check doesn't depend on which one runs first.
+        patience = time.monotonic() + 5
+        while nt._gates and time.monotonic() < patience:
+            time.sleep(0.01)
         self.assertEqual(nt._gates, {})
+        self.assertEqual(calls, [])
 
     def test_an_odd_error_frees_its_slot(self):
         from services import notion_text as nt

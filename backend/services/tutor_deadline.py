@@ -70,6 +70,22 @@ class Deadline:
 _current: "contextvars.ContextVar[Optional[Deadline]]" = contextvars.ContextVar("tutor_deadline", default=None)
 
 
+def current() -> Optional[Deadline]:
+    """This request's deadline (None outside a capped request)."""
+    return _current.get()
+
+
+def expire_if_passed(deadline: Deadline) -> bool:
+    """For a response that has already started (services/tutor_stream), which the middleware can no longer answer with a
+    504: True, once, when the cap has passed. Late work then writes nothing."""
+    with deadline.lock:
+        if deadline.expired.is_set() or time.monotonic() - deadline.started < deadline.cap:
+            return False
+        deadline.expired.set()
+    logger.error("Tutor stream passed the %.0fs cap: answering 504 in the stream", deadline.cap)
+    return True
+
+
 def expired() -> bool:
     deadline = _current.get()
     return bool(deadline and deadline.expired.is_set())
@@ -151,8 +167,8 @@ class TutorDeadlineMiddleware:
 
         async def guarded_send(message):
             nonlocal started
-            if deadline.expired.is_set():
-                return  # late: the student already has the 504
+            if deadline.expired.is_set() and not started:
+                return  # late: the student already has the 504 (a started stream sends its own, services/tutor_stream)
             if message["type"] == "http.response.start":
                 started = True
             await send(message)
