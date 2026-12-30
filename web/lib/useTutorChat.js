@@ -27,6 +27,7 @@ import { PASTE_TITLE, chatFailureMessage, messageProblem, pastedTextField, sendA
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
 import { isCrisisReply, sourceHref } from './tutorFormat.mjs';
 import { isCrisisSpoken } from './voiceMode.mjs';
+import { crisisTop } from './visibleHeight';
 import { NEVER_LEAVE, crisisMark, crisisShown, onCrisisShown, unscreenedShown, whileScreening } from './crisisStay.mjs';
 import { movedHref } from './moved.mjs';
 import { QUEUE_FULL, createSendQueue, nextRefused, screenWhileBusy, showsStandingReply, withRestored, withoutSent } from './tutorQueue.mjs';
@@ -524,8 +525,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const shownReply = [...container.querySelectorAll('[data-crisis="true"], .is-crisis')].at(-1); // .is-crisis: the standing one
     const reply = readingCrisis.current || (grew && isCrisisReply(messages.at(-1))) ? shownReply : null;
     if (reply) {
-      const top = container.scrollTop + reply.getBoundingClientRect().top - container.getBoundingClientRect().top - 8;
-      container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      container.scrollTo({ top: crisisTop(container, reply), behavior: 'smooth' });
       return;
     }
     if (landed && !localError && !standingShown && messages.at(-1)?.role !== 'user' && !live.current.following) return; // scrolled up to read while the answer was written

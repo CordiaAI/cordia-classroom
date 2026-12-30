@@ -17,6 +17,8 @@
 //     Tutor is answering, and the 988 reply stays when the box is emptied.
 //  g. A first message fails after the student moved on to Practice and got a 988 reply there: nothing takes them off it. When the
 //     message that fails is the crisis itself, its reply comes to them on the card (tests/qa/crisis-card-check.cjs).
+//  h. A long chat that ends in a 988 reply opens at it, on a chat's page and a class's.
+//  i. With the keyboard up on a small phone, the reply's numbers stay clear of the message box and of a notice above it.
 //  f. With no connection the words are read on the device (web/lib/crisisWords.mjs) and a crisis still gets the reply.
 // Run the app first:  npm run dev --prefix web -- -p 3109
 //   BASE=http://localhost:3109 CHROME=/path/to/chromium OUT=/tmp/shots node tests/qa/crisis-reply-check.cjs
@@ -981,6 +983,47 @@ async function assertNotMarked(page) {
     expect((await page.evaluate(() => document.body.innerText.includes('Suicide & Crisis Lifeline'))) === wanted, `988 shown should be ${wanted}`);
     expect(new URL(page.url()).pathname === '/library', `they stay where they are: ${page.url()}`);
     if (wanted) expect(await page.locator('.crisis-card').isVisible(), 'on the card that follows them');
+    await context.close();
+  });
+
+  // Every number in the thread's own part of the screen, with nothing over it.
+  const numbersClear = page => page.waitForFunction(() => {
+    const thread = document.querySelector('.chat-home-thread');
+    const links = [...(thread?.querySelectorAll('a[href^="tel:"], a[href^="sms:"]') || [])];
+    if (links.length < 3) return false;
+    const box = thread.getBoundingClientRect();
+    return links.slice(-3).every(link => {
+      const at = link.getBoundingClientRect();
+      const line = link.getClientRects()[0]; // a link can break over two lines
+      const hit = document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2);
+      return at.top >= box.top + 6 && at.bottom <= box.bottom - 6 && Boolean(hit && link.contains(hit));
+    });
+  }, null, { timeout: 8000 });
+  for (const [width, height, where] of [[390, 664, 'chat'], [1280, 800, 'chat'], [1280, 800, 'class']]) await check(`h: a long chat that ends in a 988 reply opens at it (${where} page, ${width}x${height})`, async () => {
+    const state = seed();
+    const then = new Date(Date.now() - 9e6).toISOString();
+    const folder = state.folders[0].id;
+    const saved = 'c0000000-0000-4000-8000-0000000000ab';
+    state.chats = [{ id: saved, guide_id: null, class_id: folder, title: 'Old chat', renamed: false, created_at: then, updated_at: then,
+      messages: Array.from({ length: 8 }, (_, i) => (i % 2 ? (i === 7 ? { role: 'ai', text: CRISIS_TEXT, crisis: true } : { role: 'ai', text: 'Long old answer. '.repeat(40) }) : { role: 'user', text: `Old question ${i}` })) }];
+    const { context, page } = await open(browser, state, { width, height });
+    await page.goto(BASE + (where === 'class' ? `/folder/${folder}?chat=${saved}` : `/chat/${saved}`));
+    await numbersClear(page);
+    await context.close();
+  });
+  for (const [width, height] of [[390, 400], [390, 345], [375, 320], [320, 340], [320, 295]]) await check(`i: with the keyboard up on a small phone the 988 numbers stay clear of the message box (${width}x${height})`, async () => {
+    const state = seed();
+    state.chatReply = () => ({ answer: CRISIS_TEXT, crisis: true });
+    const { context, page } = await open(browser, state, { width, height: 700 });
+    await page.goto(BASE + '/home');
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, TYPED);
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await numbersClear(page);
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(700);
+    await numbersClear(page);
     await context.close();
   });
 

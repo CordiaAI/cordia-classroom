@@ -36,7 +36,7 @@ import TutorMessages, { UnsentMessages, hasUnsent } from '../components/TutorMes
 import AssignmentSheet from '../components/AssignmentSheet';
 import { useStickToBottom } from '../lib/stickToBottom';
 import { keepTutorChat, takeKeptTutorChat } from '../lib/tutorKept.mjs';
-import { useVisibleHeight } from '../lib/visibleHeight';
+import { useCrisisInView, useVisibleHeight } from '../lib/visibleHeight';
 import { askFromQuery, assignmentFromQuery, chatAssignment, dropChatAssignment, keepChatAssignment } from '../lib/chatAssignment.mjs';
 
 const PILL_ICONS = { learn: GraduationCap, cards: Layers, plan: CalendarCheck };
@@ -535,6 +535,7 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
     ...(!olderChats && store.chats?.length > LIST_LIMIT ? [{ key: 'more', label: 'Show older chats', onSelect: () => setOlderChats(true) }] : []),
   ];
   useVisibleHeight(phone && chatting);
+  useCrisisInView(Boolean(threadElement) && messages.length > 0, chat?.id);
   const pageReady = routeId ? phase !== 'loading' : loaded;
 
   return (

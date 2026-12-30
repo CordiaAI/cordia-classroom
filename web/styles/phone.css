@@ -237,6 +237,10 @@
   .chat-home.is-chat .chat-home-composer { padding: 0 12px; }
   .chat-home .chat-home-assignment { width: calc(100% - 24px); margin: 0 auto; padding: 6px 6px 6px 16px; }
   .chat-home.is-chat .chat-home-note { margin: 0; font-size: 0.75rem; }
+  /* The keyboard is up on a small phone and the chat has a 988 reply: its numbers get
+     the room of this line and of any strip above the box, which come back when the keyboard closes, and a thinner fade. */
+  :root[data-short] .chat-home.is-chat:has(.chat-home-thread :is([data-crisis='true'], .is-crisis)) :is(.chat-home-note, .chat-notice, .chat-home-assignment) { display: none; }
+  :root[data-short] .chat-home-thread:has([data-crisis='true'], .is-crisis) { -webkit-mask-image: linear-gradient(to bottom, transparent, var(--ink) 8px calc(100% - 8px), transparent); mask-image: linear-gradient(to bottom, transparent, var(--ink) 8px calc(100% - 8px), transparent); }
   /* Over the student's own photo an answer fills the screen, so it reads on a pane, as the student's own message does.
      The photo itself stays as they set it. */
   :root[data-bg='own'] .chat-home-thread .cordia-tutor-message.ai { background: var(--glass-sheen), var(--glass-fill-strong); box-shadow: var(--glass-shadow-rest); text-shadow: none; }

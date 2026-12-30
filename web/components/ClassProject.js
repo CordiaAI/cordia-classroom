@@ -17,6 +17,7 @@ import { useUndoDelete } from '../lib/undoDelete';
 import { fromKeyboard, toasts } from '../lib/toasts';
 import { GUIDES_ORGANIZED, NO_CLASS, carryNotice, createLocalChanges, moveAndReport, moveGuide, offerMoveUndo, removeClass, undoLine } from '../lib/guideActions';
 import { useTutorChat } from '../lib/useTutorChat';
+import { useCrisisInView } from '../lib/visibleHeight';
 import { scopeFromChat } from '../lib/chatScope.mjs';
 import { replyLeaving } from '../lib/crisisCard.mjs';
 import { crisisMark } from '../lib/crisisStay.mjs';
@@ -307,6 +308,7 @@ export default function ClassProject() {
   useEffect(() => { keepOpenChat(chat && chatting ? { ...chat, title: chat.title || chatTitle(messages) } : null); }, [chat?.id, chat?.title, chatting, messages[0]?.text]);
   useEffect(() => () => keepOpenChat(null), []);
   const gate = useLoadGate((Boolean(data) || Boolean(loadError)) && restore !== 'loading');
+  useCrisisInView(chatting && messages.length > 0, chat?.id, gate);
 
   // Toasts go through the app's one host (lib/toasts.js): messages, failures and every Undo (a delete, Mark done,
   // a move that made a guide private). One live Undo app-wide: a newer one makes the older final and the host's
