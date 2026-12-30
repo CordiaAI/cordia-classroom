@@ -31,7 +31,7 @@ export class TabsMotion extends Mover {
     this.left.to(l); this.right.to(r); this.top.to(y); this.tall.to(h);
   }
   // There at once: the first placement, a resize, a key.
-  place(index) { this.aim(index); this.jump(); this.draw(); if (!this.held) { this.stop(); this.rest(); } }
+  place(index) { this.aim(index); this.light.to(0); this.jump(); this.draw(); if (!this.held) { this.stop(); this.rest(); } }
   go(index, speed = 0) {
     const way = this.seg[index].l + this.seg[index].r - this.left.x - this.right.x;
     (way >= 0 ? this.right : this.left).tune(0.3, 0.74);

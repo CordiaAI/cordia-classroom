@@ -83,6 +83,9 @@ test('the gleam on the chosen tab shows on the way and is out at rest, so it nev
   assert.ok(Number(moving.pill.firstChild.style.opacity) > 0.5);
   run(moving, 3000);
   assert.equal(Number(moving.pill.firstChild.style.opacity), 0);
+  moving.go(0); run(moving, 80);
+  moving.place(2); // a key, before it lands
+  assert.equal(Number(moving.pill.firstChild.style.opacity), 0);
 });
 
 test('a tab that cannot be chosen is passed over', () => {
