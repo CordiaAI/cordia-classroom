@@ -114,9 +114,10 @@ The id is the `X-Request-ID` the browser also sees, so a student's report can be
 
 ## The scheduled smoke test: cost, secrets, order of setup
 
-`.github/workflows/tutor-smoke.yml` runs every 10 minutes against production, started by the smoke timer (`ops/smoke-timer`), with an hourly GitHub schedule as fallback. Each run is
-one Tutor turn on the test account (one Claude Haiku answer) plus a few small light calls around it: the status
-lines, the chat title, and maybe a memory note. The crisis message and the 2,500-character message in the same run
+`.github/workflows/tutor-smoke.yml` runs every 30 minutes against production, started by the smoke timer (`ops/smoke-timer`), with a 6-hourly GitHub schedule as fallback. Each run is
+three Tutor turns on the test account (three Claude Haiku answers: a short question, a 2,400-character message and
+a question with a class picked) plus a few small light calls around it: the status
+lines, the chat title, and maybe a memory note. The crisis message and the over-limit message in the same run
 send nothing to a model. At Haiku prices that is cents a day. The run is held to 200 s (`OVERALL_SECONDS`) inside a
 6-minute job timeout, and runs never overlap (`concurrency`).
 
@@ -131,7 +132,7 @@ send nothing to a model. At Haiku prices that is cents a day. The run is held to
   `UNLIMITED_USER_IDS` (comma-separated; add the same id to it).
 
 **Why `UNLIMITED_USER_IDS`.** Tutor turns are capped per month by plan (Free 10, Pro 300, top plan 1000), and the
-smoke test makes about 4,300 a month. Without the id in `UNLIMITED_USER_IDS` the account runs out of turns within a
+smoke test makes about 4,700 a month. Without the id in `UNLIMITED_USER_IDS` the account runs out of turns within a
 day or days, and the test then fails with `FAIL e: 402 limit_reached (smoke account out of Tutor turns, not an
 outage)`. That line means the setup is wrong, not that the service is down. `scripts/deploy.sh` refuses to deploy
 unless both Fly secret names exist (it cannot read their values; `FORCE=1` skips that check).
@@ -156,7 +157,8 @@ only, never the student's text), adds to `crisis_screen_errors=N` on the one-min
 machine, normally 0), and writes one counts-only `usage_events` row, feature `tutor_crisis_screen_error` (no user, no
 text), so the count is shared by every Fly machine. Step `j` of the smoke test reads it through
 `GET /tutor/crisis-screen-errors`, which answers only the smoke account (`CORDIA_SMOKE_USER_ID` must be set on Fly too;
-anyone else gets 404) with `{"crisis_screen_errors_last_25m": N}`. N above 0, a 404, a 503 or no answer fails the run, and
-GitHub emails the failure. The window is 25 minutes (`SCREEN_ERROR_WINDOW_MINUTES`), wider than the 10-minute cron, because GitHub runs scheduled
+anyone else gets 404) with `{"crisis_screen_errors_last_65m": N}`. N above 0, a 404, a 503 or no answer fails the run, and
+GitHub emails the failure. The window is 65 minutes (`SCREEN_ERROR_WINDOW_MINUTES`), wider than two 30-minute timer slots, because GitHub runs scheduled
 workflows late and skips some: one error may fail two or three runs, but never none. Deploy the backend before the next scheduled run: until the route exists every run fails step `j`.
+A deploy runs step `j` too, so a fix for a failing crisis screen can be rolled back for errors up to 65 minutes old: check that no error is newer than that, or deploy the fix by hand.
 Search Axiom for `Tutor crisis screen failed` to find the request.

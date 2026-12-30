@@ -1,6 +1,6 @@
 # Redesign run status
 
-> **Start here:** the goal, the quality bar and which doc wins when docs disagree are in [`docs/NORTH-STAR.md`](../NORTH-STAR.md). Read it with `docs/CORDIA-HANDOFF.md`.
+> **Start here:** how we work and which doc wins when docs disagree are in [`docs/CORDIA-HANDOFF.md`](../CORDIA-HANDOFF.md). The goal and the quality bar are in [`docs/NORTH-STAR.md`](../NORTH-STAR.md).
 
 A new session resumes from here: read `docs/CORDIA-HANDOFF.md`, then the Roadmap section below. Everything below "Older records" is history and is out of date where it disagrees with this section.
 
@@ -26,6 +26,7 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **A real 3D skeleton and skull** (VIS-MODELS · VISUALS): Asking for a skeleton, a skull or one bone shows an accurate ready-made model: every bone is named, clickable and quizzable. The same part takes other ready-made models (museum statues next).
 - **Famous statues in 3D** (VISUALS · new): From museum scans we're allowed to use. Research and test models come first.
 - **Lighter instructions for Claude** (#476): Less for Claude to load at the start of each session. No app code changes.
+- **Slower Tutor check, and one home for the rules** (#481): The health check runs every 30 minutes instead of 10, with a backup four times a day. The working rules sit only in the handoff. The timer also needs one command from Jude after the merge.
 - **Leftover audit fixes** (P1-L): One Practice answer box. Then any open smaller audit items.
 - **Scale and Canvas** (SCALE1 · S2): 100k-concurrent readiness: turning on the shared rate limits, job queue, staging, Canvas LTI. The load test, the Canvas plan and the server move are done. No spending and no production change without Jude's OK.
 - **Nine control motions** (MOTION-10 · #477): toggles squash, tabs stretch and can be thrown, a menu is its button opening, Save, Merge and Upload turn into their own progress, the Plan skeleton writes its own lines, transcript and class file search unroll, flashcards and Library rows swing from where they're held, lists and sliders pull like elastic, and the star fills like a glass. One engine: `web/lib/physics/`; check: `tests/qa/controls-motion-check.cjs`.
@@ -176,7 +177,8 @@ Most of these need a signed-in test account to check.
 
 **Glass**
 
-- **Glass system G0–G5** (GLASS): Finish the shared glass design tokens across the app: chips, tabs, cards, composer, guardrail.
+- **Glass system G0–G5** (GLASS): Finish the shared glass design tokens across the app: chips, tabs, cards, composer, class pages, guardrail.
+- **Motion that makes it feel native** (V2): The rest of the motion pass, after the 10 interface animations.
 - **Largest text sizes** (BTN1-AX): Apple's 5 accessibility sizes, once the layout reflows at 2 to 3 times.
 
 **Tutor**
@@ -205,7 +207,7 @@ Most of these need a signed-in test account to check.
 
 **Study tools**
 
-- **Writing assistant (peer review)** (WRITE1 · RV1–RV5): Grammar, clarity and tone suggestions as students write. AI only: no LanguageTool or other grammar library.
+- **Writing assistant (peer review)** (WRITE1 · RV1–RV5 · AC3): Grammar, clarity and tone suggestions as students write, then deeper checks, Help me write, using lectures and the Tutor, and exports. The Cordia cursor works in its editor too, and it replaces the old DraftLink. AI only: no LanguageTool or other grammar library.
 - **Grader (peer review)** (GRADE1 · RV1–RV5): Grades a draft against the rubric and explains how to improve. AI only.
 - **GPA calculator** (GPA · GP1)
 - **Chat-titles report tool** (V8c)
@@ -217,6 +219,7 @@ Most of these need a signed-in test account to check.
 - **Deploy workflow follow-ups** (D1b)
 - **Remaining security follow-ups** (SEC1-e): Signing-key refresh limit and production header check.
 - **Dependency updates** (#448 · #447 · #350): Three routine update PRs are open.
+- **Guide for shipping several PRs at once** (draft #340): A draft docs page: finish or close.
 - **Website finish, second pass** (#265): Open since November and conflicts with main: finish or close.
 
 **Later**
@@ -236,10 +239,10 @@ Most of these need a signed-in test account to check.
 - **Draggable glass Library tabs** (#370): Verified live Dec 18.
 - **Frosted glass tooltips** (#367): No white tooltips; icons don't show through. Verified live Dec 18.
 - **Text boxes with no outline** (#369): Soft focus glow, pill Library search. Verified live Dec 18.
-- **Feedback in seconds** (#364): Feedback reaches Claude right away; the hourly check stays as backup. Verified Dec 18.
+- **Feedback in seconds** (#364): Feedback reaches Claude right away; a daily check stays as backup. Verified Dec 18.
 - **"Connecting to the Tutor" fix** (#347): No longer flashes on every new chat. Verified live Dec 16.
 - **Crisis-safe message queue** (#343 · H2b): Live-tested by Jude and passed.
-- **Tutor smoke timer** (#345 · SMOKE-T): Health check on the Tutor every 10 minutes; still passing Dec 23.
+- **Tutor smoke timer** (#345 · SMOKE-T): Health check on the Tutor; still passing Dec 23. It goes from every 10 to every 30 minutes with #481.
 - **CI Docker reliability** (#349): Builds no longer fail on Docker Hub limits.
 - **Project docs** (#341 · #355 · #357 · #376 · #381): Handoff, glass rules, North Star and the Dec 18 decisions.
 - **Shipped before Dec 16** (Earlier): TU2 agent Tutor · S1 class scope · H1, H1b, H2, H3 · C1, C1b, C2, L1, L1b crisis screening · L1 20k pastes · MD1 · D1 safe auto-deploy · O1, O2 tracing and logs · TU4a cursor, plus the 337 real-navigation fix · R1 redesign for everyone; R1a, R1b, R1e · V3, V5, V9, F3 · 307 chat titles · branch protection · P2.
@@ -253,7 +256,7 @@ The crisis screen (C1, C1b, C2, L1b: pasted-text chips get the strict layer), th
 
 ### Urgent
 - **Background:** fixed by #344 (merged 2026-12-16): a missing `}` in `web/styles/tokens.css` had nested every later rule inside the night + Clearer + light rule.
-- **Smoke schedule:** fixed in #345 (merged 2026-12-16): the Fly timer `ops/smoke-timer` starts the smoke test every 10 minutes, with an hourly GitHub run that fails if the timer stops. Live once Jude deploys the timer.
+- **Smoke schedule:** fixed in #345 (merged 2026-12-16): the Fly timer `ops/smoke-timer` starts the smoke test (every 30 minutes since 2026-12-27, 10 before), with a GitHub run every 6 hours that fails if the timer stops.
 
 ### Stopped part-way (drafts, both conflict with main)
 - **SB1 #335**, branch `feedback/SB1-sidebar-classes`: every class in the sidebar, class icons, chat-first class page. Needs a backend deploy.
@@ -276,7 +279,7 @@ Design B from 2026-11-18, "chat first": the desktop sidebar becomes a slide-in m
 0c. **PRACTICE-REVEAL** (Jude's feedback 2026-12-17): Practice's Source panel keeps every question visible and blurs each answer on its own; a click reveals or re-blurs just that answer.
 1. **CONN1:** done. "Connecting to the Tutor" now waits 5 seconds before it shows (#347, merged and checked live 2026-12-16).
 2. **BTN1:** merged (#348): light accents keep their colour, steady text-size slider, Apple's 7 standard sizes. Next: **BTN1-AX**, the 5 accessibility sizes, after the layout reflows at 2 to 3 times the text size.
-3. **SMOKE-T:** done. The Fly timer (`ops/smoke-timer`) runs the smoke test every 10 minutes; first run 2026-12-16 22:20 UTC passed.
+3. **SMOKE-T:** done. The Fly timer (`ops/smoke-timer`) runs the smoke test; first run 2026-12-16 22:20 UTC passed. Every 30 minutes since 2026-12-27, 10 before.
 4. **GLASS-BTN** (in progress): the button set, the main screens and the glass edge are merged (#353, #354, #356, 2026-12-16). Left: the sweep of the remaining screens, calendar exam chips first. Scope: every button in liquid glass: GL-BTN, GL-PRIMARY, GL-ICON, GL-THUMB, GL-SELECT, GL-TILE, GL-MENU (see-through glass pills), FB2-3, FB2-4, NO-UNDERLINE, STATIC-SHADOW. The black-accent fix (dense black glass for very dark accents) is folded in.
    - **FB-GLASS** (first in the sweep; Jude's feedback 2026-12-17, "feedback tab is wayyy too clear"): the Send feedback and Upgrade dialogs keep a dense fill and a full frost at every glass level, Clear included, so page text never reads through. Done: #362.
    - **CLASS-CARDS** (next in the sweep, ahead of the exam chips, 2026-12-17): every class card in Library is one piece of sea glass, the class colour tinted into clear glass (14% to 24%, 16-26% in dark) over the user's glass level. No opaque dotted pastel cover, no milky body; icons stay, the ⋯ is a glass circle, the count is a tinted chip. The cover sheet's preview matches. In progress.
@@ -322,7 +325,7 @@ Then the backlog below, in its current order.
 - **TU4c** (cursor on phones: a touch dot), **TU4d** (demo mode), **TU3-syllabus** (a class is a project, syllabus pull), **TU5** (make your own tools), **TU6** (memory, Teach me, Think harder), **TU7** (cards and math).
 - **RV1 to RV5** (peer review), **GP1** (GPA calculator), **VOICE** (voice mode improvements, decisions recorded below under "Decided 2026-12-18"; F11 is live).
 - **FB2-3/4** (glass circles, no ring on click), **FB2-6** (feedback screenshots render glass), **FB2-11** (full markdown formatter, was FB2-7), **FB2-8** (printed quiz short answers), **FB2-9** (exact and numeric grading in practice), **FB2-10** (Outline Tab indent and dictation).
-- **FB-RELAY** (Jude, 2026-12-17; after W1): feedback Jude sends from the app reaches the project with no extra steps. An hourly check reads new rows in `feedback` (his account only) and sends each one for triage. Screenshots: the backend saves 3-day links in `feedback.relay_links` for `FEEDBACK_RELAY_USER_IDS` (migration `20261217180000`, run by Jude). No GitHub issues: the repo is public. **FB-RELAY-FAST** (Jude, 2026-12-17): the backend also wakes that check the moment his feedback is saved, through the scheduled task's API trigger (`FEEDBACK_RELAY_FIRE_URL` + `FEEDBACK_RELAY_FIRE_TOKEN` Fly secrets; only the feedback id and category are sent). The hourly run stays as the backstop.
+- **FB-RELAY** (Jude, 2026-12-17; after W1): feedback Jude sends from the app reaches the project with no extra steps. A check (daily since 2026-12-27, hourly before) reads new rows in `feedback` (his account only) and sends each one for triage. Screenshots: the backend saves 3-day links in `feedback.relay_links` for `FEEDBACK_RELAY_USER_IDS` (migration `20261217180000`, run by Jude). No GitHub issues: the repo is public. **FB-RELAY-FAST** (Jude, 2026-12-17): the backend also wakes that check the moment his feedback is saved, through the scheduled task's API trigger (`FEEDBACK_RELAY_FIRE_URL` + `FEEDBACK_RELAY_FIRE_TOKEN` Fly secrets; only the feedback id and category are sent). The daily run stays as the backstop.
 - **NO-UNDERLINE** (standing rule): nothing in the app ever shows a hyperlink-style underline (a sidebar class item underlined on hover or focus was seen 2026-12-16). Part of GLASS-BTN; a standing rule in `docs/GLASS.md`, checked by the GLASS G1 guardrail.
 - **GLASS rows** (each its own Roadmap row): GL-BTN (glass on every button), GL-PRIMARY (accent-tinted primary buttons), GL-ICON (glass circle icon buttons), GL-THUMB (glass toggle thumb), GL-SELECT (one matching dropdown), GL-MENU (account menu as one panel), GL-CHIP, GL-TABS, GL-CARD (no white border or white half on class cards), GL-LIFT (raised icons and text), GL-TILE (one tile radius), GL-COMPOSER (recessed input well), GL-RING (no click ring), GL-BORDER (no white borders anywhere), GL-DRAWER (drawer removal, with AC1 to AC3).
 - **SB1 parts:** all classes visible (NEW-3), class icons (FB2-2), no "See all" or "+" (SB1-c), chats below the classes (SB1-d).
@@ -367,7 +370,7 @@ Integration branch: `redesign/chat-first`
 - SB1 (every class in the sidebar + class icons; folds FB2-2, V7) is building as the 4th builder. TU4a-fix8 reruns its walk test after SB1 merges.
 - Builder cap 4. Queue after the current four: SB1 -> V5 (#303 revive, then tinted class pages) -> TU1 (after TB1 merges) -> G1. F3 #295: finish. V9 #306: finish if under a day, else close. V3 #294: Jude decides.
 - S1b folded into TB1. Next.js upgrade: done. T9 merged into P1.
-- Stub cards for every spec-only item (TU1, TU3S, TU5-7, AC1-3, RV1-5, V2, P1-T9) in .director/cards/*-stub.txt. The Roadmap tab of the Director runs sheet is the live copy of this list.
+- Stub cards for every spec-only item (TU1, TU3S, TU5-7, AC1-3, RV1-5, V2, P1-T9) in .director/cards/*-stub.txt. The Roadmap board and its mirror above are the live copy of this list.
 - G1 (Outline "By page") added: G1-outline-one-list.txt.
 
 ## Master list (2026-12-11 night; the one list — replaces the task table below for current state)

@@ -1,7 +1,9 @@
 """L1b (Jude 2026-12-10): when the Tutor's crisis screen itself fails it still fails open (the message is answered normally)
 but it is loud: an ERROR line with the request id, a count in the tracing, a counts-only usage_events row that every Fly
-machine shares, a smoke-account-only read of the last 25 minutes' count, and step j of scripts/smoke_tutor.py, which fails
+machine shares, a smoke-account-only read of the last 65 minutes' count, and step j of scripts/smoke_tutor.py, which fails
 the scheduled run when the count is above zero. No paid model: the model, database and sign-in are all stand-ins."""
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -143,23 +145,26 @@ class AFailingScreenIsLoudAndStillFailsOpen(unittest.TestCase):
 
 
 class TheWindowIsWiderThanTheCron(unittest.TestCase):
-    def test_25_minutes_against_a_10_minute_cron(self):
+    def test_65_minutes_against_a_30_minute_timer(self):
         # M1: runs start late and some are skipped, so the window covers more than two intervals: an error may alert
-        # twice, never zero times. The 10-minute interval is the smoke timer's (ops/smoke-timer/run.sh), which starts
+        # twice, never zero times. The 30-minute interval is the smoke timer's (ops/smoke-timer/run.sh), which starts
         # the workflow through workflow_dispatch; GitHub's own */10 schedule ran only a few times a day.
         import re
         timer = (ROOT / "ops" / "smoke-timer" / "run.sh").read_text()
         seconds = re.search(r"^INTERVAL_SECONDS=(\d+)", timer, re.M)
         self.assertIn("workflows/$WORKFLOW/dispatches", timer)
         self.assertIn('WORKFLOW="tutor-smoke.yml"', timer)
-        self.assertEqual(tutor_crisis.SCREEN_ERROR_WINDOW_MINUTES, 25)
+        self.assertEqual(tutor_crisis.SCREEN_ERROR_WINDOW_MINUTES, 65)
         self.assertGreater(tutor_crisis.SCREEN_ERROR_WINDOW_MINUTES, 2 * int(seconds.group(1)) / 60)
 
     def test_the_field_is_named_for_the_window_everywhere(self):
         for name in ("backend/routers/tutor.py", "scripts/smoke_tutor.py", "docs/ops/LOGS.md"):
             text = (ROOT / name).read_text()
-            self.assertIn("crisis_screen_errors_last_25m", text, name)
+            self.assertIn("crisis_screen_errors_last_65m", text, name)
             self.assertNotIn("last_10m", text, name)
+        # the server and the docs use the new name only; the script also reads the name before it (a server not deployed yet)
+        for name in ("backend/routers/tutor.py", "docs/ops/LOGS.md"):
+            self.assertNotIn("last_25m", (ROOT / name).read_text(), name)
 
 
 class TheCountReadsTheWindow(unittest.TestCase):
@@ -172,17 +177,17 @@ class TheCountReadsTheWindow(unittest.TestCase):
     def add(self, feature, minutes):
         self.db.table("usage_events").insert({"user_id": None, "feature": feature, "model": "none", "created_at": minutes_ago(minutes)}).execute()
 
-    def test_only_this_feature_and_only_the_last_ten_minutes(self):
+    def test_only_this_feature_and_only_the_window(self):
         self.assertEqual(tutor_crisis.screen_errors_last(), 0)
         self.add("tutor_crisis_screen_error", 1)
-        self.add("tutor_crisis_screen_error", 24)            # the window is 25 minutes: wider than the 10-minute cron
-        self.add("tutor_crisis_screen_error", 26)            # too old
+        self.add("tutor_crisis_screen_error", 64)            # the window is 65 minutes: wider than two 30-minute slots
+        self.add("tutor_crisis_screen_error", 66)            # too old
         self.add("tutor_crisis_screen_error", 600)
         self.add("tutor_crisis_reply", 1)                    # a crisis reply is not an error
         self.add("tutor_crisis_reply_smoke", 1)
         self.add("tutor_status", 1)
         self.assertEqual(tutor_crisis.screen_errors_last(), 2)
-        self.assertEqual(tutor_crisis.screen_errors_last(60), 3)
+        self.assertEqual(tutor_crisis.screen_errors_last(120), 3)
         self.assertEqual(tutor_crisis.screen_errors_last(1000), 4)
 
     def test_an_unreadable_count_raises_it_is_never_zero(self):
@@ -209,7 +214,7 @@ class TheEndpointIsForTheSmokeAccountOnly(unittest.TestCase):
     def test_the_smoke_account_gets_one_number_and_nothing_else(self):
         response = self.get()
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json(), {"crisis_screen_errors_last_25m": 1})
+        self.assertEqual(response.json(), {"crisis_screen_errors_last_65m": 1})
         self.assertNotIn(SMOKE, response.text)
 
     def test_anyone_else_gets_a_404_like_a_route_that_does_not_exist(self):
@@ -240,7 +245,7 @@ class TheEndpointIsForTheSmokeAccountOnly(unittest.TestCase):
         with patch("services.tutor_crisis.screen_errors_last", side_effect=RuntimeError("db down")):
             response = self.get()
         self.assertEqual(response.status_code, 503)
-        self.assertNotIn("crisis_screen_errors_last_25m", response.text)
+        self.assertNotIn("crisis_screen_errors_last_65m", response.text)
 
     def test_it_is_rate_limited_like_its_neighbours(self):
         import re
@@ -264,7 +269,7 @@ class TheSmokeFailsWhenTheScreenErrored(unittest.TestCase):
         out = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, out)
         self.assertIn("PASS j crisis screen errors", out)
-        self.assertIn("crisis_screen_errors_last_25m=0", out)
+        self.assertIn("crisis_screen_errors_last_65m=0", out)
         self.assertIn("SMOKE TEST PASSED", out)
         self.assertLess(out.index("h oversized message"), out.index("j crisis screen errors"))   # after its steps
         self.assertLess(out.index("j crisis screen errors"), out.index("i cleanup chats"))
@@ -276,7 +281,7 @@ class TheSmokeFailsWhenTheScreenErrored(unittest.TestCase):
         out = result.stdout
         self.assertEqual(result.returncode, 1, out)
         self.assertIn("FAIL j crisis screen errors", out)
-        self.assertIn("failed 2 time(s) in the last 25 minutes", out)
+        self.assertIn("failed 2 time(s) in the last 65 minutes", out)
         self.assertIn("SMOKE TEST FAILED: j crisis screen errors", out)
         self.assertIn("PASS i cleanup chats", out)
         self.assertEqual(left, [])
@@ -309,8 +314,8 @@ class TheSmokeFailsWhenTheScreenErrored(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "scripts"))
         import smoke_tutor
         # L4: a body that is not an object (a list, a string, a number, null) is no count either, never an exception
-        for body in ({"crisis_screen_errors_last_25m": "0"}, {"crisis_screen_errors_last_25m": None}, {}, {"crisis_screen_errors_last_25m": True},
-                     {"crisis_screen_errors_last_25m": -1}, [], [{"crisis_screen_errors_last_25m": 0}], "crisis_screen_errors_last_25m", "0", 0, None):
+        for body in ({"crisis_screen_errors_last_65m": "0"}, {"crisis_screen_errors_last_65m": None}, {}, {"crisis_screen_errors_last_65m": True},
+                     {"crisis_screen_errors_last_65m": -1}, [], [{"crisis_screen_errors_last_65m": 0}], "crisis_screen_errors_last_65m", "0", 0, None):
             with self.subTest(body=body):
                 response = MagicMock(status_code=200, headers={})
                 response.json.return_value = body
@@ -320,12 +325,30 @@ class TheSmokeFailsWhenTheScreenErrored(unittest.TestCase):
                 self.assertEqual(smoke_tutor.FAILED, ["j crisis screen errors"])
         smoke_tutor.FAILED.clear()
 
+    def test_the_name_an_older_server_answers_with_is_read_too(self):
+        # Between a merge and its deploy, and after a rollback, production still answers with the earlier name.
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import smoke_tutor
+        for count, failed in ((0, []), (3, ["j crisis screen errors"])):
+            with self.subTest(count=count):
+                response = MagicMock(status_code=200, headers={})
+                response.json.return_value = {"crisis_screen_errors_last_25m": count}
+                smoke_tutor.FAILED.clear()
+                out = io.StringIO()
+                with patch.object(smoke_tutor, "call", return_value=(response, 0.1, "")), contextlib.redirect_stdout(out):
+                    smoke_tutor.check_screen_errors(None, "http://x", {})
+                self.assertEqual(smoke_tutor.FAILED, failed)
+                # it says which window it really read: 25 minutes is too short for a 30-minute timer
+                self.assertIn("WARN j crisis screen errors: this server counts only the last 25 minutes", out.getvalue())
+                self.assertNotIn("65", out.getvalue())
+        smoke_tutor.FAILED.clear()
+
     def test_the_workflow_runs_the_script_so_a_failure_is_the_runs_failure(self):
         text = (ROOT / ".github" / "workflows" / "tutor-smoke.yml").read_text()
         self.assertIn("run: python scripts/smoke_tutor.py", text)
-        self.assertIn("workflow_dispatch:", text)  # the smoke timer starts it every 10 minutes
-        self.assertIn("cron: '7 * * * *'", text)  # GitHub's hourly fallback
-        self.assertIn("Smoke timer is alive", text)  # and it fails when the timer started nothing for 30 minutes
+        self.assertIn("workflow_dispatch:", text)  # the smoke timer starts it every 30 minutes
+        self.assertIn("cron: '7 */6 * * *'", text)  # GitHub's fallback, four times a day
+        self.assertIn("Smoke timer is alive", text)  # and it fails when the timer started nothing for 75 minutes
         timer = ROOT / "ops" / "smoke-timer"
         self.assertIn('CMD ["/run.sh"]', (timer / "Dockerfile").read_text())
         self.assertIn("app = 'cordia-smoke-timer'", (timer / "fly.toml").read_text())
