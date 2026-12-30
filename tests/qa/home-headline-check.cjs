@@ -113,6 +113,7 @@ const geometry = page => page.evaluate(() => {
 });
 async function pick(page, code) {
   await page.locator('.chat-home-composer .c-class-picker').click();
+  await page.waitForTimeout(500); // the menu grows out of its button: its last rows can't be clicked before that
   await page.getByRole('menuitem', { name: new RegExp(code) }).click();
 }
 const shot = async (page, name) => { if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await page.screenshot({ path: path.join(OUT, name + '.png') }); } };
