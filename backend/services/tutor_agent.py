@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable, Optional
 
-from services import chat_history, llm_calls
+from services import chat_history, llm_calls, tutor_stream
 
 logger = logging.getLogger(__name__)
 
@@ -476,9 +476,31 @@ def run(system: list, messages: list, tools: list, execute: Callable, step: Call
         _DEADLINE.reset(token)
 
 
+def _kept(outcome: Outcome) -> Optional[Outcome]:
+    """Stop (services/tutor_stream): what the student had is the answer, also when the step it was cut from then failed."""
+    kept = tutor_stream.settle()
+    if kept is None:
+        return None
+    outcome.text = kept
+    return outcome
+
+
+def _failed(outcome: Outcome) -> Outcome:
+    outcome.text, outcome.failed = NOT_DONE.get(outcome.not_done, TRY_AGAIN), True
+    return outcome
+
+
+def _out_of_steps(outcome: Outcome) -> Outcome:
+    outcome.text, outcome.out_of_steps = OUT_OF_STEPS, True
+    return outcome
+
+
 def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -> Outcome:
     retried = set()
     for number in range(1, max_steps + 1):
+        if tutor_stream.stopped_text() is not None:  # pressed while a tool was reading
+            outcome.text = tutor_stream.stopped_text()
+            return outcome
         if time_left() < MIN_CALL_SECONDS:
             outcome.text, outcome.out_of_steps = OUT_OF_STEPS, True
             return outcome
@@ -486,18 +508,15 @@ def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -
         try:
             answer = step(system, messages, tools, last)
         except OutOfTime:
-            outcome.text, outcome.out_of_steps = OUT_OF_STEPS, True
-            return outcome
+            return _kept(outcome) or _out_of_steps(outcome)
         except provider_errors():
             logger.warning("Tutor step failed: the turn ends with a try-again line", exc_info=True)
-            outcome.text, outcome.failed = NOT_DONE.get(outcome.not_done, TRY_AGAIN), True
-            return outcome
+            return _kept(outcome) or _failed(outcome)
         except Exception:
             # TU2 round 15 (a Tutor turn never 500s): a model call that breaks in a way no provider error names (a stream the
             # SDK says ended early, a reply it cannot read) ends the turn the same way, logged with its traceback.
             logger.error("Tutor step failed unexpectedly: the turn ends with a try-again line", exc_info=True)
-            outcome.text, outcome.failed = NOT_DONE.get(outcome.not_done, TRY_AGAIN), True
-            return outcome
+            return _kept(outcome) or _failed(outcome)
         outcome.steps = number
         outcome.prompt_tokens += answer.prompt_tokens
         outcome.completion_tokens += answer.completion_tokens
@@ -505,6 +524,8 @@ def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -
         noted = [call for call in calls if call.name == INFO]
         if noted and isinstance(noted[-1].arguments, dict):
             outcome.info = dict(noted[-1].arguments)
+        if _kept(outcome):  # nothing it was turning to runs
+            return outcome
         calls = [call for call in calls if call.name != INFO]
         if not calls and (answer.text.strip() or not noted):
             outcome.text = answer.text
@@ -526,6 +547,7 @@ def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -
                 outcome.final, outcome.reply, outcome.step_text = final.name, reply, answer.text or ""
                 return outcome
             outcome.not_done = final.name
+            tutor_stream.hold()
             outcome.info = {}  # it reported on an answer the student never gets
             # It couldn't be done: every call of this step gets a result (the API needs one each), and the model goes on.
             # That tool is refused for the rest of the turn (_read's answer), so a failing action is never tried over and
@@ -538,6 +560,7 @@ def _loop(system, messages, tools, execute, step, max_steps, outcome, offered) -
                     offered = offered - {final.name}
                 retried.add(final.name)
         else:
+            tutor_stream.reopen()
             outcome.info = {}  # reported before it read this
             reads = [(call, copy_context()) for call in calls if call.name != INFO]
             with ThreadPoolExecutor(max_workers=min(READ_WORKERS, len(reads))) as pool:
