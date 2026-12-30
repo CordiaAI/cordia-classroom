@@ -144,6 +144,10 @@ class ConnectorTests(unittest.TestCase):
             url = self.client.get("/connectors/apple_calendar/feed", headers=self.auth).json()["url"]
             self.assertNotIn(old, url)
             self.assertEqual(self.client.get("/" + url.split("/", 3)[3]).status_code, 200)
+            sign = url.rsplit(".", 2)[1]
+            other = "99999999-2222-4333-8444-555555555555"
+            for path in (f"{other}.{sign}", f"{USER}.%C3%A9{sign[1:]}", f"{USER}.{sign[:-1]}"):
+                self.assertEqual(self.client.get(f"/calendar-feed/{path}.ics").status_code, 404, path)
             # The next change works the same way, and a written answer waiting for its grade keeps its signature.
             with patch.object(connectors, "FEED_LINK_VERSION", connectors.FEED_LINK_VERSION + 1):
                 self.assertEqual(self.client.get("/" + url.split("/", 3)[3]).status_code, 404)

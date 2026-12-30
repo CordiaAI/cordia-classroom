@@ -518,7 +518,7 @@ def _ics_uri(value: str) -> str:
 def calendar_feed(token: str, request: Request):
     """Public, unguessable: the token is the student's id signed with a server key."""
     user_id, _, _ = token.partition(".")
-    if not is_uuid(user_id) or not hmac.compare_digest(token, _feed_token(user_id)):
+    if not is_uuid(user_id) or not hmac.compare_digest(token.encode(), _feed_token(user_id).encode()):
         raise HTTPException(status_code=404, detail="Not found")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Cordia Classroom//Deadlines//EN",
