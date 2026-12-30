@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 import { Check, X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
 import { SectionLoader } from './CordiaLoader';
+import ProgressButton from './ProgressButton';
 import { mergePreview, mergeSets } from '../lib/duplicates';
 
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -106,9 +107,9 @@ export default function MergeSheet({ pair, onClose, onMerged }) {
               {(error || blocked) && <p className="ms-error" role="alert">{error || blocked}</p>}
               <div className="ms-actions">
                 <button type="button" className="c-btn c-btn--secondary" onClick={onClose} disabled={busy}>Cancel</button>
-                <button type="button" className="c-btn c-btn--primary" onClick={merge} disabled={busy || !preview || Boolean(blocked)} aria-busy={busy}>
-                  {busy ? 'Merging…' : `Merge into ${keep.title.length > 28 ? keep.title.slice(0, 27) + '…' : keep.title}`}
-                </button>
+                <ProgressButton busy={busy} busyLabel="Merging" onClick={merge} disabled={!preview || Boolean(blocked)}>
+                  Merge into {keep.title.length > 28 ? keep.title.slice(0, 27) + '…' : keep.title}
+                </ProgressButton>
               </div>
             </>
           )}

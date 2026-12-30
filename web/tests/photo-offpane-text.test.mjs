@@ -104,5 +104,5 @@ test('an icon button takes the photo fill as its control glass, never over the s
 test('a flashcard face takes the card frost, never white and never a blur (it would break the flip)', () => {
   const faces = rules(glass).filter((r) => r.selector.includes("data-bg='own'") && r.selector.includes('.fc-face'));
   assert.equal(faces.length, 1);
-  assert.match(faces[0].body, /^\s*background: var\(--glass-sheen\), var\(--card-fill\) !important;\s*$/);
+  assert.match(faces[0].body, /^\s*background: var\(--glass-sheen\), var\(--card-solid\), linear-gradient\(var\(--card-fill\) 0 0\) !important;\s*$/);
 });

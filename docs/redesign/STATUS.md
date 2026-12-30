@@ -28,6 +28,8 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **Lighter instructions for Claude** (#476): Less for Claude to load at the start of each session. No app code changes.
 - **Leftover audit fixes** (P1-L): One Practice answer box. Then any open smaller audit items.
 - **Scale and Canvas** (SCALE1 · S2): 100k-concurrent readiness: turning on the shared rate limits, job queue, staging, Canvas LTI. The load test, the Canvas plan and the server move are done. No spending and no production change without Jude's OK.
+- **Nine control motions** (MOTION-10 · #477): toggles squash, tabs stretch and can be thrown, a menu is its button opening, Save, Merge and Upload turn into their own progress, the Plan skeleton writes its own lines, transcript and class file search unroll, flashcards and Library rows swing from where they're held, lists and sliders pull like elastic, and the star fills like a glass. One engine: `web/lib/physics/`; check: `tests/qa/controls-motion-check.cjs`.
+- **Hold to delete** (MOTION-DEL): its own pull request, once the smoother version is picked. Every delete will ask.
 
 ### Merged, verifying live
 Most of these need a signed-in test account to check.

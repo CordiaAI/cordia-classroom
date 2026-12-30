@@ -1,10 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, Ellipsis } from 'lucide-react';
 import BodyPortal from './BodyPortal';
+import { dotsOf } from '../lib/physics/menu.mjs';
+import useMenuMorph from '../lib/physics/useMenuMorph';
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 const GAP = 6;
+const TURN_MS = 420; // this long after it opens, another tap on the same spot turns it round (then the rows are there)
 const EDGE = 8;
 
 // Whether a menu's button can still be seen: in the window, inside every ancestor that clips it (a scrolling
@@ -54,8 +57,10 @@ function toastSlotBox(from, to) {
 // whole composer, so it never covers the message box); it still lines up with the button's side.
 // pointerFocus 'menu': opened by a click or tap, focus goes to the menu itself, so no row looks picked until the pointer
 // or a key moves (the first arrow lands on the first row); opened from the keyboard, the first row takes focus as usual.
-// menuClassName: more classes on the menu (the composer's + menu animates in). leaveMs: with it, a closing menu stays
-// for that long as data-leaving (inert, no clicks) so its exit can play; focus still returns at once.
+// The menu is its button (lib/physics/menu.mjs): a ⋯ opens over itself and its dots become the rows' icons; any other
+// button, or one with no room below, sends the menu out beside it. Used from the keyboard it is there at once.
+// menuClassName and leaveMs: a menu with a motion of its own in the stylesheet (the composer's + menu). It stays for
+// leaveMs as data-leaving (inert, no clicks) so its exit can play; focus still returns at once.
 // currentMark: drawn in the current row in place of the ✓ after its label (the class picker's check).
 export default function Menu({ label = 'More', items, align = 'right', trigger, triggerClassName = 'c-icon-btn', note = '', triggerRef = null, target, menuClassName = '', leaveMs = 0, anchorRef = null, pointerFocus = 'item', currentMark = null }) {
   const [open, setOpen] = useState(false);
@@ -63,12 +68,18 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
   const leaveTimer = useRef(null);
   const [sub, setSub] = useState(null);
   const [place, setPlace] = useState(null); // { top, left }
+  const [instant, setInstant] = useState(false); // opened or closed by a key
+  const openedAt = useRef(0);
+  const wentAbove = useRef(false); // it opened above its button, and stays there while it fits, whatever scrolls
   const rootRef = useRef(null);
   const menuRef = useRef(null);
   const buttonRef = useRef(null);
   const menuId = useId();
   const opener = useRef(''); // the row that opened the second level, to land back on
   const byPointer = useRef(false); // the menu was opened by a click or tap, not a key
+  const [phase, settle] = useMenuMorph({ open: open && !leaveMs, placed: Boolean(place), instant, covers: Boolean(place?.covers), menuRef, buttonRef });
+  const closing = leaveMs ? leaving : phase === 'closing';
+  const mounted = open || leaving || phase !== 'closed'; // also in the one render between closing and its motion
 
   // Where the menu goes for where its button is now: { top, left } in the window, or null.
   function placeFor() {
@@ -91,19 +102,34 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     const above = anchor.top - GAP - height;
     const fitsBelow = below + height <= floor;
     const fitsAbove = above >= ceiling;
+    const staysAbove = wentAbove.current && fitsAbove;
+    if (!staysAbove && !anchorRef && !leaveMs && dotsOf(button) && anchor.top + height <= floor) {
+      wentAbove.current = false;
+      return { top: anchor.top, left, above: false, covers: true };
+    }
     let top;
-    if (fitsBelow) top = below;
+    if (staysAbove) top = above;
+    else if (fitsBelow) top = below;
     else if (fitsAbove) top = above;
     else top = below + height <= window.innerHeight - EDGE || above < EDGE ? below : above;
     top = Math.max(EDGE, top);
-    return { top, left, above: top < anchor.top };
+    wentAbove.current = top < anchor.top;
+    return { top, left, above: wentAbove.current };
   }
+  const placedFor = useRef({}); // the rows, and where the button's middle was (a pressed button is a little smaller)
+  const spot = () => {
+    const { left, right, top, bottom } = buttonRef.current.getBoundingClientRect();
+    return { rows: (sub ? sub.items : items).map(item => item.label).join('\n'), x: (left + right) / 2, y: (top + bottom) / 2 };
+  };
+  const inPlace = () => { const now = spot(); const was = placedFor.current; return Boolean(place) && now.rows === was.rows && Math.abs(now.x - was.x) < 1 && Math.abs(now.y - was.y) < 1; };
   function position() {
     const next = placeFor();
-    if (next) setPlace(next);
+    if (next) { setPlace(next); placedFor.current = spot(); }
   }
 
-  useLayoutEffect(() => { if (open) position(); }, [open, sub]);
+  // Opened again on its way back it is still in its place, and carries on from there.
+  useLayoutEffect(() => { if (open && !inPlace()) { settle(); position(); } }, [open, sub]);
+  useEffect(() => { if (!mounted) { setSub(null); setPlace(null); wentAbove.current = false; } }, [mounted]);
 
   useEffect(() => () => clearTimeout(leaveTimer.current), []);
 
@@ -138,6 +164,7 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
       // Scroll events come once a frame: the menu moves in the same frame as its button, written straight to its
       // style (a React render would land a frame or more late and the menu would trail the button). The state
       // follows once the scroll has stopped.
+      settle();
       const next = placeFor();
       if (next && menuRef.current) { menuRef.current.style.top = `${next.top}px`; menuRef.current.style.left = `${next.left}px`; }
       clearTimeout(sync);
@@ -145,19 +172,21 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     };
     document.addEventListener('mousedown', onDown);
     window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', position);
+    const onResize = () => { settle(); position(); };
+    window.addEventListener('resize', onResize);
     return () => {
       clearTimeout(sync);
       document.removeEventListener('mousedown', onDown);
       window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', position);
+      window.removeEventListener('resize', onResize);
     };
   }, [open, sub, leaving]);
 
-  function close(focus = true) {
+  function close(focus = true, byKey = false) {
     opener.current = '';
-    const done = () => { setLeaving(false); setOpen(false); setSub(null); setPlace(null); };
-    if (leaveMs && open && !reducedMotion()) {
+    if (byKey) setInstant(true);
+    const done = () => { setLeaving(false); setOpen(false); };
+    if (leaveMs && open && !instant && !reducedMotion()) {
       setLeaving(true);
       clearTimeout(leaveTimer.current);
       leaveTimer.current = setTimeout(done, leaveMs);
@@ -166,6 +195,7 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
   }
   function reopen() {
     clearTimeout(leaveTimer.current);
+    openedAt.current = performance.now();
     setLeaving(false);
     setSub(null);
     setOpen(true);
@@ -175,36 +205,43 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     event.stopPropagation();
     const list = [...menuRef.current.querySelectorAll('[role="menuitem"]')];
     const index = list.indexOf(document.activeElement);
-    if (event.key === 'Escape') { event.preventDefault(); if (sub) { opener.current = sub.key || ''; setSub(null); } else close(); }
+    if (event.key === 'Escape') { event.preventDefault(); if (sub) { opener.current = sub.key || ''; setSub(null); } else close(true, true); }
     if (event.key === 'ArrowDown') { event.preventDefault(); list[(index + 1) % list.length]?.focus(); }
     if (event.key === 'ArrowUp') { event.preventDefault(); list[(index < 0 ? list.length - 1 : index - 1 + list.length) % list.length]?.focus(); }
     if (event.key === 'Home') { event.preventDefault(); list[0]?.focus(); }
     if (event.key === 'End') { event.preventDefault(); list[list.length - 1]?.focus(); }
     if (event.key === 'ArrowLeft' && sub) { event.preventDefault(); opener.current = sub.key || ''; setSub(null); }
-    if (event.key === 'Tab') close(true);
+    if (event.key === 'Tab') close(true, true);
   }
 
   const shown = sub ? sub.items : items;
 
   return (
     <div className="c-menu-wrap" ref={rootRef} onClick={event => event.stopPropagation()}>
-      <button ref={element => { buttonRef.current = element; if (triggerRef) triggerRef.current = element; }} type="button" className={triggerClassName} aria-label={label} data-agent-target={target} aria-haspopup="menu" aria-expanded={open && !leaving} aria-controls={open && !leaving ? menuId : undefined} onClick={event => { byPointer.current = event.detail > 0; if (open && !leaving) close(false); else reopen(); }}>
+      <button ref={element => { buttonRef.current = element; if (triggerRef) triggerRef.current = element; }} type="button" className={triggerClassName} aria-label={label} data-agent-target={target} aria-haspopup="menu" aria-expanded={open && !closing} aria-controls={open && !closing ? menuId : undefined} onClick={event => { byPointer.current = event.detail > 0; setInstant(!byPointer.current); if (open && !closing) close(false); else reopen(); }}>
         {trigger || <Ellipsis size={20} strokeWidth={1.75} aria-hidden="true" />}
       </button>
-      {open && (
+      {mounted && (
         <BodyPortal>
           <div
             ref={menuRef}
             id={menuId}
             className={'c-menu is-floating' + (sub ? ' is-sub' : '') + (menuClassName ? ` ${menuClassName}` : '')}
             data-side={place ? (place.above ? 'above' : 'below') : undefined}
-            data-leaving={leaving || undefined}
-            inert={leaving || undefined}
+            data-leaving={closing || undefined}
+            inert={closing || undefined}
             role="menu"
             tabIndex={-1}
             aria-label={sub ? sub.label : label}
             onKeyDown={onKeyDown}
             onClick={event => event.stopPropagation()}
+            onClickCapture={event => {
+              if (!place?.covers || !event.detail || performance.now() - openedAt.current > TURN_MS) return;
+              const box = buttonRef.current.getBoundingClientRect();
+              if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) return;
+              event.stopPropagation();
+              close(false);
+            }}
             style={place ? { top: place.top, left: place.left } : { top: -9999, left: -9999 }}
           >
             {sub && (
@@ -222,10 +259,10 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
                 data-agent-wait={item.wait}
                 aria-current={item.current ? 'true' : undefined}
                 aria-disabled={item.disabled ? 'true' : undefined}
-                onClick={() => {
+                onClick={event => {
                   if (item.disabled) return;
                   if (item.items) { setSub(item); return; }
-                  close(true);
+                  close(true, event.detail === 0);
                   item.onSelect?.();
                 }}
               >

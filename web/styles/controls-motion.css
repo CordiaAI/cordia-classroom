@@ -1,0 +1,82 @@
+/* How the shared controls move. Loaded last, after the glass, because it only adds motion to surfaces drawn there.
+   Each part names its component; every one stops under reduced motion (the block at the end). */
+:root {
+  --ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1); /* one small overshoot: something let go of */
+  --ease-glide: cubic-bezier(0.77, 0, 0.175, 1);    /* moving or resizing while on screen */
+}
+
+/* ---------- A menu is its button (lib/physics/menu.mjs) ----------
+   The dots of a ⋯ button on their way to becoming the rows' icons. */
+.c-menu[data-leaving] { pointer-events: none; }
+.c-menu-dot { position: absolute; top: -1.6px; left: -1.6px; width: 3.2px; height: 3.2px; border-radius: 50%; background: currentColor; pointer-events: none; }
+
+/* ---------- Skeleton to content (components/Handoff.js) ----------
+   The skeleton's cards give way at once to the real ones, which look the same; its bars stay and write the lines. */
+.handoff { position: relative; display: grid; }
+.handoff > * { grid-area: 1 / 1; min-width: 0; }
+.handoff-skeleton.is-leaving { align-self: start; height: 0; visibility: hidden; pointer-events: none; }
+.handoff > .handoff-bars { position: absolute; inset: 0; pointer-events: none; }
+.handoff-bars > i { position: absolute; top: 0; left: 0; border-radius: 999px; background: color-mix(in srgb, var(--olive-ink) calc(var(--ink-on, 0) * 70%), var(--bone)); }
+
+/* ---------- Button to progress (components/ProgressButton.js) ----------
+   At rest it is the button it always was. While it moves its own glass steps aside for the one drawn over it, which
+   lib/physics/progress.mjs sizes; the button keeps its place, its size and its focus. */
+.progress-btn { position: relative; min-width: 6.5rem; }
+.progress-btn-idle { position: relative; display: inline-flex; align-items: center; gap: inherit; min-width: 0; }
+.progress-btn-over { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
+.progress-btn[data-moving] { cursor: progress; }
+.progress-btn[data-moving] > .progress-btn-over { visibility: visible; }
+:root:root:root:root:root:root .progress-btn.progress-btn[data-moving][data-moving] { background: none !important; border-color: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; transform: none; }
+.progress-btn.progress-btn[data-moving][data-moving]::before, .progress-btn.progress-btn[data-moving][data-moving]::after { opacity: 0; }
+.progress-btn-over > .progress-btn-face, .progress-btn-tint, .progress-btn-clip { position: absolute; top: 0; left: 0; min-width: 0; min-height: 0; padding: 0; border-radius: 999px !important; transition: none !important; }
+.progress-btn-tint { background: linear-gradient(180deg, var(--sea-top-press), var(--sea-bottom-press)); }
+.progress-btn-clip { overflow: hidden; }
+.progress-btn-word { position: absolute; top: 0; left: 0; display: grid; align-items: center; height: 100%; white-space: nowrap; }
+.progress-btn-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--olive-ink); stroke-linecap: round; }
+.progress-btn-mark { position: absolute; top: 0; left: 0; overflow: visible; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- Search unrolls (components/SearchUnroll.js) ----------
+   The two resting looks, a round button at the right and an open field. In between, lib/physics/unroll.mjs rolls the
+   button along and lays the field (.search-unroll-paper) and its words out behind it. */
+.search-unroll { position: relative; flex: 1 1 44px; min-width: 44px; max-width: 260px; height: 40px; margin-left: auto; align-self: center; }
+.search-unroll-paper.c-input.c-input { position: absolute; top: 0; left: 0; display: block; width: 100%; height: 40px; min-height: 0; margin: 0; padding: 0; border-radius: var(--r-pill); visibility: hidden; pointer-events: none; transition: none; }
+.search-unroll-words { position: absolute; top: 0; right: 40px; left: 42px; display: flex; align-items: center; height: 40px; overflow: hidden; color: var(--muted); font: 500 var(--fs-15)/1.5 var(--font-sans); white-space: nowrap; visibility: hidden; pointer-events: none; }
+.search-unroll-words i { flex: none; font-style: normal; }
+.search-unroll-input.c-input.c-input { position: absolute; inset: 0; width: 100%; height: 40px; min-height: 40px; margin: 0; padding: 0 44px 0 41px; border-radius: var(--r-pill); opacity: 0; transition: none; }
+.search-unroll-input.c-input::-webkit-search-cancel-button { display: none; }
+.search-unroll.is-open .search-unroll-input { opacity: 1; }
+.search-unroll[data-moving] .search-unroll-paper { visibility: visible; }
+.search-unroll[data-moving]:not(.has-words) .search-unroll-words { visibility: visible; }
+:root:root:root:root .search-unroll[data-moving] .search-unroll-input.c-input.c-input { background: none !important; border-color: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.search-unroll[data-moving] .search-unroll-input::placeholder { color: transparent; }
+.search-unroll-close { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; transform: scale(0); }
+.search-unroll.is-open .search-unroll-close { transform: none; }
+.search-unroll-close::after { content: ''; position: absolute; inset: -2px; border-radius: 50%; }
+.search-unroll-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -4px; }
+@media (hover: hover) { .search-unroll-close:hover { color: var(--ink); } }
+.search-unroll-button.c-icon-btn.c-icon-btn { position: absolute; top: 0; right: 0; width: 40px; height: 40px; transition: none; }
+.search-unroll-button.c-icon-btn::after { content: ''; position: absolute; inset: -2px; border-radius: 50%; }
+.search-unroll.is-open .search-unroll-button { opacity: 0; pointer-events: none; }
+.search-unroll-icon { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 40px; height: 40px; color: var(--ink); pointer-events: none; }
+.search-unroll.is-open .search-unroll-icon { color: var(--muted); }
+.search-unroll.is-open:not([data-moving]) :is(.search-unroll-button, .search-unroll-icon) { right: auto; left: 0; }
+
+/* ---------- A favorite fills like a glass (components/LiquidIcon.js) ----------
+   At rest a plain star. The liquid one (lib/physics/liquid.mjs) is only there while it moves. */
+.liquid { overflow: visible; }
+.liquid.is-filled > .liquid-rest { fill: currentColor; }
+.liquid[data-moving] > .liquid-rest { visibility: hidden; }
+.liquid-live :is(path, circle) { stroke: none; }
+.liquid-live .liquid-back { fill: color-mix(in srgb, var(--olive-ink) 9%, transparent); }
+.liquid-live .liquid-deep { fill: color-mix(in srgb, var(--olive-ink) 58%, var(--canvas)); }
+.liquid-live .liquid-main, .liquid-live .liquid-drop { fill: var(--olive-ink); }
+.liquid-live .liquid-bubble { fill: color-mix(in srgb, white 55%, transparent); }
+.liquid-live .liquid-edge { fill: none; stroke: currentColor; }
+
+/* ---------- A row in the hand (lib/physics/carry.mjs) ---------- */
+[data-carried] { opacity: 0 !important; }
+.c-carried { position: fixed; inset: 0; z-index: calc(var(--z-toast, 2200) + 20); overflow: hidden; pointer-events: none; }
+.c-carried > div { display: contents !important; }
+.c-carried-card { position: absolute; top: 0; left: 0; will-change: transform; }
+.c-carried-face { overflow: hidden; background: linear-gradient(170deg, var(--lifted-top), var(--lifted-foot)); }
+.c-carried-face > * { margin: 0 !important; background: none !important; box-shadow: none !important; opacity: 1 !important; transform: none !important; }
