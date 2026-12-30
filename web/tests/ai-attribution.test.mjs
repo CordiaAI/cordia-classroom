@@ -1,9 +1,9 @@
-// First-touch attribution (lib/attribution.mjs), the AI crawler log (proxy.js, lib/aiCrawlers.mjs)
+// Where a new student came from (lib/attribution.mjs), the AI crawler log (proxy.js, lib/aiCrawlers.mjs)
 // and IndexNow (scripts/indexnow.mjs). tests/test_acquisition.py covers the backend side.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { AI_ENGINE_NAMES, FIRST_TOUCH_KEY, aiEngine, firstTouchForSignup, firstTouchFrom, recordFirstTouch } from '../lib/attribution.mjs';
+import { CHANNELS, FIRST_TOUCH_KEY, LANDINGS, acquisitionForSignup, clearTouches, landingFor, recordTouch, touchFrom } from '../lib/attribution.mjs';
 import { AI_CRAWLERS, crawlerFrom, crawlerLogLine, isPagePath } from '../lib/aiCrawlers.mjs';
 import { indexNowKey, payload, siteUrls, sitemapUrls } from '../scripts/indexnow.mjs';
 
@@ -11,72 +11,148 @@ const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 10, 9, 12);
 const memory = () => {
   const data = new Map();
-  return { getItem: key => (data.has(key) ? data.get(key) : null), setItem: (key, value) => data.set(key, String(value)), data };
+  return { getItem: key => (data.has(key) ? data.get(key) : null), setItem: (key, value) => data.set(key, String(value)), removeItem: key => data.delete(key), data };
 };
 
-test('AI assistants are recognised from the referrer or utm_source', () => {
-  assert.equal(aiEngine({ referrerHost: 'chatgpt.com' }), 'chatgpt');
-  assert.equal(aiEngine({ referrerHost: 'chat.openai.com' }), 'chatgpt');
-  assert.equal(aiEngine({ referrerHost: 'www.perplexity.ai' }), 'perplexity');
-  assert.equal(aiEngine({ referrerHost: 'gemini.google.com' }), 'gemini');
-  assert.equal(aiEngine({ referrerHost: 'copilot.microsoft.com' }), 'copilot');
-  assert.equal(aiEngine({ referrerHost: 'claude.ai' }), 'claude');
-  assert.equal(aiEngine({ utmSource: 'chatgpt.com' }), 'chatgpt');
-  assert.equal(aiEngine({ utmSource: 'https://perplexity.ai/' }), 'perplexity');
-  assert.equal(aiEngine({ referrerHost: 'www.bing.com', referrerPath: '/chat' }), 'bing_chat');
-  assert.equal(aiEngine({ referrerHost: 'www.bing.com', referrerPath: '/search' }), null, 'plain Bing search is not an AI assistant');
-  assert.equal(aiEngine({ referrerHost: 'google.com' }), null);
-  assert.equal(aiEngine({ referrerHost: 'notchatgpt.com' }), null, 'only the host or its subdomains');
-  assert.equal(aiEngine({ utmSource: 'gemini' }), null, 'utm_source must name the host');
+const SITE = 'https://classroom.cordiaai.io';
+const labels = (path, referrer = '') => { const t = touchFrom({ href: SITE + path, referrer }); return t && [t.channel, t.source]; };
+
+test('every channel is recognised from the referring site', () => {
+  const cases = {
+    'https://www.google.com/': ['organic_search', 'google'], 'https://www.google.co.uk/': ['organic_search', 'google'],
+    'https://www.bing.com/': ['organic_search', 'bing'], 'https://duckduckgo.com/': ['organic_search', 'duckduckgo'],
+    'https://us.search.yahoo.com/': ['organic_search', 'yahoo'],
+    'android-app://com.google.android.googlequicksearchbox/': ['organic_search', 'google'],
+    'https://chatgpt.com/': ['ai_assistant', 'chatgpt'], 'https://chat.openai.com/': ['ai_assistant', 'chatgpt'],
+    'https://www.perplexity.ai/': ['ai_assistant', 'perplexity'], 'https://gemini.google.com/': ['ai_assistant', 'gemini'],
+    'https://copilot.microsoft.com/': ['ai_assistant', 'copilot'], 'https://www.bing.com/chat': ['ai_assistant', 'copilot'],
+    'https://claude.ai/': ['ai_assistant', 'claude'],
+    'https://l.instagram.com/': ['social', 'instagram'], 'https://t.co/': ['social', 'x'], 'https://web.groupme.com/': ['social', 'groupme'],
+    'https://www.linkedin.com/': ['social', 'linkedin'], 'https://old.reddit.com/': ['social', 'reddit'],
+    'https://chromewebstore.google.com/': ['chrome_web_store', 'chrome_web_store'],
+    'https://someschool.instructure.com/': ['school_system', 'canvas'], 'https://moodle.someschool.edu/': ['school_system', 'moodle'],
+    'https://classroom.google.com/': ['school_system', 'google_classroom'],
+    'https://cordiaai.io/': ['cordia_site', null],
+    'https://mail.google.com/': ['other_referral', null], 'https://blog.example/post?student=jane': ['other_referral', null],
+    '': ['direct_or_unknown', null], 'not a url': ['direct_or_unknown', null], [`${SITE}/pricing`]: ['direct_or_unknown', null],
+  };
+  for (const [referrer, expected] of Object.entries(cases)) assert.deepEqual(labels('/', referrer), expected, referrer || '(none)');
 });
 
-test('a first touch holds a path, a referring host, campaign tags, ?from= and the AI engine, nothing personal', () => {
-  const touch = firstTouchFrom({ href: 'https://classroom.cordiaai.io/ai-quiz-generator?utm_source=chatgpt.com&utm_campaign=fall&ref=campus-ambassador&from=ai-quiz-generator&email=x@y.z', referrer: 'https://chatgpt.com/c/abc123', now: NOW });
-  assert.deepEqual(touch, { at: NOW, landing_path: '/ai-quiz-generator', referrer_host: 'chatgpt.com', utm_source: 'chatgpt.com', utm_medium: null, utm_campaign: 'fall', ref: 'campus-ambassador', from: 'ai-quiz-generator', ai_engine: 'chatgpt' });
-  assert.ok(!JSON.stringify(touch).includes('x@y.z') && !JSON.stringify(touch).includes('abc123'), 'no query values or referrer paths beyond the allowlist');
-  const internal = firstTouchFrom({ href: 'https://classroom.cordiaai.io/pricing', referrer: 'https://classroom.cordiaai.io/', now: NOW });
-  assert.equal(internal.referrer_host, null, 'a referrer from this site is not a source');
-  const emailRef = firstTouchFrom({ href: 'https://classroom.cordiaai.io/?ref=someone%40example.com', now: NOW });
-  assert.equal(emailRef.ref, null, 'a ref code is a slug, never an email');
-  assert.equal(firstTouchFrom({ href: `https://classroom.cordiaai.io/?ref=${'a'.repeat(65)}`, now: NOW }).ref, null, 'a ref code is at most 64 characters');
-  assert.equal(firstTouchFrom({ href: 'https://classroom.cordiaai.io/?ref=Rep_12', now: NOW }).ref, 'rep_12', 'a ref code is kept lowercase');
-  assert.equal(firstTouchFrom({ href: 'https://classroom.cordiaai.io/?from=Bad%20Value', now: NOW }).from, null);
-  assert.equal(firstTouchFrom({ href: `https://classroom.cordiaai.io/?utm_source=${'x'.repeat(300)}`, now: NOW }).utm_source.length, 100);
+test('look-alike sites are not taken for the real ones', () => {
+  for (const host of ['notchatgpt.com', 'chatgpt.com.example', 'google.com.evil.example', 'netflix.com', 'mygoogle.com', 'notcanvas.example', 'xinstagram.com']) {
+    assert.deepEqual(labels('/', `https://${host}/`), ['other_referral', null], host);
+  }
 });
 
-test('a first touch is never overwritten within 30 days', () => {
+test('known campaign tags count, anything else typed into a link does not', () => {
+  assert.deepEqual(labels('/?utm_source=chatgpt.com'), ['ai_assistant', 'chatgpt']);
+  assert.deepEqual(labels('/?utm_source=https://perplexity.ai/'), ['ai_assistant', 'perplexity']);
+  assert.deepEqual(labels('/?utm_source=Instagram&utm_medium=social'), ['social', 'instagram']);
+  assert.deepEqual(labels('/?utm_source=chrome-web-store'), ['chrome_web_store', 'chrome_web_store']);
+  assert.deepEqual(labels('/?utm_source=google&utm_medium=cpc'), ['paid', 'google'], 'an ad is never organic');
+  assert.deepEqual(labels('/?gclid=abc', 'https://www.google.com/'), ['paid', 'google']);
+  assert.deepEqual(labels('/?utm_source=jane-doe', 'https://www.bing.com/'), ['organic_search', 'bing'], 'an unknown tag leaves the referrer to speak');
+  for (const word of ['constructor', '__proto__', 'toString']) assert.deepEqual(labels(`/?utm_source=${word}`), ['direct_or_unknown', null], word);
+});
+
+test('a shared guide and an invite are named by kind, and nothing of the link is kept', () => {
   const storage = memory();
-  const first = recordFirstTouch({ href: 'https://classroom.cordiaai.io/canvas-study-tool', referrer: 'https://www.perplexity.ai/', storage, now: NOW });
-  const later = recordFirstTouch({ href: 'https://classroom.cordiaai.io/pricing', referrer: 'https://chatgpt.com/', storage, now: NOW + 29 * DAY });
-  assert.deepEqual(later, first);
-  assert.equal(JSON.parse(storage.getItem(FIRST_TOUCH_KEY)).ai_engine, 'perplexity');
-  const renewed = recordFirstTouch({ href: 'https://classroom.cordiaai.io/pricing', referrer: 'https://chatgpt.com/', storage, now: NOW + 31 * DAY });
-  assert.equal(renewed.ai_engine, 'chatgpt', 'after 30 days the old one has expired');
-  const blocked = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
-  assert.equal(recordFirstTouch({ href: 'https://classroom.cordiaai.io/', storage: blocked, now: NOW }), null);
+  const id = 'c0ffee00-1111-4222-8333-444455556666';
+  recordTouch({ href: `${SITE}/sets/${id}?utm_campaign=jane%40x.edu&ref=jane-doe`, referrer: 'https://web.groupme.com/chats/77', storage, now: NOW });
+  recordTouch({ href: `${SITE}/join/secret-token-123?email=jane%40x.edu#frag`, storage, now: NOW + DAY });
+  const kept = storage.getItem(FIRST_TOUCH_KEY);
+  const sent = acquisitionForSignup({ storage, now: NOW + DAY });
+  assert.equal(sent.first_channel, 'shared_guide');
+  assert.equal(sent.signup_channel, 'classroom_invite');
+  for (const text of [kept, JSON.stringify(sent)]) assert.doesNotMatch(text, /c0ffee|secret|jane|groupme|77|http|frag|x\.edu/);
+  for (const path of ['/guide/abc', '/sets', '/sets/a/b', '/u/jane', '/dashboard', '/reset-password', '/auth/callback']) assert.equal(landingFor(path), null, path);
 });
 
-test('sign-up sends the first touch with a date, not a timestamp', () => {
+test('the first known channel stays first, and the latest known one is kept beside it', () => {
   const storage = memory();
-  recordFirstTouch({ href: 'https://classroom.cordiaai.io/signup?from=install-extension', referrer: 'https://claude.ai/', storage, now: NOW });
-  const sent = firstTouchForSignup({ storage, now: NOW + DAY });
-  assert.equal(sent.first_seen, '2026-11-09');
-  assert.equal(sent.at, undefined);
-  assert.equal(sent.ai_engine, 'claude');
-  assert.equal(firstTouchForSignup({ storage, now: NOW + 31 * DAY }), null, 'an expired first touch is not sent');
+  const go = (path, referrer, day, navigation) => recordTouch({ href: SITE + path, referrer, storage, navigation, now: NOW + day * DAY });
+  go('/', '', 0);
+  assert.deepEqual([acquisitionForSignup({ storage, now: NOW }).first_channel, acquisitionForSignup({ storage, now: NOW }).signup_channel], ['direct_or_unknown', 'direct_or_unknown']);
+  go('/pricing', 'https://www.google.com/', 1);
+  go('/sets/abc', '', 2);
+  go('/', '', 3);
+  const sent = acquisitionForSignup({ storage, now: NOW + 3 * DAY });
+  assert.deepEqual(sent, { v: 2, first_channel: 'organic_search', first_source: 'google', first_landing: '/pricing', signup_channel: 'shared_guide', signup_source: null, signup_landing: 'shared_guide', first_seen: '2026-11-10' });
+  go('/pricing', 'https://www.google.com/', 4, 'reload');
+  go('/pricing', 'https://www.google.com/', 4, 'back_forward');
+  assert.equal(acquisitionForSignup({ storage, now: NOW + 4 * DAY }).signup_channel, 'shared_guide', 'reloading or going back is not a new visit');
 });
 
-test('the browser and the backend agree on the fields and engines', async () => {
+test('signing in never becomes the source, and never changes one', () => {
+  for (const host of ['accounts.google.com', 'xyz.supabase.co', 'appleid.apple.com']) {
+    const storage = memory();
+    assert.equal(recordTouch({ href: `${SITE}/`, referrer: `https://${host}/`, storage, now: NOW }), null, host);
+    assert.equal(storage.data.size, 0, 'no made-up "direct" either');
+    recordTouch({ href: `${SITE}/`, referrer: 'https://www.bing.com/', storage, now: NOW });
+    recordTouch({ href: `${SITE}/login`, referrer: `https://${host}/`, storage, now: NOW + 1000 });
+    assert.equal(acquisitionForSignup({ storage, now: NOW + 2000 }).signup_source, 'bing');
+  }
+});
+
+test('labels expire after 30 days', () => {
+  const storage = memory();
+  recordTouch({ href: `${SITE}/`, referrer: 'https://www.google.com/', storage, now: NOW });
+  recordTouch({ href: `${SITE}/sets/abc`, storage, now: NOW + 20 * DAY });
+  const later = acquisitionForSignup({ storage, now: NOW + 31 * DAY });
+  assert.equal(later.first_channel, 'shared_guide', 'the expired first gives way to what is left');
+  assert.equal(later.first_seen, '2026-11-29');
+  assert.equal(acquisitionForSignup({ storage, now: NOW + 51 * DAY }), null);
+});
+
+test('a note from before the labels is turned into labels, and its raw text is dropped', () => {
+  const old = extra => ({ at: NOW, landing_path: '/ai-quiz-generator', referrer_host: null, utm_source: null, utm_medium: null, utm_campaign: null, ref: null, from: null, ai_engine: null, ...extra });
+  const upgrade = note => {
+    const storage = memory();
+    storage.setItem(FIRST_TOUCH_KEY, JSON.stringify(note));
+    recordTouch({ href: `${SITE}/`, storage, now: NOW + DAY });
+    return { sent: acquisitionForSignup({ storage, now: NOW + DAY }), kept: storage.getItem(FIRST_TOUCH_KEY) || '' };
+  };
+  const search = upgrade(old({ referrer_host: 'www.google.com', utm_campaign: 'Jane Doe jane@x.edu', ref: 'jane-doe' }));
+  assert.deepEqual([search.sent.first_channel, search.sent.first_source, search.sent.first_landing, search.sent.first_seen], ['organic_search', 'google', '/ai-quiz-generator', '2026-11-09']);
+  assert.doesNotMatch(search.kept, /jane|utm|referrer|google\.com/i);
+  assert.equal(upgrade(old({ ai_engine: 'bing_chat', referrer_host: 'www.bing.com' })).sent.first_source, 'copilot');
+  assert.equal(upgrade(old({ utm_source: 'chatgpt.com' })).sent.first_source, 'chatgpt');
+  const signIn = upgrade(old({ referrer_host: 'accounts.google.com' }));
+  assert.equal(signIn.sent.first_channel, 'direct_or_unknown', 'the sign-in address is gone; this visit was direct');
+  assert.equal(upgrade(old({ referrer_host: 'a b' })).sent.first_channel, 'direct_or_unknown');
+});
+
+test('a damaged or tampered note, or blocked storage, never throws and never passes text on', () => {
+  for (const raw of ['{', 'null', '5', '"x"', '[]', '{"v":2}', '{"v":2,"first":"x"}', `{"v":2,"first":{"at":${NOW},"channel":"jane@x.edu"}}`, `{"v":2,"first":{"at":${NOW},"channel":"constructor"}}`]) {
+    const storage = memory();
+    storage.setItem(FIRST_TOUCH_KEY, raw);
+    assert.equal(acquisitionForSignup({ storage, now: NOW }), null, raw);
+    assert.equal(recordTouch({ href: `${SITE}/`, referrer: 'https://claude.ai/', storage, now: NOW }).first.source, 'claude', raw);
+  }
+  const storage = memory();
+  storage.setItem(FIRST_TOUCH_KEY, JSON.stringify({ v: 2, first: { at: NOW, channel: 'social', source: 'jane', landing: '/guide/123' } }));
+  assert.deepEqual([acquisitionForSignup({ storage, now: NOW }).first_source, acquisitionForSignup({ storage, now: NOW }).first_landing], [null, null]);
+  const blocked = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); }, removeItem: () => { throw new Error('blocked'); } };
+  assert.equal(recordTouch({ href: `${SITE}/`, storage: blocked, now: NOW }), null);
+  assert.equal(acquisitionForSignup({ storage: blocked, now: NOW }), null);
+  assert.doesNotThrow(() => clearTouches(blocked));
+});
+
+test('the browser and the backend agree on every label', async () => {
   const backend = await readFile(new URL('../../backend/services/acquisition.py', import.meta.url), 'utf8');
-  const fields = [...backend.match(/FIELDS = \(([^)]+)\)/)[1].matchAll(/"([a-z_]+)"/g)].map(match => match[1]);
-  const engines = [...backend.match(/AI_ENGINES = \(([^)]+)\)/)[1].matchAll(/"([a-z_]+)"/g)].map(match => match[1]);
-  const touch = firstTouchForSignup({ storage: (() => { const s = memory(); recordFirstTouch({ href: 'https://classroom.cordiaai.io/', storage: s, now: NOW }); return s; })(), now: NOW });
-  assert.deepEqual(Object.keys(touch).sort(), [...fields].sort());
-  assert.deepEqual([...engines].sort(), [...AI_ENGINE_NAMES].sort());
-  const age = await readFile(new URL('../lib/ageCheck.js', import.meta.url), 'utf8');
-  assert.match(age, /firstTouchForSignup\(/);
+  const block = backend.match(/^CHANNELS = \{\n([\s\S]*?)^\}/m)[1].replace('UNKNOWN:', '"direct_or_unknown":');
+  const channels = Object.fromEntries([...block.matchAll(/"(\w+)": \(([^)]*)\)/g)].map(([, name, sources]) => [name, [...sources.matchAll(/"(\w+)"/g)].map(match => match[1])]));
+  assert.deepEqual(channels, CHANNELS);
+  const pages = [...backend.match(/^LANDINGS = \(\n([\s\S]*?)^\)/m)[1].matchAll(/"([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual([...pages].sort(), LANDINGS.filter(name => name.startsWith('/')).sort(), 'a new public page goes in backend/services/acquisition.py LANDINGS too');
   const app = await readFile(new URL('../pages/_app.js', import.meta.url), 'utf8');
-  assert.match(app, /if \(getToken\(\) \|\| !publicPage\(window\.location\.pathname\)\) return;/, 'signed-out visitors on public pages only');
+  assert.match(app, /if \(getToken\(\) \|\| !landingFor\(window\.location\.pathname\)\) return;/, 'signed-out visitors only');
+  const ask = await readFile(new URL('../components/AboutYou.js', import.meta.url), 'utf8');
+  const questions = await readFile(new URL('../../backend/services/onboarding_questions.py', import.meta.url), 'utf8');
+  const offered = [...ask.match(/const HEARD_FROM = \[([\s\S]*?)\];/)[1].matchAll(/value: '(\w+)'/g)].map(match => match[1]);
+  const accepted = [...questions.match(/"heard_from": \(1, "choice", \(([\s\S]*?)\)\)/)[1].replace(/#.*/g, '').matchAll(/"(\w+)"/g)].map(match => match[1]);
+  assert.deepEqual([...offered].sort(), [...accepted].sort());
 });
 
 test('crawler user agents are recognised by name, any case', () => {
@@ -123,7 +199,8 @@ test('IndexNow: the key file is served at the root, and only this site\'s URLs a
   for (const file of await readdir(workflows)) assert.doesNotMatch(await readFile(new URL(file, workflows), 'utf8'), /indexnow/i, `${file} must not run IndexNow`);
 });
 
-test('the privacy policy mentions first-party referral attribution', async () => {
+test('the privacy policy says what the note holds', async () => {
   const policy = await readFile(new URL('../pages/privacy.js', import.meta.url), 'utf8');
-  assert.match(policy, /your browser keeps a note for 30 days of the page you landed on and what referred you/);
+  assert.match(policy, /your browser keeps a short note of how you found us, which we ignore after 30 days/);
+  assert.match(policy, /it notes only that it was one, never which one/);
 });

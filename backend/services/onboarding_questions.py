@@ -31,7 +31,10 @@ QUESTIONS: dict[str, tuple[int, str, tuple[str, ...]]] = {
     "study_trigger": (1, "trigger", ()),
     # About-you screen: how the student heard about Cordia (required there)
     "heard_from": (1, "choice", ("tiktok", "instagram", "reddit", "x", "linkedin", "friend", "professor_class",
-                                 "discord", "other")),
+                                 "discord", "other",
+                                 # Added 2026-12-30. Still version 1: every earlier answer keeps its meaning, and a page
+                                 # and a server deployed minutes apart accept each other's answers.
+                                 "google_search", "ai_assistant", "group_chat")),
     # About-you screen: for "Help me remember" hooks after a miss
     "memory_style": (2, "multi", ("funny", "link", "rhyme", "picture", "letters")),
     "interests": (1, "multi", ("sports", "music", "gaming", "movies_tv", "food", "outdoors", "art_design",

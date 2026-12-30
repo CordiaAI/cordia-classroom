@@ -308,8 +308,8 @@ def _age_needed(user) -> bool:
 class AgeRequest(BaseModel):
     year: int = Field(..., ge=1900, le=2100)
     month: int = Field(..., ge=1, le=12)
-    # First-touch attribution from this browser. Taken as-is here and checked field by field in
-    # services/acquisition.py, so a bad value can't fail the age save; kept only when enabled.
+    # Where the student came from, as this browser's fixed labels. Taken as-is here and checked label by
+    # label in services/acquisition.py, so a bad value can't fail the age save; kept only when enabled.
     acquisition: Optional[dict] = None
 
 

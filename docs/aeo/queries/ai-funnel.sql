@@ -1,24 +1,24 @@
--- AI-referral funnel: sign-ups in the last 7 and 30 days by AI assistant and source, and how many
--- of them made a first guide, studied, started a trial and are paying.
+-- Acquisition funnel: sign-ups in the last 7 and 30 days by the channel they came from, and how many of them made a
+-- first guide, studied, started a trial and are paying.
 --
--- Read-only (a single SELECT). Run it in the Supabase SQL editor, where auth.users is readable.
--- Needs user_profiles.acquisition (migration 20261129120000_user_profiles_acquisition.sql) and
--- only fills in for sign-ups after ACQUISITION_TRACKING was turned on; earlier sign-ups show as
--- "(not recorded)". Excludes the demo account and everyone in public.app_admins.
+-- Read-only (a single SELECT). Run it in the Supabase SQL editor, where auth.users is readable. Leaves out everyone in
+-- public.app_admins. To leave out test accounts too, add their ids to "excluded" in the editor, and never save an
+-- account id in this file: the repository is public.
 --
---   ai_engine  chatgpt, perplexity, gemini, copilot, claude or bing_chat (web/lib/attribution.mjs);
---              "(none)" when the first touch came from somewhere else.
---   source     utm_source, else the referring host, else "(direct)".
+--   recorded   how much is known about where they came from:
+--                known                a named channel
+--                direct_or_unknown    the browser noted the visit, but nothing said where it came from
+--                not_recorded         no note was saved, or it is in the older format (before version 2)
+--              Only "known" counts as a source that was found.
+--   channel    the latest known channel before sign-up (labels: web/lib/attribution.mjs).
+--   source     the fixed name inside that channel, such as chatgpt or google.
 --   made_first_guide  made a guide of their own (copies of someone else's guide don't count).
---   studied           any Learn, Quiz or Flashcards activity: an answer in learning_events (Learn,
---                     flashcards and Study now log there), a quiz attempt, or a quiz or flashcard
---                     study session.
+--   studied           any Learn, Quiz or Flashcards activity: an answer in learning_events, a quiz attempt, or a quiz
+--                     or flashcard study session. Answers are logged since 2026-10-29.
 --   started_trial     started the no-card trial (user_subscriptions.pro_trial_started_at).
---   paying            a paid plan that is active or past_due (Stripe retrying a payment); a trial
---                     ("trialing") is not paying.
+--   paying            a Stripe subscription that is active or past_due (Stripe retrying a payment). Trials and plans
+--                     given by hand are not paying.
 with excluded as (
-  select 'd8084ee2-a763-469e-8c33-ace8203a80c4'::uuid as user_id
-  union
   select user_id from public.app_admins
 ),
 windows (period, days) as (values ('last 7 days', 7), ('last 30 days', 30)),
@@ -31,10 +31,13 @@ signups as (
 ),
 cohort as (
   select w.period, w.days, s.user_id,
-    coalesce(nullif(s.acquisition ->> 'ai_engine', ''),
-      case when s.acquisition is null then '(not recorded)' else '(none)' end) as ai_engine,
-    coalesce(nullif(s.acquisition ->> 'utm_source', ''), nullif(s.acquisition ->> 'referrer_host', ''),
-      case when s.acquisition is null then '(not recorded)' else '(direct)' end) as source
+    case
+      when coalesce(s.acquisition ->> 'v', '') <> '2' then 'not_recorded'
+      when s.acquisition ->> 'signup_channel' = 'direct_or_unknown' then 'direct_or_unknown'
+      else 'known'
+    end as recorded,
+    case when s.acquisition ->> 'v' = '2' then s.acquisition ->> 'signup_channel' end as channel,
+    case when s.acquisition ->> 'v' = '2' then s.acquisition ->> 'signup_source' end as source
   from signups s
   join windows w on s.created_at >= now() - make_interval(days => w.days)
 ),
@@ -50,15 +53,15 @@ flags as (
             where t.user_id = c.user_id and t.pro_trial_started_at is not null) as started_trial,
     exists (select 1 from public.user_subscriptions t
             where t.user_id = c.user_id and t.status in ('active', 'past_due')
-              and t.plan in ('classroom_pro', 'academic_weapon', 'pro', 'classroom_plus')) as paying
+              and t.source = 'stripe' and t.stripe_subscription_id is not null) as paying
   from cohort c
 )
-select period, ai_engine, source,
+select period, recorded, channel, source,
   count(*) as signups,
   count(*) filter (where made_first_guide) as made_first_guide,
   count(*) filter (where studied) as studied,
   count(*) filter (where started_trial) as started_trial,
   count(*) filter (where paying) as paying
 from flags
-group by period, days, ai_engine, source
-order by days, signups desc, ai_engine, source;
+group by period, days, recorded, channel, source
+order by days, signups desc, recorded, channel, source;

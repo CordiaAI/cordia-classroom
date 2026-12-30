@@ -94,7 +94,7 @@ export const STORE_KEYS = [
   { name: 'cordiaCursorDemo', area: 'session', kind: 'device', what: '?cursor=demo for this tab' },
   { name: 'cordiaCursorTest', area: 'session', kind: 'device', what: '?cursor=test for this tab (tests only)' },
   { name: 'cordiaCursorSeen', area: 'local', kind: 'device', what: 'The cursor\'s first-run line was shown here: short hashes of account ids, never an id (the fallback while the account cannot be written)' },
-  { name: 'cordiaFirstTouch', area: 'local', kind: 'device', what: 'Signed-out first landing (attribution), sent once with sign-up' },
+  { name: 'cordiaFirstTouch', area: 'local', kind: 'device', what: 'Where a signed-out visitor came from, as fixed labels (never an address, an id or a referring site): sent once with sign-up, then cleared, and ignored after 30 days' },
   { name: 'cordiaStoreVersion', area: 'local', kind: 'device', what: 'Round 6: this browser\'s data was sorted once (untagged game bests went to the first account to sign in)' },
   // ---- auth: the sign-in, and what must outlive it ----
   { name: 'authToken', area: 'local', kind: 'auth', what: 'Access token' },

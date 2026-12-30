@@ -22,6 +22,8 @@ const INTERESTS = [
 ];
 // Required on Continue (backend services/onboarding_questions.py "heard_from").
 const HEARD_FROM = [
+  { value: 'google_search', label: 'Google or another search' }, { value: 'ai_assistant', label: 'ChatGPT or another AI' },
+  { value: 'group_chat', label: 'Group chat' },
   { value: 'tiktok', label: 'TikTok' }, { value: 'instagram', label: 'Instagram' }, { value: 'reddit', label: 'Reddit' },
   { value: 'x', label: 'X (Twitter)' }, { value: 'linkedin', label: 'LinkedIn' }, { value: 'friend', label: 'Friend' },
   { value: 'professor_class', label: 'Professor/class' }, { value: 'discord', label: 'Discord' }, { value: 'other', label: 'Other' },

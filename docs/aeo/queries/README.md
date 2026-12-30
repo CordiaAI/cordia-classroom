@@ -8,36 +8,35 @@ First-touch attribution went live at **2026-11-09 02:56:32 UTC**. That's when th
 
 Earlier the same day, the `user_profiles.acquisition` migration was applied and `ACQUISITION_TRACKING=1` was set. But the first backend deploy ran from code without the `acquisition` field on `POST /auth/age`, so sign-ups before 02:56:32 UTC were saved without first-touch data.
 
-**`ai-funnel.sql` is only meaningful from go-live onward.** Earlier sign-ups have no acquisition data and show as "(not recorded)". A 30-day window that starts before go-live mixes the two, so read it as a full picture only from 2026-12-09 02:56 UTC.
+Until version 2 (fixed channels), only the first public page was noted, so sign-ups through a shared guide or an invite saved nothing. The first version also saved the landing path, the referring host and campaign text.
+
+**`ai-funnel.sql` reads version 2 only.** Older sign-ups show as `not_recorded`. Version 2 starts with the backend deploy that first accepts it. The web app deploys a few minutes earlier, so sign-ups in between save no source.
 
 ## Files
 
-- `ai-funnel.sql`: sign-ups in the last 7 and 30 days by AI assistant and source. For each group it also counts who made a first guide, studied, started a trial, and is paying.
+- `ai-funnel.sql`: sign-ups in the last 7 and 30 days by channel and source. For each group it also counts who made a first guide, studied, started a trial, and is paying.
 
-## 48-hour check: are new sign-ups getting acquisition data?
+## Check: are new sign-ups getting a source?
 
-Run this 48 hours after go-live, from 2026-11-11 02:56 UTC. `go_live` is already set to the go-live time.
+Run this 48 hours after version 2 is live, with that time in `go_live`.
 
 ```sql
-with go_live as (select timestamptz '2026-11-09 02:56:32+00' as at),  -- when the live backend first accepted acquisition
-excluded as (
-  select 'd8084ee2-a763-469e-8c33-ace8203a80c4'::uuid as id
-  union select user_id from public.app_admins
-),
+with go_live as (select timestamptz 'YYYY-MM-DD HH:MM:SS+00' as at),
 new_users as (
   select u.id from auth.users u cross join go_live g
-  where u.created_at >= g.at and u.id not in (select id from excluded)
+  where u.created_at >= g.at and u.id not in (select user_id from public.app_admins)
 )
 select count(*) as signups,
        count(p.birth_month) as finished_age_step,
-       count(p.acquisition) as with_acquisition,
-       round(100.0 * count(p.acquisition) / nullif(count(p.birth_month), 0), 1) as pct_of_age_step,
-       count(*) filter (where p.acquisition->>'ai_engine' is not null) as from_ai_assistant
+       count(*) filter (where p.acquisition->>'v' = '2' and p.acquisition->>'signup_channel' <> 'direct_or_unknown') as known,
+       count(*) filter (where p.acquisition->>'v' = '2' and p.acquisition->>'signup_channel' = 'direct_or_unknown') as direct_or_unknown,
+       count(*) filter (where coalesce(p.acquisition->>'v', '') <> '2') as not_recorded
 from new_users n left join public.user_profiles p on p.id = n.id;
 ```
 
 How to read it:
 
-- **`with_acquisition` above 0:** the whole path works: browser, sign-up, backend, column.
-- **`with_acquisition` at 0 while `finished_age_step` is above 0:** check that `openapi.json` lists `acquisition`, that `ACQUISITION_TRACKING` is on in Fly, and `cd backend && fly logs` for "First-touch attribution not saved".
-- **Don't expect 100%.** The data is sent only at the age step of sign-up, and only from a browser that recorded a first touch. That means a visit to a public page while signed out in the last 30 days, with storage allowed.
+- **Coverage is `known` divided by `signups`.** `direct_or_unknown` means the browser noted the visit but nothing said where it came from. It is not a source that was found.
+- **`known` and `direct_or_unknown` both at 0 while `finished_age_step` is above 0:** check that `openapi.json` lists `acquisition`, that `ACQUISITION_TRACKING` is on in Fly, and `cd backend && fly logs` for "First-touch attribution not saved".
+- **Don't expect 100%.** The note is sent only at the age step, and only from a browser that kept one: an app that opens links in its own browser, a private window or a second device loses it.
+- **Never save an account id here.** Add test accounts to the exclusion in the SQL editor instead.
