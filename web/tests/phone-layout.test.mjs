@@ -26,11 +26,14 @@ test('the bars and menus keep their frost at Clear glass, and are solid when tra
 });
 
 test('a guide\'s bottom bar: finger-sized tabs on their own frost, outside the page, and room under every page for it', () => {
+  // A 988 reply comes clear of it (tests/qa/crisis-reply-check.cjs taps its numbers on short phones).
+  assert.match(phone, /:has\(\.guide-dock\) \.crisis-reply \{ scroll-margin: [^;}]*var\(--dock-top\)/);
+  assert.match(read('components/CrisisReply.js'), /querySelector\('\.guide-dock'\)\) reply\.current\?\.scrollIntoView/);
   const bar = read('components/GuideTabs.js');
   assert.match(bar, /return dock \? createPortal\(.*\{strip\}<\/>, document\.body\) : strip/);
   assert.match(phone, /\.guide-dock \.c-seg > :is\(a, button\) \{[^}]*min-width: 44px/);
   assert.match(phone, /:is\(\.c-topbar, [^)]*\.guide-dock\) \{\s*background: linear-gradient/);
-  assert.match(phone, /:has\(\.guide-dock\) \.app-shell \.main-content \{ padding-bottom: calc\(var\(--dock-bottom\) \+ var\(--dock-h\)/);
+  assert.match(phone, /:has\(\.guide-dock\) \.app-shell \.main-content \{ padding-bottom: calc\(var\(--dock-top\) \+ 24px\)/);
 });
 
 test('the page is hidden behind the top bar and the menu by the background itself, not by a blur', () => {

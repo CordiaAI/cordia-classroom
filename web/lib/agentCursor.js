@@ -245,7 +245,7 @@ function environment() {
         const view = parent.getBoundingClientRect();
         if (y <= view.top || y >= view.bottom || x <= view.left || x >= view.right) return true;
       }
-      const bar = document.elementFromPoint(x, y)?.closest('.c-tabbar');
+      const bar = document.elementFromPoint(x, y)?.closest('.c-tabbar, .guide-dock');
       return Boolean(bar) && !bar.contains(element);
     },
     async scrollIntoView(element) {

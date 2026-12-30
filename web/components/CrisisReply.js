@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import { crisisParts } from '../lib/tutorFormat.mjs';
 import { crisisShown } from '../lib/crisisStay.mjs';
@@ -23,9 +23,13 @@ export function CrisisText({ text }) {
 export default function CrisisReply({ text }) {
   // Nothing asked for before it takes the student away from it (lib/crisisStay.mjs).
   useEffect(() => { if (text) crisisShown(); }, [text]);
+  // On a phone a guide's tools lie over the end of the page: the reply comes clear of them, so its numbers can be tapped
+  // (scroll-margin in styles/phone.css).
+  const reply = useRef(null);
+  useEffect(() => { if (text && document.querySelector('.guide-dock')) reply.current?.scrollIntoView({ block: 'nearest' }); }, [text]);
   if (!text) return null;
   return (
-    <div className="crisis-reply" role="status">
+    <div ref={reply} className="crisis-reply" role="status">
       <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>
       <CrisisText text={text} />
     </div>

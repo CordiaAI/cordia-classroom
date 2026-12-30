@@ -290,7 +290,7 @@
 
 /* ---------- A guide's tools with the new shell's switch on: a glass bar at the bottom, the Tutor's button beside it ---------- */
 @media (max-width: 767px) {
-  :root { --dock-h: 60px; --dock-gap: 16px; --dock-bottom: max(12px, calc(env(safe-area-inset-bottom) - 8px)); }
+  :root { --dock-h: 60px; --dock-gap: 16px; --dock-bottom: max(12px, calc(env(safe-area-inset-bottom) - 8px)); --dock-top: calc(var(--dock-bottom) + var(--dock-h)); }
   .guide-dock.c-glass {
     position: fixed; z-index: 94; bottom: var(--dock-bottom); left: max(var(--dock-gap), env(safe-area-inset-left)); right: calc(max(var(--dock-gap), env(safe-area-inset-right)) + var(--dock-h) + 8px);
     box-sizing: border-box; height: var(--dock-h); border-radius: calc(var(--dock-h) / 2);
@@ -301,12 +301,12 @@
     -webkit-mask-image: linear-gradient(to top, var(--ink) calc(var(--dock-bottom) + 8px), transparent); mask-image: linear-gradient(to top, var(--ink) calc(var(--dock-bottom) + 8px), transparent);
   }
   .guide-dock .c-seg.c-seg {
-    display: flex; gap: 0; box-sizing: border-box; width: 100%; height: 100%; padding: 4px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+    display: flex; gap: 0; box-sizing: border-box; width: 100%; height: 100%; padding: 4px 3px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none;
     border: 0; border-radius: inherit; background: none; box-shadow: none;
   }
   .guide-dock .c-seg::-webkit-scrollbar { display: none; }
   .guide-dock .c-seg > :is(a, button) {
-    display: flex; flex: 1 0 auto; flex-direction: column; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; min-width: 44px; height: 100%; padding: 0 2px; line-height: 1; color: var(--muted-strong);
+    display: flex; flex: 1 0 auto; flex-direction: column; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; min-width: 44px; height: 100%; padding: 0 1px; line-height: 1; color: var(--muted-strong);
   }
   .guide-dock .c-seg > .is-active > .lucide { color: var(--olive-ink); }
   .guide-dock .guide-dock-label { font-size: 0.75rem; line-height: 1.1; white-space: nowrap; }
@@ -314,8 +314,10 @@
   :root:root[data-shell='new']:has(.guide-dock) .c-tutor-bubble { right: max(var(--dock-gap), env(safe-area-inset-right)); bottom: var(--dock-bottom); width: var(--dock-h); min-width: var(--dock-h); height: var(--dock-h); padding: 0; }
   :root:root[data-shell='new']:has(.guide-dock) .c-tutor-bubble-label { display: none; }
   /* The page ends, and messages sit, clear of the bar. */
-  :root:has(.guide-dock) .app-shell .main-content { padding-bottom: calc(var(--dock-bottom) + var(--dock-h) + 24px) !important; }
-  :root:has(.guide-dock) :is(.c-toast, .wt-resume) { bottom: calc(var(--dock-bottom) + var(--dock-h) + 12px); }
+  :root:has(.guide-dock) .app-shell .main-content { padding-bottom: calc(var(--dock-top) + 24px) !important; }
+  :root:has(.guide-dock) .crisis-reply { scroll-margin: calc(var(--bar-h) + 16px) 0 calc(var(--dock-top) + 24px); }
+  :root:has(.guide-dock) .guide-jobs.guide-jobs { bottom: calc(var(--dock-top) + 12px); }
+  :root:has(.guide-dock) :is(.c-toast, .wt-resume) { bottom: calc(var(--dock-top) + 12px); }
 
   /* The guide's own header: Study now shares the row with Back, the star and the menu, and the title has the next one. */
   :root[data-shell='new'] .guide-head { row-gap: 14px; }
@@ -324,8 +326,15 @@
   /* Quiz's Start is on the first screen, above the bar. */
   :root[data-shell='new'] .quiz-modes .quiz-mode { min-height: 88px; }
 }
+@media (max-width: 767px) and (max-width: 379px) {
+  :root { --dock-gap: 8px; }
+  .guide-dock .guide-strip-count { display: none; } /* every tool fits; Flashcards itself says how many */
+}
 @media (max-width: 767px) and (max-width: 359px) {
-  :root { --dock-gap: 12px; }
+  /* Six tools and the Tutor's button don't fit side by side: the button sits above the bar. */
+  :root:has(.guide-dock [data-agent-target='guide.tab.nclex']) { --dock-top: calc(var(--dock-bottom) + 2 * var(--dock-h) + 8px); }
+  :root:has(.guide-dock [data-agent-target='guide.tab.nclex']) .guide-dock.c-glass { right: max(var(--dock-gap), env(safe-area-inset-right)); }
+  :root:root:root[data-shell='new']:has(.guide-dock [data-agent-target='guide.tab.nclex']) .c-tutor-bubble { bottom: calc(var(--dock-bottom) + var(--dock-h) + 8px); }
   :root[data-shell='new'] .c-topbar .c-brand > span { display: none; } /* the butterfly alone: the name ran under Search */
   :root[data-shell='new'] .guide-head .guide-study-now { gap: 6px; padding: 0 14px; }
 }
