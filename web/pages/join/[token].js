@@ -28,7 +28,7 @@ export default function JoinInvitePage() {
   // Signing up or in from here comes back to a working invite (lib/returnTo.mjs); joining is still their own tap.
   const usable = Boolean(preview?.valid || forOnePerson);
   useEffect(() => {
-    if (signedIn) forgetShared();
+    if (signedIn) { if (getToken()) forgetShared(); } // not when the sign-in ended meanwhile: lib/api.js has just kept this page
     else if (usable) rememberShared(`/join/${token}`);
   }, [signedIn, usable, token]);
 

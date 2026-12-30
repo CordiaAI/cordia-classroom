@@ -163,6 +163,10 @@ test('a page that is one student\'s never becomes another\'s', () => {
   assert.match(source('lib/api.js'), /const asker = getUserId\(\) \?[^\n]*\n  try \{/, 'whose request it is, read before it is sent');
 });
 
+test('a page still open when the sign-in ends does not throw away the address just kept', () => {
+  for (const file of ['pages/sets/[id].js', 'pages/join/[token].js']) assert.match(source(file), /if \(signedIn\) \{ if \(getToken\(\)\) forgetShared\(\); \}/, file);
+});
+
 test('a browser that gave an under-13 answer keeps nothing', () => {
   fresh();
   localStorage.setItem('cordiaAgeBlock', '1');

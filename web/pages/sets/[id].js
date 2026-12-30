@@ -55,7 +55,7 @@ export default function SetPage() {
   // Signing up or in from here, by any button on the page, comes back to this guide (lib/returnTo.mjs).
   const opened = guide?.id;
   useEffect(() => {
-    if (signedIn) forgetShared();
+    if (signedIn) { if (getToken()) forgetShared(); } // not when the sign-in ended meanwhile: lib/api.js has just kept this page
     else if (opened) rememberShared(path);
   }, [signedIn, opened, path]);
 
