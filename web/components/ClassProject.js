@@ -36,7 +36,7 @@ import { COVER_ICON_COMPONENTS } from './CoverArt';
 import { sidebarClasses } from './Sidebar';
 import Composer from './Composer';
 import VoiceMode from './VoiceMode';
-import TutorMessages, { UnsentMessages, hasUnsent } from './TutorMessages';
+import TutorMessages, { UnsentMessages } from './TutorMessages';
 import SegmentedControl from './SegmentedControl';
 import ViewToggle from './ViewToggle';
 import Menu from './Menu';

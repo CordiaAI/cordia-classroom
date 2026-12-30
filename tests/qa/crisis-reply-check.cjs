@@ -1074,6 +1074,26 @@ async function assertNotMarked(page) {
     await context.close();
   });
 
+  await check('h: a class chat on a phone that ends in a 988 reply opens at it, also after a reload', async () => {
+    const state = seed();
+    const saved = 'c0000000-0000-4000-8000-0000000000ad';
+    const then = new Date(Date.now() - 9e6).toISOString();
+    const folder = state.folders[0].id;
+    state.chats = [{ id: saved, guide_id: null, class_id: folder, title: 'Old chat', renamed: false, created_at: then, updated_at: then,
+      messages: Array.from({ length: 8 }, (_, i) => (i % 2 ? (i === 7 ? { role: 'ai', text: CRISIS_TEXT, crisis: true } : { role: 'ai', text: 'Long old answer. '.repeat(40) }) : { role: 'user', text: `Old question ${i}` })) }];
+    const { context, page } = await open(browser, state, { width: 390, height: 664 });
+    const inView = () => page.waitForFunction(() => {
+      const box = document.querySelector('.chat-home-thread')?.getBoundingClientRect();
+      const links = [...document.querySelectorAll('.chat-home-thread .tutor-crisis-link')];
+      return links.length === 3 && links.every(link => { const at = link.getBoundingClientRect(); return at.top >= box.top && at.bottom <= box.bottom; });
+    }, null, { timeout: 8000 });
+    await page.goto(BASE + `/folder/${folder}?chat=${saved}`);
+    await inView();
+    await page.reload();
+    await inView();
+    await context.close();
+  });
+
   await browser.close();
   const failed = results.filter(ok => !ok).length;
   console.log(`${results.length - failed} of ${results.length} passed`);
