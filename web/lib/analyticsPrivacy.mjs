@@ -25,8 +25,9 @@ const isLabel = value => value.length <= 60
   && value.replace(/\D/g, '').length <= 8;
 
 // The address that may be sent for this one, or null when the event has to be dropped. An unknown query
-// parameter drops it instead of being removed, because the browser repeats the page's full address in the
-// request's Referer header (/login?next=<a shared guide>, /copyright?link=<a guide>).
+// parameter drops it instead of being removed (/login?next=<a shared guide>, /copyright?link=<a guide>):
+// the browser repeats the page's own address in the request's Referer header, which no script can clean.
+// The known tags below are taken out of the payload but stay in that header, as in any request for the page.
 export function safeAnalyticsUrl(href, origin) {
   let url;
   try { url = new URL(href); } catch { return null; }
@@ -61,10 +62,11 @@ export function createAnalyticsFilter(page) {
   let firstView = true;
   let beenPrivate = false;
 
-  // Called on every route change.
-  const notePage = () => {
+  // Called on every route change. `inApp`: the page is drawn inside the signed-in shell, whose sidebar
+  // lists the student's classes whatever the address is (/pricing).
+  const notePage = (inApp = false) => {
     const { href, origin } = page();
-    if (safeAnalyticsUrl(href, origin) === null) beenPrivate = true;
+    if (inApp || safeAnalyticsUrl(href, origin) === null) beenPrivate = true;
   };
 
   // Page views only. The app sends no custom events; a future one is dropped until its properties are
@@ -83,16 +85,17 @@ export function createAnalyticsFilter(page) {
 
   // Speed Insights holds measurements and sends them later, sometimes from the next page, with two things
   // beforeSend can't edit: the route, and a selector for the element measured (`#rec-saved-<id>`). So the
-  // route has to match the page, and a tab that has shown a private page sends no more of them.
+  // route has to match the page, and a tab that has shown a private page or the signed-in shell sends no more.
   const speedInsights = event => {
     try {
       notePage();
       if (beenPrivate || event?.type !== 'vital') return null;
       const url = safeAnalyticsUrl(event.url, page().origin);
       if (url === null) return null;
-      const path = new URL(url).pathname;
-      const pattern = path.startsWith('/guides/') ? '/guides/[slug]' : path;
-      if (event.route && event.route !== path && event.route !== pattern) return null;
+      // "/guides/[slug]" matches /guides/<slug>: every part is the page's own or a [name].
+      const parts = new URL(url).pathname.split('/');
+      const route = event.route ? event.route.split('/') : parts;
+      if (route.length !== parts.length || !route.every((part, i) => part === parts[i] || /^\[\w+\]$/.test(part))) return null;
       return { type: 'vital', url, route: event.route };
     } catch { return null; }
   };

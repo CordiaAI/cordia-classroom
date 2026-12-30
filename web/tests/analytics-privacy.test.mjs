@@ -109,6 +109,16 @@ test('Speed Insights: nothing after a private page, and no route that does not m
   assert.equal(filter.speedInsights(vital('/pricing', '/pricing')), null);
   assert.equal(filterAt('/').filter.speedInsights(vital('/', '/u/synthetic.student')), null);
   assert.ok(filterAt('/').filter.speedInsights(vital('/')));
+  // The SDK names a static page's parts after matching query values.
+  assert.ok(filterAt('/connect/claude').filter.speedInsights(vital('/connect/claude?utm_source=claude', '/connect/[utm_source]')));
+  assert.equal(filterAt('/connect/claude').filter.speedInsights(vital('/connect/claude', '/u/[username]')), null);
+});
+
+test('Speed Insights: nothing from a public page drawn inside the signed-in app, where the sidebar names classes', () => {
+  const { filter } = filterAt('/pricing');
+  filter.notePage(true);
+  assert.equal(filter.speedInsights(vital('/pricing', '/pricing')), null);
+  assert.ok(filter.webAnalytics(view('/pricing')), 'the page view itself is still counted');
 });
 
 test('a dropped event is null, never undefined, whatever comes in', () => {
@@ -123,6 +133,11 @@ test('both tools start in one place, with the filter', () => {
   const source = readFileSync(join(web, 'components/SiteAnalytics.js'), 'utf8');
   assert.match(source, /<Analytics beforeSend=\{filter\.webAnalytics\} \/>/);
   assert.match(source, /<SpeedInsights beforeSend=\{filter\.speedInsights\} \/>/);
+  assert.match(source, /useEffect\(\(\) => \{ filter\.notePage\(inApp\); \}, \[asPath, inApp\]\)/, 'every route change is noted');
+  const app = readFileSync(join(web, 'pages/_app.js'), 'utf8');
+  assert.match(app, /if \(isLoginPage\) \{\s+return .*<SiteAnalytics \/>/);
+  assert.equal(app.match(/<SiteAnalytics/g).length, 2);
+  assert.match(app, /<Layout [\s\S]*<SiteAnalytics inApp \/>/, 'the signed-in shell says so');
   const starts = ['components', 'lib', 'pages'].flatMap(dir => readdirSync(join(web, dir), { recursive: true }).map(file => join(web, dir, String(file))))
     .filter(file => /\.m?js$/.test(file) && /@vercel\/(analytics|speed-insights)/.test(readFileSync(file, 'utf8'))).map(file => relative(web, file));
   assert.deepEqual(starts, ['components/SiteAnalytics.js']);

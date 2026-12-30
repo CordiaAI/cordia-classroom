@@ -10,8 +10,9 @@ const filter = createAnalyticsFilter(() => ({
 
 // Vercel Web Analytics and Speed Insights, the only place either one starts. Every event goes through
 // lib/analyticsPrivacy.mjs first: public pages are measured, everything else stays in the browser.
-export default function SiteAnalytics() {
+// `inApp`: rendered in the signed-in shell.
+export default function SiteAnalytics({ inApp = false }) {
   const { asPath } = useRouter();
-  useEffect(() => { filter.notePage(); }, [asPath]);
+  useEffect(() => { filter.notePage(inApp); }, [asPath, inApp]);
   return <><Analytics beforeSend={filter.webAnalytics} /><SpeedInsights beforeSend={filter.speedInsights} /></>;
 }

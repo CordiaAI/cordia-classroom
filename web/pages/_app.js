@@ -162,7 +162,7 @@ export default function App({ Component, pageProps }) {
       <RecordingsPrompt />
       {/* Cordia's cursor: mounted once at the app root, so it survives route changes (TU4a). */}
       <AgentCursor />
-      <SiteAnalytics />
+      <SiteAnalytics inApp />
     </>
   );
 }
