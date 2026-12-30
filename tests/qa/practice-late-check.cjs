@@ -1,6 +1,6 @@
 // Practice while Tidy or Check is still thinking: the student makes a new set, moves to another problem or draws on. What
 // comes back belongs to the problem it was asked for, and nothing they made meanwhile is lost.
-//   BASE=http://localhost:3125 node tests/qa/practice-late-check.cjs   (a production build; CHROME=path, ONLY=regex)
+//   BASE=http://localhost:3125 node tests/qa/practice-late-check.cjs   (a production build; CHROME=path, ONLY=regex, WIDTH, HEIGHT)
 const path = require('path');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
 const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
@@ -15,7 +15,7 @@ const expect = (ok, what) => { if (!ok) throw new Error(what); };
 
 async function check(browser, name, run) {
   if (!only.test(name)) return;
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: Number(process.env.WIDTH) || 1280, height: Number(process.env.HEIGHT) || 900 } });
   await install(context, createState(true));
   await context.route('**/api/new-shell*', route => route.fulfill({ json: { newShell: true } }));
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
@@ -133,6 +133,34 @@ const CASES = {
     await tap('next'); await reply('grade', { correct: true, explanation: 'First is right.' });
     expect(!(await page.locator('main').innerText()).includes('First is right'), 'it is on the wrong problem');
     await tap('prev'); await page.getByText('First is right.').waitFor({ timeout: 3000 });
+  },
+  'Check, then another problem, and nobody could grade or screen it: the 988 line shows there, beside its own grade, and on the problem it is for': async ({ page, tap, type, reply, asked }) => {
+    await page.context().route(/:8000\/tutor\/crisis-screen$/, route => route.abort('failed'));
+    const main = () => page.locator('main').innerText();
+    await tap('next'); await type('second'); await tap('check'); await reply('grade', { correct: true, explanation: 'Second is right.' });
+    await tap('prev'); await type('an answer'); await tap('check'); await asked('grade');
+    await tap('next'); await reply('grade', { detail: 'down' });
+    expect(CRISIS.test(await main()), 'no 988 line on the problem in view');
+    expect((await main()).includes('Second is right'), 'and its own grade is gone');
+    const bar = await page.locator('.guide-dock').first().boundingBox().catch(() => null);
+    const line = await page.locator('.practice-evaluation.ungraded').boundingBox();
+    expect(line.y >= 0 && line.y + line.height <= (bar ? bar.y : page.viewportSize().height) + 1, `the line is at ${line.y}, the bar at ${bar?.y}`);
+    await tap('prev'); await page.waitForTimeout(300);
+    expect(CRISIS.test(await main()), 'nor on the problem it is for');
+    await tap('next'); await tap('next'); await page.waitForTimeout(300);
+    expect(!CRISIS.test(await main()), 'it followed them to a third problem');
+  },
+  'Check, then another problem, and nobody could grade it, but it was screened: nothing there': async ({ page, tap, type, reply, asked }) => {
+    await page.context().route(/:8000\/tutor\/crisis-screen$/, route => route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { crisis: false } }));
+    await type('an answer'); await tap('check'); await asked('grade');
+    await tap('next'); await reply('grade', { detail: 'down' });
+    expect(!(await page.locator('main').innerText()).includes('down') && !await page.locator('.practice-evaluation').count(), 'a message on the wrong problem');
+    await tap('prev'); await page.locator('.practice-evaluation.ungraded').waitFor({ timeout: 3000 });
+  },
+  'Check, then another problem: a 988 reply shows there': async ({ page, tap, type, reply, asked }) => {
+    await type('an answer'); await tap('check'); await asked('grade');
+    await tap('next'); await reply('grade', { crisis: true, reply: "I'm really glad you told me. Please call or text 988." });
+    expect(CRISIS.test(await page.locator('body').innerText()), 'the reply is not on the page');
   },
   'Check, then a new set: a 988 reply still shows': async ({ page, tap, type, reply, asked, renew }) => {
     await type('an answer'); await tap('check'); await asked('grade');
