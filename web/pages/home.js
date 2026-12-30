@@ -39,7 +39,7 @@ import { NEVER_LEAVE, crisisMark } from '../lib/crisisStay.mjs';
 import { isCrisisReply } from '../lib/tutorFormat.mjs';
 import { showsStandingReply } from '../lib/tutorQueue.mjs';
 import { keepTutorChat, takeKeptTutorChat } from '../lib/tutorKept.mjs';
-import { useCrisisInView, useVisibleHeight } from '../lib/visibleHeight';
+import { underCrisis, useCrisisInView, useVisibleHeight } from '../lib/visibleHeight';
 import { askFromQuery, assignmentFromQuery, chatAssignment, dropChatAssignment, keepChatAssignment } from '../lib/chatAssignment.mjs';
 
 const PILL_ICONS = { learn: GraduationCap, cards: Layers, plan: CalendarCheck };
@@ -570,8 +570,8 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
       )}
     </>
   );
-  // A message sent after the reply failed: the notice says why, so it is what they see next. Any other notice leaves the numbers in view.
-  useEffect(() => { if (notice?.sent && stripsInThread && !standing) noticeRef.current?.scrollIntoView({ block: 'nearest' }); }, [notice]);
+  // A message sent after the reply failed: the notice says why, so it comes into view as far as the numbers leave room.
+  useEffect(() => { if (notice?.sent && stripsInThread && !standing && noticeRef.current) threadElement?.scrollTo({ top: underCrisis(noticeRef.current) ?? threadElement.scrollTop, behavior: 'smooth' }); }, [notice]); // smooth: a jump lands wrong while the thread's own scroll (lib/useTutorChat.js) is on its way
   useCrisisInView(Boolean(threadElement) && messages.length > 0, chat?.id);
   const pageReady = routeId ? phase !== 'loading' : loaded;
 

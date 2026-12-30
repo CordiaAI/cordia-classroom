@@ -33,6 +33,18 @@ function keepCrisisInView() {
   if (reply) thread.scrollTo({ top: crisisTop(thread, reply) });
 }
 
+// Where a thread scrolls to for what came under its 988 reply (a message that failed and its notice): as far down as the reply's
+// numbers stay on the screen. `node`: what to show, else the thread's end. null: the newest reply isn't the 988 one.
+export function underCrisis(node = null) {
+  const { thread, reply } = lastCrisis();
+  const links = [...(reply?.querySelectorAll('a') || [])];
+  if (!links.length) return null;
+  const at = y => thread.scrollTop + y - thread.getBoundingClientRect().top;
+  const end = (node ? at(node.getBoundingClientRect().bottom) + EDGE : thread.scrollHeight) - thread.clientHeight;
+  const first = at(Math.min(...links.map(link => link.getBoundingClientRect().top))) - EDGE;
+  return Math.max(0, Math.min(node ? Math.max(end, thread.scrollTop) : end, first));
+}
+
 // When a chat's newest reply is the 988 one, its numbers are in view as the chat opens (a reload, Back, a link: it would start at
 // its first line), and stay there when the thread gets shorter under them (a notice, a longer message in the box). A student who
 // scrolled away from them is left where they are. `chat` and `ready`: which chat is open, and whether the page is drawn.

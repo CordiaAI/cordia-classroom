@@ -27,7 +27,7 @@ import { PASTE_TITLE, chatFailureMessage, messageProblem, pastedTextField, sendA
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
 import { isCrisisReply, sourceHref } from './tutorFormat.mjs';
 import { isCrisisSpoken } from './voiceMode.mjs';
-import { crisisTop } from './visibleHeight';
+import { crisisTop, underCrisis } from './visibleHeight';
 import { NEVER_LEAVE, crisisMark, crisisShown, onCrisisShown, unscreenedShown, whileScreening } from './crisisStay.mjs';
 import { movedHref } from './moved.mjs';
 import { QUEUE_FULL, createSendQueue, nextRefused, screenWhileBusy, showsStandingReply, withRestored, withoutSent } from './tutorQueue.mjs';
@@ -529,7 +529,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       return;
     }
     if (landed && !localError && !standingShown && messages.at(-1)?.role !== 'user' && !live.current.following) return; // scrolled up to read while the answer was written
-    container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+    // A message sent after a 988 reply failed: its words went back in the box, and the reply's numbers stay on the screen.
+    const failedUnder = localError && !loading ? underCrisis() : null;
+    container.scrollTo({ top: failedUnder ?? container.scrollHeight, behavior: 'smooth' });
   }, [messages.length, loading, chatsOpen, waiting.queued.length, waiting.failed.length, standingShown, localError]);
 
   const material = materials.find(item => item.key === contextKey);

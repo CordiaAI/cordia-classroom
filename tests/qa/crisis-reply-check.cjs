@@ -1078,7 +1078,7 @@ async function assertNotMarked(page) {
     await numbersClear(page);
     await context.close();
   });
-  for (const [width, height] of [[390, 400], [667, 375]]) await check(`i: a message that fails under a 988 reply says so in a short window (${width}x${height})`, async () => {
+  for (const [width, height] of [[390, 664], [320, 568], [390, 400], [667, 375]]) await check(`i: a message that fails under a 988 reply says so, and never takes the numbers off the screen (${width}x${height})`, async () => {
     const state = seed();
     const saved = 'c0000000-0000-4000-8000-0000000000ac';
     const then = new Date(Date.now() - 9e6).toISOString();
@@ -1090,11 +1090,10 @@ async function assertNotMarked(page) {
     await page.fill(COMPOSER, 'What is a cell?');
     await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => {
-      const box = document.querySelector('.chat-home-thread').getBoundingClientRect();
-      const at = document.querySelector('.chat-notice-text')?.getBoundingClientRect();
-      return Boolean(at?.height) && at.top >= box.top - 2 && at.bottom <= box.bottom + 2;
-    }, null, { timeout: 8000 });
+    await page.waitForSelector('.chat-home-thread .chat-notice', { timeout: 8000 });
+    await page.waitForTimeout(900);
+    await numbersClear(page);
+    if (height > 600) expect(await page.evaluate(() => document.querySelector('.chat-notice').getBoundingClientRect().bottom <= document.querySelector('.chat-home-thread').getBoundingClientRect().bottom), 'the whole notice shows where there is room');
     await context.close();
   });
 
