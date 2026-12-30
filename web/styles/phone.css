@@ -201,7 +201,7 @@
   .practice-page :is(.practice-source-answer, textarea) { min-height: 44px; }
   .vis.vis .c-icon-btn { height: 44px; min-height: 44px; }
   nav.settings-links a { display: inline-flex; align-items: center; min-height: 44px; }
-  .library .lib-group-name, .today-due .today-due-link { padding-block: 11px; margin-block: -11px; }
+  .library .lib-group-name, .today-due .today-due-link { padding-block: 12px; margin-block: -12px; }
 }
 
 /* ---------- Chat ---------- */
@@ -386,9 +386,9 @@
   :root[data-shell='new'] .main-content .retain-sure > .c-btn { width: 100%; padding-inline: 8px; }
 
   /* After a miss: Next has the full width, the ways to get help share the line above it. */
-  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next) { display: flex; flex-wrap: wrap; gap: 8px; }
-  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next) > .c-btn { flex: 1 1 auto; gap: 6px; padding-inline: 10px !important; font-size: 0.875rem; }
-  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next) > .quiz-next { order: 1; flex-basis: 100%; }
+  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next:not(:only-child)) { display: flex; flex-wrap: wrap; gap: 8px; }
+  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next:not(:only-child)) > .c-btn { flex: 1 1 auto; gap: 6px; padding-inline: 10px !important; font-size: 0.875rem; }
+  :root[data-shell='new'] .main-content :is(div, form):has(> .quiz-next:not(:only-child)) > .quiz-next { order: 1; flex-basis: 100%; }
 
   /* Over the student's own photo, at every glass level: the lines with no pane of their own take the one glass.css gives
      them at Clear, and the guide's name sits clear of the tool's. */
@@ -438,6 +438,77 @@
   :root[data-shell='new'] .practice-stage.is-floating .practice-tools .c-seg { flex: 1 0 100%; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-tools .c-seg button { flex: 1; }
   :root[data-shell='new'] .practice-stage.is-floating .practice-more-pop .practice-symbols { grid-template-columns: repeat(4, 44px); }
+}
+
+/* ---------- Library, Calendar and Settings with the new shell's switch on ---------- */
+@media (max-width: 767px) {
+  /* One title size on every page, the class page's. */
+  :root[data-shell='new'] .main-content .c-page > .c-page-head h1.c-title, :root[data-shell='new'] .cal-head h1.cal-title { font-size: 1.75rem !important; }
+
+  /* Library: the names lead. Stars, menus and folds are always shown on a phone, so they are quiet, side by side, and
+     the count is plain words. */
+  :root:root[data-shell='new'] .library .lib-group :is(.c-icon-btn, .c-star):not([aria-expanded='true'].is-open) { background: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  :root[data-shell='new'] .library .lib-row { gap: 0; padding: 2px 4px 2px 12px; }
+  :root[data-shell='new'] .library .lib-row > :first-child { margin-right: 12px; }
+  :root[data-shell='new'] .library .lib-group-head { padding-right: 4px; gap: 4px; }
+  :root[data-shell='new'] .library .lib-group-name { overflow: visible; font-size: 1.0625rem; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+  :root[data-shell='new'] .library .lib-group-count { padding: 0; background: transparent; color: var(--muted); font-weight: 500; }
+
+  /* Calendar: the week under the title beside Plan my week, then the arrows beside Show done. */
+  :root[data-shell='new'] .cal-head { display: grid; grid-template: "title plan" auto "range plan" auto "nav done" auto / minmax(0, 1fr) auto; gap: 0 8px; align-items: center; }
+  :root[data-shell='new'] .cal-head > :is(.cal-head-main, .cal-head-actions) { display: contents; }
+  :root[data-shell='new'] .cal-head .cal-title { grid-area: title; }
+  :root[data-shell='new'] .cal-head .cal-range { grid-area: range; font-size: 0.9375rem; }
+  :root[data-shell='new'] .cal-head .cal-nav { grid-area: nav; margin-top: 12px; }
+  :root[data-shell='new'] .cal-head .cal-plan { grid-area: plan; width: auto; }
+  :root[data-shell='new'] .cal-head .c-toggle { grid-area: done; justify-self: end; margin-top: 12px; }
+  :root[data-shell='new'][data-bg='own'] .cal-head .cal-range { justify-self: start; margin-top: 6px; }
+  /* An item's action sits beside it, so a day takes half the height. */
+  :root[data-shell='new'] .ag .ag-row { grid-template: "icon main action" auto "icon time action" auto / 2.75rem minmax(0, 1fr) auto; gap: 0.125rem 0.75rem; align-items: center; }
+  :root[data-shell='new'] .ag .ag-row .ag-main { align-self: end; }
+  :root[data-shell='new'] .ag .ag-row .ag-time { align-self: start; }
+  :root[data-shell='new'] .ag .ag-row .ag-act { padding-inline: 14px; }
+  :root[data-shell='new'] .ag .ag-row .ag-act > .lucide { display: none; }
+
+  /* Settings: a row's button beside its name, the explanation under both. */
+  :root[data-shell='new'] .settings-row:has(> .setting-text):has(> .c-btn) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; }
+  :root[data-shell='new'] .settings-row:has(> .c-btn) > .setting-text { display: contents; }
+  :root[data-shell='new'] .settings-row:has(> .c-btn) > .setting-text > .c-section-title { font-size: 1.0625rem !important; }
+  :root[data-shell='new'] .settings-row:has(> .setting-text) > .c-btn { grid-area: 1 / 3; width: auto; }
+  :root[data-shell='new'] .settings-row:has(> .c-btn) > .setting-text > .c-meta { grid-column: 1 / -1; }
+  :root[data-shell='new'] .settings-row:has(> .c-btn) > .settings-export-note { grid-column: 1 / -1; }
+}
+
+/* ---------- Sheets and menus ---------- */
+@media (max-width: 767px) {
+  /* Search: one box, not a box in a box, and the first result is tinted, not outlined (a phone has no arrow keys). */
+  :root:root:root[data-shell='new'] .search-pill .search-input.search-input { border-radius: 0 !important; background: none !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  :root[data-shell='new'] .search-pill .search-input::placeholder { text-overflow: ellipsis; }
+  :root:root[data-shell='new'] .c-search-hit.is-active:not(.is-keys) { outline: none !important; box-shadow: none !important; background: var(--glass-inner); }
+  /* Notifications: the page's own margins on both sides, not hung from the bell. */
+  :root[data-shell='new'] .nb-panel { left: 16px !important; right: 16px !important; width: auto !important; max-width: none !important; }
+  /* Home has the class picker in the message box, where it is used; the one above it said the same thing twice. */
+  :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .c-class-picker { display: none; }
+  :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .chat-home-date { display: block; margin: 0 auto 0 -8px; }
+  :root[data-shell='new'][data-bg='own']:not([data-look]) .chat-home:not(.is-chat) .chat-home-top .chat-home-date:not(:empty) { margin-left: -16px; padding: 8px 14px; border-radius: var(--r-pill); }
+  /* The Tutor's five modes on one line, so the thumb drags across all of them. */
+  :root[data-shell='new'] .c-seg.tutor-mode-picker { display: flex; flex-wrap: nowrap; width: 100%; box-sizing: border-box; }
+  :root[data-shell='new'] .c-seg.tutor-mode-picker > button { flex: 1 1 auto; min-width: 44px; padding-inline: 4px; font-size: 0.8125rem; }
+}
+/* The narrowest phones (320px): what sits side by side above goes back under each other. */
+@media (max-width: 767px) and (max-width: 359px) {
+  :root[data-shell='new'] .cal-head { grid-template: "title" auto "range" auto "nav" auto "done" auto "plan" auto / minmax(0, 1fr); }
+  :root[data-shell='new'] .cal-head .c-toggle { justify-self: start; }
+  :root[data-shell='new'] .cal-head .cal-plan { width: 100%; margin-top: 12px; }
+  :root[data-shell='new'] .ag .ag-row { grid-template: "icon main" auto "icon time" auto ". action" auto / 2.75rem minmax(0, 1fr); }
+  :root[data-shell='new'] .settings-row:has(> .setting-text) > .c-btn { grid-area: auto / 1 / auto / -1; width: 100%; }
+  :root[data-shell='new'] .settings-row:has(> .c-btn) > .setting-text > .c-section-title { grid-column: 2 / -1; }
+  :root[data-shell='new'] .c-seg.tutor-mode-picker > button { padding-inline: 2px; font-size: 0.75rem; }
+}
+@media (max-width: 767px) and (max-width: 379px) {
+  /* The message box has no room for the class's name, so the picker above it stays. */
+  :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .c-class-picker { display: inline-flex; }
+  :root[data-shell='new'] .chat-home:not(.is-chat) .chat-home-top .chat-home-date { display: none; }
 }
 
 /* ---------- A class (components/ClassProject.js, the new shell's switch on) ----------

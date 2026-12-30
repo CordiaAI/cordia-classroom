@@ -6,7 +6,7 @@ import { matchesMakeItYours, openMakeItYours } from '../lib/makeItYours.mjs';
 import { featureRows } from '../lib/appFeatures.mjs';
 import { openNewSheet } from '../lib/newSheet';
 import { openEditSidebar } from '../lib/navItems.mjs';
-import { shellFlag } from '../lib/useNewShell';
+import { shellFlag, usePhoneShell } from '../lib/useNewShell';
 import { CLASSROOMS_ON } from '../lib/featureFlags';
 import { apiFetch } from '../lib/api';
 import { onStudentReset } from '../lib/browserStore.mjs';
@@ -41,6 +41,7 @@ const PUBLIC_ASK = 6;
 // A glass search pill with the results in their own glass bubble 8px under it.
 // instant: opened from the keyboard, so it shows on the next frame with no fade or rise (DESIGN-SPEC 6.1).
 export default function SearchModal({ onClose, instant = false }) {
+  const phone = usePhoneShell() === true;
   const router = useRouter();
   const shell = shellFlag(); // Edit sidebar is listed only with the new shell: its sidebar, or a phone's menu
   const [query, setQuery] = useState('');
@@ -268,7 +269,7 @@ export default function SearchModal({ onClose, instant = false }) {
           <Search size={20} strokeWidth={1.75} aria-hidden="true" />
           <label className="sr-only" htmlFor="c-search-input">Search</label>
           <input
-            id="c-search-input" ref={inputRef} className="search-input" type="search" placeholder="Search guides, cards, notes and lectures"
+            id="c-search-input" ref={inputRef} className="search-input" type="search" placeholder={phone ? 'Search everything' : 'Search guides, cards, notes and lectures'}
             value={query} onChange={event => changeQuery(event.target.value)} onKeyDown={onKeyDown}
             onFocus={() => setRinged(tabbedRef.current)} onBlur={() => setRinged(false)}
             role="combobox" aria-expanded={results.length > 0} aria-controls="c-search-results" aria-autocomplete="list"
