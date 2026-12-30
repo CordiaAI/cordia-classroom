@@ -72,13 +72,13 @@ export function useTextSelection(rootRef, { minLength = 1 } = {}) {
   return [selection, setSelection, dismiss];
 }
 
-// The part of the viewport the menu may use: below the top bar and above the phone's tab bar, when they show, and
+// The part of the viewport the menu may use: below the top bar and above the phone's tab bar or a guide's bar, when they show, and
 // what it must not cover inside that: the floating Tutor bubble.
 export function menuView() {
   const shown = selector => [...document.querySelectorAll(selector)].map(el => el.getBoundingClientRect()).filter(rect => rect.width && rect.height);
   const height = window.innerHeight;
   const top = Math.max(0, ...shown('.c-topbar').filter(rect => rect.top < height / 2).map(rect => Math.min(rect.bottom, height)));
-  const bottom = Math.min(height, ...shown('.c-tabbar').filter(rect => rect.bottom > height / 2).map(rect => Math.max(rect.top, top)));
+  const bottom = Math.min(height, ...shown('.c-tabbar, .guide-dock').filter(rect => rect.bottom > height / 2).map(rect => Math.max(rect.top, top)));
   return { width: document.documentElement.clientWidth, top, bottom, avoid: shown('.c-tutor-bubble') };
 }
 

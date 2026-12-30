@@ -19,7 +19,7 @@ const FOLDED = { ...HOME, pathname: '/progress', folded: true };
 const PANE = { ...HOME, pathname: '/chat/[id]', query: { id: 'c1' } };
 const PHONE = { pathname: '/dashboard', query: {}, layout: 'phone', sidebarClassIds: [], pane: null };
 const LEGACY = { pathname: '/dashboard', query: {}, layout: 'legacy', sidebarClassIds: [], pane: null };
-const PHONE_MENU = { ...PHONE, phoneMenu: true };
+const PHONE_MENU = { ...PHONE, phoneMenu: true, guideTabs: true };
 const PLACES = { HOME, CLASS, GUIDE, LEARN, FOLDED, PANE, PHONE, PHONE_MENU, LEGACY };
 
 const learn = { kind: 'tool', tool: 'learn', guideId: G, classId: C, href: `/learn/${G}` };
@@ -41,7 +41,7 @@ test('agent paths: every study tool on a guide, from every place', () => {
     for (const [name, place] of Object.entries(PLACES)) {
       const path = resolvePath(dest, place);
       if (path.direct) { assert.ok(alreadyThere(dest, place), `${tool} from ${name}`); continue; }
-      const shell = (place.layout || 'shell') === 'shell';
+      const shell = (place.layout || 'shell') === 'shell' || Boolean(place.guideTabs);
       const want = tool === 'quiz' && !shell ? 'learn.quiz' : 'guide.tab.' + tool;
       assert.equal(path.steps.at(-1).target, want, `${tool} from ${name}`);
     }
@@ -54,6 +54,12 @@ test('agent paths: every study tool on a guide, from every place', () => {
   assert.deepEqual(ids(resolvePath(quiz, PHONE)), ['tabbar.library', `library.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn', 'learn.quiz']);
   assert.deepEqual(ids(resolvePath(quiz, LEGACY)), ['nav.library', `library.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn', 'learn.quiz']);
   assert.deepEqual(ids(resolvePath(quiz, { ...LEGACY, pathname: '/learn/[guideId]', query: { guideId: G } })), ['learn.quiz']);
+  // A phone with the switch on has the same tabs in its bottom bar, on the guide and on every study screen of it.
+  assert.deepEqual(ids(resolvePath(quiz, PHONE_MENU)), ['phone.menu', `menu.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.quiz']);
+  for (const pathname of ['/learn/[guideId]', '/practice/[guideId]', '/flashcards/study']) {
+    assert.deepEqual(ids(resolvePath(quiz, { ...PHONE_MENU, phoneMenu: false, pathname, query: { guideId: G } })), ['guide.tab.quiz'], pathname);
+  }
+  assert.deepEqual(ids(resolvePath(quiz, { ...PHONE_MENU, pathname: '/guide/[id]', query: { id: G } })), ['guide.tab.quiz']);
   // From Quiz on the same guide, the guide's strip opens Learn on it (components/GuideTabs.js).
   assert.deepEqual(ids(resolvePath(learn, { ...HOME, pathname: '/quiz/[guideId]', query: { guideId: G } })), ['guide.tab.learn']);
   // A guide in no class: Library's own row. A class the sidebar has not loaded (TU4a-fix8: it used to shortcut to Library's

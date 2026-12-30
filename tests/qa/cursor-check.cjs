@@ -202,6 +202,7 @@ const pageState = page => page.evaluate(() => ({
   sidebarClassIds: [...document.querySelectorAll('[data-agent-target^="sidebar.class:"]')].map(el => el.getAttribute('data-agent-target').slice('sidebar.class:'.length)),
   folded: false, paneHost: false, tutorOpen: false,
   phoneMenu: [...document.querySelectorAll('[data-agent-target="phone.menu"]')].some(el => el.getClientRects().length > 0),
+  guideTabs: document.documentElement.getAttribute('data-shell') === 'new',
 }));
 // Walk one destination from a page and say what happened: the ids it clicked, in order, its misses and its captions.
 async function walkOne(page, entry, start) {

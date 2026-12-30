@@ -44,7 +44,7 @@ import MergeSheet from '../../components/MergeSheet';
 import { carryNotice, deleteGuide as deleteGuideRequest, moveGuide, offerMoveUndo } from '../../lib/guideActions';
 import { toasts } from '../../lib/toasts';
 import { isNursing, noteGuide } from '../../lib/guideInfo';
-import { useNewShell } from '../../lib/useNewShell';
+import { useNewShell, usePhoneShell } from '../../lib/useNewShell';
 import GuideTabs from '../../components/GuideTabs';
 import { crisisMark, mayLeave } from '../../lib/crisisStay.mjs';
 import { GUIDE_TABS } from '../../lib/shellTools.mjs';
@@ -289,6 +289,8 @@ export default function GuidePage() {
   const nursing = isNursing(guide);
   useEffect(() => { noteGuide(guide); }, [guide]);
   const shell = useNewShell();
+  const dock = usePhoneShell(); // a phone with the new shell's switch on: the same tabs, in a bar at the bottom
+  const strip = Boolean(shell || dock);
   const [nclexNew, setNclexNew] = useState(false);
   useEffect(() => {
     if (!nursing || !guide?.id) return;
@@ -520,7 +522,7 @@ export default function GuidePage() {
   const sourceHref = externalSourceUrl
     || (guide.source_type === 'study_guide' && guide.source_id ? `/guide/${guide.source_id}` : '');
   // Quiz, Timed test and Match live in Learn's "Test yourself". The Quiz tab shows only while a
-  // walkthrough step points at it (lib/walkthrough.js), and always in the new shell, where the strip is the
+  // walkthrough step points at it (lib/walkthrough.js), and always in the new shell, where these tabs are the
   // guide's only tool list.
   const quizStep = activeStep()?.target === '[data-spot="quiz-pill"]';
   // Imported notes get their questions on their own (above); their study tabs open straight away
@@ -533,7 +535,7 @@ export default function GuidePage() {
     // A guide that's only notes so far shows these too: opening one makes the cards and quiz first.
     { key: 'learn', label: 'Learn', icon: GraduationCap, href: '/learn/' + id, spot: 'learn-pill', needsCards: true },
     { key: 'flashcards', label: 'Flashcards', icon: Layers, href: '/flashcards/study?guideId=' + id, count: hasMaterial ? cardCount : undefined, spot: 'cards-pill', event: 'cards-opened', needsCards: true },
-    ...(shell || quizStep ? [{ key: 'quiz', label: 'Quiz', icon: Brain, href: '/quiz/' + id, spot: 'quiz-pill', needsCards: true }] : []),
+    ...(strip || quizStep ? [{ key: 'quiz', label: 'Quiz', icon: Brain, href: '/quiz/' + id, spot: 'quiz-pill', needsCards: true }] : []),
     { key: 'practice', label: 'Practice', icon: PencilRuler, href: '/practice/' + id, needsCards: !practiceOnly },
     ...(nursing ? [{ key: 'nclex', label: 'NCLEX', icon: Stethoscope, href: '/nclex/' + id }] : []),
   ];
@@ -551,7 +553,7 @@ export default function GuidePage() {
   }
   const buildTitle = autoSet ? 'Ready once the questions are made' : 'Makes flashcards and a quiz from your notes first';
   // The new shell's strip (the same one the study screens show), in its order and with its icons.
-  const stripTabs = shell ? GUIDE_TABS.flatMap(entry => {
+  const stripTabs = strip ? GUIDE_TABS.flatMap(entry => {
     const tab = shownTabs.find(item => item.key === entry.key);
     if (!tab) return [];
     return [{
@@ -565,7 +567,7 @@ export default function GuidePage() {
     <Reveal phase={gate}>
     <article className="c-page guide">
       <Head><title>{pageTitle(guide.title)}</title></Head>
-      {shell && <GuideTabs tabs={stripTabs} current="outline" />}
+      {strip && <GuideTabs tabs={stripTabs} current="outline" dock={Boolean(dock)} />}
       <header className="guide-head">
         <button type="button" className="c-icon-btn" onClick={() => goBack(router, guide.folder_id ? '/folder/' + guide.folder_id + '?tab=guides' : '/library', previous => isToolOf(previous, id))} aria-label="Back" data-agent-target="guide.back"><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
         {renaming !== null ? (
@@ -662,7 +664,7 @@ export default function GuidePage() {
         </div>
       )}
 
-      {!shell && <div className="guide-tabs-row">
+      {!strip && <div className="guide-tabs-row">
         <nav className="c-pills" aria-label="Study this guide">
           {shownTabs.map(tab => {
             const content = <><tab.icon size={20} strokeWidth={1.75} aria-hidden="true" />{tab.label}{tab.count !== undefined && <span className="c-meta">{tab.count}</span>}</>;

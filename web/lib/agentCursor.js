@@ -11,6 +11,7 @@ import { getUserId } from './api';
 import { deviceGet, deviceSet, onStudentReset } from './browserStore.mjs';
 import { FIRST_RUN_FEATURE, firstRunDue as decideFirstRun, idHash } from './firstRun.mjs';
 import { navLayout } from './navItems.mjs';
+import { shellFlag } from './useNewShell';
 import { openNewSheet } from './newSheet';
 
 // Cordia's cursor in the browser (docs/redesign/AGENT-CURSOR.md): the settings, the run, the student's stop, the
@@ -146,6 +147,8 @@ function readState() {
     // Phones with the new shell's switch on open their places from a menu; the others keep the tab bar. Shown counts
     // even while the full-screen Tutor covers it.
     phoneMenu: [...document.querySelectorAll('[data-agent-target="phone.menu"]')].some(element => element.getClientRects().length > 0),
+    // The same switch gives a phone's guide and study screens the guide's tabs (components/GuideTabs.js).
+    guideTabs: shellFlag(),
   };
 }
 
@@ -242,7 +245,7 @@ function environment() {
         const view = parent.getBoundingClientRect();
         if (y <= view.top || y >= view.bottom || x <= view.left || x >= view.right) return true;
       }
-      const bar = document.elementFromPoint(x, y)?.closest('.c-tabbar');
+      const bar = document.elementFromPoint(x, y)?.closest('.c-tabbar, .guide-dock');
       return Boolean(bar) && !bar.contains(element);
     },
     async scrollIntoView(element) {

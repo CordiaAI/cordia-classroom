@@ -12,6 +12,7 @@ import SubmitQuiz from './SubmitQuiz';
 import { PrintQuizButton } from './PrintQuizSheet';
 import { LEARN_LADDER_V2 } from '../lib/featureFlags';
 import { CRISIS_LINE, screenMarked } from '../lib/tutorCrisis.mjs';
+import { clearOfBar } from '../lib/clearOfBar';
 import CrisisReply from './CrisisReply';
 
 // Quiz with "Show if I'm right: When I submit": answer everything (SubmitQuiz), then every answer
@@ -85,7 +86,7 @@ export default function SubmitFlow({ questions, cards, selected, guideId, resume
       <CrisisReply text={support} />
       {saved?.error && <p className="retain-action-error" role="alert">{saved.error}</p>}
       {result.unchecked.length > 0 && !support && (
-        <p className="c-meta">{result.unchecked.length === 1 ? '1 written answer' : `${result.unchecked.length} written answers`} couldn&rsquo;t be checked by AI right now. Check {result.unchecked.length === 1 ? 'it' : 'them'} yourself below; until then {result.unchecked.length === 1 ? 'it’s' : 'they’re'} left out of your score.{unscreened && ` ${CRISIS_LINE}`}</p>
+        <p ref={unscreened ? clearOfBar : undefined} className={unscreened ? 'c-meta crisis-line' : 'c-meta'}>{result.unchecked.length === 1 ? '1 written answer' : `${result.unchecked.length} written answers`} couldn&rsquo;t be checked by AI right now. Check {result.unchecked.length === 1 ? 'it' : 'them'} yourself below; until then {result.unchecked.length === 1 ? 'it’s' : 'they’re'} left out of your score.{unscreened && ` ${CRISIS_LINE}`}</p>
       )}
       {retried && <p className="c-meta" role="status">Retry done: {retried.cleared} of {retried.of} {retried.of === 1 ? 'miss' : 'misses'} cleared. Your score counts first tries only.</p>}
       <div className="c-row sf-actions">
