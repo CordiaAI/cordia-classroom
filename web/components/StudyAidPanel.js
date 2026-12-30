@@ -94,7 +94,7 @@ function CheckedAttempt({ guideId, number, mode, task, placeholder, allowSpeech 
     });
     const { reply, failed } = await screenMarked(apiFetch, data, attempt);
     setBusy(false);
-    if (reply) { setResult({ support: reply }); return; }
+    if (reply) { setResult(last => ({ support: reply, turn: (last?.turn || 0) + 1 })); return; } // a new reply each time: it comes into view again
     setResult(data?.verdict ? data : { error: crisisLineIf(failed, apiErrorMessage(data?.detail, 'Cordia could not check this right now.')) });
   }
 
@@ -113,7 +113,7 @@ function CheckedAttempt({ guideId, number, mode, task, placeholder, allowSpeech 
         )}
       </div>
       {result?.error && <p className="study-aid-error" role="alert">{result.error}</p>}
-      {result?.support && <CrisisReply text={result.support} />}
+      {result?.support && <CrisisReply key={result.turn} text={result.support} />}
       {result?.verdict && (
         <p className={`study-aid-feedback ${result.verdict}`} role="status">
           <strong>{result.verdict === 'got_it' ? 'Got it. ' : result.verdict === 'partly' ? 'Almost. ' : 'Not yet. '}</strong>

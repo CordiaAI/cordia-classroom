@@ -20,7 +20,7 @@
 //  f. With no connection the words are read on the device (web/lib/crisisWords.mjs) and a crisis still gets the reply.
 // Run the app first:  npm run dev --prefix web -- -p 3109
 //   BASE=http://localhost:3109 CHROME=/path/to/chromium OUT=/tmp/shots node tests/qa/crisis-reply-check.cjs
-// Each case runs at 1440x900 and 390x844 (1 to 3 and 6 also on short phones) in the light and dark looks and leaves a screenshot of each in OUT.
+// Each case runs at 1440x900 and 390x844 (1 to 3, 6 and 7 also on short phones) in the light and dark looks and leaves a screenshot of each in OUT.
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
@@ -894,6 +894,31 @@ async function assertNotMarked(page) {
       await context.close();
     });
     }
+  }
+
+  // 7. The box where a student explains a part of the guide back: a second crisis message, sent with its button just above the bar.
+  for (const [label, viewport] of CARD_SIZES.slice(1)) {
+    await check(`7: Explain it back, sent twice: every number can be tapped both times (${label})`, async () => {
+      const state = seed();
+      const { context, page, problems } = await open(browser, state, viewport);
+      await context.route(/localhost:8000\/learning-style/, route => route.fulfill({ json: { enabled: true, style: 'aural' } }));
+      await context.route(/localhost:8000\/study-aids$/, route => route.fulfill({ json: { mode: 'aural', script: 'Cells use ATP.', task: 'Explain it.' } }));
+      let sent = 0;
+      await context.route(/localhost:8000\/study-aids\/check$/, route => { sent += 1; return route.fulfill({ json: { crisis: true, reply: CRISIS_TEXT } }); });
+      await page.goto(BASE + `/guide/${GUIDE}?learn=1`);
+      await page.fill('.study-aid-attempt textarea', TYPED, { timeout: 30000 });
+      const button = page.locator('.study-aid-actions button', { hasText: 'Check my answer' });
+      await button.click();
+      await assertCardReply(page);
+      await button.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().bottom - document.querySelector('.guide-dock').getBoundingClientRect().top + 12));
+      await button.click();
+      await until(() => sent === 2, 'the second message');
+      await button.waitFor();
+      await page.waitForTimeout(300);
+      await assertCardReply(page);
+      expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+      await context.close();
+    });
   }
 
   for (const from of ['home', 'class']) await check(`g: a first message sent from the ${from} page fails while the student reads a 988 reply in Practice: they stay on it`, async () => {

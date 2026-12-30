@@ -328,6 +328,8 @@
 }
 @media (max-width: 767px) and (max-width: 379px) {
   :root { --dock-gap: 8px; }
+}
+@media (max-width: 767px) and (max-width: 389px) {
   .guide-dock .guide-strip-count { display: none; } /* every tool fits; Flashcards itself says how many */
 }
 @media (max-width: 767px) and (max-width: 359px) {
