@@ -124,7 +124,7 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap is gone from this three.js
       const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
-      camera.position.set(...latest.current.camera);
+      camera.position.set(...(contents?.camera || latest.current.camera));
       const sky = new THREE.HemisphereLight(0xffffff, 0xd9dcd5, 1.9);
       world.add(sky);
       const sun = new THREE.DirectionalLight(0xffffff, 1.5);
@@ -525,7 +525,7 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
 
       // Frame the whole scene, whatever camera the spec gave: at once the first time, then (while the
       // model is still being built and the student hasn't moved it) the view eases out to fit new parts.
-      const view = { position: new THREE.Vector3(), target: new THREE.Vector3(), moving: false, distance: 1, shift: 0 };
+      const view = { position: new THREE.Vector3(), target: new THREE.Vector3(), moving: false, distance: 1, whole: 0, shift: 0 }; // whole: how far back all of a ready-made model fits, when the view opens on one region of it
       // The layers cut open together (two or more named, sharing a centre and a cut), outermost first, or null.
       const COLUMN_GAP = 14;
       const PLATE_GAP = 22; // between a ready-made model and the names beside it (placePlate)
@@ -598,8 +598,16 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
         if (ready) { // framed to its own outline: a standing skeleton fills the height, a hand the width
           const { width } = canvas.getBoundingClientRect();
           const widest = Math.max(0, ...tags.map(tag => tag.offsetWidth)) + PLATE_GAP;
-          view.distance = given.tools.roomFor(THREE, ready.meshes, center, towards, camera, Math.min(0.85, Math.max(0.6, 1 - (2 * widest) / (width || 1))));
-          view.position.copy(center.clone().add(towards.normalize().multiplyScalar(view.distance)));
+          const room = (meshes, middle) => given.tools.roomFor(THREE, meshes, middle, towards, camera, Math.min(0.85, Math.max(0.6, 1 - (2 * widest) / (width || 1))));
+          view.whole = room(ready.meshes, center);
+          view.distance = view.whole;
+          if (ready.close) {
+            const near = new THREE.Box3();
+            ready.close.forEach(mesh => near.expandByObject(mesh));
+            near.getCenter(view.target);
+            view.distance = room(ready.close, view.target);
+          }
+          view.position.copy(view.target.clone().add(towards.normalize().multiplyScalar(view.distance)));
         }
         const framed = globeRoom(view.distance);
         if (framed > view.distance) {
@@ -708,6 +716,7 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
           ready.byName.set(item.name, mesh);
         });
         group.updateMatrixWorld(true);
+        if (contents.close) ready.close = contents.close.map(name => ready.byName.get(name)).filter(Boolean);
         contents.keys.forEach((item, i) => nameReady(item.name, 1000 - i));
         // The other one of each pair is named instead when only it can be seen.
         const other = { Left: 'Right', Right: 'Left' };
@@ -761,7 +770,7 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
         const box = new THREE.Box3().setFromObject(mesh);
         const middle = box.getCenter(new THREE.Vector3());
         const reach = box.getSize(new THREE.Vector3()).length() / 2;
-        const distance = Math.min(view.distance, Math.max(reach / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2.4, view.distance * (mesh.userData.marker ? 0.5 : ready.meshes.length > 60 ? 0.12 : 0.4))); // close enough to see it, far enough to see where it is
+        const distance = Math.min(view.whole, Math.max(reach / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2.4, view.whole * (mesh.userData.marker ? 0.5 : ready.meshes.length > 60 ? 0.12 : 0.4))); // close enough to see it, far enough to see where it is
         const now = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
         // The turn nearest the present one that shows the part best.
         const tries = [0, 45, -45, 90, -90, 135, -135, 180].flatMap(turn => [now.phi, Math.PI * 0.36, Math.PI * 0.6].map(phi => {
@@ -851,7 +860,7 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
         const now = camera.position.distanceTo(controls.target);
         const keep = view.moving || moved; // never snap a camera that is easing, or that the student placed
         controls.minDistance = Math.min(view.distance * (ready ? 0.06 : 0.35), keep ? now : Infinity);
-        controls.maxDistance = Math.max(view.distance * 2.5, keep ? now : 0);
+        controls.maxDistance = Math.max(Math.max(view.distance, view.whole) * 2.5, keep ? now : 0);
       };
       limits();
       controls.autoRotate = latest.current.spin && !still;
@@ -1095,10 +1104,10 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
         };
         const active = i => tags[i].classList.contains('is-active');
         // What shows of each part, read again when the view, the frame or the open part has changed (at most every 150 ms).
-        const view = [...camera.matrixWorld.elements.map(v => v.toFixed(4)), Math.round(width), Math.round(height), ready.lit, ready.thin, labelled.length].join();
-        if (view !== ready.seen) wake(); // still to be read: not at rest yet
-        if (view !== ready.seen && stamp - (ready.seenAt || 0) > 150) {
-          ready.seen = view;
+        const pose = [...camera.matrixWorld.elements.map(v => v.toFixed(4)), Math.round(width), Math.round(height), ready.lit, ready.thin, labelled.length].join();
+        if (pose !== ready.seen) wake(); // still to be read: not at rest yet
+        if (pose !== ready.seen && stamp - (ready.seenAt || 0) > 150) {
+          ready.seen = pose;
           ready.seenAt = stamp;
           const wide = Math.round(Math.min(320, width / 2));
           const tall = Math.round((wide * height) / width);
@@ -1148,7 +1157,9 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
         // The model's own edges on screen: the columns stand just outside them, or at the frame's edges when it fills the frame.
         let left = Infinity;
         let right = -Infinity;
-        ready.meshes.forEach(mesh => {
+        // Opened on one region: that region's edges, turned or clicked too, until the student goes elsewhere or steps back.
+        const closeUp = ready.close && controls.target.distanceTo(view.target) < view.distance * 0.05 && camera.position.distanceTo(controls.target) < view.distance * 1.3;
+        (closeUp ? ready.close : ready.meshes).forEach(mesh => {
           const { min, max } = mesh.geometry.boundingBox;
           for (let k = 0; k < 8; k += 1) {
             const [x, , z] = onScreen(centre.set(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, k & 4 ? max.z : min.z).applyMatrix4(mesh.matrixWorld));
