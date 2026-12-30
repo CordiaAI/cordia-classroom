@@ -142,6 +142,7 @@ const CASES = {
   },
   'Check, then a new set, and nobody could grade or screen it: the 988 line still shows, and no grade': async ({ page, tap, type, reply, asked, renew }) => {
     await page.context().route(/:8000\/tutor\/crisis-screen$/, route => route.abort('failed'));
+    await tap('next'); await tap('next'); // the new set opens on problem 1
     await type('an answer'); await tap('check'); await asked('grade');
     await renew();
     await reply('grade', { detail: 'down' });

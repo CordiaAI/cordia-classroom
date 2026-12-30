@@ -572,7 +572,9 @@ export default function PracticeWorkspace() {
     const renewed = showing.current.problems !== problems; // a new set came meanwhile: this grade is not for it
     if (typeof data?.correct !== 'boolean') {
       if (renewed && !failed) return;
-      setUngraded(all => ({ ...all, [index]: crisisLineIf(failed, apiErrorMessage(data?.detail, 'Cordia could not check this answer. Please try again.')) }));
+      // The 988 line goes where the student is looking: the new set opened on another problem than the one checked.
+      const place = renewed ? showing.current.problemIndex : index;
+      setUngraded(all => ({ ...all, [place]: crisisLineIf(failed, apiErrorMessage(data?.detail, 'Cordia could not check this answer. Please try again.')) }));
       return;
     }
     if (guideId && !upload) logAnswer({ guideId, question: current.prompt, mode: 'practice', type: 'practice', credit: data.correct ? 1 : 0, timing, answerChars: studentAnswer.length });
