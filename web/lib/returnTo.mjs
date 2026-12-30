@@ -45,30 +45,35 @@ export function safeSharedPath(value) {
 // Whose it is, once that is known (an expired sign-in, an address an email went to): a short hash, never the id or email.
 const whose = value => idHash(String(value).trim().toLowerCase());
 // The account now signed in is that one (setToken in lib/api.js has just written both). Not known yet: anyone's.
-const theirs = who => !who || ['userId', 'userEmail'].some(key => { const value = storeGet('local', key); return value && whose(value) === who; });
+const theirs = who => !who || ['userId', 'userEmail'].some(key => { const value = storeGet('local', key); return value && who.includes(whose(value)); });
 
 // What is kept, if it is still good. Checked again on the way out: storage can be edited or out of date.
 function readShared(area, longest, now) {
   try {
     const kept = JSON.parse(storeGet(area, SHARED));
-    return kept.until > now && kept.until <= now + longest && safeSharedPath(kept.path) ? kept : null;
+    const known = kept.who === undefined || Array.isArray(kept.who);
+    return known && kept.until > now && kept.until <= now + longest && safeSharedPath(kept.path) ? kept : null;
   } catch { return null; }
 }
 
 // Kept in this tab, so it survives Google's redirect, a cancelled try and a retry. The latest page opened wins.
-// account: whose sign-in ended here, so a different student signing in next goes to the app's home instead.
-export function rememberShared(value, now = Date.now(), account = '') {
+// account: the id and email whose sign-in ended here, so a different student signing in next goes to the app's home
+// instead. Once a page is someone's it stays theirs, also when Back opens it again signed out.
+export function rememberShared(value, now = Date.now(), account = []) {
   const path = safeSharedPath(value);
   if (!path || storeGet('local', AGE_BLOCK_KEY) === '1') return null; // under 13: no account to come back with
-  return authSet('session', SHARED, JSON.stringify({ path, until: now + TAB_MS, ...(account ? { who: whose(account) } : {}) })) ? path : null;
+  const before = readShared('session', TAB_MS, now);
+  const known = account.filter(Boolean).map(whose);
+  const who = known.length ? known : before?.path === path ? before.who : undefined;
+  return authSet('session', SHARED, JSON.stringify({ path, until: now + TAB_MS, who })) ? path : null;
 }
 
 // A confirmation or reset email opens a new tab, which can't see this one's storage: an hour's copy for the browser.
-// From here on both are for the account with that email only.
+// From here on both are for the account with that email only. A page that is already someone else's is left as theirs.
 export function keepSharedForEmail(address, now = Date.now()) {
   const kept = readShared('session', TAB_MS, now);
-  if (!kept || !address) return;
-  const who = whose(address);
+  if (!kept || !address || (kept.who && !kept.who.includes(whose(address)))) return;
+  const who = kept.who || [whose(address)];
   authSet('session', SHARED, JSON.stringify({ ...kept, who }));
   authSet('local', SHARED, JSON.stringify({ path: kept.path, until: now + EMAIL_MS, who }));
 }

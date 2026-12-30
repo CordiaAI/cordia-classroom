@@ -322,11 +322,12 @@ export async function apiFetch(path, options = {}) {
   return data;
 }
 
-let endedAccount = ''; // whose sign-in ended on this page; gone with the page load that follows
+let endedAccount = []; // the id and email whose sign-in ended on this page; gone with the page load that follows
 
 // One request with the 401 refresh; resolves to { data, ok } (ok: the server answered 2xx).
 // live: the Tutor's answer may come as it is written (lib/tutorStream.mjs); the resolved data is the same as without it.
 async function request(path, { reportFailure = false, quietLimit = false, withStatus = false, quiet = false, live = null, ...options } = {}) {
+  const asker = getUserId() ? [getUserId(), getUserEmail()] : []; // read now: another tab may sign out before the answer
   try {
     if (live) options.headers = { Accept: STREAM_ACCEPT, ...options.headers };
     let resp = await fetchWithTimeout(API + path, {
@@ -346,7 +347,7 @@ async function request(path, { reportFailure = false, quietLimit = false, withSt
         throw new Error('the sign-in could not be renewed'); // no connection, not a sign-out: said as such below
       } else {
         signInEnded(); // a crisis nobody has read yet: the sign-in page shows the reply
-        endedAccount = getUserId() || endedAccount; // a page's other requests end here too, after the first cleared the id
+        if (asker.length) endedAccount = asker; // a request sent after the first one ended here has none
         clearAuth();
         rememberShared(window.location.pathname, Date.now(), endedAccount); // on a shared guide or invite: back to it after signing in again
         window.location.href = '/';

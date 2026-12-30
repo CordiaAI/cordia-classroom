@@ -195,6 +195,19 @@ const CASES = {
     s.state.expired = true; await s.page.goto(BASE + GUIDE); await landed(s.page, '/'); await s.page.locator('#auth-email').waitFor();
     s.state.expired = false; await email(s.page); await inApp(s.page);
   },
+  'expired sign-in, then another student resets a password there: home': async s => {
+    await s.page.goto(BASE + '/login'); await s.page.evaluate(([token, user]) => { localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r'); }, [OTHER_TOKEN, OTHER]);
+    s.state.expired = true; await s.page.goto(BASE + GUIDE); await landed(s.page, '/'); await s.page.locator('#auth-email').waitFor(); s.state.expired = false;
+    await s.page.goto(BASE + '/login'); await s.page.getByRole('button', { name: 'Forgot password?' }).click();
+    await s.page.locator('#auth-email').fill('test.student@example.com'); await s.page.locator('.auth-submit').click(); await s.page.getByText('Reset link sent.').waitFor();
+    const tab = await s.context.newPage(); await tab.goto(BASE + '/login'); await email(tab); await inApp(tab); await tab.close();
+    await s.page.evaluate(() => localStorage.clear()); await s.page.goto(BASE + '/login'); await email(s.page); await inApp(s.page);
+  },
+  'expired sign-in, Back, then a different student: home': async s => {
+    await s.page.goto(BASE + '/login'); await s.page.evaluate(([token, user]) => { localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r'); }, [OTHER_TOKEN, OTHER]);
+    s.state.expired = true; await s.page.goto(BASE + GUIDE); await landed(s.page, '/'); await s.page.locator('#auth-email').waitFor(); s.state.expired = false;
+    await visitGuide(s.page); await toLogin(s.page); await email(s.page); await inApp(s.page);
+  },
   'email sent to one student, another signs in: home': async s => {
     s.state.confirm = true; await visitInvite(s.page); await toSignup(s.page); await age(s.page);
     await s.page.locator('#auth-email').fill('other.student@example.com'); await s.page.locator('#auth-password').fill('Right-pass1'); await s.page.locator('.auth-submit').click(); await s.page.getByText('Check your email to confirm.').waitFor();
