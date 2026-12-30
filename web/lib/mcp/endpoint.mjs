@@ -68,6 +68,10 @@ export function createServer(context = {}, config = mcpConfig()) {
     registerReadTools(server, ctx);
     registerWriteTools(server, ctx);
     registerPrompts(server);
+    // The tools and prompts only change with a deploy, and nothing here announces it. Saying otherwise makes
+    // clients hold a subscriptions/listen stream open until Vercel stops it at maxDuration and logs a timeout.
+    // With false, a client has no reason to open one, and one that is opened anyway ends at once, cleanly.
+    server.server.registerCapabilities({ tools: { listChanged: false }, prompts: { listChanged: false } });
   }
   return server;
 }
@@ -105,8 +109,10 @@ export function createMcpEndpoint(config = mcpConfig(), { verifier = createToken
     if (rejected) return rejected;
     const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(resourceUrlFor(request));
     const auth = await requireBearerAuth({ verifier, resourceMetadataUrl, expectedResource })(request);
-    if (auth instanceof Response) return withHeaders(auth, cors);
-    return withHeaders(await handler.fetch(request, { authInfo: auth }), cors);
+    const response = auth instanceof Response ? auth : await handler.fetch(request, { authInfo: auth });
+    // Cordia's own failures, by status only. A refused token or a malformed request (4xx) isn't one.
+    if (response.status >= 500) console.error('[mcp] request failed', response.status);
+    return withHeaders(response, cors);
   };
 }
 

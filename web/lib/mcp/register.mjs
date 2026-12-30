@@ -2,6 +2,7 @@
 // calls a minute, mcp_take_call) and the audit log (mcp_log_tool_call: tool, status, error code and
 // time taken; never arguments or results).
 import * as z from 'zod';
+import { errorLabel } from '../server/safeLog.mjs';
 import { errorCode, failure } from './output.mjs';
 
 export async function guarded(ctx, tool, kind, run) {
@@ -21,11 +22,14 @@ export async function guarded(ctx, tool, kind, run) {
     if (result?.isError) {
       status = 'error';
       code = errorCode(result);
+      // Also in the server log: with the database down, the audit row can't be written either.
+      if (code === 'unavailable') console.error('[mcp] tool failed', tool.name, code);
     }
     return result;
-  } catch {
+  } catch (error) {
     status = 'error';
     code = 'exception';
+    console.error('[mcp] tool failed', tool.name, errorLabel(error));
     return failure('Something went wrong in Cordia. Try again in a moment.');
   } finally {
     await ctx.logCall(tool.name, status, code, Date.now() - started);
