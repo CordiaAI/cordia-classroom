@@ -185,7 +185,7 @@ export default function PracticeWorkspace() {
     const snapshot = drawings.current[problemIndex] || '';
     if (snapshot) {
       const image = new Image();
-      image.onload = () => { baseImage.current = image; redraw(); };
+      image.onload = () => { if (drawings.current[problemIndex]) { baseImage.current = image; redraw(); } }; // not one that Tidy has read since
       image.src = snapshot;
     }
     const resize = () => {
@@ -338,7 +338,7 @@ export default function PracticeWorkspace() {
     context.clearRect(0, 0, rect.width, rect.height);
     const { showBase, list } = visibleStrokes();
     if (showBase) context.drawImage(baseImage.current, 0, 0, rect.width, rect.height);
-    list.forEach(item => drawStroke(context, item, colorOf(item.color)));
+    [...list, ...(live.current ? [live.current] : [])].forEach(item => drawStroke(context, item, colorOf(item.color)));
   }
 
   function saveDrawings() {
@@ -480,7 +480,7 @@ export default function PracticeWorkspace() {
     endStroke();
     // What the picture holds. Lines drawn from here on are not in it, and stay.
     const lines = strokes.current;
-    const read = lines.length;
+    const read = new Set(lines);
     const drawing = drawings.current[index];
     setTidying(true);
     setError('');
@@ -511,7 +511,7 @@ export default function PracticeWorkspace() {
       if (showing.current.problemIndex === index) { baseImage.current = null; redraw(); } // and are back on it
       return;
     }
-    strokes.current = lines.slice(read);
+    strokes.current = lines.filter(line => !read.has(line));
     baseImage.current = null;
     setCanUndo(strokes.current.length > 0);
     redraw();

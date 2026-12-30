@@ -87,6 +87,21 @@ const CASES = {
     await tap('next'); await tap('prev'); await page.waitForTimeout(300);
     expect(await ink(160) > 100, 'also after leaving the problem and coming back');
   },
+  'Tidy, then Undo and a new line: the new line stays': async ({ tap, draw, ink, reply, asked }) => {
+    await tap('tool.draw'); await draw(60); await tap('tidy'); await asked('recognize');
+    await tap('undo'); await draw(160);
+    await reply('recognize', { text: 'first lines' });
+    expect(await ink(60) === 0 && await ink(160) > 100, `ink ${await ink(60)}, ${await ink(160)}`);
+  },
+  'Tidy comes back in the middle of a line: the whole line stays': async ({ page, tap, draw, ink, reply, asked }) => {
+    await tap('tool.draw'); await draw(60); await tap('tidy'); await asked('recognize');
+    await draw(160); const whole = await ink(160); await tap('undo');
+    const at = await page.locator('.practice-board > canvas').boundingBox();
+    await page.mouse.move(at.x + 40, at.y + 160); await page.mouse.down(); await page.mouse.move(at.x + 160, at.y + 175, { steps: 6 });
+    await reply('recognize', { text: 'first lines' });
+    await page.mouse.move(at.x + 200, at.y + 180, { steps: 2 }); await page.mouse.up();
+    expect(await ink(160) > whole * 0.9, `ink ${await ink(160)} of ${whole}`);
+  },
   'Tidy, then more drawing, away and back: nothing drawn is lost': async ({ page, box, tap, draw, ink, reply, asked }) => {
     await tap('tool.draw'); await draw(60); await tap('tidy'); await asked('recognize');
     await draw(160); await tap('next'); await tap('prev'); await page.waitForTimeout(300); await draw(260);
