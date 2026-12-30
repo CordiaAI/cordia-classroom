@@ -81,7 +81,7 @@ export const PUBLIC_PAGES = [
   },
   {
     path: '/privacy', file: 'pages/privacy.js', index: true, crumb: 'Privacy Policy',
-    modified: '2026-12-23', // the date the page shows
+    modified: '2026-12-30', // the date the page shows
     topic: 'Privacy Policy',
     description: 'How Cordia Classroom collects, uses, shares and protects your data, including the Chrome extension, Canvas, connected AI apps and your privacy rights.',
   },

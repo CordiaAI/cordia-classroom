@@ -5,7 +5,7 @@ import { Check, Eye, EyeOff, Smartphone, X } from 'lucide-react';
 import { setToken, scheduleProactiveRefresh } from '../lib/api';
 import { supabaseAuth } from '../lib/supabase';
 import { formatPhone, normalizePhone } from '../lib/phone.mjs';
-import { takeReturnTo } from '../lib/returnTo.mjs';
+import { forgetShared, keepSharedForEmail, takeDestination } from '../lib/returnTo.mjs';
 import { landingRoute } from '../lib/useNewShell';
 import SegmentedControl from './SegmentedControl';
 import AgeFields from './AgeFields';
@@ -75,9 +75,9 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
   async function finishSession(session) {
     setToken(session.access_token, session.user?.email, session.refresh_token, session.user?.user_metadata?.name);
     scheduleProactiveRefresh();
+    const goBack = takeDestination(); // read before the wait below: another tab may sign in meanwhile
     if (await sendAge() === 'under_13') return;
-    const back = takeReturnTo();
-    if (back) window.location.assign(back);
+    if (goBack) goBack();
     else router.push(await landingRoute());
   }
 
@@ -106,7 +106,7 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
     if (!signup) return true;
     const age = ageFrom(birthYear, birthMonth);
     if (age === null) { setFieldErrors(current => ({ ...current, age: 'Choose the month and year you were born.' })); return false; }
-    if (age < MIN_AGE) { blockAge(); setTooYoung(true); return false; }
+    if (age < MIN_AGE) { blockAge(); forgetShared(); setTooYoung(true); return false; }
     rememberAge(birthYear, birthMonth);
     return true;
   }
@@ -170,12 +170,13 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
       setBusy(true);
       await supabaseAuth().resetPasswordForEmail(address, { redirectTo: `${window.location.origin}/reset-password` });
       setBusy(false);
+      keepSharedForEmail();
       setNotice('Reset link sent.');
       return;
     }
     const problems = fieldProblems({ mode, email: address, password, month: birthMonth, year: birthYear });
     // Under 13 gets no account, whatever else is wrong with the form.
-    if (problems.tooYoung) { blockAge(); setTooYoung(true); return; }
+    if (problems.tooYoung) { blockAge(); forgetShared(); setTooYoung(true); return; }
     if (hasProblem(problems)) {
       setFieldErrors({ email: problems.email, password: problems.password, age: problems.age });
       const first = problems.email ? 'auth-email' : problems.password ? 'auth-password' : 'auth-age-month';
@@ -193,7 +194,7 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
         });
         if (signUpError) throw signUpError;
         if (data.session) finishSession(data.session);
-        else setNotice('Check your email to confirm.');
+        else { keepSharedForEmail(); setNotice('Check your email to confirm.'); }
       } else {
         const { data, error: signInError } = await supabaseAuth().signInWithPassword({ email: address, password });
         if (signInError) throw signInError;

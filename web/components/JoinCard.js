@@ -33,7 +33,7 @@ export default function JoinCard({ preview, signedIn }) {
       {room.description && <p className="jc-desc">{room.description}</p>}
       {!signedIn && (
         <>
-          <p className="c-meta">Sign up or sign in, then open this link again to join.</p>
+          <p className="c-meta">Sign up or sign in to join. We’ll bring you back here.</p>
           <div className="jc-actions">
             <Link href="/signup" className="c-btn c-btn--primary">Sign up free</Link>
             <Link href="/login" className="c-btn c-btn--secondary">Sign in</Link>

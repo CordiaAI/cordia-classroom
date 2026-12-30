@@ -5,6 +5,7 @@ import BrandName from './BrandName';
 import Faq from './Faq';
 import SeoHead from './SeoHead';
 import { getToken } from '../lib/api';
+import { sweepShared } from '../lib/returnTo.mjs';
 import { ENTITY_LINE } from '../lib/brand.mjs';
 import { USE_CASES, useCasePath } from '../lib/useCases/index.mjs';
 import { COMPARISONS, comparisonPath } from '../lib/comparisons/index.mjs';
@@ -20,7 +21,7 @@ import { PUBLISHED_GUIDES } from '../lib/guides/index.mjs';
 export default function PublicPage({ path = '/', faq = null, faqInPage = false, title = '', description = '', article = null, jsonLd = null, backdrop = '', children }) {
   // Signed-in visitors get a way back into the app instead of "Sign in".
   const [signedIn, setSignedIn] = useState(false);
-  useEffect(() => { setSignedIn(Boolean(getToken())); }, []);
+  useEffect(() => { setSignedIn(Boolean(getToken())); sweepShared(); }, []);
   return (
     <>
       <SeoHead path={path} faq={faq} title={title} description={description} article={article} jsonLd={jsonLd} />

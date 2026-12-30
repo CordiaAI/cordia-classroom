@@ -1,5 +1,6 @@
 import { formatPhone } from './phone.mjs';
 import { LOOK_KEY } from './themeBoot.mjs';
+import { forgetShared, rememberShared } from './returnTo.mjs';
 import { authSet, clearStudentData, dropOwner, ensureOwner, resetStudentMemory } from './browserStore.mjs';
 import { clearTurns } from './tutorCrisis.mjs';
 import { carriesWords, sendWords } from './crisisStay.mjs';
@@ -122,6 +123,7 @@ export function clearAuth() {
   // the menus, Settings, an expired token (apiFetch below), and another tab's (watchOtherTabs).
   clearStudentData();
   dropOwner();
+  forgetShared(); // the next student here is never sent to this one's guide or invite
   // Crisis replies kept in a chat hold the student's own words: gone with the sign-in (lib/tutorCrisis.mjs).
   try { clearTurns(sessionStorage); } catch { /* storage blocked */ }
   notifyAuthChanged();
@@ -343,6 +345,7 @@ async function request(path, { reportFailure = false, quietLimit = false, withSt
       } else {
         signInEnded(); // a crisis nobody has read yet: the sign-in page shows the reply
         clearAuth();
+        rememberShared(window.location.pathname); // on a shared guide or invite: back to it after signing in again
         window.location.href = '/';
         return { data: null, ok: false };
       }
@@ -382,7 +385,7 @@ export function watchOtherTabs() {
     if (signedOut) signInEnded();
     else signedInAgain();
     clearStudentData({ areas: ['session'] });
-    if (signedOut) dropOwner();
+    if (signedOut) { dropOwner(); forgetShared(); }
     resetStudentMemory();
     if (signedOut || !getToken()) window.location.assign('/');
     else window.location.reload();

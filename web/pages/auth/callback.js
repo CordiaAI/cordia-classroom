@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { setToken, scheduleProactiveRefresh } from '../../lib/api';
 import { authMessage } from '../../components/AuthCard';
-import { takeReturnTo } from '../../lib/returnTo.mjs';
+import { takeDestination } from '../../lib/returnTo.mjs';
 import { landingRoute } from '../../lib/useNewShell';
 
 function tokenEmail(token) {
@@ -37,8 +37,8 @@ export default function OAuthCallback() {
     scheduleProactiveRefresh();
     window.history.replaceState({}, document.title, '/auth/callback');
 
-    const back = takeReturnTo();
-    if (back) window.location.assign(back);
+    const goBack = takeDestination();
+    if (goBack) goBack();
     else landingRoute().then(route => router.replace(route));
   }, [router]);
 

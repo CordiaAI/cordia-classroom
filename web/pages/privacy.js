@@ -15,7 +15,7 @@ export default function PrivacyPolicy() {
           Privacy Policy
         </h1>
         <p style={{ color: 'var(--text-muted)', marginBottom: '40px', fontSize: 'var(--fs-13)' }}>
-          Effective Date: February 25, 2026 &nbsp;|&nbsp; Last Updated: December 23, 2026
+          Effective Date: February 25, 2026 &nbsp;|&nbsp; Last Updated: December 30, 2026
         </p>
 
         <p style={{ marginBottom: '32px' }}>
@@ -164,6 +164,10 @@ export default function PrivacyPolicy() {
             The Cordia Classroom web platform uses browser local storage to maintain your authenticated session and
             to remember preferences such as your theme and drafts. We do not use third-party tracking cookies or
             advertising cookies. No cross-site tracking is performed.
+          </p>
+          <p>
+            If you open a shared guide or classroom invite before signing in, your browser briefly remembers that page so
+            we can bring you back to it. It is deleted once used and is not sent to analytics.
           </p>
         </Section>
 
