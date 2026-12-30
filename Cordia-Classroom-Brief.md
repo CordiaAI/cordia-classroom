@@ -1,6 +1,6 @@
 # Cordia Classroom: The Complete Brief
 
-*Project knowledge for Claude. Last updated October 29, 2026. Covers the product, how students use it, the study science, the AI pipeline, the architecture, the data model, plans and pricing, the Cordia Assistant, current metrics, known problems, the roadmap, and the design for an adaptive learning engine.*
+*Project knowledge for Claude. Written October 29, 2026; pricing, brand and domain facts corrected December 30, 2026. Covers the product, how students use it, the study science, the AI pipeline, the architecture, the data model, plans and pricing, the Cordia Assistant, known problems, the roadmap, and the design for an adaptive learning engine.*
 
 ---
 
@@ -14,20 +14,20 @@ Around the study core, Cordia connects to the student's school life:
 - It offers an AI **Tutor** that answers from the student's own material.
 - A companion app, the **Cordia Assistant**, texts the student by SMS with reminders, plans and check-ins.
 
-**The promise in one line:** any page, slide or document becomes a complete, accurate study guide with no hallucination and full coverage, and Cordia helps you actually learn it before the test.
+**The promise in one line:** any page, slide or document becomes a study guide written from that material, and Cordia helps you actually learn it before the test.
 
 **Core principles the product is built on:**
-1. **Zero hallucination.** Every question and answer must be directly supported by the source material. The AI is told to use only explicitly stated facts.
+1. **Grounded in the source.** This is the goal the product is built to, not a guarantee: AI output can still be wrong. Every question and answer must be directly supported by the source material. The AI is told to use only explicitly stated facts.
 2. **Full coverage, based on an inventory.** Question generation first lists every testable concept, then writes one question per concept. There are no fixed question counts.
 3. **Domain-neutral.** Prompts and features must work equally for nursing, art history, business law, literature and computer science. Discipline-specific wording is not allowed.
 4. **Learning science first.** Recall beats recognition, misses come back, confidence is measured, spaced review keeps things fresh, and only first tries count toward scores.
 5. **Honest study aid.** The Honor Code forbids submitting AI content as your own or using Cordia during live exams. Instructors can turn off sharing for their course.
 
 **Brand and domains:**
-- Product name: Cordia Classroom (part of "Cordia").
-- Canonical site: `https://classroom.cordiaai.io`. Legacy domains `classroom.cordiacode.com` and `autostudyai.online` redirect or are still allowed.
+- Product name: Cordia Classroom (two words), made by CordiaAI.
+- Canonical site: `https://classroom.cordiaai.io`. The retired domains `classroom.cordiacode.com` and `autostudyai.online` redirect to it.
 - The backend API is at `autostudy-ai.fly.dev`; the backend still carries the original project name "AutoStudy AI".
-- Bare `cordiaai.io` redirects to the Assistant.
+- `cordiaai.io` is the CordiaAI company site.
 - Support email: support@cordiaai.io.
 
 ---
@@ -245,7 +245,7 @@ A mixed queue in this order: flashcards that are due, then quiz misses (confiden
 
 ## 9. The Chrome extension
 
-- **Basics:** Manifest V3, version 2.1.3, in the Chrome Web Store. It's a **side panel** opened by the toolbar icon, **Ctrl/⌘+Shift+Y**, or right-click **Make study guide from selection**.
+- **Basics:** Manifest V3, in the Chrome Web Store (the version is in `extension/manifest.json`). It's a **side panel** opened by the toolbar icon, **Ctrl/⌘+Shift+Y**, or right-click **Make study guide from selection**.
 - **Sign-in sync:** a bridge script on the Classroom site mirrors the sign-in into the extension ("Connected as …"). It also lets the web app ask the extension to read a **Quizlet set** or a **YouTube transcript** using the student's own session.
 - **Flow:** **Make study guide** → Capture → Read → Focus → Create → **Save to Classroom** (opens the guide). Auto-save is coming.
 - **What it reads, in priority order:**
@@ -312,7 +312,7 @@ Most connectors run through **Composio**, one project shared with the Assistant.
   - STOP, START, HELP, PAUSE, RESUME, LESS and DELETE are handled without AI.
   - A crisis screen sends the 988 message and pauses check-ins for 48 hours.
   - Unknown numbers get one "sign up in Classroom" reply a day.
-- **Limits:** Pro and trial users text without limit; free users get a few replies a day (default 3).
+- **Access:** included with Academic Weapon (`web/lib/plans.js`).
 - **Behind the scenes:**
   - Tables live in the `assistant` schema of the same Supabase project.
   - Cron jobs: a 1-minute send tick, and a nightly 07:00 UTC planner.
@@ -357,7 +357,7 @@ Most connectors run through **Composio**, one project shared with the Assistant.
 | Layer | Technology | Where |
 |---|---|---|
 | Web app | Next.js 16 (Pages Router, React 19), styled-jsx, Vercel Analytics | Vercel; deploys automatically on push to `main` |
-| Backend API | FastAPI (Python 3.11), uvicorn single worker, LibreOffice for PPTX rendering | Fly.io app `autostudy-ai` (iad, 1 shared CPU, 1 GB); deployed manually with `cd backend && fly deploy` |
+| Backend API | FastAPI (Python 3.13), uvicorn single worker, LibreOffice for PPTX rendering | Fly.io app `autostudy-ai` (iad, 1 shared CPU, 1 GB); deployed automatically by `.github/workflows/deploy-backend.yml` after a merge to `main` |
 | Database / auth / files | Supabase (Postgres, Auth with JWT, Storage) | One project shared with the Assistant |
 | Extension | Chrome MV3 side panel | Chrome Web Store |
 | Assistant | Next.js 15 App Router, Twilio, Composio, pgvector | Vercel (separate project); Classroom proxies `/assistant` to it |
@@ -386,7 +386,7 @@ Most connectors run through **Composio**, one project shared with the Assistant.
 - CI (`release-checks.yml`) runs pyflakes, unit tests, node tests and the build on every PR.
 
 **Operations:**
-- Debug the backend with `cd backend && fly logs`. Backend changes need `fly deploy` before they're live.
+- Debug the backend with `cd backend && fly logs`. Backend changes are live only once the deploy workflow has succeeded.
 - The web app goes live when a PR is merged to `main`.
 - Secrets live in Fly (`fly secrets set`) and in Vercel environment variables.
 - **Lesson from October 2026:** a key pasted with extra characters broke all AI calls. Check a secret's length with `fly ssh console -C 'sh -c "printenv KEY | wc -c"'`.
@@ -427,28 +427,30 @@ Most connectors run through **Composio**, one project shared with the Assistant.
 
 ## 16. Plans, pricing and limits
 
-- **Free plan:** 3 study guides a month (app and extension combined), 10 Tutor prompts, 5 Explain views, and one free try of each Pro tool.
-- **Pro:** **$9.99/month** or **$29 per semester** (4 months, "Save $10.96"), with a **7-day free trial and no card**. It's advertised as "unlimited", but has generous caps.
+*Updated December 30, 2026 from `backend/services/entitlements.py` and `web/lib/plans.js`, which win if they differ.*
+
+- **Free:** $0. **Pro:** $4.99 a month. **Academic Weapon:** $9.99 a month. Both paid plans are billed monthly; there is no semester plan.
+- **Trial:** new accounts can try Academic Weapon free for 7 days with no card, once per account. It ends on its own, back on Free.
 - **Monthly limits** (reset on the 1st, UTC):
 
-| Feature | Free | Pro |
-|---|---|---|
-| Study guides | 3 | 100 |
-| Tutor prompts | 10 | 1,000 |
-| Explain ("learn my way") views | 5 | 300 |
-| Practice sets | 1 | 100 |
-| AI quizzes | 1 | 200 |
-| NCLEX | 1 | 50 |
-| Quiz Fill in / Pairs ("retain types") | 1 | 300 |
-| Light AI actions (grading, why, vision transcription…) | 30 | 500 |
-| Lecture minutes | 120 | 1,500 |
-| Visuals | 10 | 200 |
+| Feature | Free | Pro | Academic Weapon |
+|---|---|---|---|
+| Study guides (app and extension combined) | 3 | 15 | 100 |
+| Tutor prompts | 10 | 300 | 1,000 |
+| Explain ("learn my way") views | 5 | 300 | 300 |
+| Practice sets | 1 | 15 | 75 |
+| AI quizzes | 1 | 200 | 200 |
+| NCLEX sets | 1 | 50 | 50 |
+| Quiz Fill in / Pairs ("retain types") | 1 | 300 | 300 |
+| Light AI actions (photos, scans, grading…) | 30 | 500 | 500 |
+| Lecture minutes | 30 | 150 | 1,200 |
+| Visuals | 10 | 10 | 200 |
 
 - **Enforcement:**
   - `require()` runs before an AI call and returns 402 `limit_reached` with an upgrade link, which opens the upgrade modal. `record()` runs after success.
   - `UNLIMITED_USER_IDS` bypasses all limits (the owner and testers).
   - A legacy lifetime cap of 5 free guides is still live in the database until its removal migration is applied.
-- **The Assistant:** Pro is unlimited; free users get a daily text cap.
+- **The Assistant:** included with Academic Weapon.
 
 ---
 
@@ -498,23 +500,9 @@ Most connectors run through **Composio**, one project shared with the Assistant.
 
 ---
 
-## 20. Current state: metrics (October 2026)
+## 20. Current state: metrics
 
-From production data, last 30 days unless noted:
-- **Users:** 77 accounts in total. 37 signed up in the last 30 days, 49 were active in the last 30 days, 8 in the last 7.
-- **Drop-off:**
-  - 37 accounts have never made a guide; 17 made exactly one.
-  - 37 users were active on only 1 day, 19 on 2–3 days, 15 on 4 or more.
-- **Guides:**
-  - 268 in total, 195 created in the last 30 days.
-  - By source: Canvas modules 123, file 55, webpage 15, pasted text 7, others small.
-  - **All 123 Canvas imports have notes but no questions**, so they need a study set before they can be studied. This is being fixed.
-- **Study activity:**
-  - Reading 716 sessions, browsing 2,011 sessions.
-  - Quiz 19 sessions, flashcards 10 sessions; 13 quiz attempts with an average score of 92%.
-  - Study modes are barely used compared with reading.
-- **Time tracking is inflated:** some sessions are recorded as 24 hours, from idle open tabs. This is being fixed.
-- **AI usage:** most guides before October 27 were made on GPT-4o; Claude is now the provider.
+Usage figures are kept privately, not in this public repository.
 
 ---
 
@@ -647,7 +635,7 @@ An audit found these issues. Five work streams are fixing them now.
   - Never push to `main`, never promote to production on Vercel, never run database migrations.
   - Migrations are written and then shown to the owner.
   - Opening PRs is fine; the owner merges.
-- **Backend changes** are live only after the owner runs `cd ~/cordia-classroom && git checkout main && git pull && cd backend && fly deploy`. Check `fly logs` afterwards. Never claim a backend fix is live before that.
+- **Backend changes** are live only after the owner merges and `.github/workflows/deploy-backend.yml` succeeds. Check `fly logs` afterwards. Never claim a backend fix is live before that.
 - **Secrets:**
   - Never expose `SUPABASE_SERVICE_ROLE_KEY` or Napkin keys to the browser.
   - Never commit keys.
@@ -682,7 +670,7 @@ An audit found these issues. Five work streams are fixing them now.
 - **Study block:** scheduled study time (work or review) on the calendar.
 - **Fading:** a mastered Learn idea not practised for 5 days.
 - **Readiness:** the Learn score of how prepared a student is for a test.
-- **Pro / classroom_plus:** the paid plan.
+- **Pro and Academic Weapon:** the paid plans. `classroom_plus` is a stored name from the old single plan and counts as Academic Weapon.
 - **Light / build / vision:** the AI cost tiers (Haiku / Sonnet / Sonnet-vision).
 - **Cordia Assistant:** the SMS companion app.
 - **Connectors:** integrations with other apps (Composio-backed).

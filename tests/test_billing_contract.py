@@ -342,7 +342,7 @@ class PricingSurfaceTests(unittest.TestCase):
     COPY = ["web/pages/mission.js", "web/pages/terms.js", "web/pages/privacy.js", "web/lib/plans.js",
             "web/components/assistant/AssistantSettings.js", "web/components/UpgradeModal.js",
             "web/pages/settings.js", "extension/popup.html", "extension/popup.js", "extension/README.md",
-            "extension/manifest.json", "docs/SUBMISSION.md"]
+            "extension/manifest.json", "docs/SUBMISSION.md", "README.md"]
 
     def test_copy_never_promises_what_billing_does_not_sell(self):
         for path in self.COPY:

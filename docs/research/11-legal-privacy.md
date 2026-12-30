@@ -293,7 +293,7 @@ The main finding: as long as Cordia stays a direct-to-student consumer app for a
   - bans undisclosed insider reviews;
   - bans suppressing negative reviews.
   - In a December 22, 2025 press release, the FTC said it had warned 10 companies about possible violations of the Consumer Review Rule, citing "civil penalties of up to $53,088 per violation." Endorsement Guides (16 CFR Part 255) govern ambassador and influencer disclosures.
-- **Free trial and subscription (7-day trial, $9.99/month, $29/semester):**
+- **Free trial and subscription (7-day trial with no card; Pro $4.99/month, Academic Weapon $9.99/month):**
   - The federal click-to-cancel rule was vacated, and the FTC opened a new ANPRM in March 2026.
   - ROSCA still requires clear disclosure of material terms before billing, express informed consent, and simple cancellation [STATUTE].
   - State auto-renewal laws (e.g., California's) add renewal reminders and online cancellation [STATUTE; specific state texts not fetched in this research ⚖️ LAWYER].
@@ -366,5 +366,5 @@ Confirmation text: "Cordia Assistant: You're signed up for study reminders (up t
 11. Can we use NCLEX, LSAT, MCAT, SAT, ACT, MBE/UBE, GRE/TOEFL and CPA Exam in product names, page titles, app-store listings and paid-search ads? Should we seek licenses (e.g., LSAC Official LSAT content licensing, the NCSBN sample pack)?
 12. How do we keep AI-generated practice items from reproducing copyrighted or secure exam content, and what review process would show diligence?
 13. What evidence would substantiate "proven," "boosts pass rates" or "students score X higher"? Can we say "unlimited" with fair-use caps? What should replace "no hallucination"?
-14. Does our 7-day free trial, monthly plan and semester plan flow comply with ROSCA and the state auto-renewal laws where our users live (renewal reminders, online cancellation, semester-plan auto-renewal disclosure)?
+14. Does our 7-day free trial and monthly plan flow comply with ROSCA and the state auto-renewal laws where our users live (renewal reminders, online cancellation, auto-renewal disclosure)?
 15. What is our breach-notification and incident-response exposure if encrypted Canvas tokens or learner profiles leak? Does the FTC Health Breach Notification Rule ever reach us?
