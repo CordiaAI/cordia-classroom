@@ -125,6 +125,60 @@ const CASES = {
     }
     return page;
   },
+  'menu: opened again on its way back it turns round, and starts at its first level': async browser => {
+    const page = await open(browser, '/library', { wait: '[data-agent-target="library.sort"]' });
+    // Real presses: the button is a little smaller while it is held down.
+    const [x, y] = await middle(page.locator('[data-agent-target="library.sort"]'));
+    const press = async () => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.up(); };
+    const high = () => page.$eval('.c-menu.is-floating', menu => menu.getBoundingClientRect().height);
+    await press(); await page.waitForTimeout(900); const full = await high();
+    const frames = watch(page, 1100, () => document.querySelector('.c-menu.is-floating')?.getBoundingClientRect().height || 0);
+    await press(); await page.waitForTimeout(110); await press();
+    const seen = await frames; const low = seen.indexOf(Math.min(...seen));
+    const turned = { full, next: seen[low + 1], low: seen[low], end: seen.at(-1) };
+    ok(turned.low > 0, 'it never left the page');
+    ok(turned.next < turned.full * 0.9 && Math.abs(turned.end - turned.full) < 1, `it grows again from where it was: ${JSON.stringify(turned)}`);
+    await page.keyboard.press('Escape'); await page.waitForSelector('.c-menu.is-floating', { state: 'detached' });
+    const row = page.locator(`[data-row="guide:${GUIDE}"] [aria-haspopup="menu"]`);
+    await row.click(); await page.getByRole('menuitem', { name: /class/i }).first().click(); await page.waitForSelector('.c-menu-back');
+    await page.waitForTimeout(300); await page.mouse.click(700, 20); await row.click(); await page.waitForTimeout(700);
+    ok(await page.locator('.c-menu.is-floating').count() === 1 && !await page.locator('.c-menu-back').count(), 'the first level');
+    return page;
+  },
+  'menu: a second tap that lands on the opening glass runs it back with its motion, and one where the button used to be is the row’s': async browser => {
+    const page = await open(browser, '/library', { wait: '[data-agent-target="sidebar.more"]' });
+    for (const [button, menu] of [['[data-agent-target="library.sort"]', '.c-menu.is-floating'], ['[data-agent-target="sidebar.more"]', '.c-shell-menu'], ['.c-side-account', '.acct-menu']]) {
+      // Presses the button and, while it opens, the glass over it. moved: the page has moved on in between.
+      const second = moved => page.evaluate(async ([b, m, away]) => {
+        const frames = async n => { for (let i = 0; i < n; i += 1) await new Promise(requestAnimationFrame); };
+        const el = document.querySelector(b); const box = el.getBoundingClientRect();
+        const press = target => target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }));
+        press(el); await new Promise(done => setTimeout(done, 90));
+        const glass = document.querySelector(m); let got = 0;
+        glass.addEventListener('click', () => { got += 1; });
+        if (away) el.style.translate = '0 -300px';
+        press(glass); await frames(2);
+        el.style.translate = '';
+        return { got, there: glass.isConnected, closing: glass.inert };
+      }, [button, menu, moved]);
+      const back = await second(false);
+      ok(!back.got && back.there && back.closing, `${menu}: on its way back, not just gone ${JSON.stringify(back)}`);
+      await page.waitForSelector(menu, { state: 'detached' });
+      const row = await second(true);
+      ok(row.got === 1 && !row.closing, `${menu}: the glass gets the tap ${JSON.stringify(row)}`);
+      await page.keyboard.press('Escape'); await page.waitForSelector(menu, { state: 'detached' });
+    }
+    // A 988 reply that comes up over the button keeps its own taps (its links call and text).
+    const reply = await page.evaluate(async () => {
+      const el = document.querySelector('[data-agent-target="library.sort"]'); const box = el.getBoundingClientRect(); const at = { bubbles: true, cancelable: true, detail: 1, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+      const card = document.body.appendChild(document.createElement('div')); card.className = 'crisis-card-host'; const link = card.appendChild(document.createElement('button'));
+      let got = 0; link.addEventListener('click', () => { got += 1; });
+      el.dispatchEvent(new MouseEvent('click', at)); await new Promise(done => setTimeout(done, 60)); link.dispatchEvent(new MouseEvent('click', at)); card.remove();
+      return got;
+    });
+    ok(reply === 1, 'a 988 reply over the button keeps its taps');
+    return page;
+  },
   'star: the liquid rises and settles, and it is saved': async browser => {
     const page = await open(browser, '/guide/' + GUIDE, { wait: '[data-agent-target="guide.star"]' });
     const star = '[data-agent-target="guide.star"] .liquid';

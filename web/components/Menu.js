@@ -116,12 +116,19 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     wentAbove.current = top < anchor.top;
     return { top, left, above: wentAbove.current };
   }
+  const placedFor = useRef({}); // the rows, and where the button's middle was (a pressed button is a little smaller)
+  const spot = () => {
+    const { left, right, top, bottom } = buttonRef.current.getBoundingClientRect();
+    return { rows: (sub ? sub.items : items).map(item => item.label).join('\n'), x: (left + right) / 2, y: (top + bottom) / 2 };
+  };
+  const inPlace = () => { const now = spot(); const was = placedFor.current; return Boolean(place) && now.rows === was.rows && Math.abs(now.x - was.x) < 1 && Math.abs(now.y - was.y) < 1; };
   function position() {
     const next = placeFor();
-    if (next) setPlace(next);
+    if (next) { setPlace(next); placedFor.current = spot(); }
   }
 
-  useLayoutEffect(() => { if (open) { settle(); position(); } }, [open, sub]);
+  // Opened again on its way back it is still in its place, and carries on from there.
+  useLayoutEffect(() => { if (open && !inPlace()) { settle(); position(); } }, [open, sub]);
   useEffect(() => { if (!mounted) { setSub(null); setPlace(null); wentAbove.current = false; } }, [mounted]);
 
   useEffect(() => () => clearTimeout(leaveTimer.current), []);
@@ -190,6 +197,7 @@ export default function Menu({ label = 'More', items, align = 'right', trigger, 
     clearTimeout(leaveTimer.current);
     openedAt.current = performance.now();
     setLeaving(false);
+    setSub(null);
     setOpen(true);
   }
 
