@@ -140,6 +140,22 @@ const CASES = {
     await reply('grade', { crisis: true, reply: "I'm really glad you told me. Please call or text 988." });
     expect(CRISIS.test(await page.locator('body').innerText()), 'the reply is not on the page');
   },
+  'Check, then a new set, and nobody could grade or screen it: the 988 line still shows, and no grade': async ({ page, tap, type, reply, asked, renew }) => {
+    await page.context().route(/:8000\/tutor\/crisis-screen$/, route => route.abort('failed'));
+    await type('an answer'); await tap('check'); await asked('grade');
+    await renew();
+    await reply('grade', { detail: 'down' });
+    const text = await page.locator('main').innerText();
+    expect(CRISIS.test(text) && !text.includes('Not quite'), text.slice(-200));
+  },
+  'Check, then a new set, and nobody could grade it, but it was screened: nothing on the new problem': async ({ page, tap, type, reply, asked, renew }) => {
+    await page.context().route(/:8000\/tutor\/crisis-screen$/, route => route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { crisis: false } }));
+    await type('an answer'); await tap('check'); await asked('grade');
+    await renew();
+    await reply('grade', { detail: 'down' });
+    const text = await page.locator('main').innerText();
+    expect(!CRISIS.test(text) && !text.includes('Not quite') && !text.includes('down'), text.slice(-200));
+  },
 };
 
 (async () => {
