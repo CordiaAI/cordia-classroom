@@ -1,7 +1,7 @@
 """Keeps private data out of every log line, whoever wrote the line.
 
 Logs leave this machine and are kept (docs/ops/LOGS.md), so nothing that names a student or opens their things may
-reach them: ids, emails, search words, calendar links, tokens, or the text of an error (a database, parser or model
+reach them: ids, emails, search words, private links, tokens, or the text of an error (a database, parser or model
 error can quote what the student typed). install() runs at startup and does four things:
 
   * an exception is written as its class, a few safe fields (describe_error) and its frames. Never its message.
@@ -137,6 +137,14 @@ class ScrubFilter(logging.Filter):
             message = f"A log line could not be formatted ({record.module}:{record.lineno})"
         if record.name.startswith("uvicorn") and '"WebSocket ' in message:
             message = "WebSocket request (nothing here serves one; its address is not logged)"
+        if record.name == "asyncio" and record.levelno >= logging.WARNING:
+            # Its lines hold repr()s of the task and its error. The traceback, when there is one, is written below.
+            known = re.match(r"(?:Task|Future) (?:exception was never retrieved|was destroyed but it is pending!)", message)
+            message = known.group(0) if known else "An asyncio callback failed"
+        if record.name == "py.warnings":
+            # "file:line: SomeWarning: text": the text can quote a value (Pydantic's does).
+            where = re.match(r"\S{1,300}:\d+: \w+(?=:)", message)
+            message = where.group(0) if where else "A Python warning"
         if record.name == "slowapi" and isinstance(record.args, tuple) and len(record.args) == 3:
             # Its line names the caller's address and the raw path. The 429's own "Request failed" line has the route.
             message = f"Rate limit reached ({record.args[0]})"
@@ -179,4 +187,5 @@ def install() -> None:
                 target.addFilter(scrubber)
     for name, level in _QUIET.items():
         logging.getLogger(name).setLevel(level)
+    logging.captureWarnings(True)  # else Python writes them raw to stderr
     _install_hooks()

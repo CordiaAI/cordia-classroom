@@ -29,37 +29,45 @@ export function pageRoute(value) {
   return DYNAMIC.find(({ parts: known }) => known.length === parts.length && known.every((part, i) => part === parts[i] || (part[0] === '[' && parts[i])))?.route || 'other';
 }
 
+// The plain fields of a posted report. A nested value is never ours, and could make reading it throw.
+const plain = body => Object.fromEntries(Object.entries(body || {}).filter(([, value]) => typeof value === 'string' || typeof value === 'number'));
 const matching = (value, pattern, other = '') => (typeof value === 'string' && pattern.test(value) ? value : other);
 const version = value => matching(value, /^[\w.-]{1,40}$/);
 const lineNumber = value => (Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : null);
 
-export const clientErrorLine = body => ({
-  kind: errorKind(body?.error || body?.message || String(body?.stack || '').split('\n')[0]),
-  message: safeMessage(body?.message),
-  page: pageRoute(body?.page),
-  source: cleanScript(body?.source),
-  line: lineNumber(body?.line),
-  stack: cleanFrames(body?.stack),
-  version: version(body?.version),
-});
+export const clientErrorLine = posted => {
+  const body = plain(posted);
+  return {
+    kind: errorKind(body?.error || body?.message || String(body?.stack || '').split('\n')[0]),
+    message: safeMessage(body?.message),
+    page: pageRoute(body?.page),
+    source: cleanScript(body?.source),
+    line: lineNumber(body?.line),
+    stack: cleanFrames(body?.stack),
+    version: version(body?.version),
+  };
+};
 
 const CURSOR_REASONS = new Set(['not found', 'covered', 'not an input target', 'slow']);
-export const cursorMissLine = body => ({
-  target: matching(String(body?.target || '').replace(/:.*$/s, ':<id>'), /^[A-Za-z][\w.-]{0,55}(?::<id>)?$/, 'other'),
-  page: pageRoute(body?.page),
-  tool: matching(body?.tool, /^[a-z][a-z_]{0,29}$/),
-  reason: CURSOR_REASONS.has(body?.reason) ? body.reason : 'other',
-  layout: matching(body?.layout, /^[a-z]{1,10}$/),
-  version: version(body?.version),
-});
+export const cursorMissLine = posted => {
+  const body = plain(posted);
+  return {
+    target: matching(String(body?.target || '').replace(/:.*$/s, ':<id>'), /^[A-Za-z][\w.-]{0,55}(?::<id>)?$/, 'other'),
+    page: pageRoute(body?.page),
+    tool: matching(body?.tool, /^[a-z][a-z_]{0,29}$/),
+    reason: CURSOR_REASONS.has(body?.reason) ? body.reason : 'other',
+    layout: matching(body?.layout, /^[a-z]{1,10}$/),
+    version: version(body?.version),
+  };
+};
 
 // The page's own report (lib/cspReport.mjs), or a browser's from a page opened while report-uri was still set.
 export function cspLine(body) {
-  const old = body?.['csp-report'];
+  const old = body?.['csp-report'] && plain(body['csp-report']);
   const report = old ? {
     directive: old['effective-directive'] || String(old['violated-directive'] || '').split(' ')[0], blocked: old['blocked-uri'],
     page: old['document-uri'], source: old['source-file'], line: old['line-number'],
-  } : body || {};
+  } : plain(body);
   let origin = '';
   try { origin = new URL(report.page).origin; } catch { /* a route */ }
   return {

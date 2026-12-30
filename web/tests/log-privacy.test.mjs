@@ -93,7 +93,7 @@ test('the server cleans whatever is posted: an old tab, a stranger, or nonsense'
   clean(miss);
   assert.match(miss, /^Cursor miss \{"target":"guide\.row:<id>","page":"\/folder\/\[id\]","tool":"","reason":"other"/);
   for (const handler of [clientError, cspReport]) {
-    for (const body of [undefined, null, '', `{"broken ${MARK}`, [MARK], { [MARK]: MARK }, { message: { a: MARK }, stack: [MARK], page: [MARK], source: { a: 1 } }, { 'csp-report': MARK }]) {
+    for (const body of [undefined, null, '', `{"broken ${MARK}`, [MARK], { [MARK]: MARK }, { message: { a: MARK }, stack: [MARK], page: [MARK], source: { a: 1 } }, { page: { toString: 1 }, message: { toString: 1 } }, { 'csp-report': { 'document-uri': { toString: 1 } } }, { 'csp-report': MARK }]) {
       clean(await logged(handler, body), JSON.stringify(body));
     }
   }

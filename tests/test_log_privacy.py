@@ -136,6 +136,7 @@ class PipelineTests(unittest.TestCase):
             go("raise", "POST", f"/_log/{MARK}/raise", note)
             go("database", "POST", f"/_log/{MARK}/database", note)
             go("handled", "POST", f"/_log/{MARK}/handled", note)
+            go("task", "POST", f"/_log/{MARK}/task")
             go("stream", "GET", f"/_log/{MARK}/stream")
             server.raw(f"BROKEN {MARK} {STUDENT}\r\n\r\n".encode())
             server.raw((f"GET /{MARK}?q={MARK} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
@@ -158,7 +159,7 @@ class PipelineTests(unittest.TestCase):
     def test_the_requests_did_what_the_test_means(self):
         self.assertEqual({name: status for name, (status, _) in self.answers.items()},
                          {"ok": 200, "search": 401, "feed": 404, "guide": 401, "unknown": 404, "wrong method": 405, "made-up method": 404,
-                          "bad json": 422, "bad field": 422, "raise": 500, "database": 500, "handled": 409, "stream": 200})
+                          "bad json": 422, "bad field": 422, "raise": 500, "database": 500, "handled": 409, "task": 200, "stream": 200})
 
     def test_every_request_can_still_be_followed(self):
         self.assertRegex(self.line("ok", "Request served"), r"method=GET path=/_log/\{name\}/ok status=200 duration_ms=\d+$")
@@ -178,6 +179,8 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("handled: KeyError", self.output)
         self.assertRegex(self.output, r"A log line could not be formatted \(log_privacy_app:\d+\)")
         self.assertRegex(self.output, r"(?s)Uncaught error in a background thread\n.*?<lambda>.*?\nValueError")
+        self.assertRegex(self.output, r"(?s)Task exception was never retrieved\n.*?in lost\n.*?\nValueError\n")
+        self.assertRegex(self.output, r"log_privacy_app\.py:\d+: UserWarning\n")
         self.assertIn("ids [id] and [email] from https://school.example/[redacted]", self.output)
 
     def test_the_health_check_does_not_fill_the_log(self):

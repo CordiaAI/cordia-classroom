@@ -25,7 +25,7 @@ short window, see docs/ops/LOGS.md):
     (all but the health check at / and CORS preflights).
 
 path= is always the ROUTE TEMPLATE (route_template), never the address: an address can hold a guide's id, a username or
-a private calendar link. One that matches no route is "unmatched", because it can hold anything.
+a private link. One that matches no route is "unmatched", because it can hold anything.
 
 The end line (O2). Written exactly once per request, for: every request that got a start line (all POSTs, /chat,
 /tutor/status), any request that ends 5xx, and a Tutor read (/chat*, /chats*, /tutor/*; the polls) only when it takes

@@ -1,8 +1,11 @@
 """The real app plus a few routes that fail in the ways real ones do, for tests/test_log_privacy.py. Synthetic data only."""
+import asyncio
+import gc
 import logging
 import os
 import sys
 import threading
+import warnings
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
@@ -46,8 +49,19 @@ def handled(name: str, body: dict):
         log.warning("handled with a traceback", exc_info=True)
     log.warning("two values, one place: %s", note, name)  # logging prints the raw arguments when a line can't be formatted
     log.info("ids %s and %s from %s", body["id"], body["email"], body["address"])
+    warnings.warn(f"odd value {note}")
     threading.Thread(target=lambda: int(note)).start()
     raise HTTPException(status_code=409, detail=note)
+
+
+@app.post("/_log/{name}/task")
+async def lost_task(name: str):
+    async def lost():
+        raise ValueError(name)
+    asyncio.create_task(lost())
+    await asyncio.sleep(0.05)
+    gc.collect()
+    return {"ok": True}
 
 
 @app.get("/_log/{name}/stream")
