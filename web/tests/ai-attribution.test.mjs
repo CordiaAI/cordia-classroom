@@ -201,6 +201,6 @@ test('IndexNow: the key file is served at the root, and only this site\'s URLs a
 
 test('the privacy policy says what the note holds', async () => {
   const policy = await readFile(new URL('../pages/privacy.js', import.meta.url), 'utf8');
-  assert.match(policy, /your browser keeps a short note of how you found us, which we ignore after 30 days/);
-  assert.match(policy, /it notes only that it was one, never which one/);
+  for (const said of [/ignored once it is 30 days old/, /it notes only that it was one, never which one/, /If you never create an account, we never receive it/,
+    /We do not send it to analytics or advertising companies/, /delete it when you delete your account/]) assert.match(policy, said);
 });
