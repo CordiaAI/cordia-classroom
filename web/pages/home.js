@@ -36,8 +36,11 @@ import { useDeleteDialog } from '../components/DeleteDialog';
 import TutorMessages, { UnsentMessages, hasUnsent } from '../components/TutorMessages';
 import AssignmentSheet from '../components/AssignmentSheet';
 import { useStickToBottom } from '../lib/stickToBottom';
+import { NEVER_LEAVE, crisisMark } from '../lib/crisisStay.mjs';
+import { isCrisisReply } from '../lib/tutorFormat.mjs';
+import { showsStandingReply } from '../lib/tutorQueue.mjs';
 import { keepTutorChat, takeKeptTutorChat } from '../lib/tutorKept.mjs';
-import { useVisibleHeight } from '../lib/visibleHeight';
+import { underCrisis, useCrisisInView, useVisibleHeight } from '../lib/visibleHeight';
 import { askFromQuery, assignmentFromQuery, chatAssignment, dropChatAssignment, keepChatAssignment } from '../lib/chatAssignment.mjs';
 
 const PILL_ICONS = { learn: GraduationCap, cards: Layers, plan: CalendarCheck };
@@ -156,11 +159,12 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
   // Something another tab did (a 404 or 409): one plain line above the composer with the way
   // forward, and the list looked at again. The typed text stays where it is. When the conversation
   // moved on, the chat is read again first, so carrying on opens it properly (lib/chats.js openChat).
+  // `since`: crisisMark() as the message that failed was sent. `sent`: one did, and no 988 reply came up after it.
   const reload = useRef(null);
-  const report = useCallback(result => {
+  const report = useCallback((result, since = NEVER_LEAVE) => {
     const reason = result.reason;
     if (!STALE.includes(reason)) { if (reason !== 'limit') showChatMessage(result.message); return; }
-    const show = () => { if (alive.current) setNotice({ reason, text: result.message || MESSAGES[reason] }); };
+    const show = () => { if (alive.current) setNotice({ reason, text: result.message || MESSAGES[reason], sent: crisisMark() === since }); };
     if (reason === 'missing') invalidateFolders();
     loadChats({ fresh: true });
     if (reason === 'moved' && chatRef.current?.id) reload.current(chatRef.current.id, { again: true }).then(done => { if (done === 'ok') show(); });
@@ -168,14 +172,14 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
   }, []);
 
   // A new chat for the first message (from the home, or after this chat was deleted elsewhere).
-  async function startNew({ session, material, question }) {
+  async function startNew({ session, material, question, since }) {
     // The scope the picker shows: a guide goes alone (the server files the chat in its class), else the class. "All classes" (no
     // class and no guide in the picker) files the chat under no class, whatever guide was last opened (H1/H1b): `unfiled`.
     const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: tutor.scopeGuideId ? null : classId || null, unfiled: !classId && !tutor.scopeGuideId });
     if (!alive.current) return { ok: false };
     if (!result.ok) {
       const stale = STALE.includes(result.reason);
-      if (stale) report(result);
+      if (stale) report(result, since);
       return { ok: false, message: stale || result.reason === 'limit' ? '' : result.message };
     }
     createdHere.current = true;
@@ -190,12 +194,12 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
   }
 
   // A saved chat carries on: it becomes the Tutor's conversation first (lib/chats.js openChat).
-  async function openSaved({ session }) {
+  async function openSaved({ session, since }) {
     const from = chatRef.current.id;
     const result = await openChat(from, { session });
     if (!alive.current) return { ok: false };
     if (!result.ok) {
-      report(result);
+      report(result, since);
       return { ok: false, message: [...STALE, 'limit'].includes(result.reason) ? '' : result.message };
     }
     setChat({ ...result.chat, from });
@@ -204,9 +208,9 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
     return { session: result.session };
   }
 
-  const onSendFailed = useCallback(({ status, detail }) => {
+  const onSendFailed = useCallback(({ status, detail, since }) => {
     const reason = outcome({ httpStatus: status, detail });
-    if (STALE.includes(reason)) { report({ reason, message: MESSAGES[reason] }); return; }
+    if (STALE.includes(reason)) { report({ reason, message: MESSAGES[reason] }, since); return; }
     // The first message from the home didn't go through (a plan limit, or no connection): the page
     // goes back to the home it was, the same move in reverse, with the question still in the box.
     if (createdHere.current) {
@@ -537,6 +541,40 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
     ...(!olderChats && store.chats?.length > LIST_LIMIT ? [{ key: 'more', label: 'Show older chats', onSelect: () => setOlderChats(true) }] : []),
   ];
   useVisibleHeight(phone && chatting);
+  // What happened to the chat, and the assignment it works on: above the message box. On a phone they would take the room of a 988
+  // reply's numbers, so while that is the newest reply they follow it in the thread.
+  const standing = showsStandingReply(tutor.queued, tutor.unsent, tutor.unscreened);
+  const stripsInThread = phone && chatting && (standing || isCrisisReply(messages.findLast(message => message.role !== 'user')));
+  const noticeRef = useRef(null);
+  const strips = (
+    <>
+      {notice && (
+        <div ref={noticeRef} className="chat-notice" role="status">
+          <span className="chat-notice-text">{notice.text}</span>
+          <span className="chat-notice-actions">
+            {['gone', 'moved'].includes(notice.reason) && (chat || routeId) && (
+              <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => { loadChat(chat?.id || routeId, { again: true }); focusComposer(); }}>Reload the chat</button>
+            )}
+            {notice.reason === 'network' && (
+              <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => { loadChat(chat?.id || routeId, { again: true }); focusComposer(); }}>Try again</button>
+            )}
+            {['gone', 'moved'].includes(notice.reason) && (chat || routeId)
+              ? <Link href={HOME_ROUTE} className="c-btn c-btn--quiet c-btn--sm">Go to the home</Link>
+              : <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => { setNotice(null); focusComposer(); }}>Dismiss</button>}
+          </span>
+        </div>
+      )}
+      {assignment && (
+        <div className="tutor-assignment chat-home-assignment" role="status">
+          <span className="c-grow">Working on <strong>{assignment.title || 'an assignment'}</strong>. The Tutor has its instructions and rubric.</span>
+          <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={clearAssignment}>Clear</button>
+        </div>
+      )}
+    </>
+  );
+  // A message sent after the reply failed: the notice says why, so it comes into view as far as the numbers leave room.
+  useEffect(() => { if (notice?.sent && stripsInThread && !standing && noticeRef.current) threadElement?.scrollTo({ top: underCrisis(noticeRef.current) ?? threadElement.scrollTop, behavior: 'smooth' }); }, [notice]); // smooth: a jump lands wrong while the thread's own scroll (lib/useTutorChat.js) is on its way
+  useCrisisInView(Boolean(threadElement) && messages.length > 0, chat?.id);
   const pageReady = routeId ? phase !== 'loading' : loaded;
 
   return (
@@ -605,6 +643,7 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
               <div key="thread" ref={setThreadElement} className="cordia-tutor-messages chat-home-thread" aria-live="polite">
                 <div className="chat-home-column">
                   <TutorMessages tutor={shown} avatar />
+                  {stripsInThread && strips}
                   <div ref={tutor.endRef} />
                 </div>
               </div>
@@ -615,29 +654,7 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
               <HomeHero key="hero" title={headline.title} line={headline.line} clock={clock} />
             )}
 
-            {notice && (
-              <div className="chat-notice" role="status">
-                <span className="chat-notice-text">{notice.text}</span>
-                <span className="chat-notice-actions">
-                  {['gone', 'moved'].includes(notice.reason) && (chat || routeId) && (
-                    <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => { loadChat(chat?.id || routeId, { again: true }); focusComposer(); }}>Reload the chat</button>
-                  )}
-                  {notice.reason === 'network' && (
-                    <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => { loadChat(chat?.id || routeId, { again: true }); focusComposer(); }}>Try again</button>
-                  )}
-                  {['gone', 'moved'].includes(notice.reason) && (chat || routeId)
-                    ? <Link href={HOME_ROUTE} className="c-btn c-btn--quiet c-btn--sm">Go to the home</Link>
-                    : <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => { setNotice(null); focusComposer(); }}>Dismiss</button>}
-                </span>
-              </div>
-            )}
-
-            {assignment && (
-              <div className="tutor-assignment chat-home-assignment" role="status">
-                <span className="c-grow">Working on <strong>{assignment.title || 'an assignment'}</strong>. The Tutor has its instructions and rubric.</span>
-                <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={clearAssignment}>Clear</button>
-              </div>
-            )}
+            {!stripsInThread && strips}
 
             <div ref={composerRef} className="chat-home-composer">
               <Composer tutor={tutor} classes={classes} classId={classId} makeClassId={scopeClass} onClassChange={setClassId} variant={chatting ? 'chat' : 'home'} docked={chatting} showError={!chatting} quietBusy={notice?.reason === 'busy'} autoFocus />

@@ -20,7 +20,7 @@ import { useListView } from '../lib/listView';
 import useScrollerTabs from '../lib/useScrollerTabs';
 import { useTutorChat } from '../lib/useTutorChat';
 import { usePhoneShell } from '../lib/useNewShell';
-import { keepCrisisInView, useVisibleHeight } from '../lib/visibleHeight';
+import { useCrisisInView, useVisibleHeight } from '../lib/visibleHeight';
 import { scopeFromChat } from '../lib/chatScope.mjs';
 import { replyLeaving } from '../lib/crisisCard.mjs';
 import { crisisMark, onCrisisShown } from '../lib/crisisStay.mjs';
@@ -326,9 +326,7 @@ export default function ClassProject() {
   useEffect(() => { keepOpenChat(chat && chatting ? { ...chat, title: chat.title || chatTitle(messages) } : null); }, [chat?.id, chat?.title, chatting, messages[0]?.text]);
   useEffect(() => () => keepOpenChat(null), []);
   const gate = useLoadGate((Boolean(data) || Boolean(loadError)) && restore !== 'loading');
-  // An older chat that opens under it (Forward, a link, a reload) starts at its first line: the reply at its end comes into view, once the page is drawn (gate).
-  const opened = Boolean(phone) && chatting && messages.length > 0;
-  useEffect(() => { if (opened) keepCrisisInView(); }, [opened, chat?.id, gate]);
+  useCrisisInView(chatting && messages.length > 0, chat?.id, gate);
 
   // Toasts go through the app's one host (lib/toasts.js): messages, failures and every Undo (a delete, Mark done,
   // a move that made a guide private). One live Undo app-wide: a newer one makes the older final and the host's
