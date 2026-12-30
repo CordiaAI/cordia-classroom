@@ -47,7 +47,11 @@ export function cleanMermaid(code) {
     .filter(line => !/^\s*%%\{/.test(line) && !/^\s*click\s/i.test(line) && !/^\s*(style|classDef|linkStyle)\s/i.test(line));
   const source = lines.join('\n').trim().replace(/^```(?:mermaid)?\s*|\s*```$/g, '').trim();
   if (!source || source.length > MAX_MERMAID || !MERMAID_START.test(source)) return '';
-  return /^mindmap\b/.test(source) ? cleanMindmap(source) : source;
+  if (/^mindmap\b/.test(source)) return cleanMindmap(source);
+  // Double quotes are label syntax only in flowcharts, ER and state names; a sequence diagram, timeline, journey or a
+  // state or class arrow's words show them as typed ("Student"), so the pair around a name or a message comes off.
+  if (/^(sequenceDiagram|timeline|journey|stateDiagram|classDiagram)\b/.test(source)) return source.replace(/(:[ \t]*|\bas[ \t]+)"([^"\n]*)"/g, '$1$2');
+  return source;
 }
 
 // A mind map shows a quoted label with its quote marks, and a node with no shape sits on a bare line that reads as an
@@ -141,6 +145,26 @@ export function rebuildSvg(source) {
   }
   while (open.length) out.push(`</${open.pop()}>`);
   return rootSeen ? out.join('') : '';
+}
+
+// A sideways flowchart of more than 4 boxes in a narrow frame (a phone) is drawn top to bottom, so its words keep their
+// size instead of shrinking to fit the width; a wide frame keeps the direction the diagram was written in.
+export const NARROW_FRAME = 600;
+export function fitFlow(code, width) {
+  const head = /^(\s*(?:flowchart|graph)[ \t]+)(LR|RL)\b/.exec(String(code || ''));
+  if (!head || !width || width >= NARROW_FRAME) return code;
+  const ids = new Set();
+  for (const [, id] of String(code).matchAll(/(?:^|[\s;&>-])([A-Za-z][\w]*)[ \t]*(?=[[({]|\s*(?:-->|---|-\.->|==>|&|$))/gm)) {
+    if (!/^(flowchart|graph|subgraph|end|LR|RL|TD|TB|BT)$/.test(id)) ids.add(id);
+  }
+  return ids.size > 4 ? `${head[1]}TD${code.slice(head[0].length)}` : code;
+}
+
+// A mind map, or a flowchart drawn top to bottom, starts at its top or centre idea, so a frame too narrow for it opens
+// scrolled to the middle; anything read left to right (a sideways flowchart, a sequence, a timeline) opens at its start.
+export function opensOnCentre(code) {
+  const head = String(code || '').trimStart().split('\n', 1)[0];
+  return /^mindmap\b/.test(head) || /^(flowchart|graph)(\s+(TD|TB|BT))?\s*;?\s*$/.test(head);
 }
 
 export function cleanSvgSource(svg) {
@@ -593,6 +617,129 @@ export function specProblem(raw) {
 // ---- SVG colors: classes Claude may use, turned into real colors ----
 // box / box-cN: soft tinted shape with a colored edge; solid-cN: filled; line / line-cN: stroke only;
 // arrow: a stroke with an arrowhead; dash: dashed stroke; atom-XX: an atom in its element color; ink / muted / label-cN: text.
+// Words a model set inside a filled shape (an atom's letter, a box's name) are painted in whichever of ink or paper
+// reads better on that fill, and no word is smaller than 18 units of an 800-wide drawing, about 11px on a phone.
+export const MIN_SVG_TEXT = 18;
+function rgb(color) {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(color || '').trim());
+  if (!hex) return null;
+  const full = hex[1].length === 3 ? hex[1].replace(/./g, c => c + c) : hex[1];
+  return [0, 2, 4].map(at => parseInt(full.slice(at, at + 2), 16) / 255);
+}
+function luminance(color) {
+  const parts = rgb(color);
+  return parts ? parts.map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, at) => sum + v * [0.2126, 0.7152, 0.0722][at], 0) : null;
+}
+export function contrast(a, b) {
+  const [x, y] = [luminance(a), luminance(b)];
+  return x === null || y === null ? 0 : (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+// The better of two word colors on a fill; the first when neither color can be read.
+export function readableOn(fill, first, second) {
+  return contrast(second, fill) > contrast(first, fill) ? second : first;
+}
+// Whether a point sits inside a circle, ellipse or rect given by its SVG attributes (numbers; no transforms).
+export function insideShape(tag, a, x, y) {
+  const n = key => Number(a[key]) || 0;
+  if (tag === 'circle') return (x - n('cx')) ** 2 + (y - n('cy')) ** 2 <= n('r') ** 2;
+  if (tag === 'ellipse') return n('rx') > 0 && n('ry') > 0 && ((x - n('cx')) / n('rx')) ** 2 + ((y - n('cy')) / n('ry')) ** 2 <= 1;
+  if (tag === 'rect') return x >= n('x') && x <= n('x') + n('width') && y >= n('y') && y <= n('y') + n('height');
+  return false;
+}
+
+// The size and contrast pass on a cleaned SVG (rebuildSvg's output), used by the live drawing and the stored file
+// alike: a text or tspan smaller than MIN_SVG_TEXT (scaled to the drawing's width; a size it inherits from a group
+// counts) is raised to it, and a text whose anchor sits on a solid shape drawn before it (fill and opacity together at
+// least 0.6, no transform) takes the class "ink" or "paper", whichever reads better on that shape's color.
+export function readableSvg(clean, palette, sizes = null) {
+  const source = String(clean || '');
+  let smallest = Infinity;
+  const width = Number((/<svg[^>]*\sviewBox="([^"]*)"/.exec(source)?.[1] || '').split(/[\s,]+/)[2]) || 800;
+  const least = Math.round(MIN_SVG_TEXT * (width / 800));
+  const stack = [{ size: 16, opacity: 1, moved: false }];
+  const solids = [];
+  const result = source.replace(/<(\/?)([a-z]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/gi, (tag, closing, name, attrText, selfClosing, offset) => {
+    if (closing) { if (SIZED.has(name)) stack.pop(); return tag; }
+    const attrs = Object.fromEntries([...attrText.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
+    const parent = stack[stack.length - 1];
+    const here = {
+      size: fontSize(attrs['font-size'], parent.size),
+      opacity: parent.opacity * (Number.isFinite(Number(attrs.opacity ?? 1)) ? Number(attrs.opacity ?? 1) : 1),
+      moved: parent.moved || Boolean(attrs.transform),
+    };
+    let out = tag;
+    const set = (key, value) => {
+      out = new RegExp(`\\s${key}="[^"]*"`).test(out) ? out.replace(new RegExp(`(\\s${key}=")[^"]*"`), `$1${value}"`) : out.replace(/^<([a-z]+)/i, `<$1 ${key}="${value}"`);
+    };
+    // A closed shape with no paint of its own (its fill was a raw color, which cleaning drops) would draw solid
+    // black; it becomes a soft box like every other diagram's boxes instead.
+    if (CLOSED.has(name) && !svgPaint(attrs.class, palette).fill) {
+      attrs.class = `${attrs.class ? `${attrs.class} ` : ''}box`;
+      set('class', attrs.class);
+    }
+    if (['circle', 'ellipse', 'rect'].includes(name)) {
+      const paint = svgPaint(attrs.class, palette);
+      const solid = paint.fill && paint.fill !== 'none' && Number(paint['fill-opacity'] ?? 1) * here.opacity >= 0.6;
+      if (solid && !here.moved) solids.push({ name, attrs, fill: paint.fill });
+    }
+    if (name === 'text' || name === 'tspan') {
+      if (here.size < least) { set('font-size', String(least)); here.size = least; }
+      if (!selfClosing && /\S/.test(textAfter(source, offset + tag.length))) smallest = Math.min(smallest, here.size);
+      if (name === 'text' && !here.moved) {
+        const x = Number(attrs.x) || 0;
+        const y = (Number(attrs.y) || 0) - here.size * 0.35;
+        const under = solids.filter(shape => insideShape(shape.name, shape.attrs, x, y)).pop();
+        if (under) set('class', readableOn(under.fill, palette.ink, palette.paper) === palette.paper ? 'paper' : 'ink');
+      }
+    }
+    if (SIZED.has(name) && !selfClosing) stack.push(here);
+    return out;
+  });
+  if (sizes) sizes.smallest = Number.isFinite(smallest) ? smallest : least;
+  return result;
+}
+
+// The words right after a tag, up to the next tag (a text's own words, not its children's).
+const textAfter = (source, from) => {
+  const end = source.indexOf('<', from);
+  return source.slice(from, end < 0 ? source.length : end);
+};
+
+// (Not polygons: an unpainted one is as often a small arrowhead, which a faint box would hide.)
+const CLOSED = new Set(['rect', 'circle', 'ellipse']);
+
+// The narrowest a drawing may get before its smallest words fall under 11 px: a frame at least that wide shows it
+// whole, fitted to the width; a narrower one (a phone) scrolls sideways instead of shrinking the words further.
+export const READABLE_PX = 11;
+export function fitWidth(natural, smallestText) {
+  const width = Number(natural) || 0;
+  const text = Number(smallestText) || 0;
+  if (width <= 0 || text <= 0) return 0;
+  return Math.min(width, Math.ceil(width * READABLE_PX / text));
+}
+
+// The height cap for the same drawing: 560 px, or taller where 560 would shrink its smallest words under 11 px (a long
+// top-down chart). One fixed number for the drawing, so no resize can leave it wrong.
+export const DRAWING_MAX_HEIGHT = 560;
+export function fitHeight(natural, smallestText) {
+  const height = Number(natural) || 0;
+  const text = Number(smallestText) || 0;
+  if (height <= 0 || text <= 0) return DRAWING_MAX_HEIGHT;
+  return Math.max(DRAWING_MAX_HEIGHT, Math.ceil(height * READABLE_PX / text));
+}
+
+// The elements whose font-size and opacity their children inherit.
+const SIZED = new Set(['svg', 'g', 'text', 'tspan']);
+
+// A font-size in user units: plain or px as written, em and % of the inherited size; anything else is left inherited.
+function fontSize(value, inherited) {
+  const match = /^\s*([\d.]+)\s*(px|em|%)?\s*$/i.exec(String(value ?? ''));
+  const number = match ? Number(match[1]) : NaN;
+  if (!Number.isFinite(number) || number <= 0) return inherited;
+  const unit = (match[2] || '').toLowerCase();
+  return unit === 'em' ? number * inherited : unit === '%' ? number * inherited / 100 : number;
+}
+
 export function svgPaint(classes, palette) {
   const list = String(classes || '').split(/\s+/).filter(Boolean);
   const color = name => palette[name] || palette.ink;
@@ -607,6 +754,7 @@ export function svgPaint(classes, palette) {
     else if (cls === 'arrow') Object.assign(paint, { fill: 'none', stroke: paint.stroke || palette.muted, 'stroke-width': paint['stroke-width'] || '1.75', arrow: true });
     else if (cls === 'ink') paint.fill = palette.ink;
     else if (cls === 'muted') paint.fill = palette.muted;
+    else if (cls === 'paper') paint.fill = palette.paper;
     else if ((match = /^label-(c[1-6])$/.exec(cls))) paint.fill = color(match[1]);
     // An atom in its element color (CPK, the same in every theme), with a thin edge so white hydrogen shows.
     else if ((match = /^atom-([A-Z][a-z]?)$/.exec(cls)) && ELEMENTS[match[1]]) Object.assign(paint, { fill: ELEMENTS[match[1]].color, stroke: palette.ink, 'stroke-opacity': '0.35', 'stroke-width': '1.5' });

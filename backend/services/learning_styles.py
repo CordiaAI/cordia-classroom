@@ -158,7 +158,10 @@ def item_key(item: dict) -> str:
 
 
 def _clean_label(value, limit: int = 60) -> str:
-    text = re.sub(r"[\"'`<>\[\]{}()|#;&\\]", " ", str(value or ""))
+    # Inside a quoted Mermaid label, parentheses, apostrophes and & are plain text, so "P(k + 1)" and "Cordia's" stay
+    # as written; a double quote would end the label, so it becomes an apostrophe; markup and Mermaid's own
+    # delimiters (` < > [ ] { } | # \\) still go.
+    text = re.sub(r"[`<>\[\]{}|#\\]", " ", str(value or "").replace('"', "'"))
     return re.sub(r"\s+", " ", text).strip()[:limit]
 
 

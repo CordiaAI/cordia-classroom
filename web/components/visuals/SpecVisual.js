@@ -27,7 +27,7 @@ const SpecVisual = forwardRef(function SpecVisual({ spec: given, alt, onError, o
 
   if (!spec) return null;
   if (spec.kind === 'mermaid') {
-    return <MermaidDiagram code={spec.code} label={label} className="cv-mermaid" tone="visual" onRendered={svg => { mermaidSvg.current = svg; }} onError={onError} />;
+    return <MermaidDiagram code={spec.code} label={label} className="cv-mermaid" onRendered={svg => { mermaidSvg.current = svg; }} onError={onError} />;
   }
   if (spec.kind === 'svg') return <SvgVisual ref={inner} svg={spec.svg} label={label} theme={theme} onError={onError} />;
   if (spec.kind === 'chart') return <ChartVisual ref={inner} chart={spec.chart} label={label} theme={theme} />;

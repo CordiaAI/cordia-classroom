@@ -23,7 +23,7 @@ export function TutorMessageText({ text, plain = false }) {
   if (plain) return <span className="cordia-tutor-text">{text}</span>;
   const parts = String(text || '').split(/```mermaid\s*\n([\s\S]*?)```/);
   return parts.map((part, index) => (index % 2 === 1
-    ? <MermaidDiagram key={index} code={part} label="Diagram" className="cv-mermaid tutor-diagram" tone="visual" />
+    ? <MermaidDiagram key={index} code={part} label="Diagram" className="cv-mermaid tutor-diagram" />
     : part.trim() && <TutorAnswer key={index} text={part} />));
 }
 

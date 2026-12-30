@@ -69,8 +69,12 @@ class StylePresentationTests(unittest.TestCase):
             "caption": "Water crosses a membrane.",
         })
         self.assertTrue(aid["mermaid"].startswith("flowchart LR"))
-        for forbidden in ('"]', "(", ";", "ignored", "zz"):
-            self.assertNotIn(forbidden, aid["mermaid"].replace('["', "").replace('"]\n', "\n"))
+        for forbidden in ("ignored", "zz"):
+            self.assertNotIn(forbidden, aid["mermaid"])
+        # A label can't close its quotes: a double quote becomes an apostrophe, so the rest stays text inside the box
+        # (Mermaid runs in strict mode, so text is never a click handler), while ( ) ' read as written.
+        node_lines = [line for line in aid["mermaid"].splitlines() if line.strip().startswith("n2[")]
+        self.assertEqual(node_lines, ["  n2[\"Membrane' ; click n1 call alert(1) %%\"]"])
         self.assertIn("? 1", aid["practice_mermaid"])
         self.assertNotIn("Membrane", aid["practice_mermaid"])
         self.assertEqual(aid["blanks"][0]["number"], 1)

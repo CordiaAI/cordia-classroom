@@ -5,7 +5,7 @@ import { aiChat } from './aiChat.mjs';
 import { chatProvider, smallChatProvider } from './aiProvider.mjs';
 import { GLOBES } from '../globe.mjs';
 import { MODEL_IDS, modelLines } from '../preparedModels.mjs';
-import { KINDS_2D, KINDS_ALL, MAX_PARTS, bodyUnder, cleanSpec, copyAt, facing, specProblem, svgPaint } from '../visualSpec.mjs';
+import { KINDS_2D, KINDS_ALL, MAX_PARTS, bodyUnder, cleanSpec, copyAt, facing, specProblem, readableSvg, svgPaint } from '../visualSpec.mjs';
 import { checkVisual, factCheck } from './visualCheck.mjs';
 import { LIGHT_PALETTE } from '../visualPalette.mjs';
 import { partialReader, readPartial } from '../visualStream.mjs';
@@ -14,7 +14,7 @@ import { reasonLabel } from './safeLog.mjs';
 export { LIGHT_PALETTE };
 
 const KIND_RULES = {
-  mermaid: `- "mermaid": steps, cycles, sequences, timelines, hierarchies, decision paths, cause and effect, concept maps. Field "mermaid": Mermaid source starting with flowchart, sequenceDiagram, timeline, mindmap, stateDiagram-v2, classDiagram or erDiagram. Node labels of 6 words or fewer in double quotes, at most 14 nodes; use top-to-bottom (TD) when more than 4 nodes would sit in one row, so labels stay readable on a phone. No style, classDef, click or %%{init} lines.`,
+  mermaid: `- "mermaid": steps, cycles, sequences, timelines, hierarchies, decision paths, cause and effect, concept maps. Field "mermaid": Mermaid source starting with flowchart, sequenceDiagram, timeline, mindmap, stateDiagram-v2, classDiagram or erDiagram. Flowchart node labels of 6 words or fewer in double quotes (in other kinds, plain words), at most 14 nodes; use top-to-bottom (TD) when more than 4 nodes would sit in one row, so labels stay readable on a phone. No style, classDef, click or %%{init} lines.`,
   chart: `- "chart": numbers to compare, parts of a whole, or change over time, only when the MATERIAL or the request gives the numbers. Every value is drawn and labeled on the chart, so give them all; put grades, scores and percentages on one axis with their unit. Field "chart": {"type": "bar" | "line" | "pie", "labels": [...], "series": [{"name": "...", "values": [...]}], "x": "axis title", "y": "axis title", "unit": "%"}. Up to 5 series, each with one value per label. Use the numbers exactly as given; never invent data.`,
   stats: `- "stats": a share card of a few headline figures (a student's own progress to show friends, a summary of key numbers), only with figures the TEXT or MATERIAL gives. Field "stats": {"headline": "up to 8 words", "items": [{"value": "14", "unit": "days", "label": "Study streak", "detail": "best 21 days"}], "note": "what period the figures cover"}. 2 to 6 items; each value is a real number from the material, exactly as given; leave out anything without a number.`,
   svg: `- "svg": a labeled picture of parts and how they fit together: a structure, a layout, an annotated figure, a side-by-side comparison, an infographic. Field "svg": one <svg viewBox="0 0 800 500"> using only g, rect, circle, ellipse, line, polyline, polygon, path, text and tspan. Color only through class: "box" (neutral shape), "box-c1" to "box-c6" (tinted shape), "solid-c1" to "solid-c6", "line", "line-c1" to "line-c6", "arrow" (adds an arrowhead, e.g. class="arrow line-c2"), "dash" (dashed, e.g. class="line dash"), "atom-H", "atom-C", "atom-O", "atom-N" and any element symbol (an atom in its standard element color), and for text "ink", "muted", "label-c1" to "label-c6". No fill, stroke, style or color attributes, no images, links, scripts or fonts. Text 20 to 28 units tall (it is read on phones too), at most 8 labels, with text-anchor where it helps; labels never overlap each other or cross a shape's edge, and everything stays inside the viewBox with 24 units of margin.`,
@@ -57,7 +57,9 @@ export function visualRequest({ text, context = '', request = '', fix = [], plan
 }
 
 // A stored SVG file is shown through <img>, so its colors are baked in as one style sheet.
-export function bakeSvg(svg, palette = LIGHT_PALETTE) {
+export function bakeSvg(source, palette = LIGHT_PALETTE) {
+  // The same size and contrast pass as the live drawing, in this palette's colors.
+  const svg = readableSvg(source, palette);
   const classes = new Set();
   String(svg).replace(/\sclass\s*=\s*"([^"]*)"/g, (_, value) => { classes.add(value.trim()); return ''; });
   const rules = [...classes].filter(Boolean).map(value => {

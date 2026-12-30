@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { SVG_ELEMENTS, cleanSvgSource, safeSvgAttribute, svgPaint } from '../../lib/visualSpec.mjs';
+import { SVG_ELEMENTS, cleanSvgSource, fitHeight, fitWidth, readableSvg, safeSvgAttribute, svgPaint } from '../../lib/visualSpec.mjs';
+import useScrollMore from './useScrollMore';
 import { cssVar } from '../../lib/cssVar';
 import { visualPalette } from './palette';
 
@@ -8,8 +9,9 @@ let instance = 0;
 
 // Claude's SVG, rebuilt element by element from an allowlist (never inserted as markup), with each
 // class turned into the current theme's colors. Returns the root <svg> or null.
-export function buildSvg(source, palette, { id = 'cv', label = '' } = {}) {
-  const clean = cleanSvgSource(source);
+// sizes, when given, gets the smallest word size (smallest) in the drawing's own units.
+export function buildSvg(source, palette, { id = 'cv', label = '', sizes = null } = {}) {
+  const clean = readableSvg(cleanSvgSource(source), palette, sizes);
   if (!clean || typeof DOMParser === 'undefined') return null;
   const parsed = new DOMParser().parseFromString(clean, 'image/svg+xml');
   const root = parsed.documentElement;
@@ -65,6 +67,7 @@ export function buildSvg(source, palette, { id = 'cv', label = '' } = {}) {
 
 const SvgVisual = forwardRef(function SvgVisual({ svg, label, theme, onError }, ref) {
   const host = useRef(null);
+  const more = useScrollMore(host, svg);
   const id = useRef('');
   if (!id.current) { instance += 1; id.current = `cv${instance}`; }
 
@@ -72,12 +75,19 @@ const SvgVisual = forwardRef(function SvgVisual({ svg, label, theme, onError }, 
 
   useEffect(() => {
     if (!host.current) return;
-    const built = buildSvg(svg, visualPalette(), { id: id.current, label });
+    const sizes = {};
+    const built = buildSvg(svg, visualPalette(), { id: id.current, label, sizes });
+    // As narrow as the frame allows while the smallest words stay readable; past that it scrolls sideways.
+    const [, , natural = 0, tall = 0] = built ? built.getAttribute('viewBox').split(/[\s,]+/).map(Number) : [];
+    const fit = fitWidth(natural, sizes.smallest);
+    if (fit) built.style.minWidth = `${fit}px`;
+    if (built) built.style.maxHeight = `${fitHeight(tall, sizes.smallest)}px`;
     host.current.replaceChildren(...(built ? [built] : []));
     if (!built) onError?.();
+    more.refresh();
   }, [svg, label, theme]);
 
-  return <div ref={host} className="cv-svg" />;
+  return <><div ref={host} className="cv-svg" {...more.props} />{more.hint}</>;
 });
 
 export default SvgVisual;
