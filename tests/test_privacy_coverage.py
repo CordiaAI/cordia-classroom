@@ -41,7 +41,7 @@ DELETED_BY_CODE = {"visual_cache"}  # on delete set null; auth._remove_visuals d
 
 
 def _sql():
-    files = sorted(glob.glob(str(ROOT / "supabase" / "migrations" / "*.sql"))) + [str(ROOT / "supabase" / "schema" / "live-2026-11.sql")]
+    files = sorted(glob.glob(str(ROOT / "supabase" / "migrations" / "*.sql")) + glob.glob(str(ROOT / "supabase" / "pending" / "*.sql"))) + [str(ROOT / "supabase" / "schema" / "live-2026-11.sql")]
     return "\n".join(pathlib.Path(f).read_text() for f in files)
 
 

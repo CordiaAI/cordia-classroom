@@ -1,6 +1,6 @@
--- NOT APPLIED: waiting for the owner's OK. Run in the SQL editor, as one script: it applies completely or not at all.
+-- NOT APPLIED: waiting for the owner's OK. It is kept out of supabase/migrations/ so that merging can't run it. Run in the SQL editor, as one script: it applies completely or not at all.
 -- A private report of how many students start, study and come back, as totals only. How to use it, what each number
--- means and how to undo it: docs/ops/student-report.md. Undo script: supabase/oneoff/student_report_rollback.sql.
+-- means and how to undo it: docs/ops/student-report.md. Undo script: supabase/pending/student_report_rollback.sql.
 --
 -- Everything here lives in its own schema, which the Data API does not serve and which no app role can enter:
 -- anonymous visitors, signed-in students, connected apps and the backend's service key all get nothing. Only people

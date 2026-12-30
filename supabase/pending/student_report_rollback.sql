@@ -1,4 +1,4 @@
--- Undoes supabase/migrations/20261230230000_student_report.sql. Run in the SQL editor, as one script.
+-- Undoes supabase/pending/student_report.sql. Run in the SQL editor, as one script.
 -- It names each object, never cascades, and stops without changing anything if something else depends on one of them
 -- or has been added to the schema. It touches nothing outside the analytics schema.
 --

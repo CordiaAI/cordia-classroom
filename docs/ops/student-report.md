@@ -2,8 +2,8 @@
 
 How many students start, study and come back, as totals. It is SQL run in the Supabase SQL editor, by people with a login to the Supabase project. The app, the backend and signed-in accounts can't reach it.
 
-- **Make it:** `supabase/migrations/20261230230000_student_report.sql`. **Not applied.** The owner approves that exact SQL first.
-- **Undo it:** `supabase/oneoff/student_report_rollback.sql`
+- **Make it:** `supabase/pending/student_report.sql`. **Not applied.** The owner approves that exact SQL first. It is kept out of `supabase/migrations/` so that merging can't run it.
+- **Undo it:** `supabase/pending/student_report_rollback.sql`
 - **Tests:** `tests/test_student_report_sql.py`, on a throwaway Postgres with made-up accounts
 
 This repository is public. Never save an account id, an email, the list of excluded accounts or the report's numbers here.
