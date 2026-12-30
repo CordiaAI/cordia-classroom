@@ -3,8 +3,8 @@
 -- means and how to undo it: docs/ops/student-report.md. Undo script: supabase/oneoff/student_report_rollback.sql.
 --
 -- Everything here lives in its own schema, which the Data API does not serve and which no app role can enter:
--- anonymous visitors, signed-in students, connected apps and the backend's service key all get nothing. Only the
--- database owner, in the SQL editor, can read it. No existing table, function or permission changes.
+-- anonymous visitors, signed-in students, connected apps and the backend's service key all get nothing. Only people
+-- with a login to the Supabase project can read it, in the SQL editor. No existing table, function or permission changes.
 --
 -- It stops with an error if a schema with this name already exists, so it can never touch someone else's objects.
 
@@ -57,7 +57,7 @@ alter table analytics.report_snapshots enable row level security;
 --   answered 5 or more questions (not quick guesses, not imported history)
 --   studied one session of at least 60 seconds (reading, flashcards or a quiz)
 --   recorded a lecture of at least 60 seconds
---   got a Tutor reply (crisis replies are never counted)
+--   got a Tutor answer or had the Tutor do something for them (crisis replies are never counted)
 -- Days are counted from the moment of sign-up: day 0 is the first 24 hours, day 7 is hours 168 to 192.
 -- Only signed-up accounts with a confirmed email or phone. Nothing at or after `cutoff` is read.
 create function analytics.study_days(cutoff timestamptz)
@@ -81,7 +81,11 @@ as $$
     union all
     select t.user_id, t.created_at, false
       from public.usage_events t
-      where t.feature in ('tutor_agent', 'tutor_rich', 'tutor_clarify', 'tutor_general', 'tutor_short', 'tutor_voice_turn')
+      -- tutor_tool_<name>: the Tutor did what was asked (opened a guide, started a quiz). guide_tutor_*: Ask Tutor on a
+      -- shared guide. tutor_voice_turn is left out: it is only the transcription, saved before the crisis screen.
+      where t.feature in ('tutor_agent', 'tutor_rich', 'tutor_clarify', 'tutor_general', 'tutor_short',
+                          'guide_tutor_short', 'guide_tutor_long')
+        or starts_with(t.feature, 'tutor_tool_')
   )
   select m.id, m.created_at,
     floor(extract(epoch from e.at - m.created_at) / 86400)::integer as day,

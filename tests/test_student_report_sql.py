@@ -122,14 +122,16 @@ class StudentReport(unittest.TestCase):
     # --------------------------------------------------------------------------------------------- what counts as studying
     def test_one_definition_of_studying(self):
         day0 = "2026-11-01 01:00"
-        studied = [answers(1, day0, 5), session(2, day0, 60), session(3, day0, 60, "quiz"), lecture(4, day0), tutor(5, day0)]
+        studied = [answers(1, day0, 5), session(2, day0, 60), session(3, day0, 60, "quiz"), lecture(4, day0), tutor(5, day0),
+                   tutor(6, day0, "tutor_tool_open_guide"), tutor(7, day0, "guide_tutor_short")]
         not_studied = [answers(11, day0, 4), answers(12, day0, 50, mode="backfill"), answers(13, day0, 50, rapid=True),
                        session(14, day0, 59), session(15, day0, 900, "other"), lecture(16, day0, 59999), tutor(17, day0, "tutor_crisis_reply"),
+                       tutor(19, day0, "tutor_voice_turn"), tutor(20, day0, "tutor_match_check"), tutor(21, day0, "tutor_status"),
                        # Four answers on each of two days are not five in one.
                        answers(18, day0, 4) + answers(18, "2026-11-02 01:00", 4)]
-        self.sql(*[student(n, "2026-11-01") for n in (1, 2, 3, 4, 5, 11, 12, 13, 14, 15, 16, 17, 18)], *studied, *not_studied)
-        self.assertEqual(self.report("2026-12-15", "first_study_24h"), "13|13|5|0.3846|complete")
-        self.assertEqual(self.report("2026-12-15", "activated_7d"), "13|13|5|0.3846|complete")
+        self.sql(*[student(n, "2026-11-01") for n in (*range(1, 8), *range(11, 22))], *studied, *not_studied)
+        self.assertEqual(self.report("2026-12-15", "first_study_24h"), "18|18|7|0.3889|complete")
+        self.assertEqual(self.report("2026-12-15", "activated_7d"), "18|18|7|0.3889|complete")
 
     def test_the_same_rule_decides_a_return(self):
         # A single answer used to count as a return though five were needed at the start.

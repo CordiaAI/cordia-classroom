@@ -1,6 +1,6 @@
 # Private student report
 
-How many students start, study and come back, as totals. It is SQL that only the database owner can run, in the Supabase SQL editor. The app, the backend and signed-in accounts can't reach it.
+How many students start, study and come back, as totals. It is SQL run in the Supabase SQL editor, by people with a login to the Supabase project. The app, the backend and signed-in accounts can't reach it.
 
 - **Make it:** `supabase/migrations/20261230230000_student_report.sql`. **Not applied.** The owner approves that exact SQL first.
 - **Undo it:** `supabase/oneoff/student_report_rollback.sql`
@@ -15,7 +15,7 @@ This repository is public. Never save an account id, an email, the list of exclu
 - answered 5 or more questions, not counting quick guesses or imported history
 - studied one session of at least 60 seconds (reading, flashcards or a quiz)
 - recorded a lecture of at least 60 seconds
-- got a Tutor reply, not counting crisis replies
+- got a Tutor answer, or had the Tutor do something for them, not counting crisis replies
 
 Making a guide is not studying, and neither is opening the app.
 
@@ -37,9 +37,9 @@ Days count from the moment of sign-up, not from midnight. Day 0 is the first 24 
 - `not_started`: nobody's window has ended, so `reached` is empty rather than 0.
 - `partial`: some windows are open or the month isn't over. `share` stays empty.
 - `complete`: every window has ended.
-- `not_logged`: some or all of that month's students joined before answers were recorded.
+- `not_logged` (`twenty_answers_7d` only): some or all of that month's students joined before answers were recorded.
 
-**Limits.** Answers are logged since 2026-10-29. Students who joined earlier may have studied without a trace, so their numbers can be too low. Small months move a lot with one student. The admin page's "D7" means days 6 to 8 and differs from `returned_day_7`.
+**Limits.** Answers are logged since 2026-10-29. Students who joined earlier may have studied without a trace, so every number for them can be too low, even in a `complete` row. The `note` column says so on each of those rows. Two small overcounts are possible: the app doesn't flag quick guesses yet, so none are left out today, and a Tutor answer that was cut off still counts. Small months move a lot with one student. The admin page's "D7" means days 6 to 8 and differs from `returned_day_7`.
 
 ## Whose numbers
 
@@ -49,7 +49,7 @@ Days count from the moment of sign-up, not from midnight. Day 0 is the first 24 
 | `students` (the main figure) | those plus accounts nobody has reviewed |
 | `students_and_provisional` | those plus accounts that only look like team or test accounts |
 
-Confirmed team, demo, monitoring and test accounts are in none of them. A plan given by hand is not a reason to leave someone out.
+Confirmed team, demo, monitoring and test accounts are in none of them. Neither are sign-ups that never confirmed an email or phone. A plan given by hand is not a reason to leave someone out.
 
 ## Review the accounts
 
