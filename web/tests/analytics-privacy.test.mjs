@@ -13,8 +13,8 @@ const TOKEN = 'synthetic-Token_9f8e7d6c5b4a';
 const at = path => safeAnalyticsUrl(ORIGIN + path, ORIGIN);
 const web = new URL('..', import.meta.url).pathname;
 
-const filterAt = (path, { referrer = '' } = {}) => {
-  const page = { href: ORIGIN + path, origin: ORIGIN, referrer };
+const filterAt = (path, { referrer = '', signedIn = false } = {}) => {
+  const page = { href: ORIGIN + path, origin: ORIGIN, referrer, signedIn };
   const filter = createAnalyticsFilter(() => page);
   filter.notePage();
   return { filter, go: next => { page.href = ORIGIN + next; filter.notePage(); } };
@@ -65,12 +65,13 @@ test('encoded, malformed and unexpected addresses are dropped', () => {
   assert.equal(at('/guide/../pricing'), `${ORIGIN}/pricing`, 'resolved the way the browser resolves it');
 });
 
-test('query strings: campaign labels stay, known tags go, anything else drops the event', () => {
-  assert.equal(at('/?utm_source=chatgpt.com&utm_medium=referral&utm_campaign=back-to-school-2026'), `${ORIGIN}/?utm_source=chatgpt.com&utm_medium=referral&utm_campaign=back-to-school-2026`);
+test('query strings: listed campaign values stay, known tags go, anything else drops the event', () => {
+  assert.equal(at('/?utm_source=chatgpt.com&utm_medium=referral&utm_campaign=back-to-school-2026'), `${ORIGIN}/?utm_source=chatgpt.com&utm_medium=referral`);
+  assert.equal(at('/?utm_source=Google&utm_medium=CPC'), `${ORIGIN}/?utm_source=google&utm_medium=cpc`);
   assert.equal(at('/signup?from=ai-quiz-generator'), `${ORIGIN}/signup?from=ai-quiz-generator`);
   assert.equal(at('/pricing?gclid=Synthetic123&ref=rep_12&utm_term=typed+words&utm_source=google#plans'), `${ORIGIN}/pricing?utm_source=google`);
-  for (const value of [ID, TOKEN, 'student%40example.test', '5551234567', 'https%3A%2F%2Fx.test%2Fguide', 'a'.repeat(61), '%E0%A4%A']) {
-    assert.equal(at(`/?utm_campaign=${value}`), `${ORIGIN}/`, `utm_campaign=${value}`);
+  for (const value of ['jane-doe', 'google-jane', 'constructor', '__proto__', ID, TOKEN, 'student%40example.test', '5551234567', 'https%3A%2F%2Fx.test%2Fguide', 'a'.repeat(61), '%E0%A4%A']) {
+    for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'ref']) assert.equal(at(`/?${key}=${value}`), `${ORIGIN}/`, `${key}=${value}`);
     assert.equal(at(`/signup?from=${value}`), `${ORIGIN}/signup`, `from=${value}`);
   }
   for (const query of [`next=%2Fsets%2F${ID}`, `link=${encodeURIComponent(`${ORIGIN}/sets/${ID}`)}`, `code=${TOKEN}`, `token=${TOKEN}`, `token_hash=${TOKEN}&type=recovery`, `access_token=${TOKEN}`, 'email=student%40example.test', `authorization_id=${ID}`, 'error=access_denied', `NEXT=${ID}`, `utm_source=google&invite=${TOKEN}`, ID, `=${ID}`]) {
@@ -114,11 +115,12 @@ test('Speed Insights: nothing after a private page, and no route that does not m
   assert.equal(filterAt('/connect/claude').filter.speedInsights(vital('/connect/claude', '/u/[username]')), null);
 });
 
-test('Speed Insights: nothing from a public page drawn inside the signed-in app, where the sidebar names classes', () => {
-  const { filter } = filterAt('/pricing');
-  filter.notePage(true);
-  assert.equal(filter.speedInsights(vital('/pricing', '/pricing')), null);
-  assert.ok(filter.webAnalytics(view('/pricing')), 'the page view itself is still counted');
+test('Speed Insights: nothing from any public page while a student is signed in, where the sidebar can name classes', () => {
+  for (const path of ['/pricing', '/', '/privacy']) {
+    const { filter } = filterAt(path, { signedIn: true });
+    assert.equal(filter.speedInsights(vital(path, path)), null);
+    assert.ok(filter.webAnalytics(view(path)), 'the page view itself is still counted');
+  }
 });
 
 test('a dropped event is null, never undefined, whatever comes in', () => {
@@ -133,11 +135,10 @@ test('both tools start in one place, with the filter', () => {
   const source = readFileSync(join(web, 'components/SiteAnalytics.js'), 'utf8');
   assert.match(source, /<Analytics beforeSend=\{filter\.webAnalytics\} \/>/);
   assert.match(source, /<SpeedInsights beforeSend=\{filter\.speedInsights\} \/>/);
-  assert.match(source, /useEffect\(\(\) => \{ filter\.notePage\(inApp\); \}, \[asPath, inApp\]\)/, 'every route change is noted');
-  const app = readFileSync(join(web, 'pages/_app.js'), 'utf8');
-  assert.match(app, /if \(isLoginPage\) \{\s+return .*<SiteAnalytics \/>/);
-  assert.equal(app.match(/<SiteAnalytics/g).length, 2);
-  assert.match(app, /<Layout [\s\S]*<SiteAnalytics inApp \/>/, 'the signed-in shell says so');
+  assert.match(source, /useEffect\(\(\) => \{ filter\.notePage\(\); \}, \[asPath\]\)/, 'every route change is noted');
+  assert.match(source, /signedIn: Boolean\(getToken\(\)\)/);
+  assert.match(source, /NEXT_PUBLIC_VERCEL_ANALYTICS === 'off';[\s\S]*if \(OFF\) return null;\s+return <><Analytics /, 'the off switch');
+  assert.equal(readFileSync(join(web, 'pages/_app.js'), 'utf8').match(/<SiteAnalytics \/>/g).length, 2);
   const starts = ['components', 'lib', 'pages'].flatMap(dir => readdirSync(join(web, dir), { recursive: true }).map(file => join(web, dir, String(file))))
     .filter(file => /\.m?js$/.test(file) && /@vercel\/(analytics|speed-insights)/.test(readFileSync(file, 'utf8'))).map(file => relative(web, file));
   assert.deepEqual(starts, ['components/SiteAnalytics.js']);

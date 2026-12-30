@@ -13,16 +13,18 @@ import { PUBLIC_PAGES } from './publicPages.mjs';
 const NEVER_MEASURED = ['/reset-password'];
 const SAFE_PATHS = new Set(PUBLIC_PAGES.map(page => page.path).filter(path => !NEVER_MEASURED.includes(path)));
 
-// Campaign tags that are kept when their value reads like a label.
-const CAMPAIGN_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'];
-// Known tags that are removed, and the page view still counts: ad click ids, search terms, ?ref= codes
-// (one can stand for a person; lib/attribution.mjs keeps them first-party) and the sign-up step.
-const REMOVED_KEYS = new Set(['gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'srsltid', 'utm_term', 'utm_id', 'ref', 'age']);
-
-// "chatgpt.com", "back-to-school-2026": words and short numbers. An id, a token or an email is not a label.
-const isLabel = value => value.length <= 60
-  && value.split(/[-_. ]/).every(word => /^(?:[a-z]{1,20}\d{0,4}|\d{1,4})$/i.test(word))
-  && value.replace(/\D/g, '').length <= 8;
+// The campaign values that are kept, exactly these (any case). A tag can hold whatever a link's author typed,
+// a student's name included, so any other value is removed. lib/attribution.mjs still records the full
+// tags first-party at sign-up. Add a value here before relying on it in Vercel.
+const CAMPAIGN_VALUES = {
+  utm_source: new Set(['google', 'bing', 'duckduckgo', 'yahoo', 'chatgpt.com', 'chatgpt', 'openai', 'perplexity.ai', 'perplexity', 'gemini.google.com', 'gemini',
+    'copilot.microsoft.com', 'copilot', 'claude.ai', 'claude', 'instagram', 'tiktok', 'youtube', 'reddit', 'facebook', 'linkedin', 'x', 'twitter', 'discord',
+    'producthunt', 'newsletter', 'email', 'flyer', 'chrome-web-store']),
+  utm_medium: new Set(['organic', 'referral', 'social', 'email', 'cpc', 'paid', 'video', 'qr', 'print', 'affiliate']),
+};
+// Known tags that are removed, and the page view still counts: free-form campaign names, ad click ids, search
+// terms, ?ref= codes (one can stand for a person) and the sign-up step.
+const REMOVED_KEYS = new Set(['utm_campaign', 'utm_content', 'utm_term', 'utm_id', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'srsltid', 'ref', 'age']);
 
 // The address that may be sent for this one, or null when the event has to be dropped. An unknown query
 // parameter drops it instead of being removed (/login?next=<a shared guide>, /copyright?link=<a guide>):
@@ -36,8 +38,9 @@ export function safeAnalyticsUrl(href, origin) {
   const kept = new URLSearchParams();
   for (const key of new Set(url.searchParams.keys())) {
     const value = url.searchParams.get(key);
-    if (CAMPAIGN_KEYS.includes(key)) {
-      if (isLabel(value)) kept.set(key, value);
+    if (Object.hasOwn(CAMPAIGN_VALUES, key)) {
+      const label = value.trim().toLowerCase();
+      if (CAMPAIGN_VALUES[key].has(label)) kept.set(key, label);
     } else if (key === 'from') {
       // Cordia's own "which page sent them to sign-up" tag: the slug of a public page.
       if (value && SAFE_PATHS.has(`/${value}`)) kept.set(key, value);
@@ -57,16 +60,16 @@ function safeReferrer(referrer, origin) {
   return ['', '/'].includes(url.pathname) && !url.search && !url.hash && !url.username && !url.password;
 }
 
-// `page()` gives { href, origin, referrer } as they are right now. One filter per page load.
+// `page()` gives { href, origin, referrer, signedIn } as they are right now. One filter per page load.
 export function createAnalyticsFilter(page) {
   let firstView = true;
   let beenPrivate = false;
 
-  // Called on every route change. `inApp`: the page is drawn inside the signed-in shell, whose sidebar
-  // lists the student's classes whatever the address is (/pricing).
-  const notePage = (inApp = false) => {
-    const { href, origin } = page();
-    if (inApp || safeAnalyticsUrl(href, origin) === null) beenPrivate = true;
+  // Called on every route change. A public page counts as private for a signed-in student, because their
+  // own things can be drawn beside it (/pricing sits next to the list of classes).
+  const notePage = () => {
+    const { href, origin, signedIn } = page();
+    if (signedIn || safeAnalyticsUrl(href, origin) === null) beenPrivate = true;
   };
 
   // Page views only. The app sends no custom events; a future one is dropped until its properties are
@@ -85,7 +88,7 @@ export function createAnalyticsFilter(page) {
 
   // Speed Insights holds measurements and sends them later, sometimes from the next page, with two things
   // beforeSend can't edit: the route, and a selector for the element measured (`#rec-saved-<id>`). So the
-  // route has to match the page, and a tab that has shown a private page or the signed-in shell sends no more.
+  // route has to match the page, and a tab that has shown a private page or a signed-in student sends no more.
   const speedInsights = event => {
     try {
       notePage();
