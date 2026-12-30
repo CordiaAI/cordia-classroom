@@ -7,7 +7,6 @@ anthropic>=2.23.0,<3
 PyJWT[crypto]
 supabase
 slowapi
-bleach
 stripe
 requests
 python-multipart
