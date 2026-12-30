@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { MessageCircle } from 'lucide-react';
 import { walkthroughEvent } from '../lib/walkthrough';
-import { shellOnPhone, useNewShell } from '../lib/useNewShell';
+import { shellOnPhone, useShellSwitch } from '../lib/useNewShell';
 import { phoneTutorHref } from '../lib/chats';
 import { pageGuideId } from '../lib/shellTools.mjs';
 
@@ -12,7 +12,7 @@ import { pageGuideId } from '../lib/shellTools.mjs';
 export default function TutorBubble() {
   const router = useRouter();
   // In the new shell the class page's own composer is the Tutor there (components/ClassProject.js).
-  const shell = useNewShell();
+  const shell = useShellSwitch();
   const [open, setOpen] = useState(false);
 
   useEffect(() => {

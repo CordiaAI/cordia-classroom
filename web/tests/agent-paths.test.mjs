@@ -35,6 +35,19 @@ test('agent paths: Open Learn on my guide, from every starting place (the spec\'
   assert.deepEqual(ids(resolvePath(learn, LEGACY)), ['nav.library', `library.class:${C}`, 'class.tab.guides', `guide.row:${G}`, 'guide.tab.learn']);
 });
 
+test('agent paths: a chat open on a class page is closed first, unless the sidebar shows beside it', () => {
+  const chat = { pathname: '/folder/[id]', query: { id: C, chat: 's1' } };
+  const guide = { kind: 'guide', guideId: G, classId: C };
+  const calendar = { kind: 'page', page: 'calendar', href: '/calendar' };
+  // The open chat hides the phone's top bar, so its menu isn't on screen until the chat closes.
+  const phone = { ...PHONE_MENU, phoneMenu: false, ...chat };
+  assert.deepEqual(ids(resolvePath(calendar, phone)), ['class.back', 'phone.menu', 'menu.calendar']);
+  assert.deepEqual(ids(resolvePath(guide, phone)), ['class.back', 'class.tab.guides', `guide.row:${G}`]);
+  assert.deepEqual(ids(resolvePath(guide, { ...HOME, ...chat })), ['class.back', 'class.tab.guides', `guide.row:${G}`]);
+  assert.deepEqual(ids(resolvePath(calendar, { ...HOME, ...chat })), ['sidebar.calendar']);
+  assert.equal(resolvePath({ kind: 'class', classId: C }, phone).direct, true);
+});
+
 test('agent paths: every study tool on a guide, from every place', () => {
   for (const tool of ['learn', 'flashcards', 'quiz', 'practice']) {
     const dest = { kind: 'tool', tool, guideId: G, classId: C };
