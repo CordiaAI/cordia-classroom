@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Download, FileImage, FileSpreadsheet, FileText, FileVideo, Images, Presentation, Search, Sparkles } from 'lucide-react';
+import { Download, FileImage, FileSpreadsheet, FileText, FileVideo, Images, Presentation, Sparkles } from 'lucide-react';
 import { apiErrorMessage, apiFetch, authorizedFetch } from '../lib/api';
 import { openNewSheet } from '../lib/newSheet';
 import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
 import { sayKept } from '../lib/toasts';
 import { SectionLoader } from './CordiaLoader';
+import SearchUnroll from './SearchUnroll';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 
@@ -107,10 +108,7 @@ export function CourseFiles({ course }) {
             </button>
           )}
           {pool.length > 8 && (
-            <label className="cc-files-search">
-              <Search size={16} strokeWidth={1.75} aria-hidden="true" />
-              <input className="c-input" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Find a file" aria-label="Find a file" />
-            </label>
+            <SearchUnroll value={query} onChange={setQuery} label="Find a file" />
           )}
         </div>
       )}
@@ -143,9 +141,6 @@ export function CourseFiles({ course }) {
         .cc-count, .cc-images { font-variant-numeric: tabular-nums; }
         .cc-files-head .cc-images { margin-right: auto; position: relative; }
         .cc-files-head .cc-images::after { content: ''; position: absolute; inset: -4px 0; }
-        .cc-files-search { position: relative; display: flex; align-items: center; flex: 0 1 260px; min-width: 0; }
-        .cc-files-search .lucide { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-        .cc-files-search .c-input { width: 100%; height: max(40px, 2.5rem); margin: 0; padding: 0 12px 0 36px; line-height: 2.5rem; }
         .cc-files { list-style: none; margin: 0; padding: 0 4px 4px; display: grid; grid-template-columns: minmax(0, 1fr); }
         .cc-file { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 10px 8px; border-radius: var(--r-row); }
         .cc-file + .cc-file { border-top: 1px solid var(--line); }

@@ -2,14 +2,14 @@
 
 GitHub ran the `*/10` schedule in `.github/workflows/tutor-smoke.yml` only 9 times between 2026-12-11 and 2026-12-16
 (scheduled workflows are best effort and are delayed or dropped under load). This one-machine Fly app starts the
-workflow itself every 10 minutes through `workflow_dispatch`. The smoke test still runs in GitHub Actions, with the same
+workflow itself every 30 minutes through `workflow_dispatch`. The smoke test still runs in GitHub Actions, with the same
 secrets, logs and failure emails (a dispatched run's failure email goes to the token's owner).
 
-The workflow keeps an hourly schedule as a fallback. That hourly run also fails when the timer started nothing in
-the last 30 minutes, so a stopped timer or an expired token emails instead of going quiet. Until the timer is
-deployed, that hourly check fails on purpose.
+The workflow keeps a schedule of its own every 6 hours as a fallback. That run also fails when the timer started nothing in
+the last 75 minutes, so a stopped timer or an expired token emails instead of going quiet. Until the timer is
+deployed, that check fails on purpose.
 
-The crisis-error window (25 minutes) only holds while the timer runs; the hourly fallback alone leaves gaps.
+The crisis-error window (65 minutes) only holds while the timer runs; the 6-hourly fallback alone leaves gaps.
 A dispatched run's failure email goes to the token's owner, so the token should belong to whoever watches production.
 
 ## Setup (once)
@@ -26,8 +26,15 @@ A dispatched run's failure email goes to the token's owner, so the token should 
    fly deploy -a cordia-smoke-timer --ha=false
    fly logs -a cordia-smoke-timer
    ```
-   Within 10 minutes the log shows `smoke-timer: dispatched HH:MM`, and a "Tutor smoke test" run appears under
+   Within 30 minutes the log shows `smoke-timer: dispatched HH:MM`, and a "Tutor smoke test" run appears under
    Actions with the event `workflow_dispatch`.
+
+## After a change to run.sh
+
+Merging does not deploy this app. From `main`: `cd ~/cordia-classroom && git pull -q && cd ops/smoke-timer && fly deploy -a cordia-smoke-timer --ha=false`.
+Before a longer interval goes out, open the latest "Tutor smoke test" run: step j must say `crisis_screen_errors_last_65m=0`.
+If it warns that the server counts only 25 minutes, the backend is on older code: deploy the backend first, or errors
+between two runs go unseen. After rolling the backend back that far, set `INTERVAL_SECONDS=600` and deploy the timer again.
 
 ## When the token expires
 

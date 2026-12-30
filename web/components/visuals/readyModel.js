@@ -91,6 +91,7 @@ export function eyesOf(THREE, renderer, meshes) {
     const twin = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(((i + 1) & 255) / 255, ((i + 1) >> 8) / 255, 0), toneMapped: false, side: THREE.DoubleSide }));
     twin.matrixAutoUpdate = false;
     twin.matrix.copy(mesh.matrixWorld);
+    if (mesh.userData.marker) twin.matrix.scale(new THREE.Vector3(3, 3, 3)); // a small dot would fall between this picture's points
     scene.add(twin);
     return twin;
   });

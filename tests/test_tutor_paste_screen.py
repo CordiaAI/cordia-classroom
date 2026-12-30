@@ -456,8 +456,9 @@ class TheWebAndExtensionSendPaths(unittest.TestCase):
         self.assertIn("...(material?.kind === 'attachment' ? pastedTextField(attachments) : {}),", hook)
         self.assertIn("attach: (file, title) => attachFiles([file], { title, pasted: true })", hook)
         self.assertIn("...(pasted ? { pasted: true } : {})", hook)
-        # the file picker, the drop zone and the clip button call attachFiles with no `pasted`: only three mentions exist
-        self.assertEqual(hook.count("pasted: true"), 3)   # the comment on it, the chip's own flag, and the paste call
+        # the file picker, the drop zone and the clip button call attachFiles with no `pasted`: only four mentions exist, the
+        # comment on it, the chip's own flag, the paste call, and a paste that never became a chip, screened as pasted text
+        self.assertEqual(hook.count("pasted: true"), 4)
 
     def test_the_extension_has_no_pasted_chips_so_it_sends_no_pasted_text(self):
         # The side panel's box takes 2,000 characters typed (screened as the message) and the page's own text as `content`:

@@ -97,7 +97,7 @@ const CASES = {
     const from = await (await page.$('.es-row[data-key="progress"] .es-grip')).boundingBox();
     await page.mouse.move(from.x + 20, from.y + 22); await page.mouse.down();
     await page.mouse.move(from.x + 20, from.y - 60, { steps: 4 }); await page.mouse.move(from.x + 20, from.y + 22 - 44 * 3, { steps: 4 });
-    await page.mouse.up(); await page.waitForTimeout(400);
+    await page.mouse.up(); await page.waitForFunction(() => !document.querySelector('.es-list[data-moving]'));
     same((await rows(page)).slice(1, 5), ['search', 'progress', 'dashboard', 'library'], 'panel');
     same((await items(page)).slice(1, 5), ['search', 'progress', 'dashboard', 'library'], 'sidebar');
     ok((await page.$$eval('.es-row', list => list.every(el => getComputedStyle(el).transform === 'none'))), 'every row is at rest');
