@@ -30,7 +30,7 @@ const flat = text => text.replace(/\s+/g, ' ').replace(/’/g, "'").trim();
 async function check(browser, name, { grades = [LOST], screen = 'down', viewport = { width: 1280, height: 900 }, scale = 1, progress = {} }, run) {
   if (!only.test(name)) return;
   const context = await browser.newContext({ viewport, deviceScaleFactor: scale });
-  const seen = { saves: [], feedback: [], screened: [] };
+  const seen = { saves: [], logged: [], feedback: [], screened: [] };
   await install(context, createState(true));
   await context.route('**/api/new-shell*', route => route.fulfill({ json: { newShell: true } }));
   const left = [...grades];
@@ -54,6 +54,7 @@ async function check(browser, name, { grades = [LOST], screen = 'down', viewport
     return route.fulfill({ headers, json: question === PLAIN ? { crisis: true, reply: CRISIS_TEXT } : { crisis: false } });
   });
   const page = await context.newPage();
+  page.on('request', request => seen.logged.push(...((request.postData() || '').match(/"mode":"practice"/g) || []))); // answers counted for the student's stats
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(([token, user]) => {
     localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r');
@@ -100,7 +101,8 @@ async function noGrade({ said, target }, seen, page, { earlier } = {}) {
   expect(!/Not quite|Right/.test(text), `no grade: ${text}`);
   expect(await target('report').count() === 0 && await target('ask').count() === 0, 'no Report or Ask');
   await page.waitForTimeout(1500);
-  const saved = seen.saves.at(-1)?.evaluations || {};
+  expect(seen.saves.length, 'the progress was saved');
+  const saved = seen.saves.at(-1).evaluations;
   expect(JSON.stringify(saved[0]) === JSON.stringify(earlier), `saved grade: ${JSON.stringify(saved[0])}`);
   return text;
 }
@@ -123,6 +125,8 @@ const submitAll = async page => {
       await picture(at.box, `practice-${size}`);
       const text = await noGrade(at, seen, page);
       expect(text.includes(LINE), `the 988 line shows: ${text}`);
+      await page.waitForTimeout(4000); // answers are sent 4 s after the last one
+      expect(!seen.logged.length, 'not counted as an answer');
       expect(await page.locator('.practice-solution').count() === 0, 'the answer stays hidden');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the side');
     });
@@ -146,6 +150,8 @@ const submitAll = async page => {
     expect(/Not quite/.test(await at.said()) && await at.target('report').count() === 1 && await at.target('ask').count() === 1, 'Not quite, Ask, Report');
     await at.answer(ORDINARY);
     expect(/Right Yes, the second law/.test(await at.said()), await at.said());
+    await page.waitForTimeout(5000);
+    expect(seen.logged.length === 2, `both counted: ${seen.logged.length}`);
     expect(!seen.screened.length, 'a graded answer was screened by the grader');
   });
   for (const [first, grade, status] of [['wrong', WRONG, 'retry'], ['right', RIGHT, 'correct']]) await check(browser, `Practice: graded ${first}, then not graded: the first grade is kept, and hidden while the reason shows`, { grades: [grade, DOWN] }, async ({ page, seen }) => {
