@@ -17,6 +17,8 @@ const GUIDE = `/sets/${GUIDE_ID}`;
 const INVITE = `/join/${INVITE_TOKEN}`;
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
 const results = [];
+const OTHER = '99999999-2222-4333-8444-555555555555'; // the student at this computer before the one who signs in
+const OTHER_TOKEN = [{ alg: 'HS256' }, { sub: OTHER, email: 'other.student@example.com', exp: Math.floor(Date.now() / 1000) + 86400 }].map(part => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.') + '.sig';
 
 const guideRow = signedIn => ({
   id: GUIDE_ID, title: 'Cellular respiration: glycolysis to the electron transport chain', question_count: 38, studied_by: 41, visibility: 'link', is_owner: false, saved: false, my_copy_id: null,
@@ -187,6 +189,16 @@ const CASES = {
     await s.page.goto(BASE + '/login'); await s.page.evaluate(([token, user]) => { localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r'); }, [TOKEN, USER]);
     s.state.expired = true; await s.page.goto(BASE + GUIDE); await landed(s.page, '/'); await s.page.locator('#auth-email').waitFor();
     s.state.expired = false; await email(s.page); await landed(s.page, GUIDE); await studyable(s.page);
+  },
+  'expired sign-in, then a different student: home': async s => {
+    await s.page.goto(BASE + '/login'); await s.page.evaluate(([token, user]) => { localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r'); }, [OTHER_TOKEN, OTHER]);
+    s.state.expired = true; await s.page.goto(BASE + GUIDE); await landed(s.page, '/'); await s.page.locator('#auth-email').waitFor();
+    s.state.expired = false; await email(s.page); await inApp(s.page);
+  },
+  'email sent to one student, another signs in: home': async s => {
+    s.state.confirm = true; await visitInvite(s.page); await toSignup(s.page); await age(s.page);
+    await s.page.locator('#auth-email').fill('other.student@example.com'); await s.page.locator('#auth-password').fill('Right-pass1'); await s.page.locator('.auth-submit').click(); await s.page.getByText('Check your email to confirm.').waitFor();
+    const tab = await s.context.newPage(); await tab.goto(BASE + '/login'); await email(tab); await inApp(tab);
   },
   'malformed and outside addresses go home': async s => {
     for (const next of [GUIDE, INVITE, 'https://evil.example', '//evil.example', '/settings']) {

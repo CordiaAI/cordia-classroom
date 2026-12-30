@@ -20,6 +20,10 @@ const GUIDE = '/sets/0f0f0f0f-1111-4222-8333-444444444444';
 const INVITE = '/join/made-up_token-for-tests-0123456';
 const fresh = () => { globalThis.sessionStorage = new FakeStorage(); globalThis.localStorage = new FakeStorage(); };
 const newTab = () => { globalThis.sessionStorage = new FakeStorage(); };
+const EMAIL = 'test.student@example.com';
+const USER = '11111111-2222-4333-8444-555555555555';
+// What setToken writes before the return is read.
+const signIn = (id = USER, email = EMAIL) => { localStorage.setItem('userId', id); localStorage.setItem('userEmail', email); };
 const source = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 const HOSTILE = [
@@ -86,20 +90,21 @@ test('an email that opens a new tab: one hour, once, and only when an email was 
   newTab();
   assert.equal(takeShared(NOW), null);
 
+  signIn();
   rememberShared(GUIDE, NOW);
-  keepSharedForEmail(NOW);
+  keepSharedForEmail(EMAIL, NOW);
   newTab();
   sweepShared(NOW + HOUR - 1);
   assert.equal(takeShared(NOW + HOUR - 1), GUIDE);
-  assert.equal(localStorage.length, 0);
+  assert.equal(localStorage.getItem(KEY), null);
 
   rememberShared(GUIDE, NOW);
-  keepSharedForEmail(NOW);
+  keepSharedForEmail(EMAIL, NOW);
   newTab();
   sweepShared(NOW + HOUR);
-  assert.equal(localStorage.length, 0, 'nobody came back: gone after its hour');
-  keepSharedForEmail(NOW);
-  assert.equal(localStorage.length, 0, 'nothing opened, nothing kept');
+  assert.equal(localStorage.getItem(KEY), null, 'nobody came back: gone after its hour');
+  keepSharedForEmail(EMAIL, NOW);
+  assert.equal(localStorage.getItem(KEY), null, 'nothing opened, nothing kept');
 });
 
 test('it survives the new account claiming the browser, and never a sign-out', () => {
@@ -108,14 +113,31 @@ test('it survives the new account claiming the browser, and never a sign-out', (
   rememberShared(GUIDE);
   ensureOwner('11111111-1111-4111-8111-111111111111');
   assert.equal(takeShared(), GUIDE);
-  rememberShared(GUIDE); keepSharedForEmail();
+  rememberShared(GUIDE); keepSharedForEmail(EMAIL);
   clearStudentData(); forgetShared();
   assert.equal(takeShared(), null);
   const api = source('lib/api.js');
   const clearAuth = api.slice(api.indexOf('export function clearAuth'), api.indexOf('\n}\n', api.indexOf('export function clearAuth')));
   assert.match(clearAuth, /forgetShared\(\)/);
   assert.match(api, /if \(signedOut\) \{ dropOwner\(\); forgetShared\(\); \}/, 'a sign-out in another tab too');
-  assert.match(api, /clearAuth\(\);\n\s*rememberShared\(window\.location\.pathname\)/, 'an expired sign-in keeps the page it was on');
+  assert.match(api, /endedAccount = getUserId\(\) \|\| endedAccount;.*\n\s*clearAuth\(\);\n\s*rememberShared\(window\.location\.pathname, Date\.now\(\), endedAccount\)/, 'an expired sign-in keeps the page it was on, for that account');
+});
+
+test('a different student signing in next is not sent to the page of the one before', () => {
+  const OTHER = ['99999999-2222-4333-8444-555555555555', 'other.student@example.com'];
+  const expired = () => { rememberShared(GUIDE, NOW, USER); };
+  const emailed = () => { rememberShared(INVITE, NOW); keepSharedForEmail(' Test.Student@Example.com ', NOW); };
+  for (const [keep, path] of [[expired, GUIDE], [emailed, INVITE]]) {
+    fresh(); keep(); signIn();
+    assert.equal(takeShared(NOW), path, 'the same student comes back');
+    fresh(); keep(); signIn(...OTHER);
+    assert.equal(takeShared(NOW), null, 'another student does not');
+    assert.equal(sessionStorage.length, 0); assert.equal(localStorage.getItem(KEY), null, 'and it is gone');
+  }
+  fresh(); emailed(); newTab(); signIn(...OTHER);
+  assert.equal(takeShared(NOW), null, 'nor in a new tab');
+  fresh(); expired(); emailed();
+  for (const area of [sessionStorage, localStorage]) assert.doesNotMatch(area.getItem(KEY), /@|student|1111/i, 'no email or id is kept with it');
 });
 
 test('a browser that gave an under-13 answer keeps nothing', () => {
@@ -145,7 +167,7 @@ test('blocked storage: nothing kept, nothing thrown', () => {
   const blocked = { get length() { throw new Error('blocked'); }, getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); } };
   globalThis.sessionStorage = blocked; globalThis.localStorage = blocked;
   assert.equal(rememberShared(GUIDE), null);
-  keepSharedForEmail(); sweepShared(); forgetShared();
+  keepSharedForEmail(EMAIL); sweepShared(); forgetShared();
   assert.equal(takeDestination(), null);
   fresh();
 });

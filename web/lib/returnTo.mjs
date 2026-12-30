@@ -1,5 +1,6 @@
 import { authSet, storeGet, storeRemove } from './browserStore.mjs';
 import { AGE_BLOCK_KEY } from './age.mjs';
+import { idHash } from './firstRun.mjs';
 // Sign-in round trips: Cordia Assistant, which Classroom serves at /assistant (a separate
 // Next.js app behind a rewrite in next.config.js), and the consent page a connected app (Claude,
 // say) opens. Both send signed-out students to /login?next=...; after sign-in they go back there
@@ -41,25 +42,35 @@ export function safeSharedPath(value) {
   return typeof value === 'string' && (GUIDE.test(value) || INVITE.test(value)) ? value : null;
 }
 
-// The kept address if it is still good. Checked again on the way out: storage can be edited or out of date.
+// Whose it is, once that is known (an expired sign-in, an address an email went to): a short hash, never the id or email.
+const whose = value => idHash(String(value).trim().toLowerCase());
+// The account now signed in is that one (setToken in lib/api.js has just written both). Not known yet: anyone's.
+const theirs = who => !who || ['userId', 'userEmail'].some(key => { const value = storeGet('local', key); return value && whose(value) === who; });
+
+// What is kept, if it is still good. Checked again on the way out: storage can be edited or out of date.
 function readShared(area, longest, now) {
   try {
     const kept = JSON.parse(storeGet(area, SHARED));
-    return kept.until > now && kept.until <= now + longest ? safeSharedPath(kept.path) : null;
+    return kept.until > now && kept.until <= now + longest && safeSharedPath(kept.path) ? kept : null;
   } catch { return null; }
 }
 
 // Kept in this tab, so it survives Google's redirect, a cancelled try and a retry. The latest page opened wins.
-export function rememberShared(value, now = Date.now()) {
+// account: whose sign-in ended here, so a different student signing in next goes to the app's home instead.
+export function rememberShared(value, now = Date.now(), account = '') {
   const path = safeSharedPath(value);
   if (!path || storeGet('local', AGE_BLOCK_KEY) === '1') return null; // under 13: no account to come back with
-  return authSet('session', SHARED, JSON.stringify({ path, until: now + TAB_MS })) ? path : null;
+  return authSet('session', SHARED, JSON.stringify({ path, until: now + TAB_MS, ...(account ? { who: whose(account) } : {}) })) ? path : null;
 }
 
 // A confirmation or reset email opens a new tab, which can't see this one's storage: an hour's copy for the browser.
-export function keepSharedForEmail(now = Date.now()) {
-  const path = readShared('session', TAB_MS, now);
-  if (path) authSet('local', SHARED, JSON.stringify({ path, until: now + EMAIL_MS }));
+// From here on both are for the account with that email only.
+export function keepSharedForEmail(address, now = Date.now()) {
+  const kept = readShared('session', TAB_MS, now);
+  if (!kept || !address) return;
+  const who = whose(address);
+  authSet('session', SHARED, JSON.stringify({ ...kept, who }));
+  authSet('local', SHARED, JSON.stringify({ path: kept.path, until: now + EMAIL_MS, who }));
 }
 
 export function forgetShared() {
@@ -73,9 +84,9 @@ export function sweepShared(now = Date.now()) {
 }
 
 export function takeShared(now = Date.now()) {
-  const path = readShared('session', TAB_MS, now) || readShared('local', EMAIL_MS, now);
+  const kept = [readShared('session', TAB_MS, now), readShared('local', EMAIL_MS, now)].find(one => one && theirs(one.who));
   forgetShared();
-  return path;
+  return kept ? kept.path : null;
 }
 
 // After a sign-in: where to go, once, as the step that goes there, or null for the app's home. The Assistant or a

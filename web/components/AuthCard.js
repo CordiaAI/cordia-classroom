@@ -170,7 +170,7 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
       setBusy(true);
       await supabaseAuth().resetPasswordForEmail(address, { redirectTo: `${window.location.origin}/reset-password` });
       setBusy(false);
-      keepSharedForEmail();
+      keepSharedForEmail(address);
       setNotice('Reset link sent.');
       return;
     }
@@ -194,7 +194,7 @@ export default function AuthCard({ mode: initialMode = 'signin', linkModes = fal
         });
         if (signUpError) throw signUpError;
         if (data.session) finishSession(data.session);
-        else { keepSharedForEmail(); setNotice('Check your email to confirm.'); }
+        else { keepSharedForEmail(address); setNotice('Check your email to confirm.'); }
       } else {
         const { data, error: signInError } = await supabaseAuth().signInWithPassword({ email: address, password });
         if (signInError) throw signInError;
