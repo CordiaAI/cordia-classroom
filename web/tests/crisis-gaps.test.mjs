@@ -236,3 +236,15 @@ test('the Tutor hook and the sign-in page are wired to all three', () => {
   assert.match(page, /\{crisis && <div className="landing-crisis"><CrisisReply text=\{CRISIS_TEXT\} onClose=\{\(\) => \{ closeCrisisAtSignIn\(\); setCrisis\(false\); \}\} \/><\/div>\}/);
   assert.match(read('lib/api.js'), /if \(getToken\(\)\) \{ signedInAgain\(\); ensureOwner\(getUserId\(\)\); \}/);
 });
+
+// "Explain" and "Ask why" fill the box and send once the Tutor is free. A 988 reply that came up while such a press waited is not
+// taken away by its answer: the press counts from when it was made, not from when it went out. In a browser: tests/qa/askwhy-crisis-check.cjs.
+test('an Explain or Ask why press that waited for the Tutor never clears a 988 reply that came up meanwhile', async () => {
+  const { nextRefused } = await import('../lib/tutorQueue.mjs');
+  const reply = nextRefused('', { type: 'turned-away', question: 'Pasted text', crisis: true, seq: 1 });
+  assert.equal(nextRefused(reply, { type: 'answered', asOf: 0 }), reply); // pressed before it came up
+  assert.equal(nextRefused(reply, { type: 'answered', asOf: 1 }), ''); // asked after it came up: the answer takes its place
+  const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
+  assert.match(hook, /if \(detail\.send\) \{ pendingSend\.current = detail\.prompt; pressedAt\.current = \{ prompt: detail\.prompt, asOf: refusedSeq\.current \}; \}/);
+  assert.match(hook, /const asOf = waited \? Math\.min\(waited\.asOf, refusedSeq\.current\) : refusedSeq\.current;/);
+});

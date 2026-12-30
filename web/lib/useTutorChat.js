@@ -237,6 +237,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   });
   const appliedPreferred = useRef('');
   const pendingSend = useRef('');
+  // When an "Explain" or "Ask why" press that waits for the Tutor was made: { prompt, asOf }. Its answer, sent later, still takes away
+  // only a standing 988 reply that was up when it was pressed, never one that came up while it waited (nextRefused).
+  const pressedAt = useRef(null);
   // A button that names a Tutor tool (a study plan's "Build the Learn set"): sent with its prompt, so it runs
   // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, open, material } or null.
   const pendingTool = useRef(null);
@@ -436,7 +439,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
           if (detail.retainContext && current.trim() && current !== detail.prompt) setSavedDraft(current);
           return detail.prompt;
         });
-        if (detail.send) pendingSend.current = detail.prompt;
+        if (detail.send) { pendingSend.current = detail.prompt; pressedAt.current = { prompt: detail.prompt, asOf: refusedSeq.current }; }
         // An offer's button names the material it was offered for: that material is picked, and the tool is sent
         // only with it (send below), so a press never builds from anything else.
         if (detail.contextKey) setContextKey(detail.contextKey);
@@ -945,7 +948,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const named = pendingConfirm.current?.prompt === question ? { confirm: pendingConfirm.current.token } : {};
     pendingConfirm.current = null;
     const sender = getUserId();
-    const asOf = refusedSeq.current;
+    const waited = pressedAt.current?.prompt === question ? pressedAt.current : null;
+    pressedAt.current = null;
+    const asOf = waited ? Math.min(waited.asOf, refusedSeq.current) : refusedSeq.current;
     if (!voice && !fromQueue) { if (!button) setInput(''); setRefused(current => nextRefused(current, { type: 'sent' })); } // a message is sent: the line for a turned-away one goes (H2b M-2)
     setLocalError('');
     sendingRef.current = true;
