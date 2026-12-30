@@ -82,7 +82,7 @@ test('a guide still being read when the sheet is closed never takes over a recor
   await settle(); // the class list
   const input = page.all().find(node => node.type === 'input' && node.props.type === 'file');
   input.props.onChange({ target: { files: [{ name: 'week1.pdf', type: 'application/pdf' }] } });
-  page.press(page.button('Create'));
+  page.press(page.button('Make guide'));
   page.press(page.button('Close'));
   page.fire('cordia:new', { detail: { mode: 'record' } });
   page.recorder().props.onActiveChange(true);

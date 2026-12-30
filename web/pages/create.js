@@ -12,6 +12,7 @@ import CardVisualsBulk from '../components/CardVisualsBulk';
 import { studentSet } from '../lib/browserStore.mjs';
 import { crisisMark, mayLeave } from '../lib/crisisStay.mjs';
 import { sayKept } from '../lib/toasts';
+import { classNameDisplay } from '../lib/classLabel';
 
 // Write cards by hand, edit a guide's cards, or import a Quizlet set. Guides from files, pasted
 // text and links are made in the New sheet.
@@ -208,7 +209,7 @@ export default function CreateGuidePage() {
   if (!ready) return null;
 
   const busy = status === 'saving';
-  const createLabel = busy ? 'Saving…' : isEdit ? 'Update' : 'Create';
+  const createLabel = busy ? 'Saving…' : isEdit ? 'Update' : 'Make guide';
 
   return (
     <div className="fade-in create-split-page">
@@ -235,7 +236,7 @@ export default function CreateGuidePage() {
                   <button type="button" className="c-btn c-btn--quiet" onClick={() => openNewSheet('upload')} data-agent-target="create.from-file"><Upload size={18} strokeWidth={1.75} aria-hidden="true" />Make from a file</button>
                 </>
               )}
-              <CardVisualsBulk pairs={manualPairs} onPicture={placeVisual} saveLabel={isEdit ? 'Update' : 'Create'} />
+              <CardVisualsBulk pairs={manualPairs} onPicture={placeVisual} saveLabel={isEdit ? 'Update' : 'Make guide'} />
             </div>
           </div>
           <div className="create-manual-header"><span className="c-meta">{completePairs.length} cards</span><label>Card slots <input className="c-input" type="number" inputMode="numeric" min="1" max="100" data-agent-target="create.slots" placeholder={String(manualPairs.length)} value={cardCount} onChange={event => setCardCount(event.target.value)} onBlur={() => applyCardCount(cardCount)} /></label></div>
@@ -264,7 +265,7 @@ export default function CreateGuidePage() {
 
       <section className="create-split-settings">
         <label><span>Title</span><input className="c-input create-input" data-agent-target="create.title" value={title} onChange={event => setTitle(event.target.value)} placeholder="Auto" disabled={busy} /></label>
-        <label><span>Class</span><select className="c-select create-select" data-agent-target="create.class" value={selectedFolder} onChange={event => setSelectedFolder(event.target.value)} disabled={busy}><option value="">No class</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label>
+        <label><span>Class</span><select className="c-select create-select" data-agent-target="create.class" value={selectedFolder} onChange={event => setSelectedFolder(event.target.value)} disabled={busy}><option value="">No class</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{classNameDisplay(folder.name)}</option>)}</select></label>
       </section>
 
       {quizletOpen && <QuizletImport initialUrl={typeof router.query.url === 'string' ? router.query.url : ''} onImport={importQuizlet} onCancel={() => setQuizletOpen(false)} />}

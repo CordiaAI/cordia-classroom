@@ -63,7 +63,7 @@ class ToolPaneReplyTests(unittest.TestCase):
         turn = {"id": "session-1", "run_id": "run-1", "active_skill": "explain", "conversation_version": 1,
                 "messages": [{"role": "user", "text": question}]}
         with patch("routers.chat.claim_tutor_turn", return_value=turn), agent(Scripted(*steps)), \
-             patch("routers.chat.learning_guidance", return_value=""), \
+             patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat.style_instruction", new=lambda *a, **k: ""), \
              patch("routers.chat.complete_tutor_turn", side_effect=lambda _u, _t, response: {**turn, "messages": [*turn["messages"], response]}), \
              patch("routers.chat.public_tutor_session", side_effect=lambda row: {"id": row["id"], "messages": row["messages"]}):
             return self.post(question, session_id="session-1", conversation_version=1, **extra)

@@ -114,7 +114,7 @@ class ChatRouteTests(unittest.TestCase):
         self.calendar = {"connected": False, "items": []}
         self.model = Scripted(call("study_plan"))  # TU2: the model calls study_plan for a test to get ready for
         self.patches = [patch("routers.chat.get_supabase", return_value=self.db),
-                        patch("routers.chat.learning_guidance", return_value=""),
+                        patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat.style_instruction", new=lambda *a, **k: ""),
                         patch("routers.calendar.calendar_for", side_effect=lambda _user: self.calendar),
                         patch("services.student_memory.learn_from_tutor")]
         for item in self.patches:

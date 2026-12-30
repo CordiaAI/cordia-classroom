@@ -253,7 +253,7 @@ def run_case(message: str, subject: str, selected: str = "none", class_chat: boo
             ("routers.calendar.calendar_for", MagicMock(return_value=calendar(subject))),
             ("routers.chat.get_user_id", MagicMock(return_value=ME)), ("routers.chat.require", MagicMock()), ("routers.chat.record", MagicMock()),
             ("routers.chat.learning_guidance", MagicMock(return_value="")), ("routers.chat._remembered", MagicMock(return_value=list(memory or []))),
-            ("services.guidance.style_instruction", MagicMock(return_value="")),
+            ("routers.chat.style_instruction", MagicMock(return_value="")),
             ("services.student_memory.learn_from_tutor", MagicMock()), ("routers.chat.connectors.tutor_material", MagicMock(return_value=None)),
             ("routers.chat.claim_tutor_turn", MagicMock(side_effect=claim)),
             ("routers.chat.complete_tutor_turn", MagicMock(side_effect=lambda _u, _t, response: {**turn, "messages": [*turn["messages"], response]})),

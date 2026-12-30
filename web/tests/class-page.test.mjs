@@ -202,7 +202,16 @@ test('the chat opened on the class page has its ⋯ and its own address (?chat=<
   assert.match(project, /\{chat && chatsEditable && \(/);
   assert.match(project, /pushedChat\.current = true; router\.push\(\{ pathname: router\.pathname, query \}, undefined, \{ shallow: true, scroll: false \}\)/);
   assert.match(project, /if \(pushedChat\.current\) \{ pushedChat\.current = false; router\.back\(\); return; \}/);
-  assert.match(project, /let result = await getChat\(routeChat\);\s*if \(result\.ok && result\.mustOpen\) result = await openChat\(routeChat, \{\}\);/);
+  assert.match(project, /let result = await getChat\(routeChat\);\s*if \(!current\(\)\) return;\s*if \(result\.ok && result\.mustOpen\) result = await openChat\(routeChat, \{\}\);/);
+});
+
+test('a chat that loads late never takes the place of a conversation the student has started', async () => {
+  // In a browser: tests/qa/crisis-stay-check.cjs, "a chat that loads late".
+  const page = await source('components/ClassProject.js');
+  for (const send of ['sendMessage', 'sendVoice', 'ask']) assert.ok(page.includes(`${send}: sends(conversation.${send})`), `${send} gives up a chat still loading`);
+  assert.match(page, /const current = \(\) => alive\.current && restoring\.current === routeChat;/);
+  assert.match(page, /if \(result\?\.crisis \|\| result\?\.message\) forget\(stayHere\(\)\);/, 'a 988 reply to words voice mode closed on stays');
+  assert.equal((page.match(/if \(!current\(\)\) return;/g) || []).length, 2, 'checked after each answer');
 });
 
 test('a class that did not load says why in plain words, never the server\'s text', () => {

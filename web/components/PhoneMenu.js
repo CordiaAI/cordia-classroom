@@ -164,6 +164,7 @@ function Pane({ open, account }) {
       event.preventDefault();
       if (loading) return;
       const href = await crisisTutorHref();
+      if (unsavedReply()) { scrollToReply(); return; } // one came up meanwhile
       if (href || !onHome) { router.push(href || HOME_ROUTE); return; }
     } else if (!onHome && !onTutor) return;
     event.preventDefault();

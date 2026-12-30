@@ -16,8 +16,8 @@ test('the docked bar folds attach, mic, voice and the class into one + menu; Sen
   for (const piece of ['Paperclip', 'micButton', 'openVoice', '<ClassPicker']) assert.ok(homePart.includes(piece), `the home row keeps ${piece}`);
   assert.match(composer, /variant = 'home', docked = false,/, 'folding is opt-in');
   assert.match(read('pages/home.js'), /variant=\{chatting \? 'chat' : 'home'\} docked=\{chatting\}/, 'the home folds once its chat has started');
-  assert.match(read('components/ClassProject.js'), /lockClass variant="chat" docked autoFocus/, "a class chat's bottom bar folds");
-  assert.match(read('components/ClassProject.js'), /lockClass variant="chat" showError/, "the class page's own bar (no chat yet) keeps its row");
+  assert.match(read('components/ClassProject.js'), /lockClass voice=\{voice\} variant="chat" docked autoFocus/, "a class chat's bottom bar folds");
+  assert.match(read('components/ClassProject.js'), /lockClass voice=\{voice\} variant="chat" showError/, "the class page's own bar (no chat yet) keeps its row");
   for (const key of ["key: 'attach'", "key: 'mic'", "key: 'voice'", "key: 'class'"]) assert.ok(composer.includes(key), `the + menu offers ${key}`);
   assert.match(composer, /<button type="submit" className=\{'composer-send'/, 'Send is outside the fold');
 });

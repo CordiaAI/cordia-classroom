@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Mic, MicOff } from 'lucide-react';
 import VoiceControls from './VoiceControls';
 import VoiceRibbon from './VoiceRibbon';
 import VoiceWords from './VoiceWords';
 import useVoiceMode from '../lib/useVoiceMode';
+import { useCursorState } from '../lib/agentCursor';
 import { CRISIS_REST_HINT, PRIVACY_NOTE, micHelp } from '../lib/voiceMode.mjs';
 
 // Tutor voice mode (F11): a full-screen view over the chat, started from the composer. This file is the view and its layout:
@@ -54,6 +56,10 @@ export default function VoiceMode({ tutor, onClose }) {
   };
   const voice = useVoiceMode({ tutor, onClose: leave });
   const { phase, heard, said, cue, note, error, problem, crisis, meterRef, start, interrupt, end } = voice;
+  // While Cordia's cursor opens a page, the view steps aside so the student sees where it goes, and the cursor can press what
+  // is under it. Any tap, key or word stops the cursor and the view is back. A crisis reply never steps aside.
+  const { running } = useCursorState();
+  const aside = running && voice.travelling && !crisis;
   const rootRef = useRef(null);
   const stageRef = useRef(null);
   const cardRef = useRef(null); // the card already brought into view
@@ -77,11 +83,34 @@ export default function VoiceMode({ tutor, onClose }) {
     return () => { document.body.style.overflow = overflow; };
   }, []);
 
+  // The tap that stops the cursor only stops it: it never also presses what the view had uncovered. (The cursor's own events
+  // are untrusted; its Stop and OK buttons work as always.)
+  useEffect(() => {
+    if (!aside) return undefined;
+    const swallow = event => { if (event.isTrusted) { event.preventDefault(); event.stopPropagation(); } };
+    const over = () => {
+      window.removeEventListener('pointerup', lift, true);
+      window.removeEventListener('pointercancel', lift, true);
+      window.removeEventListener('pointerdown', over, true);
+      window.removeEventListener('click', swallow, true);
+    };
+    const lift = () => setTimeout(over, 50); // the click comes right after
+    const onDown = event => {
+      if (!event.isTrusted || event.button !== 0 || event.target.closest?.('.agent-cursor-stop')) return;
+      window.addEventListener('click', swallow, true);
+      window.addEventListener('pointerup', lift, true);
+      window.addEventListener('pointercancel', lift, true);
+      setTimeout(() => window.addEventListener('pointerdown', over, true), 0); // a press that never ended: the next one is their own
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    return () => window.removeEventListener('pointerdown', onDown, true);
+  }, [aside]);
+
   // A button that goes away while it has focus (the microphone button when a crisis reply comes, Talk again once it is
   // pressed) hands focus back to the view, so Space and Escape keep working.
   useEffect(() => {
-    if (!rootRef.current?.contains(document.activeElement)) rootRef.current?.focus({ preventScroll: true });
-  }, [phase, crisis]);
+    if (!aside && !rootRef.current?.contains(document.activeElement)) rootRef.current?.focus({ preventScroll: true });
+  }, [phase, crisis, aside]);
 
   // In a short window the words scroll: what matters now is brought into view. A card (a crisis reply, a microphone
   // problem) comes to the top of the space once, when it appears, and is then the student's to scroll. Captions move only
@@ -134,7 +163,7 @@ export default function VoiceMode({ tutor, onClose }) {
   const stateLine = phase === 'listening' && CUE[cue] ? CUE[cue] : phase === 'muted' && cue === 'missed' ? MISSED_OFF : STATE[phase];
 
   const view = (
-    <div ref={node => { rootRef.current = node; meterRef.current = node; }} className={`voice-view is-${phase}${open && !leaving ? ' is-open' : ''}${leaving ? ' is-leaving' : ''}`} role="dialog" aria-modal="true" aria-labelledby="voice-title" aria-describedby="voice-privacy"
+    <div ref={node => { rootRef.current = node; meterRef.current = node; }} className={`voice-view is-${phase}${open && !leaving ? ' is-open' : ''}${leaving ? ' is-leaving' : ''}${aside ? ' is-aside' : ''}`} role="dialog" aria-modal="true" inert={aside} aria-labelledby="voice-title" aria-describedby="voice-privacy"
       tabIndex={-1} onKeyDown={onKeyDown} onClick={onClick}>
       <h2 id="voice-title" className="sr-only">Voice mode</h2>
 
@@ -152,7 +181,7 @@ export default function VoiceMode({ tutor, onClose }) {
 
       <style jsx>{`
         .voice-view {
-          position: fixed; inset: 0; z-index: 300; isolation: isolate;
+          position: fixed; inset: 0; z-index: 450; isolation: isolate;
           display: grid; grid-template-rows: minmax(180px, 1fr) auto; justify-items: center;
           padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
           background: linear-gradient(var(--overlay-fill), var(--overlay-fill));
@@ -184,15 +213,39 @@ export default function VoiceMode({ tutor, onClose }) {
           .voice-stage { gap: 16px; padding-top: 12px; }
           .voice-bottom { gap: 6px; padding-bottom: 0; }
         }
+        .voice-view.is-aside { opacity: 0; transition: opacity ${LEAVE_MS}ms var(--ease-exit); pointer-events: none; }
         .voice-view.is-leaving { opacity: 0; transition: opacity ${LEAVE_MS}ms var(--ease-exit); pointer-events: none; }
         @media (prefers-reduced-motion: reduce) {
-          .voice-view, .voice-view.is-leaving { transition: none; }
+          .voice-view, .voice-view.is-leaving, .voice-view.is-aside { transition: none; }
           .voice-view { opacity: 1; }
-          .voice-view.is-leaving { opacity: 0; }
+          .voice-view.is-leaving, .voice-view.is-aside { opacity: 0; }
         }
       `}</style>
     </div>
   );
 
-  return typeof document === 'undefined' ? null : createPortal(view, document.body);
+  return typeof document === 'undefined' ? null : createPortal(<>{view}{aside && !leaving && <VoiceAside on={voice.micOn} />}</>, document.body);
+}
+
+// The microphone never listens unseen: while the view is aside, this says whether it is on. Beside the cursor's own line
+// at the top ("Cordia is working"), which has Stop.
+function VoiceAside({ on }) {
+  const Icon = on ? Mic : MicOff;
+  return (
+    <p className="voice-aside" role="status">
+      <Icon size={18} strokeWidth={1.75} aria-hidden="true" />{on ? 'Listening' : 'Microphone off'}
+      <style jsx>{`
+        .voice-aside {
+          position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); translate: -50% 0; z-index: 300; pointer-events: none;
+          display: inline-flex; align-items: center; gap: 8px; margin: 0; min-height: 40px; padding: 0 16px 0 12px; border-radius: var(--r-pill);
+          background: var(--lg-sheen), var(--cursor-top-fill); box-shadow: var(--cursor-top-shadow), var(--lg-highlight);
+          color: var(--ink); font: 600 var(--fs-15)/1.2 var(--font-sans); white-space: nowrap;
+        }
+        @media (max-width: 767px) { .voice-aside { bottom: calc(88px + env(safe-area-inset-bottom)); } }
+        /* Above the cursor's own note when that floats at the bottom too (styles/cursor.css). */
+        :global(body:has(.cordia-cursor-note.is-floating)) .voice-aside { bottom: calc(76px + env(safe-area-inset-bottom)); }
+        @media (max-width: 767px) { :global(body:has(.cordia-cursor-note.is-floating)) .voice-aside { bottom: calc(168px + env(safe-area-inset-bottom)); } }
+      `}</style>
+    </p>
+  );
 }

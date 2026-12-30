@@ -385,6 +385,27 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
 .c-toast-host:has(> .c-toast-chip) { grid-template-columns: minmax(0, max-content) minmax(min(var(--chip-need, 220px), 220px, 44vw), 1fr); }
 /* The chip's column, empty and full width: what the chip's label is cut to (components/ToastHost.js ChipLabel). */
 .c-toast-chip-room { grid-area: 1 / 2; justify-self: stretch; height: 0; min-width: 0; visibility: hidden; pointer-events: none; }
+/* The 988 reply that follows the student (components/CrisisCard.js): in the slot's column, over every sheet and dialog, on the dialogs'
+   dense frost (styles/glass.css). On phones it starts below the top bar; from 768px it takes the slot's own place, and a toast that comes up meanwhile starts below it. */
+.crisis-card-host { position: fixed; z-index: var(--z-toast); top: calc(var(--bar-h, 56px) + 8px); left: 12px; right: 12px; pointer-events: none; }
+.crisis-card {
+  position: relative; box-sizing: border-box; max-width: 460px; display: flex; max-height: var(--crisis-card-room, calc(100dvh - 120px)); margin: var(--crisis-card-down, 0px) auto 0; pointer-events: auto; border-radius: var(--r-card);
+  box-shadow: var(--shadow-float, var(--shadow)); color: var(--ink); text-align: left; animation: c-slide-in 280ms cubic-bezier(.2, .8, .2, 1);
+}
+.crisis-card-words { min-height: 0; overflow-y: auto; padding: var(--space-4) 60px var(--space-4) calc(var(--space-4) + 32px + var(--space-3)); }
+/* In an open window, on the browser's top layer: the browser's own look for one is taken off. */
+.crisis-card-host.is-over { bottom: auto; width: auto; height: auto; margin: 0; padding: 0; border: 0; overflow: visible; background: none; color: inherit; }
+.crisis-card .cordia-tutor-avatar { position: absolute; left: var(--space-4); top: var(--space-4); }
+.crisis-card .tutor-crisis-text { margin: 0; font: 500 1.0625rem/1.55 var(--font-sans); }
+.crisis-card .tutor-crisis-link::after { inset: -0.15em -4px; }
+.crisis-card .c-icon-btn { position: absolute; top: 10px; right: 10px; }
+@media (min-width: 768px) {
+  .crisis-card-host, .crisis-card-host.is-over { top: var(--toast-top); left: var(--toast-left); right: auto; width: var(--toast-w); }
+  .c-toast-host { top: calc(var(--toast-top) + var(--crisis-card-h, -8px) + 8px); }
+}
+/* Voice mode has no sidebar and no top bar: there the card sits over the middle, as its ribbon does, and clear of most of it. */
+.voice-view > .crisis-card-host.is-over { top: calc(env(safe-area-inset-top, 0px) + 12px); left: 12px; right: 12px; width: auto; }
+@media (prefers-reduced-motion: reduce) { .crisis-card { animation: none; } }
 /* The message's place: a newer message is drawn in the same grid cell as the one it replaces (they cross-fade). */
 .c-toast-host > .c-toast-message { grid-area: 1 / 1; min-width: 0; }
 .c-toast-host .c-toast {
@@ -553,7 +574,6 @@ button.cordia-tutor-source:active { transform: var(--press); }
 .retain-slot { min-height: 44px; border-radius:var(--r-input); font:500 0.8125rem/1.5 var(--font-sans); }
 .practice-problem-panel, .practice-source-panel { padding: 20px; }
 .practice-board { border-radius:var(--r-card); border: 1px solid var(--line); background: var(--card); }
-.practice-answer label { font:600 0.9375rem/1.15 var(--font-sans); }
 .practice-source-panel header { margin-bottom: 8px; }
 .sn-index .sn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
 .sn-card-title { font:600 1.0625rem/1.15 var(--font-sans); color: var(--ink); }
@@ -580,6 +600,9 @@ button.cordia-tutor-source:active { transform: var(--press); }
 @media (min-width: 721px) { .guide-jobs { top: calc(var(--bar-h) + 12px) !important; } }
 .guide-job-open { background: var(--olive) !important; border-radius:var(--r-pill) !important; font:600 0.8125rem/1 var(--font-sans) !important; height: 32px; padding: 0 14px !important; }
 .explain-preference { display: grid; gap: 10px; }
+.explain-formats { display: grid; gap: var(--space-2); }
+@media (min-width: 768px) and (pointer: fine) { .explain-formats .c-chip { min-height: 40px; } }
+.explain-formats .c-chip[aria-pressed='true'] { color: var(--current-ink); }
 .explain-preference label { font:600 1.0625rem/1.5 var(--font-sans); color: var(--ink); }
 .explain-preference textarea { width: 100%; min-height: 96px; padding: 12px 14px; border: 1px solid var(--line); border-radius:var(--r-input); background: var(--card); color: var(--ink); font:500 0.9375rem/1.5 var(--font-sans); resize: none; }
 .explain-preference-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -861,6 +884,8 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 .crisis-reply { position: relative; margin: var(--space-3) 0; padding: var(--space-3) var(--space-4) var(--space-3) calc(var(--space-4) + 32px + var(--space-3)); min-height: 32px; border-radius: var(--r-row); background: var(--glass-inner); box-shadow: var(--glass-inner-shadow); color: var(--ink); text-align: left; animation: c-slide-in 280ms cubic-bezier(.2, .8, .2, 1); }
 .crisis-reply .cordia-tutor-avatar { left: var(--space-4); top: var(--space-3); }
 .crisis-reply p { margin: 0; font: 500 1.0625rem/1.55 var(--font-sans); }
+/* Its numbers are links; on this tighter line each one's tap area stops where the next line's starts. */
+.crisis-reply .tutor-crisis-link::after { inset: -0.15em -4px; }
 @media (prefers-reduced-motion: reduce) { .crisis-reply { animation: none; } }
 
 /* A minimized lecture recording: the sheet stays mounted (so it keeps recording) but hidden, and a

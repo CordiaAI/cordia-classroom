@@ -246,9 +246,11 @@ export function isCrisisSpoken(answer, flagged = false) {
 }
 // The microphone would not open again while a reply was on its way: the reply goes on without it.
 export const MIC_AGAIN_NOTE = "The microphone didn't turn back on. Try it again after this reply.";
-// The notes about the student's own microphone and words. Beside a crisis card they are untrue (nothing is listening) and in
+// A reply was to open a page and its files didn't load (lib/agentCursor.js pageReady): voice mode goes on.
+export const SLOW_PAGE_NOTE = "That page didn't open. Its link is in the chat.";
+// The notes about the student's own microphone and words, and a page that didn't open. Beside a crisis card they are untrue or beside the point, and in
 // the way, so they go when it shows (useVoiceMode.js giveCrisis).
-const LISTENING_NOTES = [MIC_AGAIN_NOTE, listenFallback('limit', true).note, listenFallback('rate', true).note];
+const LISTENING_NOTES = [MIC_AGAIN_NOTE, SLOW_PAGE_NOTE, listenFallback('limit', true).note, listenFallback('rate', true).note];
 export function isListeningNote(note) {
   return LISTENING_NOTES.includes(note);
 }

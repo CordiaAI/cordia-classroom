@@ -47,6 +47,7 @@ class TutorContractTests(unittest.TestCase):
         db.table.return_value = table
         return db, table
 
+    @patch("routers.chat.style_instruction", new=lambda *a, **k: "")
     @patch("routers.chat.learning_guidance", return_value="")
     @patch("routers.chat.record")
     @patch("routers.chat.require", return_value={"used": 0})
@@ -66,6 +67,7 @@ class TutorContractTests(unittest.TestCase):
         self.assertEqual(response.json()["source"], {"type": "study_guide", "id": self.guide_id, "title": "Biology"})
         self.assertEqual(answer.call_args.kwargs["context"], "Q1: What is mitosis?\nA1: Cell division.")
 
+    @patch("routers.chat.style_instruction", new=lambda *a, **k: "")
     @patch("routers.chat.learning_guidance", return_value="")
     @patch("routers.chat.record")
     @patch("routers.chat.require", return_value={"used": 0})
@@ -89,6 +91,7 @@ class TutorContractTests(unittest.TestCase):
         self.assertEqual(checked.call_args.args[:2], (question, "make_visual"), "the match check ran on the student's own words")
         self.assertEqual([c.args[1] for c in record.call_args_list], ["tutor"], "a drawn visual counts as before")
 
+    @patch("routers.chat.style_instruction", new=lambda *a, **k: "")
     @patch("routers.chat.learning_guidance", return_value="")
     @patch("routers.chat.record")
     @patch("routers.chat.require", return_value={"used": 0})
@@ -121,7 +124,7 @@ class TutorContractTests(unittest.TestCase):
 
     def ask(self, db, question, *steps):
         with patch("routers.chat.get_supabase", return_value=db), session(question), agent(Scripted(*steps)), \
-             patch("routers.chat.require"), patch("routers.chat.record"), patch("routers.chat.learning_guidance", return_value=""):
+             patch("routers.chat.require"), patch("routers.chat.record"), patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat.style_instruction", new=lambda *a, **k: ""):
             response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "session_id": "session-1",
                                                                      "conversation_version": 1})
         self.assertEqual(response.status_code, 200, response.text)
@@ -188,6 +191,7 @@ class TutorContractTests(unittest.TestCase):
         self.assertEqual(body["confirm"], {"kind": "delete_guide", "guide_id": self.guide_id, "title": "Biology"})
         delete.assert_not_called()
 
+    @patch("routers.chat.style_instruction", new=lambda *a, **k: "")
     @patch("routers.chat.learning_guidance", return_value="")
     @patch("routers.chat.record")
     @patch("routers.chat.require", return_value={"used": 0})
@@ -237,6 +241,7 @@ class TutorContractTests(unittest.TestCase):
         self.assertEqual(explain.call_args.kwargs["conversation"], turn["messages"][:-1])
         self.assertIn("What is mitosis?", explain.call_args.kwargs["context"])
 
+    @patch("routers.chat.style_instruction", new=lambda *a, **k: "")
     @patch("routers.chat.learning_guidance", return_value="")
     @patch("routers.chat.record")
     @patch("routers.chat.require", return_value={"used": 0})
@@ -273,6 +278,7 @@ class TutorContractTests(unittest.TestCase):
         self.assertEqual(explain.call_args.kwargs["options"], [])
         self.assertEqual(explain.call_args.kwargs["selected_answer"], "n/a")
 
+    @patch("routers.chat.style_instruction", new=lambda *a, **k: "")
     @patch("routers.chat.learning_guidance", return_value="")
     @patch("routers.chat.record")
     @patch("routers.chat.require", return_value={"used": 0})
@@ -340,6 +346,7 @@ class TutorContractTests(unittest.TestCase):
         self.assertIn("mitosis", generate.call_args.args[0])
         record.assert_called_once()
 
+    @patch("routers.chat.style_instruction", new=lambda *a, **k: "")
     @patch("routers.chat.learning_guidance", return_value="")
     @patch("routers.chat.record")
     @patch("routers.chat.require", return_value={"used": 0})
@@ -386,6 +393,7 @@ class TutorContractTests(unittest.TestCase):
         self.assertEqual(body["pane"], {"tool": "practice", "guide_id": self.guide_id, "title": "Biology", "class_id": "folder-1"})
         table.insert.assert_not_called()
 
+    @patch("routers.chat.style_instruction", new=lambda *a, **k: "")
     @patch("routers.chat.learning_guidance", return_value="")
     @patch("routers.chat.record")
     @patch("routers.chat.require", return_value={"used": 0})
@@ -453,6 +461,7 @@ class TutorContractTests(unittest.TestCase):
         self.assertEqual(payload["source_id"], note_id)
         self.assertNotIn("source_guide_id", payload)
 
+    @patch("routers.chat.style_instruction", new=lambda *a, **k: "")
     @patch("routers.chat.learning_guidance", return_value="")
     @patch("routers.chat.record")
     @patch("routers.chat.require", return_value={"used": 0})
@@ -576,7 +585,7 @@ class TutorContractTests(unittest.TestCase):
         question = "Help me schedule my study time"
         with patch("routers.chat.get_supabase", return_value=FakeDB()), session(question, skill="plan"), \
              agent(Scripted(call("open_plan_my_week"))), patch("routers.chat.require"), patch("routers.chat.record") as record, \
-             patch("routers.chat.learning_guidance", return_value=""):
+             patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat.style_instruction", new=lambda *a, **k: ""):
             response = self.client.post("/chat", headers=AUTH, json={"question": question, "content": "", "session_id": "session-1",
                                                                      "conversation_version": 9, "skill": "plan"})
         self.assertEqual(response.status_code, 200)
@@ -668,7 +677,7 @@ class TutorContractTests(unittest.TestCase):
              patch("routers.chat.public_tutor_session", return_value={"id": "session-1", "status": "idle"}), \
              patch("routers.chat.require", return_value={"used": 0}), \
              patch("routers.chat.record"), \
-             patch("routers.chat.learning_guidance", return_value=""), \
+             patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat.style_instruction", new=lambda *a, **k: ""), \
              patch("routers.chat.generate_study_guide", return_value="Q1: What is a proposition?\nA1: A declarative statement."), \
              patch("routers.chat.study_guide_to_flashcards", return_value=[{"front": "What is a proposition?", "back": "A declarative statement."}]), \
              patch("routers.chat.study_guide_is_complete", return_value=True):

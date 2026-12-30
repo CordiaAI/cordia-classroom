@@ -98,7 +98,7 @@ export default function StudySession() {
       : UUID.test(guideId) ? '/guide/' + guideId : '/dashboard';
   const roundTitle = scope === 'classroom' ? queue?.classroom?.name || 'Classroom review'
     : scope === 'folder' ? queue?.folderName || 'Folder review'
-      : guideId ? queue?.guides[0]?.title || 'Study now' : 'Daily review';
+      : guideId ? queue?.guides[0]?.title || 'Study now' : 'Study now';
 
   if (!ready) return null;
   if (!queue || directPractice || gate === 'waiting' || gate === 'loader') return <LoadingArea phase={gate === 'waiting' ? 'waiting' : 'loader'} label="Loading your session" />;

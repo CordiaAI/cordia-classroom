@@ -553,12 +553,6 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .setup-wizard h2 { margin-bottom: 14px; font:500 2.5rem/1.15 var(--font-display); }
 .setup-wizard-lead { max-width: 580px; margin-bottom: 22px; font-size:0.9375rem; line-height:1.5; }
 .setup-wizard :is(.setup-wizard-skip,.setup-wizard-back) { padding: 10px 0; color: var(--text-secondary); }
-.setup-wizard .learning-style-options { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; margin: 24px 0 0; }
-.setup-wizard .learning-style-option { padding: 20px; border: 1px solid var(--line); background: var(--reading-surface); box-shadow: var(--shadow-sm); border-radius: var(--r-card); transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), border-color var(--dur) var(--ease); }
-.setup-wizard .learning-style-option strong { font-weight:600; }
-.setup-wizard .learning-style-option:last-child { grid-column: 1 / -1; }
-.setup-wizard .style-example { background: var(--sand); margin: 8px 0; }
-.setup-wizard .style-uses { line-height:1.5; }
 .setup-wizard-warning { border: 1px solid var(--line); background: var(--reading-surface); color: var(--text-secondary); padding: 18px 22px; line-height:1.5; }
 .setup-wizard-warning p { color: var(--ink); font-weight:600; margin-bottom: 8px; }
 .setup-wizard-done { color: var(--olive); }
@@ -573,16 +567,14 @@ button:not(:disabled):active, .btn:not(:disabled):active { transform: var(--pres
 .guided-tour-callout { border: 1px solid var(--glass-edge); background: var(--surface); backdrop-filter: blur(26px); box-shadow: var(--shadow-lg); }
 .guided-tour-callout h2 { font:500 1.25rem/1.15 var(--font-display); }
 .guided-tour-outline { border: 2px solid var(--olive); animation: none; box-shadow:var(--shadow-card); }
-@media (hover: hover) { .setup-wizard .learning-style-option:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); } }
 @media (max-width: 620px) {
   .setup-wizard-backdrop { padding: 14px; }
   .setup-wizard { padding: 24px 20px; max-height: calc(100dvh - 28px); border-radius: var(--r-card); }
   .setup-wizard-header { margin-bottom: 24px; }
-  .setup-wizard .learning-style-options { grid-template-columns: minmax(0,1fr); }
   .setup-wizard-footer { gap: 22px; }
   .setup-wizard-actions .btn { flex: 1; }
 }
-@media (prefers-reduced-motion: reduce) { .setup-wizard[data-phase] { animation: none; } .setup-wizard :is(.learning-style-option,.setup-wizard-dots span) { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .setup-wizard[data-phase] { animation: none; } .setup-wizard .setup-wizard-dots span { transition: none; } }
 
 /* Setup wizard v2: one-click extension steps, feature cards */
 .setup-wizard-quick { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }

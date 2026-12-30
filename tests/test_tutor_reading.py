@@ -245,7 +245,7 @@ class UsingChipTests(Base):
         quiz = "1. Where did the plague land?\n2. Who paid?"
         empty = {"guides": [], "tool": "quiz", "topic": "plague"}
         with patch("routers.chat.get_user_id", return_value=ME), patch("routers.chat.require"), patch("routers.chat.record"), \
-                patch("services.student_memory.learn_from_tutor"), patch("routers.chat.learning_guidance", return_value=""), \
+                patch("services.student_memory.learn_from_tutor"), patch("routers.chat.learning_guidance", return_value=""), patch("routers.chat.style_instruction", new=lambda *a, **k: ""), \
                 session("quiz me on the plague"), agent(Scripted(calls(("offer_guides", empty), answer=quiz), *(step(empty) for step in steps))):
             from fastapi.testclient import TestClient
             from main import app
