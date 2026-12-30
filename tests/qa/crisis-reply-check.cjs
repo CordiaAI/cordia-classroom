@@ -1132,17 +1132,24 @@ async function assertNotMarked(page) {
     await numbersClear(page);
     await context.close();
   });
-  for (const [width, height] of [[390, 400], [320, 340]]) for (const status of [500, 409, 402]) await check(`i: a message that can't be sent in a phone's class chat leaves the 988 numbers on the screen (${width}x${height}, ${status})`, async () => {
-    const state = seed();
-    const folder = state.folders[0].id;
-    const saved = 'c0000000-0000-4000-8000-0000000000af';
+  // `moved`: how many messages the Tutor's own conversation had, and has once another tab moved it on.
+  const endsIn988 = (state, where) => {
+    const id = 'c0000000-0000-4000-8000-0000000000af';
     const then = new Date(Date.now() - 9e6).toISOString();
-    state.chats = [{ id: saved, guide_id: null, class_id: folder, title: 'Old chat', renamed: false, created_at: then, updated_at: then,
+    const folder = state.folders[0].id;
+    state.chats = [{ id, guide_id: null, class_id: where === 'class' ? folder : null, title: 'Old chat', renamed: false, created_at: then, updated_at: then,
       messages: [{ role: 'user', text: 'Old question' }, { role: 'ai', text: 'Long old answer. '.repeat(40) }, { role: 'user', text: TYPED }, { role: 'ai', text: CRISIS_TEXT, crisis: true }] }];
+    return where === 'class' ? `/folder/${folder}?chat=${id}` : `/chat/${id}`;
+  };
+  const tutorHas = (state, count) => { state.tutor = { ...state.tutor, messages: Array.from({ length: count }, (_, i) => ({ role: i % 2 ? 'ai' : 'user', text: `other ${i}` })), conversation_version: (state.tutor.conversation_version || 0) + 1, updated_at: new Date().toISOString() }; };
+  for (const where of ['class', 'chat']) for (const [width, height] of [[390, 400], [320, 340]]) for (const [status, moved] of [[500], [402], [409, [0, 2]], [409, [4, 6]]]) await check(`i: a message that can't be sent leaves the 988 numbers on the screen (${where} page, ${width}x${height}, ${status}${moved ? `, ${moved.join(' to ')}` : ''})`, async () => {
+    const state = seed();
+    const path = endsIn988(state, where);
+    if (moved) tutorHas(state, moved[0]);
     const { context, page } = await open(browser, state, { width, height });
     let tried = 0;
-    await context.route(/localhost:8000\/chats\/[^/]+\/open/, route => { tried += 1; return route.fulfill({ status, json: { detail: status === 402 ? { code: 'limit_reached', message: 'Limit reached' } : 'no' } }); });
-    await page.goto(BASE + `/folder/${folder}?chat=${saved}`);
+    await context.route(/localhost:8000\/chats\/[^/]+\/open/, route => { tried += 1; if (moved) tutorHas(state, moved[1]); return route.fulfill({ status, json: { detail: status === 402 ? { code: 'limit_reached', message: 'Limit reached' } : 'no' } }); });
+    await page.goto(BASE + path);
     await numbersClear(page);
     await page.fill(COMPOSER, 'What is a cell?');
     await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
@@ -1150,6 +1157,25 @@ async function assertNotMarked(page) {
     await until(() => tried, 'the chat to be opened');
     if (status === 402) await page.click('text=Not now'); // the plan window, as on every page
     await page.waitForTimeout(1500);
+    await numbersClear(page);
+    await context.close();
+  });
+  for (const where of ['class', 'chat']) for (const [width, height] of [[390, 400], [320, 340]]) await check(`i: the Tutor moves on in another tab under a saved chat that ends in a 988 reply: the chat stays where it is (${where} page, ${width}x${height})`, async () => {
+    const state = seed();
+    const path = endsIn988(state, where);
+    tutorHas(state, 2);
+    const { context, page } = await open(browser, state, { width, height });
+    await page.goto(BASE + path);
+    await numbersClear(page);
+    const at = () => page.evaluate(() => Math.round(document.querySelector('.chat-home-thread').scrollTop));
+    await page.waitForTimeout(600);
+    const before = await at();
+    tutorHas(state, 4);
+    const read = page.waitForResponse(/\/tutor\/session/, { timeout: 15000 });
+    await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); });
+    await read;
+    await page.waitForTimeout(1000);
+    expect(await at() === before, 'the chat stays where it was');
     await numbersClear(page);
     await context.close();
   });

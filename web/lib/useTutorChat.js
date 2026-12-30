@@ -536,11 +536,15 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       container.scrollTo({ top: crisisTop(container, reply), behavior: 'smooth' });
       return;
     }
-    // A message sent after a 988 reply failed (its page may say so itself, with no localError): its words went back in the box, and
-    // the reply's numbers stay on the screen.
-    const failedUnder = (localError || ended) && !loading ? underCrisis() : null;
-    if (failedUnder === null && landed && !localError && !standingShown && messages.at(-1)?.role !== 'user' && !live.current.following) return; // scrolled up to read while the answer was written
-    container.scrollTo({ top: failedUnder ?? container.scrollHeight, behavior: 'smooth' });
+    // The newest reply on the page is the 988 one, so its numbers stay on the screen: a message sent after it failed (its page may
+    // say so itself, with no localError) or waits. A new count alone is the Tutor's own conversation, moved on in another tab.
+    const under = loading ? null : underCrisis();
+    if (under !== null) {
+      if (!grew || ended || localError) container.scrollTo({ top: under, behavior: 'smooth' });
+      return;
+    }
+    if (landed && !localError && !standingShown && messages.at(-1)?.role !== 'user' && !live.current.following) return; // scrolled up to read while the answer was written
+    container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
   }, [messages.length, loading, chatsOpen, waiting.queued.length, waiting.failed.length, standingShown, localError]);
 
   const material = materials.find(item => item.key === contextKey);
