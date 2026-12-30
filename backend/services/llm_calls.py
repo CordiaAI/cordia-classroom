@@ -13,7 +13,7 @@ from typing import Optional
 import os
 
 import httpx
-from anthropic import NOT_GIVEN, APITimeoutError
+from anthropic import NOT_GIVEN, APITimeoutError, Timeout
 from postgrest.exceptions import APIError
 
 from services import ai_budget, models, request_watch
@@ -586,8 +586,9 @@ def _claude(client, feature: str, model: str, limit: int, *, messages: list, res
         **({"system": [{"type": "text", "text": system}]} if system else {}),
         messages=turns,
         **({"tools": claude_tools(tools), "tool_choice": {"type": "auto"}} if tools else {}),
+        # The SDK's own Timeout, never httpx.Timeout: it runs on another HTTP library and refuses that one before any call.
         # Each network read is bounded too (closing a socket from another thread doesn't wake a read that is stuck).
-        timeout=timeout or (httpx.Timeout(min(deadline_for(feature), 120.0), connect=10.0) if deadline_for(feature) else NOT_GIVEN),
+        timeout=timeout or (Timeout(min(deadline_for(feature), 120.0), connect=10.0) if deadline_for(feature) else NOT_GIVEN),
     ) as stream:
         # The SDK's timeout bounds each network read; the deadline bounds the whole streamed answer.
         cap = deadline_for(feature)
