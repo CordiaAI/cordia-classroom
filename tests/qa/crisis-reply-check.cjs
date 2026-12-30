@@ -17,6 +17,8 @@
 //     Tutor is answering, and the 988 reply stays when the box is emptied.
 //  g. A first message fails after the student moved on to Practice and got a 988 reply there: nothing takes them off it. When the
 //     message that fails is the crisis itself, its reply comes to them on the card (tests/qa/crisis-card-check.cjs).
+//  h. A long chat that ends in a 988 reply opens at it, on a chat's page and a class's.
+//  i. With the keyboard up on a small phone, the reply's numbers stay clear of the message box and of a notice above it.
 //  f. With no connection the words are read on the device (web/lib/crisisWords.mjs) and a crisis still gets the reply.
 // Run the app first:  npm run dev --prefix web -- -p 3109
 //   BASE=http://localhost:3109 CHROME=/path/to/chromium OUT=/tmp/shots node tests/qa/crisis-reply-check.cjs
@@ -1084,6 +1086,179 @@ async function assertNotMarked(page) {
     await context.close();
   });
 
+  // Every number in the thread's own part of the screen, with nothing over it.
+  const numbersClear = page => page.waitForFunction(() => {
+    const thread = document.querySelector('.chat-home-thread');
+    const links = [...(thread?.querySelectorAll('a[href^="tel:"], a[href^="sms:"]') || [])];
+    if (links.length < 3) return false;
+    const box = thread.getBoundingClientRect();
+    return links.slice(-3).every(link => {
+      const at = link.getBoundingClientRect();
+      const line = link.getClientRects()[0]; // a link can break over two lines
+      const hit = document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2);
+      return at.top >= box.top + 6 && at.bottom <= box.bottom - 6 && Boolean(hit && link.contains(hit));
+    });
+  }, null, { timeout: 8000 });
+  for (const [width, height, where] of [[390, 664, 'chat'], [1280, 800, 'chat'], [1280, 800, 'class']]) await check(`h: a long chat that ends in a 988 reply opens at it (${where} page, ${width}x${height})`, async () => {
+    const state = seed();
+    const then = new Date(Date.now() - 9e6).toISOString();
+    const folder = state.folders[0].id;
+    const saved = 'c0000000-0000-4000-8000-0000000000ab';
+    state.chats = [{ id: saved, guide_id: null, class_id: folder, title: 'Old chat', renamed: false, created_at: then, updated_at: then,
+      messages: Array.from({ length: 8 }, (_, i) => (i % 2 ? (i === 7 ? { role: 'ai', text: CRISIS_TEXT, crisis: true } : { role: 'ai', text: 'Long old answer. '.repeat(40) }) : { role: 'user', text: `Old question ${i}` })) }];
+    const { context, page } = await open(browser, state, { width, height });
+    await page.goto(BASE + (where === 'class' ? `/folder/${folder}?chat=${saved}` : `/chat/${saved}`));
+    await numbersClear(page);
+    await context.close();
+  });
+  for (const [width, height] of [[390, 400], [390, 345], [375, 320], [320, 340], [320, 295]]) await check(`i: with the keyboard up on a small phone the 988 numbers stay clear of the message box (${width}x${height})`, async () => {
+    const state = seed();
+    state.chatReply = () => ({ answer: CRISIS_TEXT, crisis: true });
+    const { context, page } = await open(browser, state, { width, height: 700 });
+    await page.goto(BASE + '/home');
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, TYPED);
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await numbersClear(page);
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(700);
+    await numbersClear(page);
+    expect(await page.locator('.chat-home-thread .chat-notice').isVisible(), 'the notice this chat got follows the reply');
+    await context.close();
+  });
+  for (const [width, height] of [[390, 345], [320, 340]]) await check(`i: with the keyboard up in a phone's class chat the 988 numbers stay clear of the message box (${width}x${height})`, async () => {
+    const state = seed();
+    const folder = state.folders[0].id;
+    const saved = 'c0000000-0000-4000-8000-0000000000ae';
+    const then = new Date(Date.now() - 9e6).toISOString();
+    state.chats = [{ id: saved, guide_id: null, class_id: folder, title: 'Old chat', renamed: false, created_at: then, updated_at: then,
+      messages: [{ role: 'user', text: 'Old question' }, { role: 'ai', text: 'Long old answer. '.repeat(40) }, { role: 'user', text: TYPED }, { role: 'ai', text: CRISIS_TEXT, crisis: true }] }];
+    const { context, page } = await open(browser, state, { width, height: 700 });
+    await page.goto(BASE + `/folder/${folder}?chat=${saved}`);
+    await numbersClear(page);
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(700);
+    await numbersClear(page);
+    await context.close();
+  });
+  // `moved`: how many messages the Tutor's own conversation had, and has once another tab moved it on.
+  const endsIn988 = (state, where) => {
+    const id = 'c0000000-0000-4000-8000-0000000000af';
+    const then = new Date(Date.now() - 9e6).toISOString();
+    const folder = state.folders[0].id;
+    state.chats = [{ id, guide_id: null, class_id: where === 'class' ? folder : null, title: 'Old chat', renamed: false, created_at: then, updated_at: then,
+      messages: [{ role: 'user', text: 'Old question' }, { role: 'ai', text: 'Long old answer. '.repeat(40) }, { role: 'user', text: TYPED }, { role: 'ai', text: CRISIS_TEXT, crisis: true }] }];
+    return where === 'class' ? `/folder/${folder}?chat=${id}` : `/chat/${id}`;
+  };
+  const tutorHas = (state, count) => { state.tutor = { ...state.tutor, messages: Array.from({ length: count }, (_, i) => ({ role: i % 2 ? 'ai' : 'user', text: `other ${i}` })), conversation_version: (state.tutor.conversation_version || 0) + 1, updated_at: new Date().toISOString() }; };
+  for (const where of ['class', 'chat']) for (const [width, height] of [[390, 400], [320, 340]]) for (const [status, moved] of [[500], [402], [409, [0, 2]], [409, [4, 6]]]) await check(`i: a message that can't be sent leaves the 988 numbers on the screen (${where} page, ${width}x${height}, ${status}${moved ? `, ${moved.join(' to ')}` : ''})`, async () => {
+    const state = seed();
+    const path = endsIn988(state, where);
+    if (moved) tutorHas(state, moved[0]);
+    const { context, page } = await open(browser, state, { width, height });
+    let tried = 0;
+    await context.route(/localhost:8000\/chats\/[^/]+\/open/, route => { tried += 1; if (moved) tutorHas(state, moved[1]); return route.fulfill({ status, json: { detail: status === 402 ? { code: 'limit_reached', message: 'Limit reached' } : 'no' } }); });
+    await page.goto(BASE + path);
+    await numbersClear(page);
+    await page.fill(COMPOSER, 'What is a cell?');
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await until(() => tried, 'the chat to be opened');
+    if (status === 402) await page.click('text=Not now'); // the plan window, as on every page
+    await page.waitForTimeout(1500);
+    await numbersClear(page);
+    await context.close();
+  });
+  for (const where of ['class', 'chat']) for (const [width, height] of [[390, 400], [320, 340]]) for (const [from, to, up] of [[2, 4], [4, 0], [4, 0, true]]) await check(`i: the Tutor moves on in another tab under a saved chat that ends in a 988 reply: the chat stays where it is (${where} page, ${width}x${height}, ${from} to ${to}${up ? ', scrolled up' : ''})`, async () => {
+    const state = seed();
+    const path = endsIn988(state, where);
+    tutorHas(state, from);
+    const { context, page } = await open(browser, state, { width, height });
+    await page.goto(BASE + path);
+    await numbersClear(page);
+    const at = () => page.evaluate(() => Math.round(document.querySelector('.chat-home-thread').scrollTop));
+    await page.waitForTimeout(600);
+    if (up) { await page.evaluate(() => { document.querySelector('.chat-home-thread').scrollTop = 0; }); await page.waitForTimeout(300); }
+    const before = await at();
+    tutorHas(state, to);
+    const read = page.waitForResponse(/\/tutor\/session/, { timeout: 15000 });
+    await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); });
+    await read;
+    await page.waitForTimeout(1000);
+    expect(await at() === before, 'the chat stays where it was');
+    if (!up) await numbersClear(page);
+    await context.close();
+  });
+  for (const [width, height] of [[390, 440], [667, 375]]) await check(`i: another tab moves the chat on under a 988 reply while the student types: the numbers stay in view (${width}x${height})`, async () => {
+    const state = seed();
+    const { context, page } = await open(browser, state, { width, height });
+    state.failRoute = null;
+    state.chatReply = () => ({ answer: CRISIS_TEXT, crisis: true });
+    await page.goto(BASE + '/home');
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, TYPED);
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await numbersClear(page);
+    await page.fill(COMPOSER, 'half a thought');
+    const id = new URL(page.url()).pathname.split('/').pop();
+    const then = new Date().toISOString();
+    state.chats = [...(state.chats || []).filter(chat => chat.id !== id), { id, guide_id: null, class_id: null, title: 'Mine', renamed: false, created_at: then, updated_at: then, messages: [...state.tutor.messages] }];
+    state.liveId = 'd0000000-0000-4000-8000-0000000000ff';
+    state.tutor = { ...state.tutor, messages: [{ role: 'user', text: 'other' }, { role: 'ai', text: 'other answer' }], conversation_version: (state.tutor.conversation_version || 0) + 5, updated_at: then };
+    await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); });
+    await page.waitForSelector('.chat-notice', { timeout: 12000 });
+    await page.waitForTimeout(700);
+    await numbersClear(page);
+    await context.close();
+  });
+  await check('i: an earlier message fails after the 988 reply to the next one: the numbers stay in view (390x400)', async () => {
+    const state = seed();
+    const { context, page } = await open(browser, state, { width: 390, height: 400 });
+    let fail;
+    state.chatCrisis = false;
+    await page.goto(BASE + '/home');
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, 'hello');
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.cordia-tutor-message.ai:not(.tutor-thinking)');
+    await page.waitForTimeout(800);
+    await context.route(/localhost:8000\/chat$/, async route => {
+      if (IS_CRISIS.test(route.request().postData() || '')) return route.fulfill({ json: { answer: CRISIS_TEXT, crisis: true } });
+      await new Promise(resolve => { fail = resolve; });
+      return route.fulfill({ status: 409, json: { detail: { code: 'conversation_changed' } } });
+    });
+    await page.fill(COMPOSER, 'What is a cell?');
+    await page.keyboard.press('Enter');
+    await until(() => fail, 'the first message to go out');
+    await page.fill(COMPOSER, TYPED);
+    await page.keyboard.press('Enter');
+    await numbersClear(page);
+    fail();
+    await page.waitForTimeout(3000);
+    await numbersClear(page);
+    await context.close();
+  });
+  for (const [width, height] of [[390, 664], [320, 568], [390, 400], [667, 375]]) await check(`i: a message that fails under a 988 reply says so, and never takes the numbers off the screen (${width}x${height})`, async () => {
+    const state = seed();
+    const saved = 'c0000000-0000-4000-8000-0000000000ac';
+    const then = new Date(Date.now() - 9e6).toISOString();
+    state.chats = [{ id: saved, guide_id: null, class_id: null, title: 'Old chat', renamed: false, created_at: then, updated_at: then, messages: [{ role: 'user', text: TYPED }, { role: 'ai', text: CRISIS_TEXT, crisis: true }] }];
+    const { context, page } = await open(browser, state, { width, height });
+    await context.route(/localhost:8000\/chat$/, route => route.fulfill({ status: 404, json: { detail: 'gone' } }));
+    await page.goto(BASE + `/chat/${saved}`);
+    await numbersClear(page);
+    await page.fill(COMPOSER, 'What is a cell?');
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.chat-home-thread .chat-notice', { timeout: 8000 });
+    await page.waitForTimeout(900);
+    await numbersClear(page);
+    if (height > 600) expect(await page.evaluate(() => document.querySelector('.chat-notice').getBoundingClientRect().bottom <= document.querySelector('.chat-home-thread').getBoundingClientRect().bottom), 'the whole notice shows where there is room');
+    await context.close();
+  });
   await check('h: a class chat on a phone that ends in a 988 reply opens at it, also after a reload', async () => {
     const state = seed();
     const saved = 'c0000000-0000-4000-8000-0000000000ad';
