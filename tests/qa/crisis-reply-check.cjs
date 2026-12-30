@@ -1024,6 +1024,26 @@ async function assertNotMarked(page) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(700);
     await numbersClear(page);
+    expect(await page.locator('.chat-home-thread .chat-notice').isVisible(), 'the notice this chat got follows the reply');
+    await context.close();
+  });
+  for (const [width, height] of [[390, 400], [667, 375]]) await check(`i: a message that fails under a 988 reply says so in a short window (${width}x${height})`, async () => {
+    const state = seed();
+    const saved = 'c0000000-0000-4000-8000-0000000000ac';
+    const then = new Date(Date.now() - 9e6).toISOString();
+    state.chats = [{ id: saved, guide_id: null, class_id: null, title: 'Old chat', renamed: false, created_at: then, updated_at: then, messages: [{ role: 'user', text: TYPED }, { role: 'ai', text: CRISIS_TEXT, crisis: true }] }];
+    const { context, page } = await open(browser, state, { width, height });
+    await context.route(/localhost:8000\/chat$/, route => route.fulfill({ status: 404, json: { detail: 'gone' } }));
+    await page.goto(BASE + `/chat/${saved}`);
+    await numbersClear(page);
+    await page.fill(COMPOSER, 'What is a cell?');
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const box = document.querySelector('.chat-home-thread').getBoundingClientRect();
+      const at = document.querySelector('.chat-notice-text')?.getBoundingClientRect();
+      return Boolean(at?.height) && at.top >= box.top - 2 && at.bottom <= box.bottom + 2;
+    }, null, { timeout: 8000 });
     await context.close();
   });
 

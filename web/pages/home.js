@@ -35,6 +35,8 @@ import Menu from '../components/Menu';
 import TutorMessages, { UnsentMessages, hasUnsent } from '../components/TutorMessages';
 import AssignmentSheet from '../components/AssignmentSheet';
 import { useStickToBottom } from '../lib/stickToBottom';
+import { isCrisisReply } from '../lib/tutorFormat.mjs';
+import { showsStandingReply } from '../lib/tutorQueue.mjs';
 import { keepTutorChat, takeKeptTutorChat } from '../lib/tutorKept.mjs';
 import { useCrisisInView, useVisibleHeight } from '../lib/visibleHeight';
 import { askFromQuery, assignmentFromQuery, chatAssignment, dropChatAssignment, keepChatAssignment } from '../lib/chatAssignment.mjs';
@@ -535,6 +537,40 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
     ...(!olderChats && store.chats?.length > LIST_LIMIT ? [{ key: 'more', label: 'Show older chats', onSelect: () => setOlderChats(true) }] : []),
   ];
   useVisibleHeight(phone && chatting);
+  // What happened to the chat, and the assignment it works on: above the message box. On a phone they would take the room of a 988
+  // reply's numbers, so while that is the newest reply they follow it in the thread.
+  const standing = showsStandingReply(tutor.queued, tutor.unsent, tutor.unscreened);
+  const stripsInThread = phone && chatting && (standing || isCrisisReply(messages.findLast(message => message.role !== 'user')));
+  const noticeRef = useRef(null);
+  const strips = (
+    <>
+      {notice && (
+        <div ref={noticeRef} className="chat-notice" role="status">
+          <span className="chat-notice-text">{notice.text}</span>
+          <span className="chat-notice-actions">
+            {['gone', 'moved'].includes(notice.reason) && (chat || routeId) && (
+              <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => { loadChat(chat?.id || routeId, { again: true }); focusComposer(); }}>Reload the chat</button>
+            )}
+            {notice.reason === 'network' && (
+              <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => { loadChat(chat?.id || routeId, { again: true }); focusComposer(); }}>Try again</button>
+            )}
+            {['gone', 'moved'].includes(notice.reason) && (chat || routeId)
+              ? <Link href={HOME_ROUTE} className="c-btn c-btn--quiet c-btn--sm">Go to the home</Link>
+              : <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => { setNotice(null); focusComposer(); }}>Dismiss</button>}
+          </span>
+        </div>
+      )}
+      {assignment && (
+        <div className="tutor-assignment chat-home-assignment" role="status">
+          <span className="c-grow">Working on <strong>{assignment.title || 'an assignment'}</strong>. The Tutor has its instructions and rubric.</span>
+          <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={clearAssignment}>Clear</button>
+        </div>
+      )}
+    </>
+  );
+  // Their words are back in the box: a message sent after the reply failed, and the notice says why, so it is what they see next.
+  const failedAfter = Boolean(notice) && stripsInThread && !standing && Boolean(tutor.input?.trim());
+  useEffect(() => { if (failedAfter) noticeRef.current?.scrollIntoView({ block: 'nearest' }); }, [notice]);
   useCrisisInView(Boolean(threadElement) && messages.length > 0, chat?.id);
   const pageReady = routeId ? phase !== 'loading' : loaded;
 
@@ -604,6 +640,7 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
               <div key="thread" ref={setThreadElement} className="cordia-tutor-messages chat-home-thread" aria-live="polite">
                 <div className="chat-home-column">
                   <TutorMessages tutor={shown} avatar />
+                  {stripsInThread && strips}
                   <div ref={tutor.endRef} />
                 </div>
               </div>
@@ -614,29 +651,7 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
               <HomeHero key="hero" title={headline.title} line={headline.line} clock={clock} />
             )}
 
-            {notice && (
-              <div className="chat-notice" role="status">
-                <span className="chat-notice-text">{notice.text}</span>
-                <span className="chat-notice-actions">
-                  {['gone', 'moved'].includes(notice.reason) && (chat || routeId) && (
-                    <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => { loadChat(chat?.id || routeId, { again: true }); focusComposer(); }}>Reload the chat</button>
-                  )}
-                  {notice.reason === 'network' && (
-                    <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => { loadChat(chat?.id || routeId, { again: true }); focusComposer(); }}>Try again</button>
-                  )}
-                  {['gone', 'moved'].includes(notice.reason) && (chat || routeId)
-                    ? <Link href={HOME_ROUTE} className="c-btn c-btn--quiet c-btn--sm">Go to the home</Link>
-                    : <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => { setNotice(null); focusComposer(); }}>Dismiss</button>}
-                </span>
-              </div>
-            )}
-
-            {assignment && (
-              <div className="tutor-assignment chat-home-assignment" role="status">
-                <span className="c-grow">Working on <strong>{assignment.title || 'an assignment'}</strong>. The Tutor has its instructions and rubric.</span>
-                <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={clearAssignment}>Clear</button>
-              </div>
-            )}
+            {!stripsInThread && strips}
 
             <div ref={composerRef} className="chat-home-composer">
               <Composer tutor={tutor} classes={classes} classId={classId} makeClassId={scopeClass} onClassChange={setClassId} variant={chatting ? 'chat' : 'home'} docked={chatting} showError={!chatting} quietBusy={notice?.reason === 'busy'} autoFocus />
