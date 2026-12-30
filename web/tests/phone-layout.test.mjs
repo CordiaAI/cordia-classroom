@@ -139,3 +139,16 @@ test('the crisis links use the accent made for text and hold 4.5:1 over any phot
   for (const pick of ['#536149', '#FFD400', '#FF8FB1', '#2F6FED', '#FFFFFF']) for (const ink of ['ink', 'clearInk']) assert.ok(contrast(deriveAccent(pick).light[ink], pane) >= 4.5, `${pick} ${ink}`);
   assert.ok(contrast([83, 97, 73], pane) >= 4.5);
 });
+
+test('phones: a sideways swipe on a flashcard belongs to the card, on its scrolling faces too', () => {
+  const study = readFileSync(new URL('../styles/study.css', import.meta.url), 'utf8');
+  assert.match(study, /\.fc-top :is\(\.fc-card, \.fc-face\) \{ touch-action: pan-y; \}/);
+});
+
+test('phones: Practice keeps its tools above the guide bar, and a drawing from a taller board keeps its shape', () => {
+  const phone = readFileSync(new URL('../styles/phone.css', import.meta.url), 'utf8');
+  assert.match(phone, /\.is-floating > \.practice-toolbar \{ position: sticky;[^}]*bottom: calc\(var\(--dock-bottom\) \+ var\(--dock-h\) \+ 8px\)/);
+  assert.match(phone, /\.practice-problem-panel \{[^}]*overflow: clip;/, 'overflow: hidden would stop the tools from sticking');
+  const practice = readFileSync(new URL('../components/PracticeWorkspace.js', import.meta.url), 'utf8');
+  assert.match(practice, /baseInk\.current !== null && tall > rect\.height \* 0\.8 && tall \* baseInk\.current <= rect\.height \? tall : rect\.height/);
+});

@@ -69,6 +69,11 @@
   .practice-board { min-height: 400px; }
 }
 
+/* ---------- Flashcards ---------- */
+/* A card's faces scroll when long, and a scroller starts its own touch rules: without this a sideways swipe on the
+   words is the browser's (it goes Back in Chrome) and never the card's. */
+.fc-top :is(.fc-card, .fc-face) { touch-action: pan-y; }
+
 /* ---------- Quiz cards ---------- */
 .quiz-question-card, .quiz-result { width: 100%; box-sizing: border-box; margin: 0 auto; border-radius: var(--r-card); }
 .quiz-question-card { max-width: 720px; }
