@@ -139,7 +139,7 @@ export const AGENT_TARGETS = [
 // keys lists every value when they are fixed; '<id>' patterns take a guide, set, class or record id.
 export const AGENT_TARGET_PATTERNS = [
   { pattern: 'sidebar.<item>', file: 'components/Sidebar.js', source: "'sidebar.' + item.key", keys: NAV_ITEMS.map(item => item.key), what: 'An item of the sidebar, in it or in its More menu, wherever the student keeps it (lib/navItems.mjs; sidebar.record is Record lecture, sidebar.nclex shows with nursing material)' },
-  { pattern: 'guide.tab.<tool>', file: 'pages/guide/[id].js', source: "'guide.tab.' + tab.key", keys: ['learn', 'flashcards', 'quiz', 'practice', 'nclex'], what: 'A guide page study tab (phones and today\'s navigation); the new shell\'s strip uses the same ids' },
+  { pattern: 'guide.tab.<tool>', file: 'pages/guide/[id].js', source: "'guide.tab.' + tab.key", keys: ['learn', 'flashcards', 'quiz', 'practice', 'nclex'], what: 'A guide page study tab in today\'s navigation; the new shell\'s tabs, a phone\'s included, use the same ids' },
   { pattern: 'class.tool.<tool>', file: 'components/ClassProject.js', source: "'class.tool.' + tool.key", keys: ['learn', 'flashcards', 'quiz', 'practice'], what: 'Class page: a study tool on this class\'s sets' },
   { pattern: 'guide.tab.<tab>', file: 'components/GuideTabs.js', source: "'guide.tab.' + tab.key", keys: ['outline'], what: 'The new shell: a tab on a guide, on its page and on every study screen of it (the study tabs are guide.tab.<tool>)' },
   { pattern: 'learn.way:<type>', file: 'pages/learn/[guideId].js', source: "'learn.way:' + type", keys: ['mc', 'fill', 'written', 'self', 'type', 'cloze'], what: 'Learn: a way to learn (overview tile, or chip in a shell round)' },

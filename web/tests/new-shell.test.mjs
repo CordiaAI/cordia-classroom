@@ -140,6 +140,9 @@ test('Layout renders the new shell or today\'s navigation, and only the new shel
   assert.match(layout, /shell \? <Sidebar /);
   assert.match(layout, /<LegacySidebar /);
   assert.match(layout, /\{shell && focus && <StudyTabs \/>\}/);
+  // Phones with the switch on: the same tabs in a bar at the bottom, on the guide and on its study screens.
+  assert.match(layout, /\{phone && focus && <StudyTabs dock \/>\}/);
+  assert.match(read('pages/guide/[id].js'), /<GuideTabs tabs=\{stripTabs\} current="outline" dock=\{Boolean\(dock\)\} \/>/);
   assert.match(layout, /OWNS_TUTOR = \['\/tutor', '\/home'\]/);
   // Today's navigation is main's sidebar, unchanged: Today, Library, Calendar, Progress, the
   // Assistant, and New opening the New sheet.
