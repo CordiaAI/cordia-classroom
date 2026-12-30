@@ -567,8 +567,8 @@ export default function PracticeWorkspace() {
 
   // A grade that has just come in shows above the guide's bar on a phone. One saved earlier leaves the page where it is.
   const gradeRef = useRef(null);
-  const justGraded = useRef(false);
-  useEffect(() => { if (justGraded.current) clearOfBar(gradeRef.current); justGraded.current = false; }, [evaluations]);
+  const justGraded = useRef(null); // the problem it is for: the student may have moved on
+  useEffect(() => { if (justGraded.current === problemIndex) clearOfBar(gradeRef.current); justGraded.current = null; }, [evaluations]);
 
   async function checkAnswer(event) {
     event.preventDefault();
@@ -596,7 +596,7 @@ export default function PracticeWorkspace() {
       return;
     }
     gradedAnswers.current[index] = studentAnswer;
-    justGraded.current = true;
+    justGraded.current = index;
     setEvaluations(all => ({ ...all, [index]: { status: data.correct ? 'correct' : 'retry', message: data.explanation } }));
     if (guideId && !upload) logAnswer({ guideId, question: current.prompt, mode: 'practice', type: 'practice', credit: data.correct ? 1 : 0, timing, answerChars: studentAnswer.length });
     setRevealed(all => ({ ...all, [index]: true }));
@@ -788,7 +788,7 @@ export default function PracticeWorkspace() {
               <div
                 key={token.id}
                 className={`practice-token practice-token-${token.kind || 'symbol'}`}
-                style={{ left: token.x, top: `min(${token.y}px, calc(100% - 44px))` }}
+                style={{ left: token.x, top: phone ? `min(${token.y}px, calc(100% - 44px))` : token.y }}
                 onPointerDown={event => beginTokenDrag(event, token)}
                 onPointerMove={event => moveToken(event, token)}
                 onPointerUp={() => { drag.current = null; }}
