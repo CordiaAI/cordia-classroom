@@ -236,6 +236,29 @@ async function run() {
     expect(await page.locator('.new-sheet').isVisible(), 'the window is still open');
   });
 
+  for (const [size, viewport] of SIZES) {
+    await check(`3: the window that asks before a delete is open: the card comes over it, and closing the card deletes nothing (${size})`, { viewport, touch: size === '390' }, async ({ page, say, go, answer, card, cards, shot }) => {
+      await say();
+      await go('/library');
+      const more = page.locator('[data-row^="guide:"] [aria-haspopup="menu"]').first();
+      await more.click(); await page.getByRole('menuitem', { name: 'Delete' }).click();
+      await page.waitForSelector('.del-sheet');
+      await answer();
+      await card();
+      await shot(`3-delete-window-${size}`);
+      const front = await page.evaluate(() => [...document.querySelectorAll('.crisis-card a, .crisis-card button')].every(node => { const box = node.getClientRects()[0]; return node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)); }));
+      expect(front, 'its numbers and Close can be pressed');
+      const close = page.locator('.crisis-card').getByRole('button', { name: 'Close' });
+      await (size === '390' ? close.tap() : close.click());
+      await page.waitForFunction(() => !document.querySelector('.crisis-card'));
+      expect(await cards() === 0, 'the card is closed');
+      expect(await page.locator('.del-sheet').isVisible(), 'the window is still open');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.del-sheet', { state: 'detached' });
+      expect(await page.locator('[data-row^="guide:"]').count() > 0, 'nothing was deleted');
+    });
+  }
+
   await check('4: after a reload it comes back, for 10 minutes', {}, async ({ page, say, go, answer, card, cards }) => {
     await say();
     await go('/library');
