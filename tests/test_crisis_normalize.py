@@ -355,14 +355,15 @@ class TheWorstCaseIsFast(unittest.TestCase):
                 self.assertLess(self.timed(text), 0.05, name)
                 self.assertLess(self.timed(text, tutor_crisis.screens), 0.05, name)
 
-    def test_an_over_long_crafted_message_is_checked_in_a_fifth_of_a_second_too(self):
-        # An oversized message is read at 20,000 characters at each end (40,000), whatever its length: a generous bound, since
-        # the slowest crafted text takes about 40 ms here and a loaded machine several times that.
+    def test_an_over_long_crafted_message_is_checked_in_half_a_second_too(self):
+        # An oversized message is read at 20,000 characters at each end (40,000), whatever its length. Since the wider soft
+        # tier (2026-12-27) the slowest crafted text takes about 130 ms here (layer 1 about 60, the soft phrases about 70),
+        # and a loaded CI machine about twice that: the bound is what stays linear and capped, not a fifth of a second.
         e = self.EXPANDING
         window = e * 2000 + '"kms" ' * 500
         for text in (window[:4000] + "z" * 50_000 + window[:1000], (e + '"kms" ') * 20_000, ('"kms" he ' * 20_000)):
             with self.subTest(length=len(text)):
-                self.assertLess(self.timed(text, tutor_crisis.screens_long), 0.2)
+                self.assertLess(self.timed(text, tutor_crisis.screens_long), 0.5)
 
     def test_no_character_makes_the_text_more_than_four_times_longer(self):
         for text in (self.EXPANDING * 1000, "\ufdfa\ufdfb\ufdfa" * 500, "\u2474\u33c8" * 500, "ab" + self.EXPANDING + "cd"):
