@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { ArrowLeft, ArrowUpRight, AudioLines, BookOpen, CalendarCheck, Check, ChevronDown, FileText, FolderInput, GraduationCap, Hash, Image as ImageIcon, Layers, ListChecks, Lock, MessageCircle, NotebookPen, PenLine, Pencil, PencilLine, Play, Plus, RefreshCw, Star, Trash2, UserRound, Users } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, AudioLines, BookOpen, CalendarCheck, Check, ChevronDown, FileText, FolderInput, GraduationCap, Hash, Image as ImageIcon, Layers, ListChecks, Lock, MessageCircle, NotebookPen, PenLine, Pencil, PencilLine, Play, Plus, RefreshCw, Star, Trash2, UserRound, Users, Folder } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
 import { pageTitle } from '../lib/pageTitle';
@@ -36,7 +36,7 @@ import TutorMessages, { UnsentMessages } from './TutorMessages';
 import SegmentedControl from './SegmentedControl';
 import Menu from './Menu';
 import ProgressRing from './ProgressRing';
-import ConfirmDialog from './ConfirmDialog';
+import { useDeleteDialog } from './DeleteDialog';
 import AddClass from './AddClass';
 import AddToClassroom from './AddToClassroom';
 import ClassCoverSheet from './ClassCoverSheet';
@@ -313,7 +313,7 @@ export default function ClassProject() {
   // Toasts go through the app's one host (lib/toasts.js): messages, failures and every Undo (a delete, Mark done,
   // a move that made a guide private). One live Undo app-wide: a newer one makes the older final and the host's
   // became-final line names it. This page keeps no toast state.
-  const [confirm, setConfirm] = useState(null);
+  const [askDelete, deleteDialog] = useDeleteDialog();
   const [renaming, setRenaming] = useState(null); // the class name being edited
   const [renamingRow, setRenamingRow] = useState(null); // { kind: 'guide' | 'chat', id, value }
   const [renamingChat, setRenamingChat] = useState(false); // the open chat's title, in its header
@@ -426,12 +426,13 @@ export default function ClassProject() {
   }
 
   function deleteClass() {
-    setConfirm({
-      title: `Delete ${name}?`,
+    askDelete({
+      title: 'Delete this class?',
+      item: { icon: Folder, name },
+      message: "This can't be undone.",
       onConfirm: async () => {
         // Deleting the class also leaves its shared class, so it doesn't come back as a link (lib/guideActions.js).
         const result = await removeClass({ ...folder, name }, { source: 'class' });
-        setConfirm(null);
         // Partly done (the class is gone, leaving its shared class failed): this page is for something that
         // no longer exists, so Library shows what is left, with the reason.
         if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
@@ -517,12 +518,13 @@ export default function ClassProject() {
   function removeLecture(lecture) {
     const key = 'lecture:' + lecture.id;
     const next = neighbourOf(key);
-    setConfirm({
-      title: `Delete ${lecture.title}?`,
+    askDelete({
+      title: 'Delete this lecture?',
+      item: { icon: AudioLines, name: lecture.title },
+      message: "This can't be undone.",
       onConfirm: async () => {
-        setConfirm(null);
         const result = await deleteLecture(lecture.id);
-        if (result?.detail) { toasts.problem(apiErrorMessage(result.detail, 'Lecture not deleted.')); focusRow(key); return; }
+        if (!result.ok) { toasts.problem(result.message); focusRow(key); return; }
         update(current => ({ lectures: current.lectures.filter(item => item.id !== lecture.id) }));
         toasts.say('Deleted');
         focusRow(next);
@@ -530,12 +532,17 @@ export default function ClassProject() {
     });
   }
 
-  // Delete with Undo: the row goes at once and focus goes to the host's Undo. The delete takes the one Undo slot:
+  // Delete with Undo, once it has been asked: the row goes at once and focus goes to the host's Undo. The delete takes the one Undo slot:
   // Mark done (already saved) or an earlier delete (sent now) become final, and the host's line names them.
   // When the Undo leaves with focus on it: back to the row that came back, else to the row after the one that left.
   function removeWithUndo(item) {
     const next = neighbourOf(item.row);
-    remove({ ...item, next }, { focusAfter: why => (why === 'undone' ? rowTarget(rowEl(item.row)) : rowTarget(rowEl(next))) || document.querySelector('#cls-panel') });
+    const note = item.row.startsWith('note:');
+    askDelete({
+      title: note ? 'Delete this note?' : 'Delete this guide?',
+      item: { icon: note ? NotebookPen : BookOpen, name: item.title },
+      onConfirm: () => remove({ ...item, next }, { focusAfter: why => (why === 'undone' ? rowTarget(rowEl(item.row)) : rowTarget(rowEl(next))) || document.querySelector('#cls-panel') }),
+    });
   }
 
   // Rename in the row: Enter saves and Escape cancels, and focus goes back to the row's ⋯; leaving the
@@ -655,9 +662,14 @@ export default function ClassProject() {
   }
   function deleteChatRow(row) {
     const next = neighbourOf('chat:' + row.id);
-    deleteChat(row.id).then(result => {
-      if (!result.ok) { showChatMessage(result.message); return; }
-      chatGone(next, 'chat:' + row.id);
+    askDelete({
+      title: 'Delete this chat?',
+      item: { icon: MessageCircle, name: row.title },
+      onConfirm: async () => {
+        const result = await deleteChat(row.id);
+        if (!result.ok) { showChatMessage(result.message); return; }
+        chatGone(next, 'chat:' + row.id);
+      },
     });
   }
 
@@ -910,7 +922,7 @@ export default function ClassProject() {
 
   const overlays = (
     <>
-      {confirm && <ConfirmDialog title={confirm.title} confirmLabel="Delete" onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}
+      {deleteDialog}
       {coverOpen && (
         <ClassCoverSheet folder={folder} titles={data.guides.map(guide => guide.title)} onClose={() => setCoverOpen(false)}
           onSaved={saved => { update(current => ({ folder: { ...current.folder, ...saved }, folders: current.folders.map(item => (item.id === saved.id ? { ...item, ...saved } : item)) })); setCoverOpen(false); invalidateFolders(); toasts.say('Cover saved'); }} />
@@ -953,7 +965,7 @@ export default function ClassProject() {
               <Menu label="Chat options" triggerRef={chatMenuButton} items={[
                 { key: 'rename', label: 'Rename', icon: PenLine, onSelect: beginChatRename },
                 { key: 'move', label: 'Move to class', icon: FolderInput, items: chatMoveItems(chat.class_id || '', moveOpenChat) },
-                { key: 'delete', label: 'Delete', icon: Trash2, danger: true, onSelect: deleteOpenChat },
+                { key: 'delete', label: 'Delete', icon: Trash2, danger: true, onSelect: () => askDelete({ title: 'Delete this chat?', item: { icon: MessageCircle, name: chat.title }, onConfirm: deleteOpenChat }) },
               ]} />
             </span>
           )}

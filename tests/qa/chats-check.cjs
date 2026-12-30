@@ -6,7 +6,7 @@
 // The first visit to a page in `next dev` compiles it, so the waits below are generous.
 const path = require('path');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
-const { install, createState, TOKEN, USER, otherTab } = require('./mock-api.cjs');
+const { holdDelete, install, createState, TOKEN, USER, otherTab } = require('./mock-api.cjs');
 
 const BASE = process.env.BASE || 'http://localhost:3108';
 const CALC = 'f0000000-0000-4000-8000-000000000001';
@@ -99,6 +99,7 @@ async function ready(page, url, selector = '.chat-home') { await page.goto(BASE 
       expect(await page.evaluate(() => document.activeElement.getAttribute('aria-label')) === 'Chat options', 'Escape returns to the ⋯ button');
       await page.click('.chat-home-menu button');
       await page.click('[role=menuitem]:has-text("Delete")');
+      await holdDelete(page);
       await page.waitForURL(/\/home/, { timeout: 30000 }).catch(() => {});
       await page.waitForTimeout(400);
       expect(path_(page) === '/home', 'delete goes home');
@@ -167,6 +168,7 @@ async function ready(page, url, selector = '.chat-home') { await page.goto(BASE 
     otherTab.remove(state, SAVED);
     await page.click('.chat-home-menu button');
     await page.click('[role=menuitem]:has-text("Delete")');
+    await holdDelete(page);
     await page.waitForTimeout(800);
     expect((await text(page, '.chat-notice')).includes('deleted or moved in another tab'), 'gone chat says so');
     expect(!(await rows(page)).some(row => row.includes('Portfolio')), 'and leaves the list: ' + JSON.stringify(await rows(page)) + ' ' + await page.$$eval('.c-side-chat-row', e => e.map(x => x.className)));
@@ -179,6 +181,7 @@ async function ready(page, url, selector = '.chat-home') { await page.goto(BASE 
     await page.hover('.c-side-chat-row:nth-child(2)');
     await page.click('.c-side-chat-row:nth-child(2) .c-side-chat-more');
     await page.click('[role=menuitem]:has-text("Delete")');
+    await holdDelete(page);
     await page.waitForTimeout(500);
     otherTab.purge(state, SAVED);
     await page.click('.c-chat-toast button');
@@ -347,6 +350,7 @@ async function ready(page, url, selector = '.chat-home') { await page.goto(BASE 
       await page.waitForSelector('[role=menuitem]:has-text("Delete")');
       await page.focus('[role=menuitem]:has-text("Delete")');
       await page.keyboard.press('Enter');
+      await holdDelete(page, { keys: true });
       await page.waitForSelector('.c-chat-toast');
     };
     await del();
@@ -485,6 +489,7 @@ async function ready(page, url, selector = '.chat-home') { await page.goto(BASE 
       await ready(page, `/chat/${SAVED}`, '.chat-home-title');
       await page.click('.chat-home-menu button');
       await page.click('[role=menuitem]:has-text("Delete")');
+      await holdDelete(page);
       const seen = [];
       for (let i = 0; i < 24; i += 1) { seen.push(await page.evaluate(() => document.activeElement?.tagName)); await page.waitForTimeout(50); }
       expect(seen[seen.length - 1] === 'TEXTAREA', `focus ends on the composer: ${seen.join(',')}`);
@@ -508,8 +513,9 @@ async function ready(page, url, selector = '.chat-home') { await page.goto(BASE 
     await page.hover('.c-side-chat-row:nth-child(2)');
     await page.click('.c-side-chat-row:nth-child(2) .c-side-chat-more');
     await page.click('[role=menuitem]:has-text("Delete")');
-    await page.waitForTimeout(70);
-    expect(await page.$('.c-side-chat-row.is-leaving') !== null, 'the row is still there, leaving');
+    const leaving = page.waitForSelector('.c-side-chat-row.is-leaving', { state: 'attached', timeout: 6000 }).then(() => true, () => false);
+    await holdDelete(page);
+    expect(await leaving, 'the row is still there, leaving');
     await page.waitForTimeout(400);
     expect(await page.$('.c-side-chat-row.is-leaving') === null, 'and then gone');
     await context.close();

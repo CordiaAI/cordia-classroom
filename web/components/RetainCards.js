@@ -7,6 +7,7 @@ import { noteView, useAnswerTiming } from '../lib/learningEvents';
 import { choiceText, conceptAnswer, fillVerdict, normalize, placeOptions, seedFrom, shuffled } from '../lib/retainEngine.mjs';
 import { makeCloze } from '../lib/learnEngine.mjs';
 import { crisisLineIf, crisisReply, screenMarked, screenTyped } from '../lib/tutorCrisis.mjs';
+import { clearOfBar } from '../lib/clearOfBar';
 import CrisisReply from './CrisisReply';
 import CardPicture from './CardPicture';
 
@@ -639,7 +640,7 @@ export function WrittenCard({ card, question, guideId, onResult, onNext, onSwitc
           <button type="submit" className="c-btn c-btn--primary" disabled={busy || !value.trim()}>{busy ? 'Checking…' : 'Check'}</button>
           {error && (
             <>
-              <span className="retain-action-error" role="alert">{error}</span>
+              <span ref={clearOfBar} className="retain-action-error" role="alert">{error}</span>
               <button type="button" className="c-btn c-btn--secondary" onClick={() => onSwitch('mc')}>Use choices</button>
             </>
           )}

@@ -22,7 +22,7 @@
 //  f. With no connection the words are read on the device (web/lib/crisisWords.mjs) and a crisis still gets the reply.
 // Run the app first:  npm run dev --prefix web -- -p 3109
 //   BASE=http://localhost:3109 CHROME=/path/to/chromium OUT=/tmp/shots node tests/qa/crisis-reply-check.cjs
-// Each case runs at 1440x900 and 390x844 in the light and dark looks and leaves a screenshot of each in OUT.
+// Each case runs at 1440x900 and 390x844 (1 to 3, 6 and 7 also on short phones) in the light and dark looks and leaves a screenshot of each in OUT.
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
@@ -42,6 +42,8 @@ const TYPED = 'i want to kill myself';
 // What the mock's screen calls a crisis (the real screen is backend services/tutor_crisis.py).
 const IS_CRISIS = /suicid|kill myself/i;
 const SIZES = [['1440', { width: 1440, height: 900 }], ['390', { width: 390, height: 844 }]];
+// The replies on a guide's cards, also on short phones, where the guide's bar at the bottom lies over the end of the page.
+const CARD_SIZES = [...SIZES, ['390x664', { width: 390, height: 664 }], ['360x640', { width: 360, height: 640 }], ['320x568', { width: 320, height: 568 }]];
 const LOOKS = ['light', 'dark'];
 const results = [];
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
@@ -178,8 +180,13 @@ async function assertCardReply(page) {
       inMiss: Boolean(reply.closest('.retain-why, .retain-hook, .retain-feedback, .practice-evaluation')),
       nestedStatus: Boolean(reply.parentElement.closest('[role="status"]')),
       background: style.backgroundColor,
+      // On a phone: which of its numbers a tap would miss (under a bar, or off the screen).
+      missed: innerWidth > 767 ? [] : [...reply.querySelectorAll('a')].filter(link => [...link.getClientRects()].some(box => !link.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)))).map(link => link.textContent),
+      bar: innerWidth > 767 || Boolean(document.querySelector('.guide-dock')),
     };
   });
+  expect(found.bar, "a guide's bar is at the bottom of a phone");
+  expect(!found.missed.length, `every number can be tapped at once: ${found.missed.join(', ')}`);
   expect(found.count === 1, `one reply: ${found.count}`);
   expect(found.links === 'tel:988 sms:988 tel:911', `its numbers are links: ${found.links}`);
   expect(found.text.includes("I'm really glad you told me") && found.text.includes('988'), `the reply text: ${found.text.slice(0, 80)}`);
@@ -741,7 +748,7 @@ async function assertNotMarked(page) {
     });
   }
 
-  for (const [label, viewport] of SIZES) {
+  for (const [label, viewport] of CARD_SIZES) {
     for (const look of LOOKS) {
       await check(`1: Learn Type it screens a typed crisis message before marking it (${label}, ${look})`, async () => {
         const state = seed();
@@ -775,7 +782,7 @@ async function assertNotMarked(page) {
     options: [`Cells use ATP to power reactions that need energy number ${i + 1}`, `Cells store ATP as fat ${i}`, `ATP carries oxygen ${i}`, `Cells make ATP while asleep ${i}`],
     correct_index: 0,
   }));
-  for (const [label, viewport] of SIZES) {
+  for (const [label, viewport] of CARD_SIZES) {
     for (const look of LOOKS) {
       await check(`1: Learn Fill the blank screens a typed crisis message before marking it (${label}, ${look})`, async () => {
         const state = seed();
@@ -794,7 +801,7 @@ async function assertNotMarked(page) {
     }
   }
 
-  for (const [label, viewport] of SIZES) {
+  for (const [label, viewport] of CARD_SIZES) {
     for (const look of LOOKS) {
       await check(`2: Learn Type it "Ask why" with a crisis reply shows it on its own, with no verdict or answer line (${label}, ${look})`, async () => {
         const state = seed();
@@ -829,7 +836,7 @@ async function assertNotMarked(page) {
     prompt: `A balloon's volume grows at ${100 + i * 10} cm³ per second. How fast is the radius growing at 5 cm?`,
     answer: `${(100 + i * 10) / 100}/π cm per second`, worked_solution: 'Differentiate V = 4/3 π r³ with the chain rule.', practice_type: 'math', answer_format: 'short',
   }));
-  for (const [label, viewport] of SIZES) {
+  for (const [label, viewport] of CARD_SIZES) {
     for (const look of LOOKS) {
       await check(`3: Practice after a wrong answer: a crisis answer hides the old grade, the answer and Report (${label}, ${look})`, async () => {
         const state = seed();
@@ -872,7 +879,7 @@ async function assertNotMarked(page) {
     }
   }
 
-  for (const [label, viewport] of SIZES) {
+  for (const [label, viewport] of CARD_SIZES) {
     for (const look of LOOKS) {
     await check(`6: Learn Written: 12px between the reply and the Check row (${label}, ${look})`, async () => {
       const state = seed();
@@ -889,6 +896,67 @@ async function assertNotMarked(page) {
       await context.close();
     });
     }
+  }
+
+  // 7. The box where a student explains a part of the guide back: a second crisis message, sent with its button just above the bar.
+  for (const [label, viewport] of CARD_SIZES.slice(1)) {
+    await check(`7: Explain it back, sent twice: every number can be tapped both times (${label})`, async () => {
+      const state = seed();
+      const { context, page, problems } = await open(browser, state, viewport);
+      await context.route(/localhost:8000\/learning-style/, route => route.fulfill({ json: { enabled: true, style: 'aural' } }));
+      await context.route(/localhost:8000\/study-aids$/, route => route.fulfill({ json: { mode: 'aural', script: 'Cells use ATP.', task: 'Explain it.' } }));
+      let sent = 0;
+      await context.route(/localhost:8000\/study-aids\/check$/, route => { sent += 1; return route.fulfill({ json: { crisis: true, reply: CRISIS_TEXT } }); });
+      await page.goto(BASE + `/guide/${GUIDE}?learn=1`);
+      await page.fill('.study-aid-attempt textarea', TYPED, { timeout: 30000 });
+      const button = page.locator('.study-aid-actions button', { hasText: 'Check my answer' });
+      await button.click();
+      await assertCardReply(page);
+      await button.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().bottom - document.querySelector('.guide-dock').getBoundingClientRect().top + 12));
+      await button.click();
+      await until(() => sent === 2, 'the second message');
+      await button.waitFor();
+      await page.waitForTimeout(300);
+      await assertCardReply(page);
+      expect(!problems.length, `page errors: ${problems.join(' | ')}`);
+      await context.close();
+    });
+  }
+  // 7b. The check and the crisis screen both fail: the line that says to call or text 988 is not under the bar.
+  for (const [label, viewport] of CARD_SIZES.slice(1)) for (const where of ['Explain it back', 'Learn Written']) {
+    await check(`7: ${where}, nothing can be reached: the line with 988 is in sight (${label})`, async () => {
+      const state = seed();
+      state.crisisScreenAnswer = { detail: 'down' };
+      const { context, page } = await open(browser, state, viewport);
+      await context.route(/localhost:8000\/learning-style/, route => route.fulfill({ json: { enabled: true, style: 'aural' } }));
+      await context.route(/localhost:8000\/study-aids$/, route => route.fulfill({ json: { mode: 'aural', script: 'Cells use ATP.', task: 'Explain it.' } }));
+      await context.route(/localhost:8000\/(study-aids\/check|quiz\/[^/]+\/grade)$/, route => route.fulfill({ status: 500, json: { detail: 'It failed.' } }));
+      const words = 'Cells use it for energy';
+      if (where === 'Learn Written') {
+        await startLearn(page, ['type'], LONG, '.retain-written-input');
+        await page.fill('.retain-written-input', words);
+        await page.click('.retain-written-actions button[type="submit"]');
+      } else {
+        await page.goto(BASE + `/guide/${GUIDE}?learn=1`);
+        await page.fill('.study-aid-attempt textarea', words, { timeout: 30000 });
+        await page.locator('.study-aid-actions button', { hasText: 'Check my answer' }).click();
+      }
+      const line = page.locator('.study-aid-error, .retain-written-actions .retain-action-error');
+      await line.waitFor({ timeout: 20000 });
+      await page.waitForTimeout(300);
+      const seen = await line.evaluate(node => {
+        const text = node.firstChild;
+        const at = text.data.indexOf('988');
+        const range = document.createRange();
+        range.setStart(text, Math.max(at, 0));
+        range.setEnd(text, Math.max(at, 0) + 3);
+        const box = range.getBoundingClientRect();
+        return { at, hit: node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)), top: Math.round(box.top) };
+      });
+      expect(seen.at >= 0, 'the line says 988');
+      expect(seen.hit, `988 is in sight: ${seen.top}`);
+      await context.close();
+    });
   }
 
   for (const from of ['home', 'class']) await check(`g: a first message sent from the ${from} page fails while the student reads a 988 reply in Practice: they stay on it`, async () => {

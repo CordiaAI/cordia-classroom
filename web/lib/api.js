@@ -309,6 +309,7 @@ export async function apiFetch(path, options = {}) {
   }
   // `screened`: these words had their crisis screen already, so no page waits for this call.
   const { screened, ...sent } = options;
+  if (method === 'DELETE') sent.keepalive = true; // it is still sent when the page is closed or reloaded right after
   const call = request(path, sent);
   // The request's own timeout ends with the headers. Twice that, for a retry after a 401, is the longest pages wait for it.
   const longest = 2 * (sent.timeoutMs || defaultTimeoutFor(path)) + 2000;

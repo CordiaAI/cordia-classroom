@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import { crisisParts } from '../lib/tutorFormat.mjs';
 import { crisisShown } from '../lib/crisisStay.mjs';
+import { clearOfBar } from '../lib/clearOfBar';
 
 // The crisis reply (lib/tutorCrisis.mjs) with its numbers one tap away. The words are the server's, letter for letter: the
 // phrases it already uses open the phone or a text, and any other reply shows as it came.
@@ -25,9 +26,11 @@ export function CrisisText({ text }) {
 export default function CrisisReply({ text, onClose }) {
   // Nothing asked for before it takes the student away from it (lib/crisisStay.mjs).
   useEffect(() => { if (text) crisisShown(); }, [text]);
+  const reply = useRef(null);
+  useEffect(() => { if (text) clearOfBar(reply.current); }, [text]); // its numbers can be tapped
   if (!text) return null;
   return (
-    <div className="crisis-reply" role="status">
+    <div ref={reply} className="crisis-reply" role="status">
       <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>
       <CrisisText text={text} />
       {onClose && <button type="button" className="c-icon-btn" aria-label="Close" onClick={onClose}><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>}

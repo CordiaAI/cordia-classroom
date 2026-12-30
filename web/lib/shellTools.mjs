@@ -19,7 +19,7 @@ export function sidebarPlaces({ discover = false } = {}) {
 export const GUIDE_TABS = [
   { key: 'outline', label: 'Guide', icon: 'NotebookText' },
   { key: 'learn', label: 'Learn', icon: 'GraduationCap' },
-  { key: 'flashcards', label: 'Flashcards', icon: 'Layers' },
+  { key: 'flashcards', label: 'Flashcards', short: 'Cards', icon: 'Layers' },
   { key: 'quiz', label: 'Quiz', icon: 'ListChecks' },
   { key: 'practice', label: 'Practice', icon: 'PencilLine' },
   { key: 'nclex', label: 'NCLEX', icon: 'Stethoscope', nursing: true },

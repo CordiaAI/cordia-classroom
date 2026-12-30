@@ -20,7 +20,7 @@ const SEGMENTS = [
   { start_ms: 40000, text: 'Problem set three is due next Friday before class.' },
 ];
 
-function world({ env = {}, analysis, stored = { id: LECTURE, title: 'Supply and Demand Basics' } } = {}) {
+function world({ env = {}, database, analysis, stored = { id: LECTURE, title: 'Supply and Demand Basics' } } = {}) {
   const state = { inserts: {}, patches: [], urls: [], notes: [], lecturePatches: [] };
   const meterStore = fakeMeterStore();
   const fetch = async (url, init = {}) => {
@@ -28,6 +28,7 @@ function world({ env = {}, analysis, stored = { id: LECTURE, title: 'Supply and 
     if (metered) return metered;
     const method = init.method || 'GET';
     state.urls.push(`${method} ${url}`);
+    if (database && url.startsWith('https://db.example.co/')) return database();
     if (url === 'https://api.example.com/billing/status') return init.headers.Authorization === AUTH ? json({ plan: 'free' }) : json({}, 401);
     if (url === 'https://api.openai.com/v1/chat/completions') {
       state.prompt = JSON.parse(init.body).messages[1].content;
@@ -53,7 +54,7 @@ function world({ env = {}, analysis, stored = { id: LECTURE, title: 'Supply and 
     if (url.startsWith('https://db.example.co/rest/v1/lecture_todos?user_id=') && url.includes('status=in.')) return json([{ lecture_id: LECTURE, status: 'suggested' }]);
     if (url.startsWith('https://db.example.co/rest/v1/lecture_todos?user_id=') && url.includes('status=eq.confirmed')) return json([{ id: TODO, title: 'Problem set 3', kind: 'assignment', due_at: '2026-10-24T23:59:00Z', lecture_id: LECTURE, lectures: { title: 'Supply and Demand Basics', folder_id: CLASS } }]);
     if (url.startsWith(`https://db.example.co/rest/v1/lectures?id=eq.${LECTURE}&user_id=eq.${USER}`) && method === 'GET') return json([stored]);
-    if (url.startsWith('https://db.example.co/rest/v1/lectures?id=eq.')) { if (method === 'PATCH') state.lecturePatches.push(JSON.parse(init.body)); return method === 'GET' ? json([]) : json(null, 204); }
+    if (url.startsWith('https://db.example.co/rest/v1/lectures?id=eq.')) { if (method === 'PATCH') state.lecturePatches.push(JSON.parse(init.body)); return method === 'GET' ? json([]) : json(null); }
     if (url.startsWith('https://db.example.co/rest/v1/lecture_todos?lecture_id=')) return json([{ id: TODO, title: 'Problem set 3', status: 'suggested' }]);
     if (url.startsWith('https://db.example.co/rest/v1/lecture_todos?id=eq.') && method === 'PATCH') { state.patches.push({ url, body: JSON.parse(init.body) }); return json([{ id: TODO, ...JSON.parse(init.body) }]); }
     throw new Error(`unexpected ${method} ${url}`);
@@ -116,6 +117,16 @@ console.log('ok   only quoted, supported items are kept; times snap to lines');
   const todos = await library.todos(AUTH);
   assert.equal(todos.body.todos[0].lecture_title, 'Supply and Demand Basics');
   console.log('ok   list, open, confirm a to-do, calendar to-dos; always the student\'s own');
+}
+{
+  const { library } = world();
+  assert.deepEqual(await library.remove(AUTH, { id: LECTURE }), { status: 200, body: { deleted: true } });
+  assert.equal((await library.remove(AUTH, { id: 'nope' })).status, 404);
+  for (const broken of [async () => json({ message: 'no' }, 500), async () => { throw new Error('down'); }]) {
+    const out = await world({ database: broken }).library.remove(AUTH, { id: LECTURE });
+    assert.ok(out.status === 502 && !out.body.deleted && /wasn't deleted/.test(out.body.detail), 'a delete the database refused is never called done, or not found');
+  }
+  console.log('ok   delete: done, unknown, and refused by the database');
 }
 {
   const { library } = world({ env: { SUPABASE_SERVICE_ROLE_KEY: '' } });

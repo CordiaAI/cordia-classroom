@@ -3,12 +3,12 @@ import Head from 'next/head';
 import { pageTitle } from '../../lib/pageTitle';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { ArrowLeft, BookOpen, CalendarCheck, CalendarPlus, Check, Folder, Merge, MessageCircle, NotebookPen, Pencil, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, CalendarCheck, CalendarPlus, Check, Folder, Merge, MessageCircle, NotebookPen, Pencil, Sparkles, Trash2, X, AudioLines } from 'lucide-react';
 import { LoadingArea, Reveal, SectionLoader, useLoadGate } from '../../components/CordiaLoader';
 import StepLine from '../../components/StepLine';
 import Menu from '../../components/Menu';
 import SearchUnroll from '../../components/SearchUnroll';
-import ConfirmDialog from '../../components/ConfirmDialog';
+import { useDeleteDialog } from '../../components/DeleteDialog';
 import MergeLectures from '../../components/MergeLectures';
 import { loadFolders } from '../../lib/folders';
 import { useRequireAuth } from '../../lib/auth';
@@ -42,7 +42,7 @@ export default function LecturePage() {
   const [renaming, setRenaming] = useState(null);
   const [showTranscript, setShowTranscript] = useState(false);
   const [find, setFind] = useState('');
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [askDelete, deleteDialog] = useDeleteDialog();
   const [merging, setMerging] = useState(false);
   // Messages go through the app's one toast host (lib/toasts.js); this page draws none of its own.
   const setToast = text => toasts.say(text, { ms: 3000 });
@@ -144,8 +144,8 @@ export default function LecturePage() {
   }
 
   async function remove() {
-    setConfirmDelete(false);
-    await deleteLecture(id);
+    const result = await deleteLecture(id);
+    if (!result.ok) { toasts.problem(result.message); return; }
     router.push('/library?tab=lectures');
   }
 
@@ -180,7 +180,7 @@ export default function LecturePage() {
           items={[
             { label: 'Rename', icon: Pencil, onSelect: () => setRenaming(lecture.title) },
             { label: 'Merge with another part', icon: Merge, onSelect: () => setMerging(true) },
-            { label: 'Delete', icon: Trash2, danger: true, onSelect: () => setConfirmDelete(true) },
+            { label: 'Delete', icon: Trash2, danger: true, onSelect: () => askDelete({ title: 'Delete this lecture?', item: { icon: AudioLines, name: lecture.title }, message: "This can't be undone.", onConfirm: remove }) },
           ]}
         />
       </header>
@@ -346,7 +346,7 @@ export default function LecturePage() {
         if (await mayLeave(since)) router.push('/lecture/' + merged.id);
         else sayKept('Joined into one lecture, in your Library. This part was removed.');
       }} />}
-      {confirmDelete && <ConfirmDialog title={`Delete ${lecture.title}?`} onConfirm={remove} onCancel={() => setConfirmDelete(false)} />}
+      {deleteDialog}
 
       <style jsx>{`
         .lecture { gap: 16px; }

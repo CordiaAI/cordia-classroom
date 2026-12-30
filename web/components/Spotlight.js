@@ -42,7 +42,7 @@ export default function Spotlight({ target, label, index, total, onSkip, passive
   });
   // The Tutor button (TutorBubble), when it is on screen: neither Skip nor the label may cover it.
   const [tutor, setTutor] = useState(null);
-  // The phone tab bar: the label rests above it rather than over it.
+  // The phone tab bar, or a guide's bar: the label rests above it rather than over it.
   const [tabbar, setTabbar] = useState(null);
   // The dialog the control sits in (the New sheet): the label rests outside it, so it never covers the dialog's other buttons.
   const [dialog, setDialog] = useState(null);
@@ -80,7 +80,7 @@ export default function Spotlight({ target, label, index, total, onSkip, passive
       const bubble = visibleElement('.c-tutor-bubble');
       const tb = bubble && bubble.getBoundingClientRect();
       setTutor(current => (tb ? (sameBox(current, tb) ? current : { top: tb.top, left: tb.left, width: tb.width, height: tb.height }) : null));
-      const bar = visibleElement('.c-tabbar');
+      const bar = visibleElement('.c-tabbar, .guide-dock');
       const bb = bar && bar.getBoundingClientRect();
       setTabbar(current => (bb ? (sameBox(current, bb) ? current : { top: bb.top, left: bb.left, width: bb.width, height: bb.height }) : null));
       frame.current = window.setTimeout(measure, 120);

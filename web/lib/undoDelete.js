@@ -20,6 +20,12 @@ const pages = new Map(); // source -> the mounted page's callbacks
 // again for a moment when it commits (F3 r4).
 const committed = new Set();
 let queue = null;
+let closing = false; // the page is going: nothing waits any more
+function sendWaiting() {
+  const item = queue.leave();
+  if (!item) return;
+  for (const path of pathsOf(item)) fetch(API + path, { method: 'DELETE', keepalive: true, headers: { Authorization: 'Bearer ' + getToken() } });
+}
 function theQueue() {
   if (queue) return queue;
   const subscribers = new Set();
@@ -48,11 +54,8 @@ function theQueue() {
   queue = { ...made, snapshot, subscribe: listener => { subscribers.add(listener); return () => subscribers.delete(listener); } };
   if (typeof window !== 'undefined') {
     // The tab is closing with a delete waiting: it is sent now (keepalive), as it would have been.
-    window.addEventListener('pagehide', () => {
-      const item = queue.leave();
-      if (!item) return;
-      for (const path of pathsOf(item)) fetch(API + path, { method: 'DELETE', keepalive: true, headers: { Authorization: 'Bearer ' + getToken() } });
-    });
+    window.addEventListener('pagehide', () => { closing = true; sendWaiting(); });
+    window.addEventListener('pageshow', () => { closing = false; });
   }
   return queue;
 }
@@ -82,6 +85,7 @@ export function useUndoDelete({ onUndo, onDeleted, onFailed, source } = {}) {
         onUndo: () => { const back = q.undo(); if (back) pages.get(back.source)?.current.onUndo?.(back); },
       });
       q.remove(mine);
+      if (closing) sendWaiting(); // deleted as the page closed (lib/physics/holdDelete.mjs)
     },
   };
 }

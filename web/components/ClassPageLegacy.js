@@ -4,11 +4,11 @@ import { pageTitle } from '../lib/pageTitle';
 import { LoadingArea, Reveal, useLoadGate } from './CordiaLoader';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
-import { ArrowLeft, AudioLines, BookOpen, FileText, FolderInput, Hash, NotebookPen, Pencil, Play, Plus, Trash2, UserRound } from 'lucide-react';
+import { ArrowLeft, AudioLines, BookOpen, FileText, FolderInput, Hash, NotebookPen, Pencil, Play, Plus, Trash2, UserRound, Folder } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
 import { listLectures } from '../lib/lectures';
-import ConfirmDialog from './ConfirmDialog';
+import { useDeleteDialog } from './DeleteDialog';
 import Menu from './Menu';
 import ProgressRing from './ProgressRing';
 import AddClass from './AddClass';
@@ -57,7 +57,7 @@ export default function ClassPageLegacy() {
   const [deadlines, setDeadlines] = useState(null);
   const [showName, setShowName] = useState(null);
   const [addingCode, setAddingCode] = useState(false);
-  const [confirm, setConfirm] = useState(null);
+  const [askDelete, deleteDialog] = useDeleteDialog();
   // Toasts go through the app's one host (lib/toasts.js), as on Library and the new class page: no toast state here.
   const [sharing, setSharing] = useState(false);
   const [course, setCourse] = useState(null);
@@ -153,12 +153,13 @@ export default function ClassPageLegacy() {
   }
 
   function deleteClass() {
-    setConfirm({
-      title: `Delete ${folder.name}?`,
+    askDelete({
+      title: 'Delete this class?',
+      item: { icon: Folder, name: folder.name },
+      message: "This can't be undone.",
       onConfirm: async () => {
         // Deleting the class also leaves its shared class, so it doesn't come back as a link.
         const result = await removeClass(folder);
-        setConfirm(null);
         // Partly done (the class is gone, leaving its shared class failed): this page is for something that
         // no longer exists, so Library shows what is left, with the reason.
         if (result.partial) { carryNotice(result.message); router.push('/library'); return; }
@@ -201,7 +202,7 @@ export default function ClassPageLegacy() {
   return (
     <Reveal phase={gate}>
     <div className="c-page cls-page" aria-busy={reading > 0 ? 'true' : undefined}>
-      {confirm && <ConfirmDialog title={confirm.title} confirmLabel="Delete" onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}
+      {deleteDialog}
       <header className="c-page-head">
         <div className="c-row cls-title-row">
           <Link href="/library" className="c-icon-btn" aria-label="Library"><ArrowLeft {...ICON} /></Link>

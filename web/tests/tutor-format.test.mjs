@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inlineParts, isCrisisReply, parseTutorAnswer, readableMath, sourceHref, usingParts } from '../lib/tutorFormat.mjs';
+import { inlineParts, isCrisisReply, parseTutorAnswer, readableMath, sourceHref, usingParts, withGuidesGone } from '../lib/tutorFormat.mjs';
 
 const usingLabel = (message) => { const parts = usingParts(message); return parts && parts.name + parts.more; };
 
@@ -269,4 +269,14 @@ test('hostile tables, rules and headings take time in line with their length (FB
   const start = Date.now();
   for (const text of ['|'.repeat(50000), '| a '.repeat(12000) + '\n' + '|---'.repeat(12000), '`|'.repeat(25000), '- '.repeat(25000) + 'x', '#'.repeat(50000), `## ${' #'.repeat(25000)}x`, '~~a'.repeat(15000), 'a|b\n'.repeat(12000)]) parseTutorAnswer(text).forEach(block => inlineParts(block.text));
   assert.ok(Date.now() - start < 2000, `${Date.now() - start} ms`);
+});
+
+test('the Tutor\'s delete button goes for good with its guide, whatever copy of the chat comes back', () => {
+  const offer = { role: 'ai', text: "Delete Cells? This can't be undone.", confirm: { kind: 'delete_guide', guide_id: 'g1', title: 'Cells' } };
+  const chat = [{ role: 'user', text: 'Delete it' }, offer];
+  assert.equal(withGuidesGone(chat, {}), chat);
+  assert.equal(withGuidesGone(chat, { g1: true, g2: false }), chat);
+  assert.deepEqual(withGuidesGone(chat, { g1: false }), [chat[0], { role: 'ai', text: 'Deleted Cells.', confirm: null }]);
+  const crisis = [{ ...offer, crisis: true, text: 'Call or text 988.' }];
+  assert.equal(withGuidesGone(crisis, { g1: false }), crisis, 'a crisis reply keeps its words');
 });

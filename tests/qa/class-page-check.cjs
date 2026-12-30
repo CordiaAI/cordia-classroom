@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
-const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
+const { holdDelete, install, createState, TOKEN, USER } = require('./mock-api.cjs');
 
 const BASE = process.env.BASE || 'http://localhost:3107';
 const SHOTS = process.env.SHOTS || '';
@@ -428,6 +428,7 @@ async function shot(page, name) {
     for (const label of labels) {
       await page.locator('.c-menu.is-floating [role="menuitem"]', { hasText: label }).first().click();
     }
+    if (labels.at(-1).startsWith('Delete')) await holdDelete(page, { keys: true });
   }
   const GUIDE = 'a0000000-0000-4000-8000-0000000000a3';
   // The Undo chip in the app's one toast slot (components/ToastHost.js).
