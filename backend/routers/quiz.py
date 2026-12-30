@@ -411,7 +411,7 @@ def _save_quiz(supabase, guide_id: str, user_id: str, questions: list) -> None:
             .eq("user_id", user_id) \
             .execute()
     except Exception:
-        logger.warning("Failed to cache quiz questions for guide %s", guide_id, exc_info=True)
+        logger.warning("Failed to cache quiz questions", exc_info=True)
 
 
 def _guide_columns(supabase, guide_id: str, user_id: str, columns: str) -> dict:
@@ -536,7 +536,7 @@ def _load_quiz(supabase, guide_id: str, user_id: str, regenerate: bool = False) 
         )
         distractors_list = json.loads(response.choices[0].message.content or "{}").get("items", [])
     except Exception:
-        logger.warning(f"Distractors unavailable for guide {guide_id}; using guide-derived options", exc_info=True)
+        logger.warning("Distractors unavailable; using guide-derived options", exc_info=True)
         distractors_list = []
     if not isinstance(distractors_list, list) or not distractors_list:
         questions = _standard_questions(qa_pairs)
@@ -595,7 +595,7 @@ def prewarm_quiz(guide_id: str, user_id: str) -> None:
             blanks.ensure_blanks(supabase, guide_id, user_id)
     except Exception:
         # The first Learn simply builds it instead.
-        logger.warning("Quiz warm-up failed for guide %s", guide_id, exc_info=True)
+        logger.warning("Quiz warm-up failed", exc_info=True)
 
 
 def start_quiz_warmup(guide: Optional[dict], user_id: str) -> None:
@@ -860,7 +860,7 @@ def printable_items(guide_id: str, body: PrintRequest, authorization: str = Head
         try:
             supabase.table("study_guides").update({"print_items": items}).eq("id", guide_id).eq("user_id", user_id).execute()
         except Exception:
-            logger.warning("Could not cache print items for guide %s", guide_id, exc_info=True)
+            logger.warning("Could not cache print items", exc_info=True)
     class_name = ""
     if row.get("folder_id"):
         folder = supabase.table("folders").select("name").eq("id", row["folder_id"]).eq("user_id", user_id).execute().data or []

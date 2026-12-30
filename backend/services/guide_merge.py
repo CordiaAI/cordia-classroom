@@ -299,7 +299,7 @@ def merge(db, user_id: str, keep_id: str, other_id: str, after_write=None) -> di
         try:
             after_write(db, user_id, keep_id, before, keep)
         except Exception:
-            logger.warning("Follow-ups after a merge failed for %s", keep_id, exc_info=True)
+            logger.warning("Follow-ups after a merge failed", exc_info=True)
     return {"kept": keep_id, "backup_id": (backup or {}).get("id"), "added_cards": plan["added_cards"],
             "added_questions": plan["added_questions"], "shared": plan["shared"], "skipped": plan["skipped"]}
 

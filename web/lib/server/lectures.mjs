@@ -18,6 +18,7 @@ import { collapseLoops, whisperText } from '../lectureText.mjs';
 import { createAiMeter, functionMissing } from './aiMeter.mjs';
 import { recordUsage } from './aiBudget.mjs';
 import { OVERLAP_MS } from '../lectureOverlap.mjs';
+import { errorLabel } from './safeLog.mjs';
 // Fallback only: /billing/status sends each tier's real limit (backend/services/entitlements.py).
 export const LIMITS = { free: 30, pro: 150, weapon: 1200 };
 // A part is ~20 s of recording (about 100 KB as opus); this leaves room for a minute of wav or a high-rate m4a. Bounding
@@ -175,7 +176,7 @@ export function createLectureService({ env = process.env, fetch: fetchImpl = glo
       if (functionMissing(await response.text().catch(() => ''))) return await chargeBeforeMigration(who, recordingId, seq, ms, month);
       console.error('[lectures] minutes were not charged', response.status);
     } catch (error) {
-      console.error('[lectures] minutes were not charged', error?.message || error);
+      console.error('[lectures] minutes were not charged', errorLabel(error));
     }
     return false;
   }

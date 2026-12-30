@@ -93,9 +93,9 @@ def cancel_subscription_for_deletion(user_id: str) -> None:
     try:
         _stripe().Subscription.cancel(subscription_id)
     except stripe.error.InvalidRequestError as exc:  # already gone at Stripe
-        logger.info("Subscription %s not cancelled: %s", subscription_id, exc)
+        logger.info("Account deletion: subscription not cancelled: %s", exc)
     except stripe.error.StripeError as exc:
-        logger.error("Subscription cancel failed for %s: %s", user_id, exc)
+        logger.error("Account deletion: subscription cancel failed: %s", exc)
         raise HTTPException(status_code=502, detail="We couldn't cancel your subscription, so your account wasn't deleted. Try again or email support@cordiaai.io.")
 
 
@@ -109,11 +109,11 @@ def delete_customer_for_deletion(user_id: str) -> None:
         _stripe().Customer.delete(customer_id)
     except stripe.error.InvalidRequestError as exc:
         if getattr(exc, "code", "") != "resource_missing":
-            logger.error("Customer delete rejected for %s: %s", user_id, exc)
+            logger.error("Account deletion: customer delete rejected: %s", exc)
             raise
-        logger.info("Customer %s already gone at Stripe: %s", customer_id, exc)
+        logger.info("Account deletion: customer already gone at Stripe: %s", exc)
     except stripe.error.StripeError as exc:
-        logger.error("Customer delete failed for %s: %s", user_id, exc)
+        logger.error("Account deletion: customer delete failed: %s", exc)
         raise HTTPException(status_code=502, detail="Your data is erased, but we couldn't remove your payment record, so deleting your account isn't finished. Try again or email support@cordiaai.io.")
 
 
@@ -217,7 +217,7 @@ def _ensure_customer(user_id: str, email: Optional[str] = None) -> str:
     if existing and _customer_exists(existing):
         return existing
     if existing:
-        logger.warning(f"Saved Stripe customer {existing} for user {user_id[:8]} no longer exists; creating a new one")
+        logger.warning("A saved Stripe customer no longer exists; creating a new one")
     params = {"metadata": {"user_id": user_id}}
     if email:
         params["email"] = email
@@ -290,10 +290,10 @@ def sync_pro_from_stripe(user_id: str, force: bool = False) -> bool:
                     continue  # nothing to link (unknown price); keep looking
                 if metadata.get("user_id") != user_id:
                     api.Subscription.modify(subscription["id"], metadata={**metadata, "user_id": user_id})
-                logger.info(f"Linked Stripe subscription {subscription['id']} to user {user_id[:8]} by email")
+                logger.info("Linked a Stripe subscription to its account by email")
                 return True
     except stripe.StripeError:
-        logger.warning("Stripe email lookup failed for user %s", user_id[:8], exc_info=True)
+        logger.warning("Stripe email lookup failed", exc_info=True)
     return False
 
 
@@ -305,7 +305,7 @@ def _user_email(user_id: str, confirmed_only: bool = False) -> Optional[str]:
             return None
         return user.email
     except Exception:
-        logger.warning("Could not load email for user %s", user_id[:8], exc_info=True)
+        logger.warning("Could not load an account's email", exc_info=True)
         return None
 
 
@@ -313,7 +313,7 @@ def _upsert_from_subscription(subscription: dict, user_id: str) -> bool:
     """Mirror one Stripe subscription onto the user's single entitlement row. False when nothing was written
     (a Cordia Assistant subscription, or a price this code doesn't know)."""
     if _is_assistant_object(subscription):
-        logger.info("Subscription %s is a Cordia Assistant add-on; Classroom leaves it alone", subscription.get("id"))
+        logger.info("A subscription is a Cordia Assistant add-on; Classroom leaves it alone")
         return False
     items = (subscription.get("items") or {}).get("data") or []
     item = items[0] if items else {}
@@ -328,9 +328,9 @@ def _upsert_from_subscription(subscription: dict, user_id: str) -> bool:
         current = subscription_row(user_id) or {}
         if not (subscription.get("id") and current.get("stripe_subscription_id") == subscription.get("id")
                 and current.get("plan") not in (None, "free")):
-            logger.error("Subscription %s has no known Classroom price; not granting a plan", subscription.get("id"))
+            logger.error("A subscription has no known Classroom price; not granting a plan")
             return False
-        logger.warning("Subscription %s has no known Classroom price; keeping its saved plan", subscription.get("id"))
+        logger.warning("A subscription has no known Classroom price; keeping its saved plan")
         plan = current["plan"]
     row = {
         "user_id": user_id,
@@ -358,7 +358,7 @@ def _cancel_replaced_trial(previous: Optional[dict], new_subscription_id: str) -
         try:
             _stripe().Subscription.cancel(old_id)
         except stripe.StripeError:
-            logger.warning("Could not cancel replaced trial %s", old_id, exc_info=True)
+            logger.warning("Could not cancel a replaced trial", exc_info=True)
 
 
 def _handle_subscription_event(subscription: dict) -> None:
@@ -369,7 +369,7 @@ def _handle_subscription_event(subscription: dict) -> None:
             .eq("stripe_customer_id", subscription.get("customer")).execute()
         )
         if not rows.data:
-            logger.warning(f"Stripe subscription {subscription.get('id')} matches no user")
+            logger.warning("A Stripe subscription matches no user")
             return
         user_id = rows.data[0]["user_id"]
     current = subscription_row(user_id) or {}
@@ -400,7 +400,7 @@ def _handle_subscription_deleted(subscription: dict) -> None:
         .execute()
     )
     if not result.data:
-        logger.info(f"Deleted subscription {subscription.get('id')} was not current for any user")
+        logger.info("A deleted subscription was not current for any user")
 
 
 def _activate_checkout(session: dict, user_id: str) -> dict:
@@ -499,7 +499,7 @@ def change_plan(body: ChangePlanRequest, authorization: str = Header(default="")
     except stripe.error.CardError as exc:
         raise HTTPException(status_code=402, detail=exc.user_message or "Your card was declined, so your plan didn't change.")
     except stripe.StripeError as exc:
-        logger.error("Plan change failed for user %s: %s", user_id[:8], exc)
+        logger.error("Plan change failed: %s", exc)
         raise HTTPException(status_code=502, detail="Your plan couldn't be changed right now. Please try again in a minute.")
     updated = _plain(updated)
     if updated.get("pending_update"):
@@ -531,7 +531,7 @@ def start_trial(authorization: str = Header(default="")):
             metadata={"user_id": user_id, "product": PRO, "kind": "trial", "tier": TRIAL_TIER},
         )
     except stripe.StripeError as e:
-        logger.error(f"Trial could not start for user {user_id[:8]}: {e}")
+        logger.error("Trial could not start: %s", e)
         raise HTTPException(status_code=502, detail="The trial could not start right now. Please try again in a minute.")
     _upsert_from_subscription(_plain(subscription), user_id)
     return entitlement(user_id)
@@ -574,7 +574,7 @@ def process_stripe_event(event) -> None:
         # Cordia Assistant's add-on: its own webhook handles it. Acknowledged (200) with no writes. A deletion
         # still runs: it only frees a row whose stripe_subscription_id is that subscription, which no correct
         # row ever is, so it can only undo a plan an Assistant purchase should never have granted.
-        logger.info("Stripe %s %s is a Cordia Assistant event; skipped", event_type, data.get("id"))
+        logger.info("Stripe %s is a Cordia Assistant event; skipped", event_type)
         return
     if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
         if data.get("mode") != "subscription":
@@ -587,7 +587,7 @@ def process_stripe_event(event) -> None:
             subscription_id = subscription_id.get("id")
         subscription = _plain(_stripe().Subscription.retrieve(subscription_id))
         if _is_assistant_object(subscription):
-            logger.info("Checkout %s bought a Cordia Assistant add-on; skipped", data.get("id"))
+            logger.info("A checkout bought a Cordia Assistant add-on; skipped")
             return
         previous = subscription_row(user_id)
         if _upsert_from_subscription(subscription, user_id):

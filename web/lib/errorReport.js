@@ -1,17 +1,37 @@
+import { cleanFrames, cleanScript, currentRoute, errorKind, safeMessage } from './errorPrivacy.mjs';
+
 // Sends uncaught errors to /api/client-error (Vercel logs). At most 5 per page load, and
-// the same message only once, so a loop can't flood the logs.
+// the same one only once, so a loop can't flood the logs. A report is cleaned here, before it is
+// sent: the kind of error, the route pattern and places in our code, never its text or the address.
 let sent = 0;
 const seen = new Set();
 
+// Not sendBeacon: it can't leave out the Referer header, which is the page's full address.
+function post(body) {
+  try {
+    fetch('/api/client-error', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, credentials: 'omit', referrerPolicy: 'no-referrer',
+      body: JSON.stringify({ ...body, version: process.env.NEXT_PUBLIC_APP_VERSION || '' }),
+    }).catch(() => {});
+  } catch { /* reporting never breaks the page */ }
+}
+
+export const errorBody = ({ message, error, source, line }, page) => ({
+  error: errorKind(error?.name || message),
+  message: safeMessage(message),
+  page,
+  source: cleanScript(source),
+  line: line || null,
+  stack: cleanFrames(error?.stack),
+});
+
 function send(detail) {
-  const key = detail.message;
-  if (sent >= 5 || !key || seen.has(key)) return;
+  const body = errorBody(detail, currentRoute(window));
+  const key = `${body.error} ${body.message} ${body.source} ${body.line} ${body.stack}`;
+  if (sent >= 5 || seen.has(key)) return;
   seen.add(key);
   sent += 1;
-  const body = JSON.stringify({ ...detail, page: window.location.pathname, version: process.env.NEXT_PUBLIC_APP_VERSION || '' });
-  if (!navigator.sendBeacon?.('/api/client-error', new Blob([body], { type: 'application/json' }))) {
-    fetch('/api/client-error', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
-  }
+  post(body);
 }
 
 export function installErrorReporting() {
@@ -20,11 +40,11 @@ export function installErrorReporting() {
   window.addEventListener('error', event => {
     // Resource load failures (a broken image) carry no error; skip them.
     if (!event.error && !event.message) return;
-    send({ message: event.message, source: event.filename, line: event.lineno, stack: event.error?.stack });
+    send({ message: event.message, error: event.error, source: event.filename, line: event.lineno });
   });
   window.addEventListener('unhandledrejection', event => {
     const reason = event.reason;
-    send({ message: `Unhandled: ${reason?.message || String(reason)}`, stack: reason?.stack });
+    send({ message: `Unhandled: ${reason?.message || String(reason)}`, error: reason });
   });
 }
 
@@ -49,10 +69,5 @@ export function reportCursorMiss(info) {
   if (cursorSent >= 10 || cursorSeen.has(key)) return;
   cursorSeen.add(key);
   cursorSent += 1;
-  const json = JSON.stringify({ ...body, version: process.env.NEXT_PUBLIC_APP_VERSION || '' });
-  try {
-    if (!navigator.sendBeacon?.('/api/client-error', new Blob([json], { type: 'application/json' }))) {
-      fetch('/api/client-error', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: json, keepalive: true }).catch(() => {});
-    }
-  } catch { /* reporting never breaks the walk */ }
+  post(body);
 }

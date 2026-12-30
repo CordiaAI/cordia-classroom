@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { budgetedProvider, estimateTokens, recordUsage } from './aiBudget.mjs';
+import { errorLabel } from './safeLog.mjs';
 
 // One writing call (a system prompt and one user message) to whichever provider chatProvider()
 // picked. Returns { text, cutOff } or null when the call failed. `json` asks for a JSON object; `schema` (Claude only)
@@ -30,7 +31,7 @@ export async function aiChat(asked, { system, user, maxTokens, json = false, sch
       signal: controller.signal,
     });
     if (!response.ok) {
-      console.error('AI call failed', response.status, (await response.text().catch(() => '')).slice(0, 300));
+      console.error('AI call failed', response.status);
       return null;
     }
     const data = await response.json();
@@ -38,7 +39,7 @@ export async function aiChat(asked, { system, user, maxTokens, json = false, sch
     await recordUsage({ model: provider.chatModel, prompt: data?.usage?.prompt_tokens || 0, completion: data?.usage?.completion_tokens || 0, cached: data?.usage?.prompt_tokens_details?.cached_tokens || 0 });
     return { text: choice?.message?.content || '', cutOff: choice?.finish_reason === 'length' };
   } catch (error) {
-    console.error('AI call failed', error?.name || error);
+    console.error('AI call failed', errorLabel(error));
     return null;
   } finally {
     clearTimeout(timer);
@@ -90,8 +91,7 @@ async function claude(provider, { system, user, maxTokens, json, schema = null, 
       const cached = read?.cache_read_input_tokens || 0;
       await recordUsage({ model: body.model, prompt: read ? (read.input_tokens || 0) + cached : prompt, cached, completion });
     }
-    if (error instanceof Anthropic.APIError) console.error('Claude call failed', error.status, String(error.message).slice(0, 300));
-    else console.error('Claude call failed', error?.name || error);
+    console.error('Claude call failed', errorLabel(error));
     // A schema the API refuses (too complex to compile, or a keyword it doesn't take) never means no answer: the same
     // call once more without it, in the time left. The caller reads the JSON out of the reply itself.
     const left = timeoutMs - (Date.now() - started);

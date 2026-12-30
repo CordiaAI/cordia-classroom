@@ -5,6 +5,7 @@
 // lib/server/wallpapers.mjs.
 import { createWallpapers } from '../../lib/server/wallpapers.mjs';
 import { withAppTokensOnly } from '../../lib/server/connectedApps.mjs';
+import { errorLabel } from '../../lib/server/safeLog.mjs';
 
 export const config = { api: { bodyParser: { sizeLimit: '2kb' } } };
 
@@ -23,7 +24,7 @@ async function handler(req, res) {
         : await store.remove(authorization);
     return res.status(result.status).json(result.body);
   } catch (error) {
-    console.error('[wallpaper]', error?.message || error);
+    console.error('[wallpaper]', errorLabel(error));
     return res.status(500).json({ detail: "The photo didn't upload. Try again." });
   }
 }

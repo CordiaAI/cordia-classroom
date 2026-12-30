@@ -151,7 +151,7 @@ def ensure_blanks(supabase, guide_id: str, user_id: str) -> None:
                   for q in current]
         supabase.table("study_guides").update({"quiz_questions": merged}).eq("id", guide_id).eq("user_id", user_id).execute()
     except Exception:
-        logger.warning("Saving blanks failed for guide %s", guide_id, exc_info=True)
+        logger.warning("Saving blanks failed", exc_info=True)
     finally:
         with _lock:
             _running.discard(guide_id)

@@ -76,7 +76,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 @app.exception_handler(APIError)
 async def openai_error(request: Request, error: APIError):
     """One place that turns a failed OpenAI call into an answer the student can act on."""
-    logger.error("OpenAI call failed request_id=%s path=%s", request.state.request_id, request_watch.safe(request.url.path), exc_info=error)
+    logger.error("OpenAI call failed request_id=%s path=%s", request.state.request_id, request_watch.route_template(request.scope), exc_info=error)
     if isinstance(error, RateLimitError):
         return JSONResponse(status_code=503, content={"detail": "Cordia's AI is busy right now. Please try again in a minute."})
     return JSONResponse(status_code=502, content={"detail": "Cordia's AI service had a problem. Please try again."})
@@ -86,8 +86,8 @@ async def openai_error(request: Request, error: APIError):
 async def claude_error(request: Request, error: anthropic.APIError):
     """The same for a failed Claude call: logged with its status, answered in words the student can act on."""
     status = getattr(error, "status_code", None)
-    logger.error("Claude call failed request_id=%s path=%s status=%s message=%s", request.state.request_id,
-                 request_watch.safe(request.url.path), status, str(error)[:500])
+    logger.error("Claude call failed request_id=%s path=%s %s", request.state.request_id,
+                 request_watch.route_template(request.scope), error)
     if isinstance(error, anthropic.RateLimitError) or status == 529:
         return JSONResponse(status_code=503, content={"detail": "Cordia's AI is busy right now. Please try again in a minute."})
     return JSONResponse(status_code=502, content={"detail": "Cordia's AI service had a problem. Please try again."})
@@ -102,8 +102,8 @@ async def model_busy(request: Request, error: llm_calls.ModelBusy):
 
 @app.exception_handler(llm_calls.ModelDeadline)
 async def model_deadline(request: Request, error: llm_calls.ModelDeadline):
-    logger.error("Model call ran past its deadline request_id=%s path=%s %s", request.state.request_id,
-                 request_watch.safe(request.url.path), error)
+    logger.error("Model call ran past its deadline request_id=%s path=%s", request.state.request_id,
+                 request_watch.route_template(request.scope), exc_info=error)
     return JSONResponse(status_code=504, content={"detail": "Cordia's AI took too long to answer. Please try again."})
 
 
@@ -183,8 +183,8 @@ async def add_security_headers(request: Request, call_next):
         logger.exception(
             "Unhandled request error request_id=%s method=%s path=%s",
             request_id,
-            request.method,
-            request_watch.safe(request.url.path),
+            request_watch.method_of(request.scope),
+            request_watch.route_template(request.scope),
         )
         response = JSONResponse(status_code=500, content={"detail": "Unexpected server error"})
     else:
@@ -193,8 +193,8 @@ async def add_security_headers(request: Request, call_next):
                 "Request failed request_id=%s status=%s method=%s path=%s",
                 request_id,
                 response.status_code,
-                request.method,
-                request_watch.safe(request.url.path),
+                request_watch.method_of(request.scope),
+                request_watch.route_template(request.scope),
             )
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Content-Type-Options"] = "nosniff"

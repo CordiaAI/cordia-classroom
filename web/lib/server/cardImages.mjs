@@ -74,7 +74,7 @@ export function createImageStore({ env = process.env, fetch: fetchImpl = fetch, 
       const text = stored ? await stored.text().catch(() => '') : '';
       // No bucket yet: the migration hasn't run.
       if (/bucket not found/i.test(text)) return NOT_SET_UP;
-      console.error(`[${kind}-image] store failed`, stored?.status, text.slice(0, 300));
+      console.error(`[${kind}-image] store failed`, stored?.status);
       return { status: 502, body: { detail: `The ${store.what} didn't upload. Try again.` } };
     }
     if (!store.isPublic) return { status: 200, body: { path } };

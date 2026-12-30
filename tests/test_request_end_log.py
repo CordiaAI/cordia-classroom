@@ -333,12 +333,15 @@ class StreamingTests(EndLineCase):
 
 class WhichRequestsTests(EndLineCase):
     def test_a_plain_get_that_works_has_no_start_and_no_end_line(self):
-        with self.assertNoLogs("request_watch", "INFO"):
-            self.client.get("/_o2/plain")
+        with self.assertLogs("request_watch", "INFO") as logs:
+            request_id = self.client.get("/_o2/plain").headers["x-request-id"]
+        self.assertEqual(len(logs.output), 1)  # one short line, in place of uvicorn's access log (C-01B)
+        self.assertRegex(logs.output[0], rf"Request served request_id={request_id} method=GET path=/_o2/plain status=200 duration_ms=\d+$")
 
     def test_a_fast_tutor_poll_is_quiet_and_a_slow_one_gets_an_end_line(self):
-        with self.assertNoLogs("request_watch", "INFO"):
+        with self.assertLogs("request_watch", "INFO") as logs:
             self.client.get("/tutor/_o2/poll")
+        self.assertEqual(["Request served" in line for line in logs.output], [True])
         with patch.object(request_watch, "SLOW_READ_MS", 200):
             with self.assertLogs("request_watch", "INFO") as logs:
                 response = self.client.get("/tutor/_o2/poll")
@@ -368,13 +371,13 @@ class PrivacyTests(EndLineCase):
                             "query-secret", "user-id-1234", "Authorization"):
                 self.assertNotIn(private, everything)
 
-    def test_a_path_with_control_characters_is_escaped_so_it_cannot_forge_a_line(self):
+    def test_a_path_with_control_characters_is_not_repeated_so_it_cannot_forge_a_line(self):
         with self.assertLogs("request_watch", "INFO") as logs:
             response = self.client.post("/chat/_o2/x%0AFORGED%1B")
         lines = end_lines(logs, response.headers["x-request-id"])
         self.assertEqual(len(lines), 1)
-        self.assertIn("\\x0aFORGED\\x1b", lines[0])
-        parsed(lines[0])
+        self.assertNotIn("FORGED", lines[0])  # no route: the address is not repeated at all (C-01B)
+        self.assertEqual(parsed(lines[0])["path"], "unmatched")
 
 
 class AsgiTests(unittest.TestCase):

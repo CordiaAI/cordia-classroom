@@ -745,7 +745,7 @@ def list_files(course_id: int, authorization: str = Header(default="")):
             try:
                 return client.files(course_id)
             except CanvasDenied as exc:
-                logger.info("canvas files.list denied course=%s (%s); using linked files", course_id, exc)
+                logger.info("canvas files.list denied (%s); using linked files", exc)
                 return []
 
         # The Files page and the files Modules, Pages, the syllabus and assignments link to (an
@@ -764,11 +764,11 @@ def list_files(course_id: int, authorization: str = Header(default="")):
     except CanvasDenied:
         raise HTTPException(status_code=403, detail="This class doesn't share its files with students in Canvas.")
     except CanvasError as exc:
-        logger.warning("canvas files.list failed course=%s: %s", course_id, exc)
+        logger.warning("canvas files.list failed: %s", exc)
         raise HTTPException(status_code=502, detail="Canvas could not be reached.")
     shaped = canvas_files.shape(files)
     canvas_files.remember(cache_key, shaped)
-    logger.info("canvas files course=%s count=%s seconds=%.1f", course_id, len(shaped), time.monotonic() - started)
+    logger.info("canvas files count=%s seconds=%.1f", len(shaped), time.monotonic() - started)
     return {"files": shaped}
 
 
@@ -822,7 +822,7 @@ def course_grades(course_id: int, authorization: str = Header(default="")):
     except CanvasDenied:
         raise HTTPException(status_code=403, detail="This class doesn't share grades with students in Canvas.")
     except CanvasError as exc:
-        logger.warning("canvas grades failed course=%s: %s", course_id, exc)
+        logger.warning("canvas grades failed: %s", exc)
         raise HTTPException(status_code=502, detail="Canvas could not be reached.")
     grades = next((e.get("grades") for e in enrollments or [] if e.get("type") == "StudentEnrollment" and e.get("grades")), None) or {}
     # The class's own letter scale, when Canvas shares it with students (many classes don't).
@@ -832,7 +832,7 @@ def course_grades(course_id: int, authorization: str = Header(default="")):
     except CanvasDenied:
         pass
     except CanvasError as exc:
-        logger.info("canvas grading scheme unavailable course=%s: %s", course_id, exc)
+        logger.info("canvas grading scheme unavailable: %s", exc)
     anchor = grades.get("current_score")
     result = estimate(groups or [], bool(course.get("apply_assignment_group_weights")),
                       anchor=float(anchor) if isinstance(anchor, (int, float)) else None, scale=scale)
