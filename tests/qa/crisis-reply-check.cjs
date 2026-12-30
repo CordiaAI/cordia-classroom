@@ -1160,23 +1160,24 @@ async function assertNotMarked(page) {
     await numbersClear(page);
     await context.close();
   });
-  for (const where of ['class', 'chat']) for (const [width, height] of [[390, 400], [320, 340]]) await check(`i: the Tutor moves on in another tab under a saved chat that ends in a 988 reply: the chat stays where it is (${where} page, ${width}x${height})`, async () => {
+  for (const where of ['class', 'chat']) for (const [width, height] of [[390, 400], [320, 340]]) for (const [from, to, up] of [[2, 4], [4, 0], [4, 0, true]]) await check(`i: the Tutor moves on in another tab under a saved chat that ends in a 988 reply: the chat stays where it is (${where} page, ${width}x${height}, ${from} to ${to}${up ? ', scrolled up' : ''})`, async () => {
     const state = seed();
     const path = endsIn988(state, where);
-    tutorHas(state, 2);
+    tutorHas(state, from);
     const { context, page } = await open(browser, state, { width, height });
     await page.goto(BASE + path);
     await numbersClear(page);
     const at = () => page.evaluate(() => Math.round(document.querySelector('.chat-home-thread').scrollTop));
     await page.waitForTimeout(600);
+    if (up) { await page.evaluate(() => { document.querySelector('.chat-home-thread').scrollTop = 0; }); await page.waitForTimeout(300); }
     const before = await at();
-    tutorHas(state, 4);
+    tutorHas(state, to);
     const read = page.waitForResponse(/\/tutor\/session/, { timeout: 15000 });
     await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); });
     await read;
     await page.waitForTimeout(1000);
     expect(await at() === before, 'the chat stays where it was');
-    await numbersClear(page);
+    if (!up) await numbersClear(page);
     await context.close();
   });
   for (const [width, height] of [[390, 440], [667, 375]]) await check(`i: another tab moves the chat on under a 988 reply while the student types: the numbers stay in view (${width}x${height})`, async () => {

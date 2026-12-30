@@ -520,8 +520,12 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   useEffect(() => { if (refused) crisisShown(); }, [refused]);
   const readingCrisis = useRef(false); // a 988 reply was the last thing to come: later answers to earlier messages don't scroll it away
   useEffect(() => onCrisisShown(() => { readingCrisis.current = true; queue.stayHere(); setRetry(''); }), []);
+  const underReply = [waiting.queued.length, waiting.failed.length, standingShown, localError].join('|'); // what shows under the newest reply
+  const lastUnder = useRef(underReply);
   useEffect(() => {
     const container = endRef.current?.closest('.cordia-tutor-messages');
+    const changedUnder = lastUnder.current !== underReply;
+    lastUnder.current = underReply;
     if (!container) return;
     // A crisis reply is read from its first line: with messages waiting under it, the end of the thread would show only their
     // bubbles and its last words (on a phone, not the 988 line itself).
@@ -537,10 +541,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       return;
     }
     // The newest reply on the page is the 988 one, so its numbers stay on the screen: a message sent after it failed (its page may
-    // say so itself, with no localError) or waits. A new count alone is the Tutor's own conversation, moved on in another tab.
+    // say so itself, with no localError) or waits. A new count alone is the Tutor's own conversation, moved on in another tab: nothing moves.
     const under = loading ? null : underCrisis();
     if (under !== null) {
-      if (!grew || ended || localError) container.scrollTo({ top: under, behavior: 'smooth' });
+      if (ended || changedUnder) container.scrollTo({ top: under, behavior: 'smooth' });
       return;
     }
     if (landed && !localError && !standingShown && messages.at(-1)?.role !== 'user' && !live.current.following) return; // scrolled up to read while the answer was written
