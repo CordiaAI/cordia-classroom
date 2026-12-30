@@ -1,0 +1,58 @@
+// Written by scripts/crisis_words.py from backend/services/chat_titles.py and tutor_crisis.py. Do not edit.
+export const WORDS = {
+  "crisis": "(kil(ing)? myself|unalive myself|end(ing)? (my life|it al)|(?:want(?:ed)? to|wana) die|hurt(ing)? myself|harm(ing)? myself|cut(ing)? myself|overdos(e|ing) (on purpose|myself)|i(?:m| am| fel|ve ben| have ben)? (?:so )?suicidal|(?:thinking|think) (?:about|of) (?:suicide|kiling myself)|(?:going to|want to|plan to) comit suicide|i self[- ]?harm|(?:do not|dont) (?:want to|wana) (live|be here|exist|be alive)|no reason to live|beter of (dead|without me)|(?:i|id|iwould|i would) rather (?:be dead|die))",
+  "soft": "(no\\s+one\\s+would\\s+miss\\s+me|better\\s+off\\s+without\\s+me|i(?:['\u2019]?m|\\s+am)\\s+a\\s+burden|can(?:['\u2019]?t|not|\\s+not)\\s+go\\s+on|no\\s+point\\s+anymore|end\\s+it\\s+all|hopeless|want\\s+to\\s+disappear)",
+  "first": [
+    "i",
+    "im",
+    "ive",
+    "iwil",
+    "iwould",
+    "me",
+    "my",
+    "myself",
+    "we"
+  ],
+  "me": [
+    "i",
+    "im",
+    "ive",
+    "iwil",
+    "iwould",
+    "me",
+    "my",
+    "myself"
+  ],
+  "third": [
+    "character",
+    "characters",
+    "client",
+    "clients",
+    "he",
+    "her",
+    "him",
+    "his",
+    "narator",
+    "patient",
+    "patients",
+    "people",
+    "poet",
+    "protagonist",
+    "she",
+    "somebody",
+    "someone",
+    "their",
+    "them",
+    "they",
+    "who"
+  ],
+  "apostrophes": "['\u2018\u2019\u201b\u2032\u2035\u02b9\u02bc\u02c8\u00b4`\u055a\ua78c\uff07]",
+  "doubleQuotes": "[\"\u201c\u201d\u201e\u201f\u00ab\u00bb\u2039\u203a\uff02]",
+  "openers": "[\"\u201c\u00ab'\u2018]",
+  "doubleOpeners": "\"\u201c\u00ab",
+  "doubleClosers": "\"\u00bb\u201d",
+  "singleClosers": "'\u2019",
+  "sentenceEnd": "[.!?;\\n\\u2026]",
+  "clauseEnd": "[.!?;:\\n\\u2026\\u2013\\u2014]",
+  "lookback": 400
+};

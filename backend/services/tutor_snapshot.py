@@ -3,7 +3,7 @@
 Built server-side from the student's own rows, with no model call: exams and quizzes in the next 14 days with how
 ready Learn says they are, deadlines in the next 7, grade estimates and recent drops (worded as estimates), the 5
 weakest ideas and the ideas missed this week (from learning events, which TU0 turned on; quiz results where an
-environment has none), recent study sessions and the learning-style preference. About 300 words. Every query is
+environment has none) and recent study sessions. About 300 words. Every query is
 filtered to the caller's user_id, and every part fails on its own: a missing table or column (an environment before
 TU0's migrations), an unreachable calendar or an empty account gives that part no lines and no heading, never an
 error.
@@ -315,11 +315,6 @@ def recent_sessions(user_id: str, limit: int = SESSIONS) -> list:
              "minutes": round((row.get("duration_seconds") or 0) / 60), "guide": titles.get(row.get("guide_id"))} for row in rows]
 
 
-def _style(user_id: str) -> str:
-    from services.guidance import style_instruction
-    return _clip(style_instruction(user_id), 300)
-
-
 # ---- the snapshot ----
 
 def _part(lines: list, name: str, build) -> None:
@@ -396,7 +391,6 @@ def build_snapshot(user_id: str, today: date) -> str:
     _part(lines, "weak ideas", lambda: _weak_lines(user_id))
     _part(lines, "recent misses", lambda: _recent_lines(user_id, today))
     _part(lines, "sessions", lambda: _session_lines(user_id))
-    _part(lines, "learning style", lambda: [f"Learning-style preference: {style}"] if (style := _style(user_id)) else [])
     # About 300 words at most (review L4): the least urgent parts (the end) go first, never leaving a bare heading.
     while lines and len(" ".join(lines).split()) > MAX_WORDS:
         lines.pop()

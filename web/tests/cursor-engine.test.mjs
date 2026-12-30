@@ -727,3 +727,23 @@ test('cursor engine: a control scrolled out of its own list is scrolled to befor
     assert.ok(row.events.includes('click'));
   }
 });
+
+test('voice mode (loadFirst): a link is pressed only once its page has loaded; a stop meanwhile opens nothing, and a page that never loads is passed by', async () => {
+  const walkWith = async (ready, { stopAt = Infinity, loadFirst = true } = {}) => {
+    const h = harness();
+    const link = element({ 'data-agent-target': 'sidebar.library' });
+    h.show(link);
+    let asked = 0;
+    h.env.ready = () => { asked += 1; return ready(h); };
+    const wait = h.env.sleep;
+    h.env.sleep = async ms => { await wait(ms); if (h.env.now() >= stopAt) h.executor.stop('superseded'); };
+    const result = await h.executor.walk({ steps: [{ target: 'sidebar.library', caption: 'Opening Library' }], open: h.open, loadFirst });
+    return { opened: h.log.opened, asked, clicked: link.events.includes('click'), status: result.status, reason: result.status === 'stopped' ? result.reason : '' };
+  };
+  const loadsAfter = ms => async h => { for (let turns = 0; h.env.now() < ms && turns < 5000; turns += 1) await null; return true; };
+  assert.deepEqual(await walkWith(loadsAfter(2000)), { opened: 0, asked: 1, clicked: true, status: 'done', reason: '' });
+  assert.deepEqual(await walkWith(loadsAfter(2000), { stopAt: 1000 }), { opened: 0, asked: 1, clicked: false, status: 'stopped', reason: 'superseded' });
+  assert.deepEqual(await walkWith(async () => false), { opened: 1, asked: 1, clicked: false, status: 'missed', reason: '' });
+  assert.deepEqual(await walkWith(async () => { throw new Error('gone'); }), { opened: 1, asked: 1, clicked: false, status: 'missed', reason: '' });
+  assert.deepEqual(await walkWith(async () => false, { loadFirst: false }), { opened: 0, asked: 0, clicked: true, status: 'done', reason: '' }, 'a typed message walks as before');
+});

@@ -1357,7 +1357,7 @@ def answer_question(
             "\nThis chat can't rename, move, edit or delete the student's saved guides, classes or notes. Asked to do that, say in "
             "one line that nothing was changed here and that the Tutor on the Cordia Classroom website does it. Writing or "
             "rewording anything in your answer (questions, flashcards, explanations) is fine. To save a study guide of the open "
-            "page, they press Make study guide above this chat."
+            "page, they press Make guide above this chat."
         )
     if library:
         system_prompt += (

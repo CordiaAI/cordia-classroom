@@ -243,7 +243,7 @@ export default function UpgradeModal() {
                     </button>
                   )}
                   <button className={canTrial ? 'btn-outline' : 'btn-upgrade'} data-agent-wait="wait.upgrade" onClick={checkout} disabled={Boolean(busy)}>
-                    {busy === 'checkout' ? 'Opening secure checkout...' : `${canTrial ? 'Or subscribe now' : `Get ${chosen.name}`} · ${chosen.price}/${chosen.per}`}
+                    {busy === 'checkout' ? 'Opening secure checkout...' : `${canTrial ? 'Or subscribe now' : tier === 'pro' ? 'Upgrade to Pro' : `Get ${chosen.name}`} · ${chosen.price}/${chosen.per}`}
                   </button>
                   <button className="upgrade-later" onClick={close}>Not now</button>
                 </div>

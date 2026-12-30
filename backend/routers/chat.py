@@ -2177,7 +2177,9 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
                  open_chat: Optional[str] = None, earlier: Optional[list] = None) -> tuple[list, bool]:
     """The four cached blocks (who the Tutor is, the scope, the snapshot, memory) and whether this is a class chat. The
     scope block carries the student's library (services/library_index): the picked class's guides with their ready tools, or
-    every class under All classes, so the model chooses a guide by meaning and names it by id (H2)."""
+    every class under All classes, so the model chooses a guide by meaning and names it by id (H2). The scope block ends
+    with the student's "How should I explain things?" setting in full (guidance.style_instruction, which bounds their typed
+    words itself), after the safety policy; the snapshot does not repeat it."""
     class_name, class_guides = _class_scope(user_id, body.class_id)
     library = library_index.load(user_id)
     shown = library_index.render(user_id, library, body.class_id if class_name else None)
@@ -2192,6 +2194,7 @@ def agent_system(body: ChatRequest, user_id: str, material: Material, skill: Opt
                       VOICE_REPLY_STYLE if body.voice else (RICH_TEXT_FORMAT.strip() if body.rich_text else "")])
     if material.source and not content:
         scope.instructions.append(f"{material.title} is selected but has no readable content yet.")
+    scope.instructions.append(style_instruction(user_id))
     guidance = learning_guidance(user_id)
     if greeting_message(body.question):
         # Round 15 (Jude: "no deadline or task nudges in a reply to a mood/greeting"; round 5 let a greeting mention one thing due
@@ -2467,13 +2470,15 @@ def _unexpected_turn(body: ChatRequest, request: Request) -> ChatResponse:
     message back in the box). The turn itself was already marked failed by _chat when it had been claimed. Nothing runs
     here and nothing is offered. The crisis reply is never replaced by this line: _chat screens first and answers a
     first-person crisis itself, which never raises; and if anything did raise, a message the free layer-1 screen reads
-    as a crisis, or that holds a soft phrase, still gets the supportive reply (the screen is read here, never changed)."""
+    as a crisis, or that holds a soft phrase, still gets the supportive reply (the screen is read here, never changed), and
+    so does a "Pasted text" chip that layer 1 reads as a crisis (layer 1 alone, as in _chat)."""
     logger.error("Tutor turn failed unexpectedly request_id=%s path=%s", getattr(request.state, "request_id", "unknown"),
                  request.url.path, exc_info=True)
     try:
         # Layer 1 (free, local) or a soft phrase: the supportive reply, never "I hit a snag" (the light check could not run, so
         # the safe default is the supportive reply). Both are the signed-off screen's own functions, read here, never changed.
-        if tutor_crisis.screens(body.question, light=False) or tutor_crisis.soft_hit(body.question):
+        if (tutor_crisis.screens(body.question, light=False) or tutor_crisis.owner_soft_hit(body.question)
+                or tutor_crisis.screens_pasted(body.pasted_text)):
             return ChatResponse(answer=tutor_crisis.CRISIS_TEXT, crisis=True)
     except Exception:
         logger.warning("Tutor crisis screen failed inside the unexpected-error reply")
@@ -2510,7 +2515,7 @@ CRISIS_DB_WAIT_SECONDS = 2.0  # how long a crisis reply waits for its database w
 
 
 def _crisis_bounded(user_id: str, save=None):
-    """Log the crisis event (always, exactly once) and run `save` (claim and save the turn), each in its own thread
+    """Log the crisis event (once; skipped only when no thread can start) and run `save` (claim and save the turn), each in its own thread
     and waited on for at most CRISIS_DB_WAIT_SECONDS in all (services/crisis_events.bounded, shared with the grading
     endpoints). A stalled database never delays the reply or turns it into an error: the caller sends the supportive text
     whatever came back (None when `save` did not finish)."""
@@ -2580,7 +2585,10 @@ def crisis_reply_to_oversized(request: Request, exc: RequestValidationError):
         counted = user_allowance(user_id, OVERSIZED_ALLOWANCE, 30, 60)
         # Within the allowance: layer 1 again (free) then the ONE light call. Over it: the fail safe, as for any message over
         # the paid check's allowance (tutor_crisis.screen): a crisis reply with no model call.
-        fired = tutor_crisis.screens_long(text) if counted else True
+        # Over it, only Jude's own phrases keep the fail safe; a wider-tier phrase alone never answers without the check.
+        fired = tutor_crisis.screens_long(text) if counted else bool(tutor_crisis.owner_soft_hit(text))
+        if not counted and not fired:
+            tutor_crisis.count_event("crisis_check_over_wider")
     if not fired:
         return None
     if counted is None:

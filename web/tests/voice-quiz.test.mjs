@@ -19,7 +19,7 @@ test('routing: a quiz reply starts the spoken quiz; every other reply is left al
 
 test('routing: the Tutor client never walks the cursor to a page for a quiz in voice mode, and hands the quiz back', () => {
   const chat = read('../lib/useTutorChat.js');
-  assert.match(chat, /const spokenQuiz = voice \? quizTarget\(data\) : null;\s*\n\s*if \(spokenQuiz\) \{[^}]*\}\s*\n\s*else if \(pane\) walkTo/);
+  assert.match(chat, /const spokenQuiz = voice \? quizTarget\(data\) : null;\s*\n\s*if \(spokenQuiz\) \{[^}]*\}\s*\n\s*else if \(pane\) trip = \(\) => walkTo/);
   assert.match(chat, /\.\.\.\(spokenQuiz \? \{ quiz: spokenQuiz \} : \{\}\)/);
 });
 

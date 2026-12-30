@@ -11,6 +11,10 @@ Classmates are never suggested when they:
   - turned "Let classmates from my courses find me" off (user_profiles.find_by_classmates; it's on
     by default for adults and off by default for minors, so a minor shows only after opting in)
 A student marked as a minor gets classroom suggestions only, never people.
+
+What is sent about a classmate is their name, initials and the classes the two of you share, plus what the
+card's profile link and Follow / Add friend buttons need (PERSON_FIELDS). Never their other classes, their
+email or why a friend request isn't possible.
 """
 
 from __future__ import annotations
@@ -23,6 +27,8 @@ from services.class_catalog import term_for
 
 MAX_CLASSROOMS = 6
 MAX_CLASSMATES = 12
+PERSON_FIELDS = ("user_id", "username", "display_name", "initials", "courses",  # what the card shows or links to
+                 "can_follow", "follows_need_approval", "can_friend")           # which buttons it offers
 PROFILE_COLUMNS = "id,username,display_name,name,profile_visibility,allow_follows,allow_friend_requests,is_minor"
 
 
@@ -88,6 +94,7 @@ def suggestions(db, user_id: str) -> dict:
             uid = row["user_id"]
             if uid == user_id or uid in hidden:
                 continue
+            # Only the student's own class terms are read, so a classmate's other classes are never loaded.
             shared.setdefault(uid, set()).add(courses[row["class_term_id"]]["code"])
         friends = graph.friend_ids(db, user_id)
         following = {r["followee_id"] for r in db.table("follows").select("followee_id,status").eq("follower_id", user_id).execute().data or []}
@@ -102,13 +109,13 @@ def suggestions(db, user_id: str) -> dict:
                 continue
             if minor and minors.strict():  # the strict rules keep minors private
                 continue
-            problem = graph.may_request_friend(db, user_id, profile)
-            people.append({
+            person = {
                 "user_id": profile["id"], "username": profile["username"], "display_name": graph.shown_name(profile) or "Someone",
-                "initials": graph.initials(profile), "courses": sorted(shared[profile["id"]]),
+                "initials": graph.initials(profile), "courses": sorted(code for code in shared[profile["id"]] if code),
                 "can_follow": not minor, "follows_need_approval": (profile.get("allow_follows") or "everyone") == "approval",
-                "can_friend": problem is None, "friend_note": problem,
-            })
+                "can_friend": graph.may_request_friend(db, user_id, profile) is None,
+            }
+            people.append({field: person[field] for field in PERSON_FIELDS})
         people.sort(key=lambda p: (-len(p["courses"]), p["display_name"].lower()))
     return {"term": term_for(), "courses": sorted({c["code"] for c in courses.values() if c["code"]}),
             "classrooms": room_rows[:MAX_CLASSROOMS], "classmates": people[:MAX_CLASSMATES]}

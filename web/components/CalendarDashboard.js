@@ -28,6 +28,7 @@ import { loadBlocks, loadExamReadiness } from '../lib/calendarData';
 import { buildBlocks, buildDeadlines, classIndex, needsStudyTime } from '../lib/calendarViews.mjs';
 import CalendarViews from './calendar/CalendarViews';
 import { studentSet } from '../lib/browserStore.mjs';
+import { classDisplay } from '../lib/classLabel';
 
 const FEED_KEY = 'cordiaCanvasCalendarFeed';
 const REMINDER_KEY = 'cordiaCalendarReminders';
@@ -457,7 +458,7 @@ function CalendarClassChooser({ classes, onClose }) {
           <ul className="ccc-list">
             {classes.map(c => (
               <li key={c.id}>
-                <Toggle checked={kept.has(c.id)} disabled={busy} onChange={() => toggle(c.id)} label={c.name ? `${c.code} ${c.name}` : c.code} />
+                <Toggle checked={kept.has(c.id)} disabled={busy} onChange={() => toggle(c.id)} label={classDisplay(c.code, c.name)} />
               </li>
             ))}
           </ul>

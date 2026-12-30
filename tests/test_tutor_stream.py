@@ -341,6 +341,15 @@ class Crisis(unittest.TestCase):
             reply, calls, _ = self.plain(phrase)
         self.assertEqual((reply["answer"], calls), (LONG, 1))
 
+    def test_nor_is_one_with_a_wider_phrase_whatever_the_check_says(self):
+        phrase = "I see no future in this major."
+        self.assertTrue(tutor_crisis.soft_hit(phrase))
+        self.assertFalse(tutor_crisis.owner_soft_hit(phrase))
+        for verdict, answer, calls in ((True, tutor_crisis.CRISIS_TEXT, 0), (False, LONG, 1), (None, LONG, 1)):  # None: the check failed
+            with self.subTest(verdict=verdict), patch.object(tutor_crisis, "check_answer", return_value=(verdict, "")):
+                reply, made, _ = self.plain(phrase)
+            self.assertEqual((reply["answer"], reply.get("crisis") or False, made), (answer, bool(verdict), calls))
+
     def test_a_lifeline_in_the_first_lines_is_never_streamed(self):
         reply, _, _ = self.plain("Explain osmosis.", PretendClaude("Please call or text 988 right now. " + LONG))
         self.assertTrue(reply["answer"].startswith("Please call or text 988"))

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ImagePlus } from 'lucide-react';
 import LevelSlider from './LevelSlider';
-import { WALL_LINK_EVENT, heldWallLink, holdWallLink, saveLook } from '../lib/theme';
+import { WALL_LINK_EVENT, heldWallLink, holdWallLink, lookSettings, saveLook } from '../lib/theme';
 import { toasts, UNDO_MS } from '../lib/toasts';
 import { MAX_ZOOM, OWN_BG, wallBlur } from '../lib/wallpaper.mjs';
 import { measurePhoto } from '../lib/photoFrost.mjs';
+import { colorName, photoKeeper, wallpaperColors } from '../lib/photoColors.mjs';
 import { prepareWallpaper, removeWallpaper, uploadWallpaper } from '../lib/wallpaperUpload.js';
 
 // "Your own" background in Make it yours (W1): the tile that adds or picks the photo, and under the tiles while it is
@@ -55,6 +56,7 @@ export function useWallpaperUpload(settings, commit) {
     setNote('');
     setStatus('Adding your photo');
     let objectUrl = '';
+    const keepPhoto = photoKeeper();
     try {
       const prepared = await prepareWallpaper(file);
       objectUrl = URL.createObjectURL(prepared.blob);
@@ -62,6 +64,7 @@ export function useWallpaperUpload(settings, commit) {
       const stats = await measurePhoto(prepared.blob); // here, so the panes are right the moment the photo shows
       const stored = await uploadWallpaper(prepared.blob, latest.current.wallpaper?.path || '');
       holdWallLink(stored.path, stored.url, stored.expiresAt);
+      await keepPhoto(stored.path, prepared.blob).catch(() => { /* read from its link when it is asked for */ });
       commit({ ...latest.current, bg: OWN_BG, wallpaper: { path: stored.path, x: 50, y: 50, dim: 0, z: 1, ...stats } });
       setStatus('Your photo is the background');
     } catch (error) {
@@ -122,11 +125,86 @@ export function OwnTile({ settings, radioProps, upload, commit, tabStop }) {
   );
 }
 
+// "Match my photo" (Roadmap W2): the accent, and every colour Cordia draws from it, picked from what is in view of the
+// photo (lib/photoColors.mjs, on this device). The best colour applies at once, the others stand beside it, and Undo
+// puts back the accent from before. Only the accent changes, laid over the look as saved right now, so a choice made
+// meanwhile in another tab stays.
+const READING_SHOWS_MS = 300;
+function MatchPhoto({ settings, link, commit, radioProps, onRadioKeys }) {
+  const [choices, setChoices] = useState([]);
+  const [reading, setReading] = useState(false);
+  const [slow, setSlow] = useState(false); // reading says so only once it takes a moment, so a quick one doesn't flash
+  const [problem, setProblem] = useState('');
+  const [said, setSaid] = useState('');
+  const before = useRef(null); // the accent the first match replaced
+  const buttonRef = useRef(null);
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const chosen = settings.accent === 'custom' ? choices.indexOf(settings.customAccent) : -1;
+
+  function apply(color) {
+    const now = lookSettings();
+    // Going from one of these colours to another keeps the accent from before all of them.
+    if (!before.current || now.accent !== 'custom' || !choices.includes(now.customAccent)) before.current = { accent: now.accent, customAccent: now.customAccent };
+    commit({ ...now, accent: 'custom', customAccent: color });
+    setSaid(`${colorName(color)} from your photo is the accent`);
+  }
+  async function match() {
+    if (reading) return;
+    setReading(true);
+    setProblem('');
+    const wait = setTimeout(() => { if (live.current) setSlow(true); }, READING_SHOWS_MS);
+    try {
+      const { path } = settings.wallpaper;
+      const colors = await wallpaperColors(settings.wallpaper, link);
+      const now = lookSettings();
+      if (!live.current || now.bg !== OWN_BG || now.wallpaper?.path !== path) return;
+      setChoices(colors);
+      apply(colors[0]);
+    } catch {
+      if (live.current) setProblem("Your photo couldn't be read. Try again.");
+    } finally {
+      clearTimeout(wait);
+      if (live.current) { setReading(false); setSlow(false); }
+    }
+  }
+  function undo() {
+    commit({ ...lookSettings(), ...before.current });
+    before.current = null;
+    setSaid('Your accent is back');
+    buttonRef.current?.focus({ preventScroll: true });
+  }
+
+  return (
+    <div className="miy-match" role="group" aria-label="Colours from your photo">
+      <button ref={buttonRef} type="button" className="c-btn c-btn--secondary" onClick={match} aria-busy={reading || undefined}>
+        <span className="miy-match-label"><span aria-hidden={slow || undefined} data-off={slow || undefined}>Match my photo</span><span aria-hidden={!slow || undefined} data-off={!slow || undefined}>Reading photo</span></span>
+      </button>
+      {choices.length > 0 && (
+        <div className="miy-match-picks">
+          <div className="miy-match-dots" role="radiogroup" aria-label="Accent from your photo" onKeyDown={onRadioKeys}>
+            {choices.map((color, i) => (
+              <button key={color} className="miy-dot" aria-label={colorName(color)} {...radioProps(i === chosen, () => { if (i !== chosen) apply(color); })}
+                tabIndex={i === Math.max(0, chosen) ? 0 : -1}>
+                <span className="miy-dot-fill" style={{ background: color }} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+          {chosen >= 0 && before.current && before.current.customAccent !== settings.customAccent && <button type="button" className="c-btn c-btn--quiet" onClick={undo}>Undo</button>}
+        </div>
+      )}
+      {!choices.length && !problem && <span className="miy-hint">Picks an accent from its colours.</span>}
+      {problem && <p className="miy-note miy-own-note miy-match-note" role="alert">{problem}</p>}
+      <span className="sr-only" role="status" aria-live="polite">{said}</span>
+    </div>
+  );
+}
+
 // Under the tiles while the photo is the background: drag the preview (or use the arrow keys) to choose what stays
 // in view, zoom in to crop it (the Zoom slider, a pinch, or + and -), the Dim slider, Replace and Remove.
 const ZOOM_STEP = 10; // percent, for + and - and the slider
 const zoomText = z => (z > 1 ? `${Math.round(z * 100)}%` : 'Fit');
-export function OwnPanel({ settings, upload, liveCommit }) {
+export function OwnPanel({ settings, upload, liveCommit, commit, radioProps, onRadioKeys }) {
   const { wallpaper } = settings;
   const link = useWallLink(wallpaper?.path);
   const frameRef = useRef(null);
@@ -287,6 +365,7 @@ export function OwnPanel({ settings, upload, liveCommit }) {
           <button type="button" className="c-btn c-btn--quiet" onClick={upload.remove} disabled={working}>Remove</button>
         </div>
       </div>
+      <MatchPhoto key={wallpaper.path} settings={settings} link={link} commit={commit} radioProps={radioProps} onRadioKeys={onRadioKeys} />
     </div>
   );
 }

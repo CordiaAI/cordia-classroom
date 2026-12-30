@@ -71,7 +71,8 @@ test('the phone menu never drops a crisis reply the server could not save', () =
   const shown = ask.indexOf('if (unsavedReply())');
   assert.match(menu, /textContent\.includes\(CRISIS_LINE\)/, 'and so does the line that says where to call when nothing can be reached');
   assert.ok(menu.includes("UNSAVED_REPLY = '.cordia-tutor-message:is(.is-crisis, [data-unsaved])'"));
-  assert.equal((ask.match(/scrollToReply\(\)/g) || []).length, 2, 'and scrolls into view, also from under Past chats');
+  assert.equal((ask.match(/scrollToReply\(\)/g) || []).length, 3, 'and scrolls into view, also from under Past chats, and when it comes up while the menu looks for a kept one');
+  assert.ok(kept.indexOf('await crisisTutorHref()') < kept.indexOf('if (unsavedReply())'), 'it looks again after that wait');
   assert.ok(shown > 0 && shown < ask.indexOf('if (keepsCrisisReply()'), 'an unsaved reply on screen always stays');
   assert.match(menu, /closest\('\[inert\]'\)/, 'the closed Tutor drawer is not on screen');
   assert.match(read('components/TutorMessages.js'), /data-unsaved=\{crisis && message\.local/);

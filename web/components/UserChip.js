@@ -2,15 +2,17 @@ import Link from 'next/link';
 
 // A person in a list: initials avatar, display name and @username, linking to their profile.
 // person: { username, display_name, initials }. Without a username it isn't a link.
+// handle={false} leaves the @username out of the line under the name.
 import VerifiedBadge from './VerifiedBadge';
 
-export default function UserChip({ person, meta }) {
+export default function UserChip({ person, meta, handle = true }) {
+  const at = handle && person.username ? '@' + person.username : '';
   const body = (
     <>
       <span className="uc-avatar" aria-hidden="true">{person.initials || '?'}</span>
       <span className="uc-names">
         <strong className="uc-name"><span className="c-truncate">{person.display_name || (person.username ? '@' + person.username : 'Someone')}</span>{person.verified && <VerifiedBadge />}</strong>
-        <span className="c-meta c-truncate">{person.username ? '@' + person.username : ''}{meta ? (person.username ? ' · ' : '') + meta : ''}</span>
+        <span className="c-meta c-truncate">{at}{meta ? (at ? ' · ' : '') + meta : ''}</span>
       </span>
     </>
   );

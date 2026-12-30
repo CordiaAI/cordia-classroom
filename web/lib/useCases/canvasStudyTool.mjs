@@ -44,7 +44,7 @@ export default {
       bullets: [
         'Open the Canvas page, file or slides you want to study in Chrome.',
         'Open Cordia\'s side panel: choose the Cordia Classroom icon in Chrome\'s toolbar, or press Ctrl+Shift+Y (Command+Shift+Y on a Mac).',
-        'Choose Make study guide. When it\'s ready, choose Save to Classroom.',
+        'Choose Make guide. When it\'s ready, choose Save to Classroom.',
       ],
     },
     {

@@ -34,10 +34,10 @@ import { isCardImage } from '../../lib/cardImages';
 
 // Short tile names; TYPE_LABELS stays the engine's own naming.
 const MODES = {
-  mc: { label: 'Choice', icon: ListChecks },
+  mc: { label: 'Multiple choice', icon: ListChecks },
   written: { label: 'Written', icon: PenLine },
-  fill: { label: 'Fill in', icon: TextCursorInput },
-  matching: { label: 'Pairs', icon: PairsIcon },
+  fill: { label: 'Fill in the blank', icon: TextCursorInput },
+  matching: { label: 'Matching', icon: PairsIcon },
 };
 const STORAGE_KEY = 'retainTypes';
 const listTypes = types => types.map(type => MODES[type]?.label || type).join(' and ');
@@ -191,7 +191,7 @@ export default function QuizPage() {
     if (check && !data?.cards?.length) { router.replace('/guide/' + guideId); return; }
     if (check) data.cards = spreadCards(data.cards);
     if (data?.cards?.length) {
-      // Short-answer types (Fill in, Pairs) the student picked that no question here could use.
+      // Short-answer types (Fill in the blank, Matching) the student picked that no question here could use.
       const unused = chosen.filter(type => PRO_TYPES.includes(type) && Array.isArray(data.types) && !data.types.includes(type));
       setResumed(null);
       // A question shows the picture on the front of its flashcard (lib/cardPictures.mjs).

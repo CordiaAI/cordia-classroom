@@ -227,6 +227,7 @@ function environment() {
       const hit = document.elementFromPoint(point.x, point.y);
       return Boolean(hit) && (hit === element || element.contains(hit));
     },
+    ready: element => pageReady(element.closest('a[href^="/"]')?.getAttribute('href')),
     viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
     // Inside the window, but scrolled out of its own list (a class far down the sidebar): its middle is outside an
     // ancestor that scrolls. Or under the phone's tab bar, which floats over the page's last rows.
@@ -341,6 +342,19 @@ export function heardStudent() {
   stopCursor('superseded');
 }
 
+// Loads a page's files without opening it: true once opening it takes only a moment. Next gives up on a page after 3.8s, keeps
+// that answer, and then opens it with a full page load that nothing can stop; the same when its files are gone (a new version
+// is out). Both are false here.
+const PAGE_WAIT_MS = 4500;
+export async function pageReady(href) {
+  if (!href) return true;
+  let timer;
+  const late = new Promise(resolve => { timer = setTimeout(() => resolve(false), PAGE_WAIT_MS); });
+  try {
+    return await Promise.race([late, Router.prefetch(href, undefined, { priority: true }).then(() => true, () => false)]);
+  } finally { clearTimeout(timer); }
+}
+
 // ---- The one entry point (lib/useTutorChat.js) ----
 // walkTo({ reply, pane, open }): `open` goes to the real page the Tutor decided on (router.push of the reply's link,
 // or of the page for the tool it would have opened in the pane: never the pane itself). The cursor only changes HOW
@@ -348,14 +362,18 @@ export function heardStudent() {
 // path, calls open() and rings the place it opened.
 // `since`: crisisMark() when the student asked. Once a 988 reply has shown after that, nothing opens: not the walk, not the
 // jump it replaces, and a walk already moving stops with no note (lib/crisisStay.mjs).
-export async function walkTo({ reply, pane = null, open, since = crisisMark() }) {
-  if (screeningNow()) listen();
+// `load`: the page's address, in voice mode. The microphone is on until the page takes its place, so words said between a press
+// and a slow page would be lost, or a 988 reply taken away by it. There, nothing is opened or pressed until its page has loaded;
+// one that doesn't load is not opened (reason 'slow').
+export async function walkTo({ reply, pane = null, open, since = crisisMark(), load = '' }) {
+  if (screeningNow() || load) listen();
   const before = inputs;
+  if (load && !(await pageReady(load))) return { status: 'stayed', reason: inputs === before ? 'slow' : '' };
   if (!(await mayLeave(since))) return { status: 'stayed' };
   if (inputs !== before) return { status: 'stayed' }; // a key or a tap while it waited stops it, as it stops a walk
   let destination = null;
   try { destination = destinationFromReply(reply, pane); } catch { destination = null; }
-  return walkDestination(destination, () => { if (crisisMark() === since) open(); }, () => crisisMark() !== since);
+  return walkDestination(destination, () => { if (crisisMark() === since) open(); }, () => crisisMark() !== since, Boolean(load));
 }
 onCrisisShown(() => { stopCursor('superseded'); ringToken++; clearCursorNote(); });
 
@@ -469,9 +487,9 @@ function arrivalFallback(destination) {
 export const lastRing = { id: null };
 
 let active = null; // the walk running now (a promise), so the next reply can end it first (M2)
-export function walkDestination(destination, open, stays = () => false) {
+export function walkDestination(destination, open, stays = () => false, loadFirst = false) {
   const previous = active;
-  const mine = runDestination(destination, open, previous, stays).finally(() => { if (active === mine) active = null; });
+  const mine = runDestination(destination, open, previous, stays, loadFirst).finally(() => { if (active === mine) active = null; });
   active = mine;
   return mine;
 }
@@ -499,7 +517,7 @@ if (typeof window !== 'undefined') {
   });
 }
 
-async function runDestination(destination, open, previous, stays) {
+async function runDestination(destination, open, previous, stays, loadFirst) {
   if (typeof window === 'undefined' || !view || !executor || !destination) { open(); return { status: 'direct' }; }
   if (backToChat) { backToChat = null; Router.beforePopState(() => true); }
   ringToken++; // a ring still waiting for an earlier place gives way
@@ -571,7 +589,7 @@ async function runDestination(destination, open, previous, stays) {
       };
       const result = await executor.walk({
         steps: plan.steps, open: openOnce, tool: destination.tool || destination.page || destination.kind, arrive, token: run,
-        settings: { speed: settings.speed, captions: settings.captions, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() },
+        settings: { speed: settings.speed, captions: settings.captions, demo: readDemoFlag(), reduced: reducedMotion(), touch: touchLayout() }, loadFirst,
       });
       // The note for every stop by the student, their turn included (L1); none when they did their turn or a new
       // reply took over.

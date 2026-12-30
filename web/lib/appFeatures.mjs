@@ -22,7 +22,7 @@ const FEATURES = [
   { key: 's-sidebar', kind: 'setting', title: 'Edit sidebar', meta: 'Choose what shows, and in what order', sidebar: true, flag: 'sidebar', words: ['customize', 'customise', 'navigation', 'menu', 'reorder', 'hide'] },
   { key: 's-privacy', kind: 'setting', title: 'Settings: Profile and privacy', meta: 'Username, who sees your profile, show my first name', href: '/settings/privacy', words: ['settings', 'privacy', 'profile', 'username', 'display name', 'first name', 'show my first name', 'sharing', 'anonymous'] },
   { key: 's-tutor', kind: 'setting', title: 'Settings: Tutor', meta: 'How the Tutor explains and what it remembers', href: '/settings?section=tutor', words: ['settings', 'memory', 'remembers', 'explain', 'learning style'] },
-  { key: 's-plan', kind: 'setting', title: 'Settings: Plan & billing', meta: 'Your plan, upgrade and billing', href: '/settings?section=plan', words: ['settings', 'billing', 'upgrade', 'subscription', 'payment', 'pricing', 'plus', 'cancel'] },
+  { key: 's-plan', kind: 'setting', title: 'Settings: Plan', meta: 'Your plan, upgrade and billing', href: '/settings?section=plan', words: ['settings', 'billing', 'upgrade', 'subscription', 'payment', 'pricing', 'plus', 'cancel'] },
   { key: 's-connectors', kind: 'setting', title: 'Settings: Connectors', meta: 'Canvas, Google Drive, Notion and the Chrome extension', href: '/settings?section=connectors', words: ['settings', 'canvas', 'google', 'drive', 'notion', 'extension', 'chrome', 'connect', 'integrations', 'apps'] },
 ];
 

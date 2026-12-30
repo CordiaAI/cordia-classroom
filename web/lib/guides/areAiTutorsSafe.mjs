@@ -41,7 +41,7 @@ As an example of what those answers look like, here is how Cordia handles them, 
 - **What it isn't used for.** The policy says: "We do not use your content or personal data for advertising purposes, and we do not sell your data to third parties."
 - **Deleting it.** You can delete your account in Settings, and your study materials, notes, lectures and recordings are deleted immediately; copies in providers' encrypted backups expire within 30 days.
 
-If a tool also has a browser extension, check when it reads pages. Cordia's extension reads page content only when you click Make study guide, choose Make study guide from selection, or ask the Tutor a question before you've made a guide.
+If a tool also has a browser extension, check when it reads pages. Cordia's extension reads page content only when you click Make guide, choose Make guide from selection, or ask the Tutor a question before you've made a guide.
 
 What surprised me was how different the rules are between providers. Some keep what you send for a while, some say they don't train on it, and those details are buried in policies most people never read. That changed how we picked providers for Cordia. We went with providers whose terms only let them use what students send to provide the service for us, and that mattered more to me than small differences in price.
 

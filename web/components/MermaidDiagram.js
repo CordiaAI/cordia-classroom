@@ -24,6 +24,8 @@ function visualConfig(theme) {
     // Plain SVG text everywhere (no HTML labels), so a diagram downloads as PNG in every browser.
     htmlLabels: false,
     flowchart: { curve: 'basis', padding: 14, nodeSpacing: 36, rankSpacing: 44, htmlLabels: false },
+    // A mind map's labels wrap at a phrase, not every two words.
+    mindmap: { padding: 12, maxNodeWidth: 180 },
     themeVariables: {
       darkMode: dark,
       background: 'transparent',
@@ -37,6 +39,11 @@ function visualConfig(theme) {
       actorBkg: box, actorTextColor: ink, actorBorder: tint, signalColor: line, signalTextColor: ink, labelTextColor: ink,
       cScale0: tint, cScale1: cssVar('--draw-orange'), cScale2: cssVar('--draw-teal'),
       cScale3: cssVar('--draw-purple'), cScale4: cssVar('--draw-olive'), cScale5: cssVar('--draw-red'),
+      // Words on those colors (a mind map's boxes, a timeline's sections): the page paper, which reads at 4.5:1 or more
+      // on every --draw-* color in both themes (dark colors under light text, light colors under dark text).
+      ...Object.fromEntries([0, 1, 2, 3, 4, 5].map(at => [`cScaleLabel${at}`, cssVar('--draw-paper')])),
+      // A mind map's centre idea (and a git graph's first branch): ink with paper words, the strongest pair in both themes.
+      git0: ink, gitBranchLabel0: cssVar('--draw-paper'),
     },
   };
 }
@@ -111,6 +118,8 @@ export default function MermaidDiagram({ code, label = 'Diagram', className = 's
       const drawn = tone === 'visual' && ref.current.querySelector('svg');
       const natural = drawn ? Number((drawn.getAttribute('viewBox') || '').split(/\s+/)[2]) : 0;
       if (natural) drawn.style.minWidth = `${Math.min(natural, 560)}px`;
+      // A mind map wider than the frame opens on its centre idea, the sides a scroll away (others open at their start).
+      if (drawn && /^\s*mindmap\b/.test(code)) ref.current.scrollLeft = Math.max(0, (ref.current.scrollWidth - ref.current.clientWidth) / 2);
       onRendered?.(svg);
     }).catch(error => { if (active) { if (onError) console.error('[visual] Mermaid failed', error?.message || error); setError(true); onError?.(); } });
     return () => { active = false; };

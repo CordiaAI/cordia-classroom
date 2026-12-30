@@ -83,7 +83,7 @@ test('create is only for writing cards and Quizlet import; uploads go through th
   const shared = await source('lib/guideCreate.js');
 
   assert.match(create, /Write cards/);
-  assert.match(create, /isEdit \? 'Update' : 'Create'/);
+  assert.match(create, /isEdit \? 'Update' : 'Make guide'/);
   assert.match(create, /QuizletImport/);
   assert.match(create, /openNewSheet\('upload'\)/);
   assert.doesNotMatch(create, /startGuideJob|extract-file-text|useFileDropZone|generateAndSave/);
@@ -136,7 +136,8 @@ test('Settings: Account (with Appearance, which opens Make it yours), Tutor (wit
   // The separate light/dark control moved into Make it yours (T10); Account › Appearance opens the sheet.
   assert.doesNotMatch(settings, /<SegmentedControl kind="group" label="Theme">|setThemePreference/);
   assert.match(settings, /openMakeItYours\(event\.currentTarget\)/);
-  assert.match(settings, /<LearningStylePicker /);
+  assert.match(settings, /<TutorSettings /);
+  assert.doesNotMatch(settings, /Explain things to me|LearningStylePicker/);
 });
 
 test('classes and Canvas status are fetched once and shared; Library cards come from the summary', async () => {

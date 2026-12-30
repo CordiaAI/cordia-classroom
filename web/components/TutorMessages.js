@@ -1,4 +1,5 @@
 import { Fragment, useRef, useState } from 'react';
+import { visualLine } from '../lib/visualLine.mjs';
 import { Trash2 } from 'lucide-react';
 import NapkinVisual from './NapkinVisual';
 import MermaidDiagram from './MermaidDiagram';
@@ -9,22 +10,11 @@ import AcademicInfinityMark from './AcademicInfinityMark';
 import StudyPlanActions from './StudyPlanActions';
 import ToolCard from './ToolCard';
 import { paneFromMessage, paneHref } from '../lib/toolPane.mjs';
-import { crisisParts, inlineParts, isCrisisReply, parseTutorAnswer, sourceHref, usingParts } from '../lib/tutorFormat.mjs';
+import { inlineParts, isCrisisReply, parseTutorAnswer, sourceHref, usingParts } from '../lib/tutorFormat.mjs';
 import { NOT_SENT, NOT_SENT_FULL, QUEUED_NOTE, showsStandingReply } from '../lib/tutorQueue.mjs';
 import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
+import { CrisisText } from './CrisisReply';
 import { AnswerActions, AnswerSelectionMenu, CopyButton, UserActions, UserEdit } from './MessageActions';
-
-// The crisis reply (lib/tutorCrisis.mjs) with its numbers one tap away. The words are the server's, letter for letter: the
-// phrases it already uses open the phone or a text, and any other reply shows as it came.
-export function CrisisText({ text }) {
-  return (
-    <p className="tutor-crisis-text">
-      {crisisParts(text).map((part, index) => (part.href
-        ? <a key={index} href={part.href} className="tutor-crisis-link" aria-label={part.label}>{part.text}</a>
-        : part.text))}
-    </p>
-  );
-}
 
 // Tutor replies may include ```mermaid blocks; render them as diagrams (strict Mermaid, the visuals'
 // colors) and keep the rest as text.
@@ -168,6 +158,9 @@ export default function TutorMessages({ tutor, avatar = false, cursorNote = true
   const threadRef = useRef(null);
   const answerRefs = useRef(new Map());
   const [editing, setEditing] = useState(null); // { index, text } while a message of the student's is open to edit
+  // Where each message's visual is (loading | ready | fallback | limit | crisis), keyed by its place in this chat: the Tutor's "Here's a
+  // visual: X." shows only once X is drawn, so a finished sentence never sits above a visual still being made.
+  const [visualPhase, setVisualPhase] = useState({});
   const lastAnswer = messages.findLastIndex(message => message.role !== 'user');
   // Closing an edit puts focus back on that message's Edit button (UserActions focuses it as it comes back).
   const [refocus, setRefocus] = useState(null);
@@ -215,14 +208,14 @@ export default function TutorMessages({ tutor, avatar = false, cursorNote = true
         <UsingChip message={message} openSource={openSource} />
         {mine ? <TutorMessageText text={message.text} plain /> : (
           <div className="cordia-tutor-body" ref={element => { if (element) answerRefs.current.set(index, element); else answerRefs.current.delete(index); }}>
-            {crisis ? <CrisisText text={message.text} /> : <TutorMessageText text={message.text} />}
+            {crisis ? <CrisisText text={message.text} /> : <TutorMessageText text={visualLine(message, visualPhase[`${chatKey}:${index}:${message.visual?.text}`])} />}
           </div>
         )}
         {/* A visual the student described: the Tutor wrote its text, Claude picks how to show it, 3D included
             (cached, so reopening is free). */}
         {!crisis && message.visual?.text && (
           <div className="cordia-tutor-visual">
-            <NapkinVisual key={message.visual.spec ? JSON.stringify(message.visual.spec) : message.visual.text} spec={message.visual.spec || null} text={message.visual.text} context={message.visual.title || ''} detail={message.visual.detail === 'detailed' ? 'detailed' : 'basic'} request={message.visual.request || (index === messages.length - 1 ? askedBefore(messages, index) : '')} allow3d auto onAsk={tutor.ask} name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
+            <NapkinVisual key={message.visual.spec ? JSON.stringify(message.visual.spec) : message.visual.text} spec={message.visual.spec || null} text={message.visual.text} context={message.visual.title || ''} detail={message.visual.detail === 'detailed' ? 'detailed' : 'basic'} request={message.visual.request || (index === messages.length - 1 ? askedBefore(messages, index) : '')} allow3d auto onAsk={tutor.ask} onPhase={phase => setVisualPhase(current => (current[`${chatKey}:${index}:${message.visual?.text}`] === phase ? current : { ...current, [`${chatKey}:${index}:${message.visual?.text}`]: phase }))} name={(message.visual.title || 'tutor-visual').replace(/[^a-z0-9]+/gi, '-').toLowerCase()} />
           </div>
         )}
         {/* A study plan's buttons come straight after it: they are the next step. */}

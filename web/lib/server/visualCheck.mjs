@@ -56,6 +56,8 @@ function touching(objects, point, skip, slack, span) {
 }
 
 function checkScene(scene) {
+  // A ready-made model (lib/preparedModels.mjs) has nothing placed by hand to check.
+  if (scene.model) return { scene, problems: [] };
   const problems = [];
   let objects = scene.objects.map(item => ({ ...item }));
   let links = scene.links.map(link => ({ ...link }));
