@@ -320,15 +320,15 @@ export default function ClassProject() {
   useEffect(() => {
     if (standing && !chatting) document.querySelector('.cls-composer .tutor-unsent .is-crisis')?.scrollIntoView({ block: 'start' });
   }, [standing, chatting, verdicts, tutor.queued?.length, tutor.unsent?.length]);
-  // An older chat that opens under it (Forward, a link) starts at its first line: the reply at its end comes into view.
-  const opened = Boolean(phone) && chatting && messages.length > 0;
-  useEffect(() => { if (opened) keepCrisisInView(); }, [opened, chat?.id]);
   // Rows or cards, the choice Library keeps; a phone's class page has had it, a wide one shows rows.
   const [listView, chooseListView] = useListView();
   // While the chat shows here, Recent chats keeps it as the open one.
   useEffect(() => { keepOpenChat(chat && chatting ? { ...chat, title: chat.title || chatTitle(messages) } : null); }, [chat?.id, chat?.title, chatting, messages[0]?.text]);
   useEffect(() => () => keepOpenChat(null), []);
   const gate = useLoadGate((Boolean(data) || Boolean(loadError)) && restore !== 'loading');
+  // An older chat that opens under it (Forward, a link, a reload) starts at its first line: the reply at its end comes into view, once the page is drawn (gate).
+  const opened = Boolean(phone) && chatting && messages.length > 0;
+  useEffect(() => { if (opened) keepCrisisInView(); }, [opened, chat?.id, gate]);
 
   // Toasts go through the app's one host (lib/toasts.js): messages, failures and every Undo (a delete, Mark done,
   // a move that made a guide private). One live Undo app-wide: a newer one makes the older final and the host's
