@@ -129,7 +129,7 @@ textarea.c-input { height: auto; min-height: 120px; padding: var(--space-3) var(
    shows on the next frame, and with reduced motion the drop is simply there. */
 .c-seg.has-pill { position: relative; isolation: isolate; }
 .c-seg-pill { position: absolute; top: 0; left: 0; z-index: 0; overflow: hidden; border-radius: var(--r-pill); background: var(--seg-pill-bg); box-shadow: var(--seg-pill-shadow); pointer-events: none; }
-.c-seg-pill > i { position: absolute; inset: 0 -30%; background: linear-gradient(100deg, transparent 34%, var(--sheen) 50%, transparent 66%); }
+.c-seg-pill > i { position: absolute; inset: 0 -30%; opacity: 0; background: linear-gradient(100deg, transparent 34%, var(--sheen) 50%, transparent 66%); }
 .c-seg.c-seg.c-seg[data-moving] > :is(button, a) { color: color-mix(in srgb, var(--ink) calc(var(--lit, 0) * 100%), var(--muted)) !important; transition: none; }
 .c-seg.has-pill > :is(button, a) { position: relative; z-index: 1; }
 .c-seg.has-pill.has-pill > :is(button, a):is([aria-selected='true'], [aria-checked='true'], [aria-pressed='true'], .is-active) { background: transparent !important; box-shadow: none !important; border-color: transparent !important; }

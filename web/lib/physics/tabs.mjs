@@ -91,7 +91,8 @@ export class TabsMotion extends Mover {
     const height = clamp(tall * (this.widthAt(middle) / width) ** 0.7, tall * 0.7, tall * 1.16) * (1 + swell * 0.14);
     const wide = width + swell * 8;
     Object.assign(this.pill.style, { width: `${wide}px`, height: `${height}px`, transform: `translate(${middle - wide / 2}px, ${this.top.x + (tall - height) / 2}px)` });
-    this.pill.firstChild.style.transform = `translateX(${this.light.x}%)`;
+    // The gleam is there while the drop travels, and out at rest: left on, it dims the chosen word in dark mode.
+    Object.assign(this.pill.firstChild.style, { opacity: Math.min(1, Math.abs(this.light.x) / 10).toFixed(3), transform: `translateX(${this.light.x}%)` });
     const moving = this.held ? (this.grab == null ? 'press' : 'drag') : 'go';
     if (this.root.dataset.moving !== moving) this.root.dataset.moving = moving;
     for (const s of this.seg) {

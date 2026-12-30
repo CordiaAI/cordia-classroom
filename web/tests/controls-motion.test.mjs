@@ -77,6 +77,14 @@ test('a dragged tab chooses the segment it ends on, a throw carries it further, 
   assert.equal(past.release(0), 3);
 });
 
+test('the gleam on the chosen tab shows on the way and is out at rest, so it never dims the word', () => {
+  const moving = tabs();
+  moving.go(3); run(moving, 80);
+  assert.ok(Number(moving.pill.firstChild.style.opacity) > 0.5);
+  run(moving, 3000);
+  assert.equal(Number(moving.pill.firstChild.style.opacity), 0);
+});
+
 test('a tab that cannot be chosen is passed over', () => {
   const moving = tabs();
   moving.press(); moving.drag(150, 0); moving.drag(250, 0); run(moving, 200);
