@@ -269,6 +269,13 @@ export function sourceHref(source) {
   return source?.type === 'browser' && /^https?:/i.test(source.url || '') ? source.url : null;
 }
 
+// The server keeps the Tutor's "Delete ...?" with its button for good. Where that guide is gone by now (there[id] is false)
+// the message says so instead, in every copy of the chat.
+export function withGuidesGone(messages, there) {
+  const gone = message => message.confirm?.kind === 'delete_guide' && there[message.confirm.guide_id] === false && !isCrisisReply(message);
+  return messages.some(gone) ? messages.map(message => (gone(message) ? { ...message, confirm: null, text: `Deleted ${message.confirm.title}.` } : message)) : messages;
+}
+
 // The supportive reply to a crisis message (backend services/tutor_crisis; saved on the message as `crisis: true`) shows
 // no "Using" chip, no source, guide link, tool card, visual, study plan or evidence: only its words.
 // This is true for a saved message when the chat is reopened too, since the flag is stored with the message.

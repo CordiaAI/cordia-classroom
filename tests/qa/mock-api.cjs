@@ -555,4 +555,19 @@ function sampleDiscover() {
   };
 }
 
-module.exports = { install, createState, TOKEN, USER, otherTab, sampleDiscover };
+// Answers "Delete this …?" (web/components/DeleteDialog.js): holds the button with the mouse, or presses it with the keyboard.
+async function holdDelete(page, { keys = false } = {}) {
+  const button = page.locator('.hold-btn');
+  await button.waitFor();
+  await page.waitForSelector('.del-sheet button:focus'); // it listens once Cancel has the focus
+  if (keys) { await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); } else {
+    const box = await button.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await button.waitFor({ state: 'detached' });
+    await page.mouse.up();
+  }
+  await button.waitFor({ state: 'detached' });
+}
+
+module.exports = { holdDelete, install, createState, TOKEN, USER, otherTab, sampleDiscover };

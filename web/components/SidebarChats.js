@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { FolderInput, PenLine, Trash2 } from 'lucide-react';
+import { FolderInput, MessageCircle, PenLine, Trash2 } from 'lucide-react';
 import Menu from './Menu';
+import { useDeleteDialog } from './DeleteDialog';
 import { focusChatRow } from './ChatToast';
 import { HOME_ROUTE } from '../lib/newShell.mjs';
 import { deleteChat, loadChats, moveChat, renameChat, showChatMessage } from '../lib/chats';
@@ -29,6 +30,7 @@ const dot = tone => function ClassDot() {
 export default function SidebarChats({ chats: all, current, editable, classes, failed, loaded, limited = false }) {
   const router = useRouter();
   const [renaming, setRenaming] = useState('');
+  const [askDelete, deleteDialog] = useDeleteDialog();
   const [everyChat, setEveryChat] = useState(false); // Show more
   const chats = useMemo(() => (everyChat ? all : newestChats(all, LIST_LIMIT, current)), [all, everyChat, current]);
   useEffect(() => onStudentReset(() => setEveryChat(false)), []);
@@ -79,7 +81,7 @@ export default function SidebarChats({ chats: all, current, editable, classes, f
     const result = await moveChat(chat.id, classId);
     if (!result.ok) showChatMessage(result.message);
   }
-  // The row goes at once; focus moves to the next one (or New chat). Deleting the open chat goes home.
+  // Asked first; then the row goes at once and focus moves to the next one (or New chat). Deleting the open chat goes home.
   async function remove(chat, index) {
     const next = chats[index + 1] || chats[index - 1];
     focusChatRow(next?.id || '');
@@ -122,7 +124,7 @@ export default function SidebarChats({ chats: all, current, editable, classes, f
                       ...classes.map(item => ({ key: String(item.id), label: item.code, meta: item.name !== item.code ? item.name : undefined, icon: dot(item.tone), current: String(chat.classId || '') === String(item.id), onSelect: () => move(chat, String(item.id)) })),
                     ],
                   },
-                  { key: 'delete', label: 'Delete', icon: Trash2, danger: true, onSelect: () => remove(chat, chats.findIndex(item => item.key === chat.key)) },
+                  { key: 'delete', label: 'Delete', icon: Trash2, danger: true, onSelect: () => askDelete({ title: 'Delete this chat?', item: { icon: MessageCircle, name: chat.title }, onConfirm: () => remove(chat, chats.findIndex(item => item.key === chat.key)) }) },
                 ]} />
               )}
             </li>
@@ -137,6 +139,7 @@ export default function SidebarChats({ chats: all, current, editable, classes, f
       ) : failed ? (
         <p className="c-side-empty">Recent chats didn't load. <button type="button" className="c-side-retry" onClick={() => loadChats({ fresh: true })}>Try again</button></p>
       ) : loaded ? <p className="c-side-empty">Chats with the Tutor show up here.</p> : null}
+      {deleteDialog}
     </div>
   );
 }

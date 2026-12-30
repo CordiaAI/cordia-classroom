@@ -98,7 +98,7 @@ export function createGuideVisualsService({ env = process.env, fetch: fetchImpl 
     if (!userId) return { httpStatus: 404, body: { detail: 'Guide not found' } };
     const response = await db(`/rest/v1/guide_visuals?id=eq.${id}&user_id=eq.${userId}&guide_id=eq.${guideId}`, { method: 'DELETE' });
     if (response.status === 404) return notStored;
-    if (!response.ok) return { httpStatus: 502, body: { detail: "That visual wasn't removed. Try again." } };
+    if (!response.ok) return { httpStatus: 502, body: { detail: "That visual wasn't deleted. Try again." } };
     return { httpStatus: 200, body: { stored: true, removed: id } };
   }
 
