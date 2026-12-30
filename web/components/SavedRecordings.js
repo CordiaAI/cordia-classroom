@@ -23,7 +23,9 @@ export default function SavedRecordings({ takeFocus = false }) {
   async function load() {
     const owner = getUserId();
     const found = await unsentRecordings(owner, { quietMs: 0 }).catch(() => []);
-    if (live.current && getUserId() === owner) setItems(found);
+    if (!live.current || getUserId() !== owner) return;
+    setItems(found);
+    if (!found.length) askDelete(null); // another tab sent the last one while this asked about it
   }
   useEffect(() => { if (takeFocus && items.length) heading.current?.focus({ preventScroll: true }); }, [takeFocus, items.length > 0]);
   useEffect(() => {
