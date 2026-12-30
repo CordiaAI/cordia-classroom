@@ -156,3 +156,11 @@ test('the address stays out of attribution, analytics and every link', () => {
   }
   for (const file of ['pages/sets/[id].js', 'pages/join/[token].js', 'components/JoinCard.js']) assert.doesNotMatch(source(file), /[?&]next=/, file);
 });
+
+test('the username question waits for the page after a shared guide or invite, and is still asked', () => {
+  const claim = source('components/UsernameClaim.js');
+  const quiet = claim.slice(claim.indexOf('const QUIET'), claim.indexOf('];', claim.indexOf('const QUIET')));
+  for (const page of ['/sets/[id]', '/join/[token]']) assert.ok(quiet.includes(`'${page}'`), page);
+  for (const page of ['/home', '/dashboard', '/library', '/classrooms']) assert.ok(!quiet.includes(`'${page}`), page);
+  assert.match(claim, /\}, \[router\.pathname\]\);/, 'looked at again on every page');
+});
