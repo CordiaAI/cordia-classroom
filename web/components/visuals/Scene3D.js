@@ -717,10 +717,11 @@ function Scene({ scene, label, theme, onPart = null, part = '', find = false, fi
         });
         group.updateMatrixWorld(true);
         if (contents.close) ready.close = contents.close.map(name => ready.byName.get(name)).filter(Boolean);
+        host.current.toggleAttribute('data-close', Boolean(ready.close));
         contents.keys.forEach((item, i) => nameReady(item.name, 1000 - i));
         // The other one of each pair is named instead when only it can be seen.
         const other = { Left: 'Right', Right: 'Left' };
-        contents.keys.forEach((item, i) => nameReady(item.name.replace(/^(Left|Right)\b/, side => other[side]), 500 - i));
+        contents.keys.map(item => item.name.replace(/^(Left|Right)\b/, side => other[side])).forEach((name, i) => { if (!contents.close || contents.close.includes(name)) nameReady(name, 500 - i); }); // close up on one hand, not the far one
         // A named point on a one-piece surface: a small marker, clicked like a part.
         contents.spots.forEach((spot, i) => {
           const marker = new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 14), paint(new THREE.MeshStandardMaterial({ color: color('c3'), roughness: 0.4 }), 'c3'));
