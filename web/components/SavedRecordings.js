@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
+import ProgressButton from './ProgressButton';
 import { getUserId } from '../lib/api';
 import { RECORDINGS_EVENT, deleteRecording, unsentRecordings } from '../lib/lectureUploads';
 import { uploadUnsent } from '../lib/lectureResume';
@@ -78,7 +79,7 @@ export default function SavedRecordings({ takeFocus = false }) {
                     <button type="button" className="c-btn c-btn--secondary c-btn--danger c-btn--sm" onClick={() => drop(id)} aria-label={`Delete the recording from ${when}`}>Delete</button>
                   </> : <>
                     <button type="button" className="c-btn c-btn--quiet c-btn--sm" disabled={Boolean(busy)} onClick={() => setAsking(id)} aria-label={`Delete the recording from ${when}`}>Delete</button>
-                    <button type="button" className="c-btn c-btn--secondary c-btn--sm" disabled={Boolean(busy)} aria-busy={busy === id} onClick={() => upload(id)} aria-label={busy === id ? undefined : `Upload the recording from ${when}`}>{busy === id ? 'Uploading…' : 'Upload now'}</button>
+                    <ProgressButton upload className="c-btn c-btn--secondary c-btn--sm" busy={busy === id} busyLabel="Uploading" disabled={Boolean(busy)} onClick={() => upload(id)} aria-label={busy === id ? undefined : `Upload the recording from ${when}`}>Upload now</ProgressButton>
                   </>}
                 </div>
               </li>

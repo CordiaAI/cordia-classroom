@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
+import ProgressButton from './ProgressButton';
 import { EXPLAIN_FORMATS, explainFormat } from '../lib/explainFormats.mjs';
 import { useLearningStyle } from '../lib/learningStyle';
 
@@ -85,7 +86,7 @@ export default function ExplanationPreference({ compact = false, onSaved }) {
       />
       <div className="explain-preference-actions">
         <small className="c-meta" role={status === 'saved' || !['ready', 'loading', 'saving'].includes(status) ? 'status' : undefined}>{status === 'saved' ? 'Saved' : !['ready', 'loading', 'saving'].includes(status) ? status : `${text.length}/500`}</small>
-        <button type="submit" className="c-btn c-btn--primary" data-agent-target="settings.explain-style.save" disabled={status === 'loading' || status === 'saving' || !changed}>{status === 'saving' ? 'Saving…' : 'Save'}</button>
+        <ProgressButton type="submit" data-agent-target="settings.explain-style.save" busy={status === 'saving'} busyLabel="Saving" done={status === 'saved'} doneLabel="Saved" disabled={status === 'loading' || !changed}>Save</ProgressButton>
       </div>
     </form>
   );

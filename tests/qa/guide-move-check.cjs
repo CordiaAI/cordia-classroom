@@ -462,6 +462,7 @@ async function main() {
     await settled(page);
     await page.click(button);
     await page.waitForSelector('.c-menu.is-floating [role="menuitem"]');
+    await page.waitForTimeout(300); // it has grown out of its button
     const rest = await menuGap(page, button);
     for (const by of [200, -200]) {
       const gaps = await page.evaluate(([sel, top]) => new Promise(resolve => {

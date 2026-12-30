@@ -288,7 +288,7 @@ async function run() {
       await context.route(/localhost:8000\/practice(\/[^/]+\/state)?$/, route => route.fulfill({ json: route.request().method() === 'PUT' ? { ok: true } : { problems: PROBLEMS, practice: { problems: PROBLEMS, progress: {} } } }));
       await hold(/localhost:8000\/practice\/grade$/);
       await page.goto(`${BASE}/practice/${GUIDE}`);
-      await page.click('[data-agent-target="practice.tool.type"]', { timeout: 30000 });
+      await page.click('[data-agent-target="practice.tool.type"]', { timeout: 30000 });  // the board opens on Draw
       await page.fill('#practice-answer-input', TYPED);
       await page.click('[data-agent-target="practice.check"]');
       await until(() => kit.held.length, 'the answer to go out');
@@ -326,7 +326,7 @@ async function run() {
       return failed === 'down' ? route.abort('failed') : route.fulfill({ status: failed, json: { detail: 'no' } });
     });
     await page.goto(`${BASE}/practice/${GUIDE}`);
-    await page.click('[data-agent-target="practice.tool.type"]', { timeout: 30000 });
+    await page.click('[data-agent-target="practice.tool.type"]', { timeout: 30000 });  // the board opens on Draw
     await page.fill('#practice-answer-input', TYPED);
     await page.click('[data-agent-target="practice.check"]');
     await until(() => mark, 'the answer to go out');

@@ -19,7 +19,7 @@ const NO_STYLE = new Set([
   'about-skip', 'adm', 'ag-scrim', 'agent-cursor-live', 'auth-phone-btn', 'bg-drag', 'c-confetti', 'c-icon-btn--sm',
   'c-toggle-label', 'cal-view--*', 'calendar-page', 'cc-meta', 'cg', 'cg-done', 'cls-new-school', 'cls-page', 'cm',
   'cp', 'crp-member', 'cursor-speed-picker', 'cw', 'cw-plan', 'delete-unsent', 'fb-seg', 'feedback-add-shot',
-  'guide-starred', 'guide-update', 'has-ends', 'idb-q', 'ins-school', 'is-b', 'is-crisis', 'is-end', 'is-good',
+  'guide-starred', 'guide-update', 'has-ends', 'idb-q', 'ins-school', 'is-above', 'is-b', 'is-crisis', 'is-end', 'is-good',
   'is-person', 'is-size', 'is-starred', 'is-start', 'is-sub', 'is-todo', 'is-tutor', 'is-working', 'is-zoom',
   'kmap-empty', 'l0', 'lib-mine', 'mem-clear', 'mic-help', 'miy-theme', 'mo-head', 'mo-study-count', 'nb-dups',
   'nb-side', 'ov-step', 'pc-note', 'plan-card-pro', 'pq-body', 'pq-date', 'pq-name', 'pq-score', 'pq-version',

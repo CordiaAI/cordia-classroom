@@ -294,9 +294,12 @@ class CrisisTextAndTitle(unittest.TestCase):
         # SCREEN-FIRST: a press still gets layer 1 only; typed text gets the light check through the student's paid_check allowance.
         self.assertEqual(ast.unparse(first.test), "tutor_crisis.screens(body.question, light=False if body.tool or body.confirm else paid_check(user_id))")
         self.assertEqual(ast.unparse(first.body[0]), "return _crisis_turn(body, user_id)")
-        # chat() only authenticates and starts the status steps before it.
+        # chat() only authenticates, then runs the turn (_turn) as JSON or as a stream; _turn only starts the status steps before it.
         route = ast.unparse(ast.parse(inspect.getsource(chat.chat).lstrip()))
-        self.assertIn("return _chat(body, user_id, authorization)", route)
+        self.assertIn("return _turn(body, request, user_id, authorization)", route)
+        self.assertIn("return tutor_stream.answer(lambda: _turn(body, request, user_id, authorization), user_id, body.session_id)", route)
+        turn = ast.unparse(ast.parse(inspect.getsource(chat._turn).lstrip()))
+        self.assertIn("return _chat(body, user_id, authorization)", turn)
 
 
 @patch("routers.chat.get_user_id", return_value=ME)

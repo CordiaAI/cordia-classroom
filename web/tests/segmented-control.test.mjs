@@ -11,19 +11,13 @@ test('no hand-built c-seg containers are left', () => {
   assert.equal(hits, '');
 });
 
-test('the control slides a transform-based pill, handles keys, and respects reduced motion', async () => {
+test('the control has one pill of glass, moved by its springs, and handles keys', async () => {
   const source = await readFile(new URL('../components/SegmentedControl.js', import.meta.url), 'utf8');
-  const css = await readFile(new URL('../styles/system.css', import.meta.url), 'utf8');
   const tokens = await readFile(new URL('../styles/tokens.css', import.meta.url), 'utf8');
-  assert.match(source, /transform: `translate3d\(/);
+  assert.match(source, /new TabsMotion\(ref\.current, pill\.current\)/);
   for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End']) assert.match(source, new RegExp(key));
   assert.match(source, /tabs: 'tablist', radio: 'radiogroup'/);
-  assert.match(css, /prefers-reduced-motion: reduce\) \{ \.c-seg\.is-ready \.c-seg-pill \{ transition: none; \}/);
-  // DESIGN-SPEC 6.1: a state change is 180ms on the shared ease, and a keyboard change has no transition.
-  assert.match(tokens, /--seg-ease: var\(--ease\);/);
-  assert.match(tokens, /--seg-dur: var\(--dur\);/);
-  assert.doesNotMatch(tokens, /--seg-spring/);
-  assert.match(css, /\.c-seg\.is-ready\.is-keyed \.c-seg-pill \{ transition: none; \}/);
-  assert.match(source, /setKeyed\(true\)/);
+  // DESIGN-SPEC 6.1: a change made from the keyboard has no travel.
+  assert.match(source, /keyed\.current\) moving\.place\(at\);/);
   assert.match(tokens, /--lg-inner-stroke:/);
 });

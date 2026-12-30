@@ -11,6 +11,7 @@ import { loadSavedChats, reportTutorSession, tutorChatsChanged } from './tutorCh
 import useDictation from './useDictation';
 import { classLabel } from './classLabel';
 import { pollSteps, requestStatusLines } from './tutorStatus.mjs';
+import { createLiveAnswer } from './tutorStream.mjs';
 import { paneFromMessage } from './toolPane.mjs';
 import { pressFields } from './tutorPress.mjs';
 import { stopCursor, walkTo } from './agentCursor';
@@ -21,7 +22,8 @@ import { timeZone } from './studyPlans';
 import { requestClass, scopedKey } from './chatScope.mjs';
 import { cardAccount, crisisArrived } from './crisisCard.mjs';
 import { CRISIS_TEXT, CRISIS_TURNS_EVENT, END, FULL_CHAT_MESSAGE, NEXT_CHAT, addTurn, anchorFor, continuesInNewChat, dropTurns, isUnsavedCrisisReply, loadTurns, needsScreen, saveSettled, settleTurns, takeNextTurns, turnFits, withCrisisLine, withTurns } from './tutorCrisis.mjs';
-import { chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
+import { wordsOnTheirWay } from './crisisSignOut.mjs';
+import { PASTE_TITLE, chatFailureMessage, messageProblem, pastedTextField, sendAnswered, sentPasteIds, takeLongPaste, withoutSentPastes } from './tutorLimits.mjs';
 import { CONNECT_GRACE_MS, nextPollDelay, sessionPollPath, sessionUnchanged, showsConnecting } from './tutorSessionPoll.mjs';
 import { isCrisisReply, sourceHref } from './tutorFormat.mjs';
 import { isCrisisSpoken } from './voiceMode.mjs';
@@ -44,6 +46,7 @@ export function speakableText(text) {
 // Skills done once (organizing into a class): afterwards Auto is Explain again.
 const ONE_TIME_SKILLS = ['organize'];
 export const MAX_ATTACHMENTS = 5;
+const SLOW_PASTE_MS = 6000;
 // The Tutor model reads this much of the selected material (context[:25000] in backend/services/llm.py).
 const TUTOR_CONTEXT_CHARS = 25_000;
 
@@ -151,6 +154,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // in sessionStorage, tried again with a wait, and shown as "Didn't send" rather than dropped). `latest` is what its
   // callbacks read: always the current render's values.
   const latest = useRef({});
+  const readPastes = useRef(new Set()); // pasted chips a screen has read and found clear (ids)
   const queueRef = useRef(null);
   if (!queueRef.current) {
     queueRef.current = createSendQueue({
@@ -161,7 +165,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       screen: async text => {
         const { attachments: files, material: picked } = latest.current;
         // The full screen: once it is clear, an earlier answer may open a page before this message goes out (crisisStay.mjs).
-        return screenWhileBusy(apiFetch, text, files, picked?.kind === 'attachment', { light: true });
+        const attached = picked?.kind === 'attachment';
+        const screened = await wordsOnTheirWay({ text: [text], pasted: pastedTextField(attached ? files : []).pasted_text, light: true }, screenWhileBusy(apiFetch, text, files, attached, { light: true }));
+        if (attached && !screened.reply && !screened.failed) sentPasteIds(files).forEach(id => readPastes.current.add(id));
+        return screened;
       },
     });
   }
@@ -231,6 +238,9 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   });
   const appliedPreferred = useRef('');
   const pendingSend = useRef('');
+  // When an "Explain" or "Ask why" press that waits for the Tutor was made: { prompt, asOf }. Its answer, sent later, still takes away
+  // only a standing 988 reply that was up when it was pressed, never one that came up while it waited (nextRefused).
+  const pressedAt = useRef(null);
   // A button that names a Tutor tool (a study plan's "Build the Learn set"): sent with its prompt, so it runs
   // without asking the model (backend routers/chat.py _run_tool). { prompt, tool, open, material } or null.
   const pendingTool = useRef(null);
@@ -430,7 +440,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
           if (detail.retainContext && current.trim() && current !== detail.prompt) setSavedDraft(current);
           return detail.prompt;
         });
-        if (detail.send) pendingSend.current = detail.prompt;
+        if (detail.send) { pendingSend.current = detail.prompt; pressedAt.current = { prompt: detail.prompt, asOf: refusedSeq.current }; }
         // An offer's button names the material it was offered for: that material is picked, and the tool is sent
         // only with it (send below), so a press never builds from anything else.
         if (detail.contextKey) setContextKey(detail.contextKey);
@@ -482,22 +492,35 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   }, [turnsUser, session?.id, openedKey, turnsStamp]);
   const savedMessages = session?.messages || [];
   const messages = withTurns(savedMessages, crisisTurns);
+  // The answer while it is written (lib/tutorStream.mjs, components/StreamingReply.js). cut: an answer that stopped coming, kept
+  // under its question until the saved one takes its place, Retry is pressed or another chat opens: { question, text }.
+  const live = useRef(null);
+  if (!live.current) live.current = createLiveAnswer();
+  const [cut, setCut] = useState(null);
+  const [retry, setRetry] = useState('');
+  const unanswered = messages.at(-1)?.role === 'user' ? messages.at(-1).text : null;
+  const cutHere = cut && cut.question === unanswered ? cut : null;
+  useEffect(() => { if (unanswered === null) setCut(null); }, [unanswered]);
+  useEffect(() => onStudentReset(() => { live.current.begin(); setCut(null); setRetry(''); }), []);
   // The thread follows its newest line, and that includes a pending or unsent message and the standing 988 reply under them
   // (H2b: on a phone they were added below the fold, where the student could not see them).
   const lastLength = useRef(0);
+  const lastLoading = useRef(false);
   const standingShown = showsStandingReply(waiting.queued, waiting.failed, Boolean(refused));
-  const unscreenedIds = [...waiting.queued, ...waiting.failed].filter(item => item.screenFailed).map(item => item.id).join(' ');
+  const unscreenedIds = [...waiting.queued, ...waiting.failed].filter(item => item.screenFailed || item.pasteUnread).map(item => item.id).join(' ');
   useEffect(() => { if (unscreenedIds) unscreenedShown(unscreenedIds.split(' ')); }, [unscreenedIds]);
   useEffect(() => { if (refused) crisisShown(); }, [refused]);
   const readingCrisis = useRef(false); // a 988 reply was the last thing to come: later answers to earlier messages don't scroll it away
-  useEffect(() => onCrisisShown(() => { readingCrisis.current = true; queue.stayHere(); }), []);
+  useEffect(() => onCrisisShown(() => { readingCrisis.current = true; queue.stayHere(); setRetry(''); }), []);
   useEffect(() => {
     const container = endRef.current?.closest('.cordia-tutor-messages');
     if (!container) return;
     // A crisis reply is read from its first line: with messages waiting under it, the end of the thread would show only their
     // bubbles and its last words (on a phone, not the 988 line itself).
     const grew = messages.length !== lastLength.current;
+    const landed = grew || lastLoading.current !== loading;
     lastLength.current = messages.length;
+    lastLoading.current = loading;
     const shownReply = [...container.querySelectorAll('[data-crisis="true"], .is-crisis')].at(-1); // .is-crisis: the standing one
     const reply = readingCrisis.current || (grew && isCrisisReply(messages.at(-1))) ? shownReply : null;
     if (reply) {
@@ -505,10 +528,20 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
       return;
     }
+    if (landed && !localError && !standingShown && messages.at(-1)?.role !== 'user' && !live.current.following) return; // scrolled up to read while the answer was written
     container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
   }, [messages.length, loading, chatsOpen, waiting.queued.length, waiting.failed.length, standingShown, localError]);
 
   const material = materials.find(item => item.key === contextKey);
+  // Text pasted while a message waits goes out with it later. Should the sign-in end first, it is read then (lib/crisisSignOut.mjs).
+  const somethingWaits = waiting.queued.length > 0;
+  useEffect(() => {
+    const pasted = somethingWaits && material?.kind === 'attachment' ? pastedTextField(attachments).pasted_text : null;
+    if (!pasted) return undefined;
+    let letGo;
+    wordsOnTheirWay({ text: [], pasted, light: false }, new Promise(resolve => { letGo = resolve; }));
+    return letGo;
+  }, [somethingWaits, material?.kind, attachments]);
   // The guide the picker shows (scoped only): { id, title, folder_id }, or { id } while the guides load.
   const scopeGuide = scoped && scopeGuideId ? guides.find(item => String(item.id) === scopeGuideId) || { id: scopeGuideId } : null;
   // With no material chosen, Explain (or Auto) is a general chat answered from general knowledge.
@@ -556,6 +589,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     setCrisisTurns(current => current.map(turn => (mine.includes(turn) ? { ...settled.turns[mine.indexOf(turn)], for: turn.for, convo: turn.convo } : turn)));
   }); // after every render: whether the chat can be seen (its thread is on the page, the side panel is open) is not state here
   const busy = loading || freshPending || (session?.status && session.status !== 'idle');
+  const answering = busy && unanswered !== null && unanswered === live.current.question;
 
   // "Explain" and "Ask why" send at once so the Tutor explains without another tap.
   useEffect(() => {
@@ -563,6 +597,32 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     pendingSend.current = '';
     sendMessage();
   }, [input, canSubmit, busy, session?.id, contextKey]);
+
+  // Stop: what is on screen becomes the answer. When the server says there is nothing to stop, the answer goes on.
+  async function stopAnswer() {
+    const { machine, step } = live.current;
+    const length = live.current.stop();
+    if (!length) return;
+    const done = await apiFetch('/tutor/stop', { method: 'POST', quiet: true, body: JSON.stringify({ session_id: session?.id, length, step, machine }) });
+    if (!done?.stopped) live.current.resume();
+  }
+
+  // Retry under a cut answer. The server finishes and saves an answer nobody is reading any more, so it is read first; the
+  // question goes out again only when there is none and the turn is over.
+  async function retryAnswer() {
+    const mark = crisisMark();
+    const next = await apiFetch('/tutor/session', { cache: 'no-store' });
+    if (!next?.id) { setLocalError("Couldn't reach Classroom. Check your connection and try again."); return; }
+    setLocalError('');
+    setSession(next);
+    // A 988 reply that comes up while the question waits to go again keeps it from going by itself: its answer would clear the reply.
+    if (crisisMark() === mark && next.messages?.at(-1)?.role === 'user') setRetry(next.messages.at(-1).text);
+  }
+  useEffect(() => {
+    if (!retry || busy || !canSubmit || !session?.id) return;
+    setRetry('');
+    if (retry === unanswered) sendScreened(retry, { button: true });
+  }, [retry, busy, canSubmit, session?.id, unanswered]);
 
   // title / pasted: text the student pasted (pasteLongText) travels this same path as a file named `title`. `pasted: true`
   // is set ONLY here, from pasteLongText: a file the student picks or drops (even one named "Pasted text.txt") never has it.
@@ -583,11 +643,19 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (!toRead.length) return;
     setExtracting(true);
     const added = [];
+    const user = getUserId();
+    const words = pasted ? await picked[0].text() : '';
+    // A paste whose upload hangs is read meanwhile: on a bad connection it may take minutes to fail.
+    let read = false; // whether that check reached a verdict (a promise while it is out)
+    let uploading = true;
+    const slow = pasted ? setTimeout(() => { read = screenLostPaste(words, () => (uploading ? 'The pasted text is still being read.' : ''), user); }, SLOW_PASTE_MS) : 0;
     for (const file of toRead) {
       const formData = new FormData();
       formData.append('file', file);
       try {
-        const response = await fetch(API + '/extract-file-text', { method: 'POST', headers: authOnlyHeaders(), body: formData });
+        const upload = fetch(API + '/extract-file-text', { method: 'POST', headers: authOnlyHeaders(), body: formData });
+        if (pasted) wordsOnTheirWay({ text: [], pasted: [words], light: false }, upload);
+        const response = await upload;
         const data = await responseJson(response);
         if (!response.ok || !data?.text) throw new Error(apiErrorMessage(data?.detail, 'Could not read this file.'));
         added.push({ id: `${file.name}:${file.size}:${file.lastModified}`, title: title || file.name, content: data.text, file, ...(pasted ? { pasted: true } : {}) });
@@ -595,7 +663,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         problems.push(pasted ? 'The pasted text could not be read. Try pasting it again.' : toRead.length > 1 ? 'Some files could not be read.' : 'This file could not be read.');
       }
     }
+    clearTimeout(slow);
+    uploading = false;
     setLocalError([...new Set(problems)].join(' '));
+    if (pasted && !added.length) Promise.resolve(read).then(verdict => verdict || screenLostPaste(words, () => problems.join(' '), user));
     if (added.length) {
       setAttachments(current => {
         const seen = new Set(current.map(file => file.id));
@@ -618,7 +689,21 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     return takeLongPaste({
       event, value: input, attachments, extracting, maxAttachments: MAX_ATTACHMENTS, say: setLocalError,
       attach: (file, title) => attachFiles([file], { title, pasted: true }),
+      heldBack: (text, problem) => screenLostPaste(text, () => problem),
     });
+  }
+  // A long paste that didn't become a chip never goes out with a message, so no screen would read it: it is screened here, as a chip
+  // is (word screen only). A crisis shows the 988 reply; when the screen can't be reached, the error (`problem()`, '' for none) says
+  // where to call. Resolves to whether there was a verdict.
+  async function screenLostPaste(text, problem, user = getUserId()) {
+    if (getUserId() !== user) return true; // another account now
+    return whileScreening(screenWhileBusy(apiFetch, PASTE_TITLE, [{ pasted: true, content: text }], true).then(({ reply, failed }) => {
+      if (getUserId() !== user) return true;
+      if (reply && goneRef.current) keepForNextPage(PASTE_TITLE, reply);
+      else if (reply) turnedAway(PASTE_TITLE, true);
+      else if (failed && problem()) { crisisShown(); setLocalError(withCrisisLine(problem())); }
+      return !failed;
+    }));
   }
 
   const goneRef = useRef(false); // this page has been left
@@ -627,6 +712,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // The message in the box.
   function sendMessage() {
     readingCrisis.current = false;
+    // Pasted text with nothing typed has no question to answer, so nothing goes out: what they pasted is still read.
+    if (!input.trim() && sentPasteIds(attachments).length) {
+      return screenForSheet(PASTE_TITLE).then(verdict => { if (verdict === 'failed') setLocalError(withCrisisLine()); });
+    }
     return sendScreened(input.trim());
   }
 
@@ -638,7 +727,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     if (!ready) setLocalError("The Tutor isn't ready for that yet. Try again in a moment.");
     readingCrisis.current = false;
     const result = await sendScreened(String(text || '').trim(), { button: true, make });
-    if (!result?.ok && result?.message) setLocalError(result.message);
+    if (!result?.ok && result?.message && !result.interrupted) setLocalError(result.message);
     return result;
   }
 
@@ -684,7 +773,8 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // The whole of it is one hold: a new chat may have to be made first, and only then do the words reach a crisis screen. No page
   // opens meanwhile (lib/crisisStay.mjs).
   function sendScreened(question, options = {}) {
-    return whileScreening(sendThenScreen(question, options));
+    const words = { text: [question], pasted: pastedTextField(material?.kind === 'attachment' ? attachments : []).pasted_text, light: !isPress(question) };
+    return wordsOnTheirWay(words, whileScreening(sendThenScreen(question, options)));
   }
   async function sendThenScreen(question, options) {
     const user = getUserId();
@@ -766,8 +856,30 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // A queued message goes out as the chat's next message. A message the chat could not take because it filled up meanwhile is
   // reported as full (it then shows as "Not sent"); any other failure is tried again by the queue.
   async function deliverQueued(item) {
-    const result = await send(item.question, { fromQueue: item });
-    return result?.ok ? { ok: true } : { ok: false, full: Boolean(result?.full) };
+    const asOf = refusedSeq.current;
+    const user = getUserId();
+    const pastes = material?.kind === 'attachment' ? sentPasteIds(attachments).filter(id => !readPastes.current.has(id)) : [];
+    const words = { text: [item.question], pasted: pastedTextField(material?.kind === 'attachment' ? attachments : []).pasted_text, light: Boolean(item.screenFailed) };
+    const result = await wordsOnTheirWay(words, send(item.question, { fromQueue: item }));
+    // A crisis answered in the thread at a later try takes the place of the standing reply its first try brought up.
+    // An answer cut off after some of it arrived (`interrupted`: the connection dropped, or a 504 mid-stream) was delivered: it is not sent again.
+    if (result?.ok || result?.interrupted) { if (result.crisis) setRefused(current => nextRefused(current, { type: 'answered', asOf })); return { ok: true }; }
+    // `screened` speaks for the queued words, not for what was pasted since; only a full chat's screen (send) read both.
+    const unread = pastes.length > 0 && getUserId() === user && needsScreen(item.question, { ...result, screened: Boolean(result?.screened && result.full) });
+    const unscreened = unread && await pastedSinceUnread(item, result);
+    return { ok: false, full: Boolean(result?.full), unscreened };
+  }
+  // The message was screened when it joined the queue, but text pasted since then goes out with it. When that fails, the pasted text
+  // is screened here: a crisis shows the 988 reply at once. True when no screen could be reached.
+  async function pastedSinceUnread(item, result) {
+    const user = getUserId();
+    const { reply, failed } = result.unreachable ? { failed: true }
+      : await whileScreening(screenWhileBusy(apiFetch, item.question, attachments, true, { light: item.screenFailed }));
+    if (getUserId() !== user) return false;
+    if (reply && goneRef.current) keepForNextPage(item.question, reply);
+    else if (reply) turnedAway(item.question, true);
+    else if (!failed) sentPasteIds(attachments).forEach(id => readPastes.current.add(id));
+    return failed;
   }
   latest.current = { idle: !busy && !sendingRef.current && canSubmit && Boolean(session?.id), deliver: deliverQueued, attachments, material,
     turnsKey, sessionId: session?.id || '', countedLength: counted.length, counted, crisisTurns, noChat: typeof startWith === 'function' && !openedKey };
@@ -879,11 +991,16 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const named = pendingConfirm.current?.prompt === question ? { confirm: pendingConfirm.current.token } : {};
     pendingConfirm.current = null;
     const sender = getUserId();
-    const asOf = refusedSeq.current;
+    const waited = pressedAt.current?.prompt === question ? pressedAt.current : null;
+    pressedAt.current = null;
+    const asOf = waited ? Math.min(waited.asOf, refusedSeq.current) : refusedSeq.current;
     if (!voice && !fromQueue) { if (!button) setInput(''); setRefused(current => nextRefused(current, { type: 'sent' })); } // a message is sent: the line for a turned-away one goes (H2b M-2)
     setLocalError('');
     sendingRef.current = true;
     setLoading(true);
+    live.current.begin(question);
+    live.current.following = true;
+    setCut(null);
     // The lines about the question are asked for now, beside everything else: nothing waits for them.
     endStatus();
     const classId = needsTargetClass ? targetClassId : scopeClassId || material?.folder_id;
@@ -960,6 +1077,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       method: 'POST',
       screened: Boolean(fromQueue && !fromQueue.screenFailed), // a waiting message was screened when it was sent (lib/crisisStay.mjs)
       timeoutMs: 75000, // a little over the server's 60 s Tutor cap, so its clean 504 arrives first
+      ...(voice ? {} : { live: live.current.writer() }), // spoken replies are read out whole
       withStatus: true,
       reportFailure: true, // a timeout or no connection says which (chatFailureMessage)
       body: JSON.stringify({
@@ -1012,6 +1130,16 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       if (refreshed?.id) setSession(refreshed);
       return { ok: true, answer: data.answer, action: '', crisis: true };
     }
+    // The answer stopped part way (a lost connection, the server's cap): what arrived stays under the question, with Retry, and the
+    // session is read until the saved answer takes its place. The question is not put back in the box: the server has it.
+    const arrived = live.current.arrived();
+    if (!data?.session?.id && arrived && (data?.failed || data?.httpStatus === 504)) {
+      setCut({ question, text: arrived });
+      live.current.begin();
+      setLoading(false);
+      return { ok: false, interrupted: true, status: 0, message: 'The connection was lost.' };
+    }
+    live.current.begin();
     if (data?.action === 'created_guide' && !providedGuides) {
       const refreshed = await apiFetch('/guides?fields=summary&limit=200');
       if (Array.isArray(refreshed?.guides)) {
@@ -1114,6 +1242,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const sessionId = latest.current?.sessionId || '';
     dropTurns(storage, getUserId(), sessionId);
     crisisConvo.current += 1;
+    setCut(null);
     readingCrisis.current = false;
     setCrisisTurns([]); // in the same update as the chat change, so nothing of the chat being left is shown or settled
     setTurnsStamp(count => count + 1); // read again: what the open chat kept under its own id stays
@@ -1272,6 +1401,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
     browserMaterial, session, connecting, messages, input, setInput, sendMessage, sendVoice, screenForSheet, screenSpoken, keepSpokenCrisis, ask, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
+    live: live.current, readingCrisis, cut: cutHere, answering, canStop: answering && !standingShown && !nextWaits, stopAnswer, retryAnswer,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
     hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued: waiting.queued, unsent: waiting.failed, unscreened: (Boolean(refused) && !inThread) || nextWaits, restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,

@@ -279,7 +279,7 @@ test('each grading page shows the reply as a message through the shared componen
 test('fix round 1 wiring: full chat blocks non-questions, answer fields are capped, no AI line over a crisis card, one screen at a time', () => {
   const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
   // A full chat takes only a typed question, except after a crisis reply there: the next message then starts a new chat.
-  assert.match(read('../components/Composer.js'), /if \(action\.kind === 'ask'\) \{ sendMessage\(\); return; \}[\s\S]*?const held = !session \|\| busy \|\| \(remaining <= 0 && !continuesInNewChat\);[\s\S]*?\|\| held \|\| newer\) \{/);
+  assert.match(read('../components/Composer.js'), /if \(action\.kind === 'ask'\) \{ sendMessage\(\); return; \}[\s\S]*?const held = !makeGuide && \(!session \|\| busy \|\| \(remaining <= 0 && !continuesInNewChat\)\);[\s\S]*?\|\| held \|\| newer\) \{/);
   const practice = read('../components/PracticeWorkspace.js');
   assert.match(practice, /id="practice-answer-input"\n\s+maxLength=\{ANSWER_MAX\}/);
   assert.match(read('../components/SubmitFlow.js'), /result\.unchecked\.length > 0 && !support/);
@@ -463,7 +463,7 @@ test('spoken and typed messages all go through the screened send; a queued one w
   const hook = readFileSync(new URL('../lib/useTutorChat.js', import.meta.url), 'utf8');
   const code = hook.replace(/^\s*\/\/.*$/gm, '');
   // send() itself is called by the screened send and the queue only.
-  assert.deepEqual([...code.matchAll(/await send\(([^)]*)\)|return send\(/g)].map(found => found[1]), ['question, options', 'item.question, { fromQueue: item }']);
+  assert.deepEqual([...code.matchAll(/await (?:wordsOnTheirWay\(words, )?send\(([^)]*)\)|return send\(/g)].map(found => found[1]), ['question, options', 'item.question, { fromQueue: item }']);
   assert.equal(code.match(/return sendScreened\(|await sendScreened\(/g).length, 3, 'the box, a button or an edit, and voice');
   assert.match(code, /if \(!needsScreen\(question, result\) \|\| getUserId\(\) !== user\) return result;\s+unsentScreen\.current = screenUnsent\(question, result, \{ \.\.\.options, light: !press \}\);\s+return unsentScreen\.current;/);
   assert.match(code, /screenWhileBusy\(apiFetch, question, attachments, material\?\.kind === 'attachment', \{ light: true \}\)/);

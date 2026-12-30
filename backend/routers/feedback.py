@@ -129,7 +129,7 @@ def _save_relay_links(feedback_id: str, paths: list[str]) -> None:
 
 # A burst of feedback starts at most two runs: one right away, and one when the minute is up for
 # anything sent in between (a failed wake is retried once the same way). Each run reads every new
-# row; the hourly run is the backstop.
+# row; the daily run is the backstop.
 WAKE_GAP_SECONDS = 60
 _wake_lock = threading.Lock()
 _last_wake = 0.0
@@ -157,7 +157,7 @@ def _fire_wake(url: str, token: str, text: str) -> bool:
 
 
 def _wake_claude(feedback_id: str, category: str) -> None:
-    """Best effort: start Claude's feedback check now instead of at its next hourly run.
+    """Best effort: start Claude's feedback check now instead of at its next daily run.
 
     FEEDBACK_RELAY_FIRE_URL and FEEDBACK_RELAY_FIRE_TOKEN are the API trigger of the scheduled
     task that reads feedback. Only ids and the category are sent; the task reads the rows itself.

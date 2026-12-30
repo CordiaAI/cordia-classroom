@@ -1,7 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { clearAuth, getToken, tryRefreshToken } from '../lib/api';
+import CrisisReply from '../components/CrisisReply';
+import { closeCrisisAtSignIn, crisisAtSignIn } from '../lib/crisisSignOut.mjs';
+import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
 import { rememberReturnTo, takeReturnTo } from '../lib/returnTo.mjs';
 import PublicPage from '../components/PublicPage';
 import AuthCard from '../components/AuthCard';
@@ -37,6 +40,17 @@ const Pill = ({ feature, copy }) => {
 // Signed-out home: the headline and the sign-in card. /login and /signup reuse it.
 export function Landing({ mode = 'signin', path = '/' }) {
   const router = useRouter();
+  // The sign-in ended under a crisis message: its 988 reply comes first here (lib/crisisSignOut.mjs).
+  const [crisis, setCrisis] = useState(false);
+  useEffect(() => {
+    const look = () => setCrisis(!getToken() && crisisAtSignIn());
+    look();
+    const timer = setInterval(look, 30000); // its ten minutes end on a page left open too
+    // Someone signed in here, or Back brought this page out of the browser's cache.
+    window.addEventListener('cordia:auth-changed', look);
+    window.addEventListener('pageshow', look);
+    return () => { clearInterval(timer); window.removeEventListener('cordia:auth-changed', look); window.removeEventListener('pageshow', look); };
+  }, []);
   useEffect(() => {
     const back = rememberReturnTo(new URLSearchParams(window.location.search).get('next'));
     if (!getToken()) return;
@@ -55,6 +69,7 @@ export function Landing({ mode = 'signin', path = '/' }) {
 
   return (
     <PublicPage path={path} backdrop="/login-learning-backdrop.webp">
+      {crisis && <div className="landing-crisis"><CrisisReply text={CRISIS_TEXT} onClose={() => { closeCrisisAtSignIn(); setCrisis(false); }} /></div>}
       <div className="landing">
         <section className="landing-hero">
           <h1 className="landing-title">Cordia Classroom</h1>
@@ -71,6 +86,7 @@ export function Landing({ mode = 'signin', path = '/' }) {
         <AuthCard mode={mode} linkModes={path !== '/'} key={mode} />
       </div>
       <style jsx>{`
+        .landing-crisis { margin-bottom: 32px; }
         .landing { display: grid; grid-template-columns: minmax(0, 1fr) 400px; align-items: center; gap: 48px; min-height: calc(100vh - 64px - 128px); }
         .landing-hero { min-width: 0; }
         /* Bigger than other page titles (refine.css sets every h1 to 40). */

@@ -29,7 +29,7 @@ import { deadlineTitle } from '../lib/formatters';
 import { LoadingArea, Reveal, useLoadGate } from './CordiaLoader';
 import { COVER_ICON_COMPONENTS } from './CoverArt';
 import { sidebarClasses } from './Sidebar';
-import Composer, { buildGuideFrom } from './Composer';
+import Composer from './Composer';
 import VoiceMode from './VoiceMode';
 import TutorMessages, { UnsentMessages } from './TutorMessages';
 import SegmentedControl from './SegmentedControl';
@@ -67,7 +67,7 @@ function canFocusComposer(query) {
   if (query.rename || query.chat || query.tab || lastInputWasKey()) return false;
   const active = document.activeElement;
   if (active && active !== document.body && active.matches('input, textarea, select, [contenteditable="true"], [role="dialog"] *')) return false;
-  return !document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"]');
+  return !document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"]:not([data-leaving])');
 }
 
 // Focus after the row that had it leaves or changes (F3): run once React has drawn the change.
@@ -368,18 +368,6 @@ export default function ClassProject() {
     if (canFocusComposer(router.query)) document.querySelector('.cls-composer textarea')?.focus({ preventScroll: true });
   }, [drawn]);
 
-  // The sidebar's Make guide builds from the files already in the composer, through the New sheet.
-  useEffect(() => {
-    const onMake = event => {
-      const files = tutor.attachments.map(file => file.file).filter(Boolean);
-      if (!files.length) return;
-      event.preventDefault();
-      buildGuideFrom({ mode: 'upload' }, { files, folderId: classId });
-      tutor.setAttachments([]);
-    };
-    window.addEventListener('cordia:make-guide', onMake);
-    return () => window.removeEventListener('cordia:make-guide', onMake);
-  }, [tutor.attachments, classId]);
 
   if (loadError && !data) return (
     <div className="c-empty" role="alert">
