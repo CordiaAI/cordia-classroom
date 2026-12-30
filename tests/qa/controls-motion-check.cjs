@@ -138,7 +138,19 @@ const CASES = {
     const turned = { full, next: seen[low + 1], low: seen[low], end: seen.at(-1) };
     ok(turned.low > 0, 'it never left the page');
     ok(turned.next < turned.full * 0.9 && Math.abs(turned.end - turned.full) < 1, `it grows again from where it was: ${JSON.stringify(turned)}`);
-    await page.keyboard.press('Escape'); await page.waitForSelector('.c-menu.is-floating', { state: 'detached' });
+    // Pressed in the very moment it is done closing, before it is off the page: it opens to its full size again.
+    const late = await page.evaluate(async () => {
+      const el = document.querySelector('[data-agent-target="library.sort"]'); const menu = document.querySelector('.c-menu.is-floating');
+      const press = () => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      const wait = ms => new Promise(done => setTimeout(done, ms));
+      let hit = false;
+      new MutationObserver(() => { if (!hit && !el.style.opacity && menu.isConnected && menu.style.height) { hit = true; press(); } }).observe(el, { attributes: true, attributeFilter: ['style'] });
+      press(); await wait(1500);
+      return { hit, high: document.querySelector('.c-menu.is-floating')?.getBoundingClientRect().height || 0 };
+    });
+    ok(!late.high || Math.abs(late.high - full) < 1, `full size, or shut: ${JSON.stringify(late)}`);
+    if (late.high) await page.keyboard.press('Escape');
+    await page.waitForSelector('.c-menu.is-floating', { state: 'detached' });
     const row = page.locator(`[data-row="guide:${GUIDE}"] [aria-haspopup="menu"]`);
     await row.click(); await page.getByRole('menuitem', { name: /class/i }).first().click(); await page.waitForSelector('.c-menu-back');
     await page.waitForTimeout(300); await page.mouse.click(700, 20); await row.click(); await page.waitForTimeout(700);

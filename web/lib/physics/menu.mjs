@@ -181,8 +181,7 @@ export class MenuMorph extends Mover {
     this.pop.tune(0.3, 0.34).to(0).kick(3.2);
     const { done } = this;
     this.done = null;
-    done?.();
-    this.inside = null; // the menu is off the page
+    done?.(); // React takes it off the page a moment later; opened again before that, measure() clears what is pinned on it
   }
 
   limit() {
@@ -194,7 +193,7 @@ export class MenuMorph extends Mover {
   }
   draw() {
     this.button.style.scale = Math.abs(this.pop.x) > 0.001 ? 1 + this.pop.x : '';
-    if (!this.inside) return;
+    if (!this.inside || this.state === 'closed') return;
     const { menu, full, home, hangs } = this;
     const [l, r, t, b] = ['l', 'r', 't', 'b'].map(key => this.edge[key].x);
     const grown = clamp(Math.max((r - l - (home.r - home.l)) / Math.max(1, full.r - full.l - (home.r - home.l)), (b - t - (home.b - home.t)) / Math.max(1, full.b - full.t - (home.b - home.t))), 0, 1);
