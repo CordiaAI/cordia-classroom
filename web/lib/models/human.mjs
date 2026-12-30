@@ -103,17 +103,19 @@ export default [
     camera: [0.35, 0.05, 1],
     parts: skeleton,
     keys: ['frontal', 'sternum-body', 'femur-l', 'humerus-r', 'hip-r', 'tibia-l', 'mandible', 'clavicle-l', 'patella-r', 'fibula-r', 'radius-r', 'ulna-l', 'scapula-l', 'l3', 'sacrum', 'rib6-r', 'calcaneus-l'],
+    // Small on the whole body: when every name asked for is in one of these (or in a view marked close), the view opens on it.
+    regions: [{ name: 'Skull', groups: ['Skull'], close: true, camera: [0.75, 0.12, 1], keys: skullKeys }],
     views: [
       { name: 'Spine', groups: ['Spine'], camera: [1, 0.05, 0.45], keys: ['c1', 'c2', 'c7', 't1', 't6', 't12', 'l1', 'l5', 'sacrum', 'coccyx', 'disc-l3'] },
-      { name: 'Rib cage', groups: ['Rib cage'], camera: [0.35, 0.05, 1], keys: ['manubrium', 'sternum-body', 'rib1-l', 'rib7-r', 'rib10-l', 'rib12-r', 'rib11-l', 'rib4-r'] },
-      { name: 'Pelvis', groups: ['Pelvis'], nodes: ['sacrum', 'coccyx'], camera: [0.25, 0.3, 1], keys: ['hip-l', 'hip-r', 'sacrum', 'coccyx'] },
+      { name: 'Rib cage', close: true, groups: ['Rib cage'], camera: [0.35, 0.05, 1], keys: ['manubrium', 'sternum-body', 'rib1-l', 'rib7-r', 'rib10-l', 'rib12-r', 'rib11-l', 'rib4-r'] },
+      { name: 'Pelvis', close: true, groups: ['Pelvis'], nodes: ['sacrum', 'coccyx'], camera: [0.25, 0.3, 1], keys: ['hip-l', 'hip-r', 'sacrum', 'coccyx'] },
       ...SIDES.flatMap(([s, side]) => {
         const out = s === 'l' ? 1 : -1; // toward the outside of that limb
         return [
           { name: `${side} arm`, groups: [`${side} shoulder and arm`, `${side} wrist and hand`], camera: [out * 0.5, 0.05, 1], keys: [`humerus-${s}`, `radius-${s}`, `ulna-${s}`, `scapula-${s}`, `clavicle-${s}`, `capitate-${s}`, `metacarpal3-${s}`] },
-          { name: `${side} hand`, groups: [`${side} wrist and hand`], camera: [out, 0.05, 0.12], keys: hand(s) },
+          { name: `${side} hand`, close: true, groups: [`${side} wrist and hand`], camera: [out, 0.05, 0.12], keys: hand(s) },
           { name: `${side} leg`, groups: [`${side} leg`, `${side} ankle and foot`], camera: [out * 0.5, 0.05, 1], keys: [`femur-${s}`, `tibia-${s}`, `fibula-${s}`, `patella-${s}`, `talus-${s}`, `calcaneus-${s}`, `metatarsal1-${s}`] },
-          { name: `${side} foot`, groups: [`${side} ankle and foot`], camera: [out * 0.75, 0.9, 0.6], keys: foot(s) },
+          { name: `${side} foot`, close: true, groups: [`${side} ankle and foot`], camera: [out * 0.75, 0.9, 0.6], keys: foot(s) },
         ];
       }),
     ],

@@ -8,6 +8,7 @@ export const MODELS = [...human, ...statues];
 export const MODEL_IDS = MODELS.map(model => model.id);
 // Named at the start, at most; every part is named in the explorer and on a click.
 const MAX_KEYS = 17;
+const MAX_LABELS = 12; // asked for by name (the visual prompt says so)
 
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth'];
 const NTH = ['1st', '2nd', '3rd', ...Array.from({ length: 9 }, (_, i) => `${i + 4}th`)];
@@ -16,6 +17,33 @@ const list = value => (Array.isArray(value) ? value : value ? [value] : []).slic
 const byId = new Map(MODELS.map(model => [model.id, model]));
 export const preparedModel = id => byId.get(id) || null;
 
+const inView = (model, view) => model.parts.filter(part => (view.groups || []).includes(part.group) || (view.nodes || []).includes(part.node));
+const sideless = part => part.name.replace(/^(Left|Right) /, '');
+
+// One from each list, then a second from each, so no list takes all the places.
+const turns = lists => Array.from({ length: Math.max(0, ...lists.map(items => items.length)) }, (_, i) => lists.map(items => items[i]).filter(Boolean)).flat();
+
+// The parts to name for a label: of many ("Skull", "Axial skeleton"), the best known first; asked for without a side
+// ("Hand", "Scaphoid"), one of each pair, on the side another label names (the other one is named when only it can be seen).
+const SIDE = /^(left|right) /;
+function toName(model, wanted, parts, side) {
+  const ranked = byRank(model, parts);
+  if (SIDE.test(wanted)) return ranked;
+  const one = new Map(); // by its name without a side
+  ranked.forEach(part => { if (!one.has(sideless(part))) one.set(sideless(part), ranked.find(item => side && clean(item.name) === side + clean(sideless(part))) || part); });
+  return [...one.values()];
+}
+function byRank(model, parts) {
+  if (parts.length < 3) return parts;
+  const known = [model.keys, ...[...(model.regions || []), ...(model.views || [])].map(view => view.keys)].flat();
+  const rank = part => (known.indexOf(part.node) + 1) || known.length + 1;
+  return [...parts].sort((a, b) => rank(a) - rank(b));
+}
+
+// Visuals saved before names were shared out can hold a list cut off at 17, all from the skull, which comes first ("Axial
+// skeleton" named nothing else): nobody asked for those, so the usual names are shown.
+const cutOff = labels => Array.isArray(labels) && labels.length === MAX_KEYS && labels[0] === 'Frontal bone';
+
 // The parts a name stands for: the whole model, one part, both sides of a pair ("Femur"), a named piece of the model ("Left
 // hand"), or another usual name for some of its parts ("Cervical vertebrae", "Left kneecap": the model's own list).
 function named(model, wanted) {
@@ -23,7 +51,7 @@ function named(model, wanted) {
   const exact = model.parts.filter(part => clean(part.name) === wanted || clean(part.node) === wanted);
   if (exact.length) return exact;
   const view = (model.views || []).find(item => clean(item.name) === wanted);
-  if (view) return model.parts.filter(part => (view.groups || []).includes(part.group) || (view.nodes || []).includes(part.node));
+  if (view) return inView(model, view);
   const group = model.parts.filter(part => clean(part.group) === wanted);
   if (group.length) return group;
   // Both sides: a pair's name without its side, one or many ("femur", "scaphoids", "hand").
@@ -57,11 +85,27 @@ export function readModel(raw) {
   const all = chosen.size === model.parts.length;
   const whole = (model.views || []).find(view => { const parts = named(model, clean(view.name)); return parts.length === chosen.size && parts.every(part => chosen.has(part)); });
   const shown = only.length ? only : model.parts;
-  const labels = model.spots ? [...new Set(points)] : names(list(raw.labels).flatMap(name => named(model, name)).filter(part => shown.includes(part))).slice(0, MAX_KEYS);
+  const asked = list(raw.labels);
+  const side = asked.map(name => name.match(SIDE)?.[0]).find(Boolean) || '';
+  const labels = model.spots ? [...new Set(points)] : cutOff(raw.labels) ? []
+    : names(turns(asked.map(name => toName(model, name, named(model, name).filter(part => shown.includes(part)), side)))).slice(0, MAX_LABELS);
   return { id: model.id, only: all ? [] : whole ? [whole.name] : names(only), labels };
 }
 
-// The parts to draw, the ones named at the start (most wanted first), and where it is seen from.
+// The small region of a whole model that holds every part asked for, or the same part of the other side (both hands: it
+// opens on the first one named). Three names or more on a skull a few dozen pixels high can't be told apart, so the view
+// opens on that region, the rest of the body still around it.
+function regionOf(model, asked) {
+  if (new Set(asked.map(sideless)).size < 3) return null;
+  return [...(model.regions || []), ...(model.views || [])].filter(view => view.close).find(view => {
+    const own = inView(model, view);
+    const here = new Set(asked.filter(part => own.includes(part)).map(sideless));
+    return own.includes(asked[0]) && asked.every(part => here.has(sideless(part)));
+  }) || null;
+}
+
+// The parts to draw, the ones named at the start (most wanted first), and where it is seen from. close: the names of the
+// parts the view opens on, when that is one region of a whole model.
 export function modelContents(scene) {
   const model = preparedModel(scene?.id);
   if (!model) return null;
@@ -69,14 +113,19 @@ export function modelContents(scene) {
   const parts = nodes.size ? model.parts.filter(part => nodes.has(part.node)) : model.parts;
   const view = scene.only?.length === 1 ? (model.views || []).find(item => item.name === scene.only[0]) : null;
   const has = new Map(parts.map(part => [part.node, part]));
-  const asked = (scene.labels || []).map(name => parts.find(part => part.name === name)).filter(Boolean);
+  const asked = (cutOff(scene.labels) ? [] : scene.labels || []).map(name => parts.find(part => part.name === name)).filter(Boolean);
   if (model.spots) {
     const first = name => (scene.labels || []).includes(name);
     return { model, parts, keys: [], camera: model.camera, spots: [...model.spots.filter(spot => first(spot.name)), ...model.spots.filter(spot => !first(spot.name))] };
   }
+  const region = nodes.size ? null : regionOf(model, asked);
+  const close = region && inView(model, region);
+  // Named over the whole body: the regions take turns, so the few names a small frame has room for are spread over it.
+  const places = new Map();
+  if (!nodes.size && !region) asked.forEach(part => { const place = String(part.group).replace(/^(Left|Right) /, ''); places.set(place, [...(places.get(place) || []), part]); });
   const usual = (view?.keys || model.keys || []).map(node => has.get(node)).filter(Boolean);
-  const keys = [...new Set(asked.length ? asked : usual.length ? usual : parts)].slice(0, MAX_KEYS);
-  return { model, parts, keys, camera: view?.camera || model.camera, spots: [] };
+  const keys = [...new Set(asked.length ? (close ? asked.filter(part => close.includes(part)) : places.size ? turns([...places.values()]) : asked) : usual.length ? usual : parts)].slice(0, MAX_KEYS);
+  return { model, parts, keys, camera: (region || view)?.camera || model.camera, spots: [], ...(close ? { close: close.map(part => part.name) } : {}) };
 }
 
 // What the picture is, for its alt text.
