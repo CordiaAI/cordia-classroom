@@ -108,13 +108,14 @@ export async function screenWhileBusy(apiFetch, text, attachments = [], attached
 
 const own = item => ({ id: item.id, question: item.question, attempts: item.attempts || 0,
   notBefore: item.notBefore || 0, screenFailed: Boolean(item.screenFailed), chatId: String(item.chatId || ''),
+  ...(item.pasteUnread ? { pasteUnread: true } : {}),
   ...(item.stay ? { stay: true } : {}) }); // stay: sent before a 988 reply showed, so its answer opens no page (crisisStay.mjs)
 
 // Whether the standing 988 reply shows: some message on screen was never screened because the screen could not be reached. It
 // may be waiting, unsent (its chat filled up, or its tries ran out: the server never saw it), or turned away with the text
 // still in the box (`refused`, nextRefused below). It also shows for a message that WAS screened, is a crisis and was never sent.
 export const showsStandingReply = (waiting, unsent, refused = false) => Boolean(refused)
-  || [...(waiting || []), ...(unsent || [])].some(item => item.screenFailed);
+  || [...(waiting || []), ...(unsent || [])].some(item => item.screenFailed || item.pasteUnread);
 
 // The standing 988 reply for a turned-away message (`refused`: { question, crisis }, or '').
 //  - For a message that could not be screened, it stays until a later screen of a message succeeds, a message is sent, the box is
@@ -167,6 +168,8 @@ export function placement(item, kind, { chatId = '', loaded = false } = {}) {
 //   full          its chat filled up meanwhile: it moves to failed ("Not sent: this chat is full")
 //   anything else (409 "already working", no connection): back to the front with a wait (BACKOFF_MS), and after
 //                 MAX_ATTEMPTS tries to failed ("Didn't send")
+//   unscreened    (with a failure) text pasted since it was queued went with it and no screen could be reached: it carries the
+//                 standing 988 reply, as a message that was never screened does
 // A message that fails is recorded under `chatId`, the chat it was sent in, when that is known.
 export function applyResult({ queued, failed }, id, result, at = Date.now(), chatId = '') {
   const index = queued.findIndex(item => item.id === id);
@@ -176,6 +179,7 @@ export function applyResult({ queued, failed }, id, result, at = Date.now(), cha
   const rest = queued.filter((_, position) => position !== index);
   const record = extra => ({ ...own(item), chatId: item.chatId || chatId, ...extra });
   if (result?.ok) return { queued: rest, failed };
+  item.pasteUnread = Boolean(result?.unscreened); // each try answers for itself: a later one that was read takes the reply away
   if (result?.full) return { queued: rest, failed: [...failed, record({ reason: 'full' })] };
   const attempts = (item.attempts || 0) + 1;
   if (result?.final || attempts >= MAX_ATTEMPTS) return { queued: rest, failed: [...failed, record({ attempts, reason: 'failed' })] };

@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import main  # noqa: E402
 import rate_limit  # noqa: E402
 from fake_supabase import FakeDB, route_patches  # noqa: E402
-from services import discover  # noqa: E402
+from services import discover, guide_access  # noqa: E402
 
 NOW = datetime(2026, 11, 6, 12, tzinfo=timezone.utc)
 ANA = "aaaaaaaa-0000-4000-8000-000000000001"   # verified instructor (by email, in guide_quality)
@@ -167,6 +167,15 @@ class DiscoverTests(unittest.TestCase):
         self.assertIsNone(guides["Osmosis anonymous"]["author"])
         self.assertEqual(guides["Contract formation"]["term"], "Spring 2026")      # the class's term
         self.assertEqual(guides["Osmosis basics"]["term"], "Fall 2026")            # no class: September -> Fall
+
+    def test_an_author_with_no_name_or_username_is_anonymous(self):
+        ana = next(r for r in self.db.rows("user_profiles") if r["id"] == ANA)
+        ana.update(username=None, display_name="", name=None)
+        find = lambda: next(g for g in self.find(q="")["guides"] if g["title"] == "Osmosis and diffusion")
+        self.assertIsNone(find()["author"])
+        self.assertIsNone(guide_access.author(self.db, {"user_id": ANA, "attribution": "named"}))
+        ana["name"] = "Ana Real"
+        self.assertEqual(find()["author"], {"username": None, "display_name": "Ana", "initials": "A"})
 
     # Clustering -----------------------------------------------------------------------------------
     def test_near_duplicates_in_the_same_course_fold_into_the_best(self):

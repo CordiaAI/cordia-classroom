@@ -2,8 +2,9 @@
 // each covers (scene.model); this file says what is in it, and Scene3D loads its file the first time a student opens it.
 // Anything no model here covers is still built from shapes. Add a model as data in lib/models/ (public/visuals/models/README.md).
 import human from './models/human.mjs';
+import statues from './models/statues.mjs';
 
-export const MODELS = [...human];
+export const MODELS = [...human, ...statues];
 export const MODEL_IDS = MODELS.map(model => model.id);
 // Named at the start, at most; every part is named in the explorer and on a click.
 const MAX_KEYS = 17;
@@ -37,13 +38,15 @@ function named(model, wanted) {
 }
 
 // The pieces of a model by name: its views and the headings its parts are listed under.
-const pieces = model => [...new Set([...(model.views || []).map(view => view.name), ...model.parts.map(part => part.group)])].filter(Boolean);
+const pieces = model => [...new Set([...(model.views || []).map(view => view.name), ...model.parts.map(part => part.group), ...(model.spots || []).map(spot => spot.name)])].filter(Boolean);
 
 // What the scene asks for: { id, only, labels } with names the model has, or { problem } (what a retry should fix).
 export function readModel(raw) {
   const model = preparedModel(String(raw?.id ?? '').trim());
   if (!model) return { problem: `"model" shows only ${MODEL_IDS.join(' or ')}; build anything else from shapes.` };
-  const wanted = list(raw.only);
+  // A named point of a one-piece scan can't be shown alone: the whole is shown, with that point named first.
+  const points = [...list(raw.only), ...list(raw.labels)].flatMap(name => (model.spots || []).filter(spot => clean(spot.name) === name)).map(spot => spot.name);
+  const wanted = list(raw.only).filter(name => !(model.spots || []).some(spot => clean(spot.name) === name));
   const only = wanted.flatMap(name => named(model, name));
   // Asked for a piece this model doesn't have (a muscle, a feature within a bone): not shown as if that were all of it.
   const missing = wanted.filter(name => !named(model, name).length);
@@ -54,7 +57,7 @@ export function readModel(raw) {
   const all = chosen.size === model.parts.length;
   const whole = (model.views || []).find(view => { const parts = named(model, clean(view.name)); return parts.length === chosen.size && parts.every(part => chosen.has(part)); });
   const shown = only.length ? only : model.parts;
-  const labels = names(list(raw.labels).flatMap(name => named(model, name)).filter(part => shown.includes(part))).slice(0, MAX_KEYS);
+  const labels = model.spots ? [...new Set(points)] : names(list(raw.labels).flatMap(name => named(model, name)).filter(part => shown.includes(part))).slice(0, MAX_KEYS);
   return { id: model.id, only: all ? [] : whole ? [whole.name] : names(only), labels };
 }
 
@@ -67,17 +70,24 @@ export function modelContents(scene) {
   const view = scene.only?.length === 1 ? (model.views || []).find(item => item.name === scene.only[0]) : null;
   const has = new Map(parts.map(part => [part.node, part]));
   const asked = (scene.labels || []).map(name => parts.find(part => part.name === name)).filter(Boolean);
+  if (model.spots) {
+    const first = name => (scene.labels || []).includes(name);
+    return { model, parts, keys: [], camera: model.camera, spots: [...model.spots.filter(spot => first(spot.name)), ...model.spots.filter(spot => !first(spot.name))] };
+  }
   const usual = (view?.keys || model.keys || []).map(node => has.get(node)).filter(Boolean);
   const keys = [...new Set(asked.length ? asked : usual.length ? usual : parts)].slice(0, MAX_KEYS);
-  return { model, parts, keys, camera: view?.camera || model.camera, spots: nodes.size ? [] : model.spots || [] };
+  return { model, parts, keys, camera: view?.camera || model.camera, spots: [] };
 }
 
 // What the picture is, for its alt text.
 export function modelFacts(scene) {
   const { model, parts } = modelContents(scene);
   const piece = scene.only?.length ? `, showing ${scene.only.length > 3 ? `${parts.length} of its parts` : scene.only.join(', ')}` : '';
-  return `${model.name}${piece}, a ready-made model. ${model.simplified}`;
+  return `${model.name}${piece}, a ready-made model. ${model.work ? `${workLine(model.work)} ` : ''}${model.simplified}`;
 }
 
+// An artwork in one line: who made it, when, of what, and what the scan was made from.
+export const workLine = ({ artist, date, material, scanOf }) => `${artist}. ${date}. ${material}. Scanned from: ${scanOf[0].toLowerCase()}${scanOf.slice(1)}.`;
+
 // The lines the visual prompt lists the models with (lib/server/claudeVisual.mjs).
-export const modelLines = () => MODELS.map(model => `"${model.id}": ${model.covers}.${model.views?.length ? ` Pieces it can show alone: ${model.views.map(view => view.name).join(', ')}.` : ''}`).join(' ');
+export const modelLines = () => MODELS.map(model => `"${model.id}": ${model.covers.replace(/\.$/, '')}.${model.notice ? ' Only when the student asks for this very work or a topic it belongs to, never as an example of your own choosing.' : ''}${model.views?.length ? ` Pieces it can show alone: ${model.views.map(view => view.name).join(', ')}.` : ''}`).join(' ');

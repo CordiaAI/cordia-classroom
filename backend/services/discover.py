@@ -263,8 +263,7 @@ def _card(db, item: dict, authors: dict, schools: dict) -> dict:
     elif not item["named"]:
         author = dict(minors.CLASSMATE)
     else:
-        card = authors.get(guide["user_id"])
-        author = {"username": card.get("username"), "display_name": card["display_name"], "initials": card["initials"]} if card else None
+        author = access.author_card(authors.get(guide["user_id"]))
     studied = int(row["studied_by"]) if row and row.get("studied_by") is not None else access.studied_by(db, guide["id"])
     return {
         "id": guide["id"],

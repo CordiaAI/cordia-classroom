@@ -28,7 +28,7 @@ import {
 } from '../lib/chats';
 import { sidebarClasses } from '../components/Sidebar';
 import { LoadGate } from '../components/CordiaLoader';
-import Composer, { buildGuideFrom } from '../components/Composer';
+import Composer from '../components/Composer';
 import ClassPicker from '../components/ClassPicker';
 import HomeHero from '../components/HomeHero';
 import Menu from '../components/Menu';
@@ -361,18 +361,6 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
     if (kept?.draft) tutor.setInput(kept.draft);
   }, [phone, phase]);
 
-  // The sidebar's Make guide builds from the files already in the composer, through the New sheet.
-  useEffect(() => {
-    const onMake = event => {
-      const files = tutor.attachments.map(file => file.file).filter(Boolean);
-      if (!files.length) return;
-      event.preventDefault();
-      buildGuideFrom({ mode: 'upload' }, { files, folderId: scopeClass });
-      tutor.setAttachments([]);
-    };
-    window.addEventListener('cordia:make-guide', onMake);
-    return () => window.removeEventListener('cordia:make-guide', onMake);
-  }, [tutor.attachments, scopeClass]);
 
   const chatting = !returned && (Boolean(chat) || Boolean(routeId) || (tutor.sentHere && tutor.messages.length > 0));
   // The thread keeps its newest reply in view (lib/stickToBottom.js).
@@ -652,7 +640,7 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
             )}
 
             <div ref={composerRef} className="chat-home-composer">
-              <Composer tutor={tutor} classes={classes} classId={classId} onClassChange={setClassId} variant={chatting ? 'chat' : 'home'} docked={chatting} showError={!chatting} quietBusy={notice?.reason === 'busy'} autoFocus />
+              <Composer tutor={tutor} classes={classes} classId={classId} makeClassId={scopeClass} onClassChange={setClassId} variant={chatting ? 'chat' : 'home'} docked={chatting} showError={!chatting} quietBusy={notice?.reason === 'busy'} autoFocus />
             </div>
 
             {!chatting && !hasUnsent(tutor) && pills.length > 0 && (

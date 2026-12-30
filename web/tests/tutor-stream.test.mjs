@@ -99,6 +99,6 @@ test('only typed messages ask for it, and a cut answer never puts the question b
   assert.match(cut, /data\?\.failed \|\| data\?\.httpStatus === 504/, 'a refusal keeps its own message');
   assert.doesNotMatch(cut, /giveBack|screened/, 'the question is still screened like any that got no answer');
   assert.ok(hook.indexOf('if (isUnsavedCrisisReply(data))') < hook.indexOf('const arrived = live.current.arrived()'), 'a crisis reply comes first');
-  assert.match(hook, /result\?\.ok \|\| result\?\.interrupted \? \{ ok: true \}/);
+  assert.match(hook, /if \(result\?\.ok \|\| result\?\.interrupted\) \{ if \(result\.crisis\) setRefused\(current => nextRefused\(current, \{ type: 'answered', asOf \}\)\); return \{ ok: true \}; \}/);
   assert.match(read('components/TutorMessages.js'), /<StreamingReply [^>]*hidden=\{showsStandingReply\(/);
 });

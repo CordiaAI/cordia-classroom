@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { prefersReducedMotion, visualPalette } from './palette';
+import { onStudentReset } from '../../lib/browserStore.mjs';
 import { ELEMENTS } from '../../lib/molecule.mjs';
-import { modelContents } from '../../lib/preparedModels.mjs';
+import { modelContents, preparedModel } from '../../lib/preparedModels.mjs';
 import { CHECK_FRAMES, drawVerdict, paintedShare, tooManyLosses } from '../../lib/drawCheck.mjs';
 
 const SETTLE_FRAMES = 12; // drawn after a ready-made model's last change (frames, not time: a slow phone's frames are long)
@@ -28,7 +29,7 @@ const colorOf = (role, palette) => palette[role] || ELEMENTS[String(role).slice(
 // onPart(name): a part's label or the part itself was clicked (the model explorer opens on it).
 // part: the part open in the explorer; a ready-made model (lib/preparedModels.mjs) lights it up, and turns to it when `find` is on.
 // fill: the model fills its box (the full-screen explorer) instead of keeping the card's shape.
-export default function Scene3D({ scene, label, theme, onPart = null, part = '', find = false, fill = false }) {
+function Scene({ scene, label, theme, onPart = null, part = '', find = false, fill = false, arrived = false }) {
   const host = useRef(null);
   const labelsRef = useRef(null);
   const api = useRef(null);
@@ -57,6 +58,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
   picked.current = { part, find };
   const readyKey = scene?.model ? JSON.stringify(scene.model) : '';
   const losses = useRef([]);
+  // Shown by a press on a button that is gone now: focus goes to the model, unless the student has moved on.
+  const owed = useRef(arrived);
 
   useEffect(() => {
     const node = host.current;
@@ -107,6 +110,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
       describe(labelText.current);
       canvas.tabIndex = 0;
       canvasHost.prepend(canvas);
+      if (owed.current) { owed.current = false; if (document.activeElement === document.body) canvas.focus({ preventScroll: true }); }
 
       const world = new THREE.Scene();
       // A soft studio room reflected in metal and gloss, so steel reads as steel rather than grey paint.
@@ -710,7 +714,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         contents.keys.forEach((item, i) => nameReady(item.name.replace(/^(Left|Right)\b/, side => other[side]), 500 - i));
         // A named point on a one-piece surface: a small marker, clicked like a part.
         contents.spots.forEach((spot, i) => {
-          const marker = new THREE.Mesh(new THREE.SphereGeometry(0.07, 20, 14), paint(new THREE.MeshStandardMaterial({ color: color('c3'), roughness: 0.4 }), 'c3'));
+          const marker = new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 14), paint(new THREE.MeshStandardMaterial({ color: color('c3'), roughness: 0.4 }), 'c3'));
           marker.position.set(...spot.at).multiplyScalar(scale).add(holder.position);
           marker.userData.part = spot.name;
           marker.userData.marker = true;
@@ -732,10 +736,12 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         mesh.userData.plain ??= mesh.material;
         if (mesh.userData.worn) { mesh.userData.worn.dispose(); mesh.userData.worn = null; }
         mesh.material = mesh.userData.plain;
+        if (mesh.userData.marker) mesh.scale.setScalar(1);
         if (!how) { mesh.userData.plain = undefined; return; }
         const worn = mesh.userData.plain.clone();
         if (how === 'lit') { tint(worn); worn.map = null; worn.transparent = false; worn.opacity = 1; worn.depthWrite = true; }
         else worn.emissive?.set(palette.tan).multiplyScalar(0.28);
+        if (mesh.userData.marker) mesh.scale.setScalar(how === 'lit' ? 1.6 : 1.3);
         mesh.userData.worn = worn;
         mesh.material = worn;
       };
@@ -755,7 +761,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         const box = new THREE.Box3().setFromObject(mesh);
         const middle = box.getCenter(new THREE.Vector3());
         const reach = box.getSize(new THREE.Vector3()).length() / 2;
-        const distance = Math.min(view.distance, Math.max(reach / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2.4, view.distance * (ready.meshes.length > 60 ? 0.12 : 0.4))); // close enough to see it, far enough to see where it is
+        const distance = Math.min(view.distance, Math.max(reach / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2.4, view.distance * (mesh.userData.marker ? 0.5 : ready.meshes.length > 60 ? 0.12 : 0.4))); // close enough to see it, far enough to see where it is
         const now = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
         // The turn nearest the present one that shows the part best.
         const tries = [0, 45, -45, 90, -90, 135, -135, 180].flatMap(turn => [now.phi, Math.PI * 0.36, Math.PI * 0.6].map(phi => {
@@ -897,7 +903,14 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         // A see-through shell (a cell membrane) doesn't take the click from the parts inside it.
         const hits = ray.intersectObjects(group.children, true).filter(found => found.object.userData.part && found.object.visible && !cutOff(found.object, found.point));
         const hit = hits.find(found => (found.object.material?.opacity ?? 1) >= 0.5) || hits[0];
-        if (hit) partClick.current(hit.object.userData.part);
+        const name = hit && nameAt(hit);
+        if (name) partClick.current(name);
+      };
+      // What a point on the model opens: its part, or on a one-piece scan the named point nearest to it, if one is near.
+      const nameAt = ({ object, point }) => {
+        if (!contents?.spots.length || object.userData.marker) return object.userData.part || '';
+        const [near] = contents.spots.map(spot => ({ name: spot.name, away: ready.byName.get(spot.name).getWorldPosition(centre).distanceTo(point) })).sort((a, b) => a.away - b.away);
+        return near.away < 0.9 ? near.name : '';
       };
       // A mouse over a ready-made model shows which part a click would open.
       let under = null;
@@ -908,7 +921,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         const box = canvas.getBoundingClientRect();
         ray.setFromCamera(new THREE.Vector2(((under.x - box.left) / box.width) * 2 - 1, -((under.y - box.top) / box.height) * 2 + 1), camera);
         under = null;
-        const name = ray.intersectObjects([...ready.byName.values()], false)[0]?.object.userData.part || '';
+        const [hit] = ray.intersectObjects([...ready.byName.values()], false);
+        const name = hit ? nameAt(hit) : '';
         canvas.style.cursor = name ? 'pointer' : '';
         if (name === ready.over) return;
         if (ready.over !== ready.lit) wear(ready.byName.get(ready.over), '');
@@ -1102,6 +1116,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
             const part = ready.eyes.meshes.indexOf(mesh);
             const at = part === lit ? alone : all;
             const [count, sumX, sumY] = sums.get(part) || [0, 0, 0];
+            // A dot is drawn three times its size in that picture; it is named when most of its open side shows, not its edge.
             // A sliver seen through a gap (the back of the skull through the nose) is not named: it must show over some of
             // the space it takes up on screen.
             const { min, max } = mesh.geometry.boundingBox;
@@ -1109,8 +1124,9 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
               .reduce(([x0, y0, x1, y1], [x, y]) => [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)], [width, height, 0, 0]);
             const space = Math.max(0, Math.min(rt, width) - Math.max(l, 0)) * Math.max(0, Math.min(b, height) - Math.max(t, 0)) * (wide / width) ** 2;
             entry.count = count;
-            entry.covered = count < (active(i) || mesh.userData.marker ? 1 : Math.max(8, space * 0.04));
+            entry.covered = count < (mesh.userData.marker && !active(i) ? Math.max(3, space * 9 * 0.35) : active(i) ? 1 : Math.max(8, space * 0.04));
             if (entry.covered) return;
+            if (mesh.userData.marker) { entry.spot = true; return; } // its line ends at the dot itself
             // The point it has stays while it can be seen, so the line's end doesn't wander as the model turns.
             const [heldX, heldY] = onScreen(entry.object.getWorldPosition(centre));
             if (entry.spot && heldY > 24 && heldY < height - 24 && at(0, Math.floor((heldX / width) * wide), Math.floor((heldY / height) * tall)) === part) return;
@@ -1513,7 +1529,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
         if (ready?.look) { // the open part is hidden behind others from here: they thin out so it shows
           ready.look = false;
           const mesh = ready.byName.get(ready.lit);
-          thin(Boolean(mesh) && ready.eyes.share(mesh, [camera], 160)[0] < 0.2);
+          thin(Boolean(mesh) && !mesh.userData.marker && ready.eyes.share(mesh, [camera], 160)[0] < 0.2);
         }
         if (resting()) { frame = requestAnimationFrame(draw); return; }
         placeClips();
@@ -1612,7 +1628,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
     );
   }
   if (blank || missing) {
-    const parts = [...new Set([...(modelContents(scene?.model)?.keys || []).map(item => ({ label: item.name })), ...(scene?.objects || []), ...(scene?.links || []), ...(scene?.tags || [])]
+    const given = modelContents(scene?.model);
+    const parts = [...new Set([...(given ? (given.spots.length ? given.spots : given.keys) : []).map(item => ({ label: item.name })), ...(scene?.objects || []), ...(scene?.links || []), ...(scene?.tags || [])]
       .map(part => String(part.label || part.text || '').trim()).filter(Boolean))];
     return (
       <div className="cv-3d cv-3d--blank">
@@ -1635,6 +1652,25 @@ export default function Scene3D({ scene, label, theme, onPart = null, part = '',
       <button type="button" className={'c-icon-btn c-icon-btn--sm cv-3d-reset' + (moved ? ' is-shown' : '')} aria-label="Reset view" title="Reset view" onClick={() => api.current?.reset()} tabIndex={moved ? 0 : -1}>
         <RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" />
       </button>
+    </div>
+  );
+}
+
+// A ready-made model with a notice (a nude statue) says so first, and is loaded only once the student chooses to see it.
+// Asked once per visit: the full-screen view and the same statue later in the chat then open as usual.
+const agreed = new Set();
+onStudentReset(() => agreed.clear()); // the next student on this computer is asked again
+export default function Scene3D(props) {
+  const model = preparedModel(props.scene?.model?.id);
+  const [presses, setPresses] = useState(0);
+  if (!model?.notice || agreed.has(model.id)) return <Scene {...props} arrived={presses > 0} />;
+  return (
+    <div className={'cv-3d cv-3d--blank' + (props.fill ? ' cv-3d--fill' : '')}>
+      <div className="cv-3d-blank">
+        <p className="cv-3d-blank-title">{model.name}</p>
+        <p className="cv-note">{model.notice}</p>
+        <button type="button" className="c-btn" onClick={() => { agreed.add(model.id); setPresses(n => n + 1); }}>Show the statue</button>
+      </div>
     </div>
   );
 }

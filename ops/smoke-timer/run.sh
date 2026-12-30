@@ -1,11 +1,11 @@
 #!/bin/sh
-# Every 10 minutes (on :00, :10, :20 ... UTC), ask GitHub to run the Tutor smoke workflow on main.
+# Every 30 minutes (on :00 and :30 UTC), ask GitHub to run the Tutor smoke workflow on main.
 # GH_DISPATCH_TOKEN (Fly secret): a fine-grained token for this repository only, permission "Actions: read and write".
 # A refused or failed request is logged as "smoke-timer: dispatch FAILED" and retried at the next slot.
 set -u
 REPO="CordiaAI/cordia-classroom"
 WORKFLOW="tutor-smoke.yml"
-INTERVAL_SECONDS=600   # tests/test_crisis_screen_errors.py checks the crisis-error window against this
+INTERVAL_SECONDS=1800   # tests/test_crisis_screen_errors.py checks the crisis-error window against this
 URL="https://api.github.com/repos/$REPO/actions/workflows/$WORKFLOW/dispatches"
 
 if [ -z "${GH_DISPATCH_TOKEN:-}" ]; then

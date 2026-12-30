@@ -12,7 +12,7 @@ import { openNewSheet } from '../lib/newSheet';
 import { composerAction } from '../lib/homeText.mjs';
 import { busyHint, withoutSent } from '../lib/tutorQueue.mjs';
 import { CRISIS_LINE, withCrisisLine } from '../lib/tutorCrisis.mjs';
-import { messageProblem } from '../lib/tutorLimits.mjs';
+import { PASTE_TITLE, messageProblem, sentPasteIds } from '../lib/tutorLimits.mjs';
 
 const LINE = 25.5; // 17px at 1.5
 const PAD = 14; // 10px above the text, 4px below
@@ -45,7 +45,7 @@ export function buildGuideFrom(action, { files = [], folderId = '', notice = '' 
 // textarea's hint can't end in an ellipsis and would stop mid-word.
 export const PLACEHOLDER = 'Ask the Tutor, or drop in slides, a PDF or a lecture';
 
-export default function Composer({ tutor, classes = [], classId = '', onClassChange, lockClass = false, variant = 'home', docked = false, autoFocus = false, showError = false, quietBusy = false, placeholder = PLACEHOLDER, voice = null }) {
+export default function Composer({ tutor, classes = [], classId = '', onClassChange, lockClass = false, variant = 'home', docked = false, autoFocus = false, showError = false, quietBusy = false, placeholder = PLACEHOLDER, voice = null, makeClassId = classId }) {
   const id = useId();
   const boxRef = useRef(null);
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
@@ -105,39 +105,56 @@ export default function Composer({ tutor, classes = [], classId = '', onClassCha
 
   useLayoutEffect(() => { if (autoFocus && !voiceOpen) boxRef.current?.focus({ preventScroll: true }); }, [autoFocus]);
 
-  async function submit() {
-    if (!hasSomething || extracting) return;
-    const words = input.trim();
-    if (words && checkingRef.current === words) return; // pressed twice: these words are already being checked
+  // makeGuide: the sidebar's Make guide, which builds from the files already here and leaves the typed words in the box. Text pasted
+  // here is the student's own words, so both ways check it first, and whichever was pressed last is the one that counts.
+  async function submit({ makeGuide = false } = {}) {
+    if (!makeGuide && (!hasSomething || extracting)) return;
+    const words = makeGuide ? '' : input.trim();
+    // A long paste sent on its own is their words too: named by everything attached, so one more file makes it a new press.
+    const toCheck = words || (sentPasteIds(attachments).length ? attachments.map(file => file.id).join(' ') : '');
+    if (toCheck && checkingRef.current === toCheck) return; // pressed twice: these words are already being checked
     const turn = (turnRef.current += 1);
-    const action = composerAction(input, attachments.length);
+    const action = makeGuide ? { kind: 'guide', mode: 'upload' } : composerAction(input, attachments.length);
     if (action.kind === 'ask') { sendMessage(); return; } // screened on its way, also when it can't be sent (sendScreened)
     // A new guide or sheet waits for the Tutor, and a full chat takes only a typed question, unless a crisis reply there means the
     // next message starts a new chat.
-    const held = !session || busy || (remaining <= 0 && !continuesInNewChat);
+    const held = !makeGuide && (!session || busy || (remaining <= 0 && !continuesInNewChat));
     // Words that go to the sheet never reach the Tutor, whose screen reads every message: they are screened here first, held or
     // not. A crisis opens nothing: the 988 reply shows and the words stay in the box.
-    const verdict = words ? await checkWords(words) : 'clear';
+    const verdict = toCheck ? await checkWords(toCheck, words || PASTE_TITLE) : 'clear';
     const newer = turn !== turnRef.current; // something else was sent during the check: nothing opens over what comes of it
     if (verdict === 'crisis' || verdict === 'left' || held || newer) {
-      if (checkingRef.current === words) checkingRef.current = ''; // the words are still in the box, to send again
+      if (checkingRef.current === toCheck) checkingRef.current = ''; // the words are still in the box, to send again
       if (verdict === 'failed' && !newer) setLocalError(withCrisisLine());
       return;
     }
     const notice = verdict === 'failed' ? CRISIS_LINE : '';
     const files = attachments.filter(file => attachedRef.current.includes(file)); // one removed during the check stays out
-    if (action.kind === 'guide' && action.mode === 'upload' && !files.length) { checkingRef.current = ''; return; }
-    if (action.kind === 'guide') buildGuideFrom(action, { files: files.map(file => file.file).filter(Boolean), folderId: classId, notice });
+    if (action.kind === 'guide' && action.mode === 'upload' && !files.length) { checkingRef.current = ''; setChecking(false); return; }
+    if (action.kind === 'guide') buildGuideFrom(action, { files: files.map(file => file.file).filter(Boolean), folderId: makeGuide ? makeClassId : classId, notice });
     else openNewSheet('', { folderId: classId || undefined, notice });
+    if (!words) { checkingRef.current = ''; setChecking(false); }
     // Only what went: anything typed or attached during the check stays.
     if (words) setInput(current => withoutSent(current, words));
     if (action.kind === 'guide') setAttachments(current => current.filter(file => !files.includes(file)));
   }
 
-  async function checkWords(words) {
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  useEffect(() => {
+    const onMake = event => {
+      if (!attachedRef.current.some(file => file.file)) return;
+      event.preventDefault(); // at once, or the sidebar opens an empty sheet
+      submitRef.current({ makeGuide: true });
+    };
+    window.addEventListener('cordia:make-guide', onMake);
+    return () => window.removeEventListener('cordia:make-guide', onMake);
+  }, []);
+
+  async function checkWords(words, question) {
     checkingRef.current = words;
     const slow = setTimeout(() => setChecking(checkingRef.current === words), CHECKING_MS);
-    const verdict = await screenForSheet(words);
+    const verdict = await screenForSheet(question);
     clearTimeout(slow);
     if (checkingRef.current === words) setChecking(false);
     return verdict;

@@ -19,7 +19,7 @@
 }
 @media (hover: hover) {
   :root:not([data-look]) :is(.c-btn--secondary, .btn-outline, .btn-gray, .c-picker, select.c-select, .c-icon-btn:not([aria-expanded='true'], [aria-pressed='true'], .is-on)):not(:disabled):hover,
-  :root:not([data-look]) :is(button, a).c-chip.c-chip:not([aria-pressed='true'], [aria-checked='true']):not(:disabled):hover {
+  :root:not([data-look]) :is(button, a, :has(> .c-toggle)).c-chip.c-chip:not([aria-pressed='true'], [aria-checked='true']):not(:disabled):hover {
     box-shadow: var(--gl-btn-shadow-hover), var(--gl-btn-rim) !important;
   }
 }

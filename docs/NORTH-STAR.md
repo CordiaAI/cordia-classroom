@@ -1,17 +1,6 @@
 # Cordia Classroom — North Star
 
-Read this with CORDIA-HANDOFF.md at the start of every session. HANDOFF says how to work. This says what we're building and what "done" means.
-
-## Which doc wins
-When two docs disagree, the higher one wins:
-1. Jude's latest message
-2. CORDIA-HANDOFF.md (how to work, rules, shipping)
-3. NORTH-STAR.md (this file: the goal and the quality bar)
-4. GLASS.md (the design system)
-5. CORDIA-CONTEXT.md (history, decisions, the reasons behind them)
-6. Cordia-Classroom-Brief.md: product background only. It's dated 2026-10-29. Its section 23 working rules are **out of date**: no "never push to main", no manual `fly deploy`, and no Haiku-only Tutor. Ignore that section.
-
-If a doc is silent or unclear, ask Jude. Don't guess on anything he'll see.
+Read this with CORDIA-HANDOFF.md at the start of every session. HANDOFF says how to work: the rules, how we ship, which doc wins, and what counts as done. This says only what we're building and how good it has to be.
 
 ## The end goal
 A college student opens Cordia and it already knows their life: their classes, their material, their deadlines. It feels like the best parts of ChatGPT and Claude, built for school.
@@ -29,17 +18,6 @@ Jude can't list every small thing, and he shouldn't have to. He describes the re
 - **Fix the root cause, not the symptom.** If the Tutor deflects, the fix is making it understand, not adding a keyword.
 - **Look one step past the ticket.** If a fix leaves an obvious problem right next to it (a cut-off label, a mismatched dropdown, a flash on load, a broken phone layout), the fix isn't finished.
 - **Use it like a student before calling it done.** Click through the real flow in a browser at desktop and phone widths, in light and dark mode, on Clouds and on a custom wallpaper.
-- **"Done" means verified live in production,** not "the PR merged" and not "the tests passed".
-- **Small PRs, finished one at a time,** rather than many half-done ones.
-
-## Standing rules
-1. **Never remove or change a feature Jude asked for without asking him first.** That includes settings like "Sky follows the time". If something seems to conflict, ask and offer options. Don't decide.
-2. **Crisis safety never gets weaker.** Any change near crisis code needs the 10-row crisis table passing, and its output goes to Jude before merge.
-3. **Every UI change passes the finish gate:** charles-unslop → charles-polish → charles-ux-animation (when there's motion, menus, forms or loading). The PR lists what each pass changed.
-4. **Every merge message** says "review passed", what deploys, and exactly what Jude should check live.
-5. **Every merge updates the Roadmap.** The Roadmap is the running list of everything Jude has asked for, and nothing he asked for may be missing from it.
-6. **Copy-paste-ready instructions to Jude:** exact commands and links, no placeholders, options with a recommendation.
-7. **Reference screenshots** (things Jude likes, hates, and bugs) are in the project as `LIKE-…`, `HATE-…` and `BUG-…` images. Check them before any visual work.
 
 ## How we know it's working
 - The crisis table passes 10/10, and the scheduled smoke test is green.

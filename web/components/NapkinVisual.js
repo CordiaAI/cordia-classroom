@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import SpecVisual from './visuals/SpecVisual';
 import { Download, Layers, Maximize2, RefreshCw, Sparkles } from 'lucide-react';
 import { DETAILED_UNITS, KINDS_2D, cleanSpec } from '../lib/visualSpec.mjs';
-import { modelParts } from '../lib/modelExplorer.mjs';
+import { modelParts, spotOf } from '../lib/modelExplorer.mjs';
 import ModelExplorer from './visuals/ModelExplorer';
 import { authOnlyHeaders, openUpgrade } from '../lib/api';
 import CrisisReply from './CrisisReply';
@@ -35,7 +35,7 @@ const REASONS = {
 
 // "3 atoms" for a molecule (its sticks and angle arc aren't parts a student counts), else "12 parts".
 function partCount(scene) {
-  if (scene.model) return `${modelParts(scene).length} parts`;
+  if (scene.model) { const names = modelParts(scene); return `${names.length} ${spotOf(scene, names[0]) ? 'detail' : 'part'}${names.length === 1 ? '' : 's'}`; }
   const atoms = scene.objects.length && scene.objects.every(item => String(item.color).startsWith('el-'));
   const count = atoms ? scene.objects.length : scene.objects.length + scene.links.length;
   return `${count} ${atoms ? 'atom' : 'part'}${count === 1 ? '' : 's'}`;
