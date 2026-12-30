@@ -12,7 +12,7 @@ Around the study core, Cordia connects to the student's school life:
 - It reads Canvas for assignments, grades, announcements and exams.
 - It turns deadlines into plans, puts study time on the calendar, and warns about grade drops and date changes.
 - It offers an AI **Tutor** that answers from the student's own material.
-- A companion app, the **Cordia Assistant**, texts the student by SMS with reminders, plans and check-ins.
+- A separate companion app, the **Cordia Assistant**, is built to text students reminders, plans and check-ins. It is not a Tutor feature.
 
 **The promise in one line:** any page, slide or document becomes a study guide written from that material, and Cordia helps you actually learn it before the test.
 
