@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone
 from typing import Optional
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -20,7 +20,7 @@ from ids import require_uuid
 from rate_limit import ai_rate_limit, limiter
 from services.saved_chats import start_chat
 from schemas import TutorStatusRequest
-from services import ai_budget, tutor_crisis, tutor_speech, tutor_status
+from services import ai_budget, tutor_crisis, tutor_speech, tutor_status, tutor_stream
 from services.entitlements import record, require
 from services.llm import check_unsupported_claims
 from services.study_helper import checkin_reply, learn_href
@@ -309,6 +309,23 @@ def tutor_steps(request: Request, session_id: str, authorization: str = Header(d
     user_id = get_user_id(authorization)
     require_uuid(session_id, "session ID")
     return {"steps": tutor_status.steps_for(user_id, session_id)}
+
+
+class StopRequest(BaseModel):
+    session_id: str = Field(max_length=36)
+    length: int = Field(ge=0)  # how many characters of the answer the student had when they pressed Stop
+    step: int = Field(default=0, ge=0)  # how many `reset`s its stream had sent
+    machine: str = Field(default="", pattern=r"^[0-9a-z]{0,32}$")  # the Fly machine writing it, as its stream said
+
+
+@router.post("/stop", dependencies=[Depends(ai_rate_limit(60, 60))])
+def stop_answer(body: StopRequest, request: Request, response: Response, authorization: str = Header(default="")):
+    """Stop on an answer that is being written (services/tutor_stream): what the student had is saved as the answer."""
+    user_id = get_user_id(authorization)
+    require_uuid(body.session_id, "session ID")
+    if body.machine and tutor_stream.machine() and body.machine != tutor_stream.machine() and "fly-replay-src" not in request.headers:
+        response.headers["fly-replay"] = f"instance={body.machine}"  # Fly's proxy sends this request there instead
+    return {"stopped": tutor_stream.stop(user_id, body.session_id, body.length, body.step)}
 
 
 # ---- Voice mode's cloud voice (services/tutor_speech.py) ----
