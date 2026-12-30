@@ -187,8 +187,9 @@ test('pastedTextField sends the whole text of pasted chips only, never an upload
 
 test('only a paste marks its chip, and the Tutor hook sends the marked chips with the attachments', () => {
   const hook = read('lib/useTutorChat.js');
-  // pasteLongText is the only caller that says pasted: true; the picker, the drop zone and the clip never do
-  assert.equal((hook.match(/pasted: true/g) || []).length, 3);
+  // pasteLongText is the only caller that says pasted: true; the picker, the drop zone and the clip never do. (The fourth is the
+  // crisis screen of a paste that never became a chip: nothing is attached there.)
+  assert.equal((hook.match(/pasted: true/g) || []).length, 4);
   assert.match(hook, /attach: \(file, title\) => attachFiles\(\[file\], \{ title, pasted: true \}\)/);
   assert.match(hook, /\.\.\.\(pasted \? \{ pasted: true \} : \{\}\)/);
   assert.match(hook, /\.\.\.\(material\?\.kind === 'attachment' \? pastedTextField\(attachments\) : \{\}\),/);

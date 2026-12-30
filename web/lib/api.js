@@ -3,6 +3,7 @@ import { LOOK_KEY } from './themeBoot.mjs';
 import { authSet, clearStudentData, dropOwner, ensureOwner, resetStudentMemory } from './browserStore.mjs';
 import { clearTurns } from './tutorCrisis.mjs';
 import { carriesWords, sendWords } from './crisisStay.mjs';
+import { signInEnded, signedInAgain, wordsIn, wordsOnTheirWay } from './crisisSignOut.mjs';
 import { cutOff, isEventStream, readTutorStream, STREAM_ACCEPT } from './tutorStream.mjs';
 import { cachedRead, clearApiCache, clearsCache, isCacheable } from './apiCache.mjs';
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
@@ -77,6 +78,7 @@ function tokenIdentity(token = getToken()) {
 export function setToken(token, email, refreshToken, name = '') {
   clearApiCache();
   const identity = tokenIdentity(token);
+  const before = getToken() ? getUserId() : ''; // who was signed in until now, if anyone
   authSet('local', 'authToken', token);
   authSet('local', 'userEmail', email || identity.email || '');
   if (identity.userId) authSet('local', 'userId', identity.userId);
@@ -84,6 +86,8 @@ export function setToken(token, email, refreshToken, name = '') {
   if (resolvedName) authSet('local', 'userName', resolvedName);
   else localStorage.removeItem('userName');
   if (refreshToken) authSet('local', 'refreshToken', refreshToken);
+  // The same student getting a new token (a phone code in settings) keeps the words still on their way; another account does not.
+  signedInAgain({ sameStudent: Boolean(identity.userId) && identity.userId === before });
   // Another account's student data in this browser goes before anything of this one is read (lib/browserStore.mjs).
   ensureOwner(identity.userId || getUserId());
   notifyAuthChanged();
@@ -243,6 +247,7 @@ export function scheduleProactiveRefresh() {
 // API calls on the same page don't each fire their own refresh.
 let _refreshPromise = null;
 
+// true: renewed. false: the sign-in is over. null: the server could not be asked (no connection, an error), so nothing is known.
 export async function tryRefreshToken() {
   if (_refreshPromise) return _refreshPromise;
   _refreshPromise = _doRefresh().finally(() => { _refreshPromise = null; });
@@ -265,8 +270,8 @@ async function _doRefresh() {
       notifyAuthChanged();
       return true;
     }
-  } catch (e) { /* refresh failed */ }
-  return false;
+    return resp.status === 400 || resp.status === 401 || resp.status === 403 || resp.status === 422 ? false : null;
+  } catch (e) { return null; }
 }
 
 // For binary responses (e.g. rendered PDFs) and uploads: same 401 refresh as apiFetch,
@@ -291,8 +296,13 @@ export async function authorizedFetch(path, { quietLimit = false, ...options } =
 // Reads of read-mostly screens are served from a one-minute memory cache (lib/apiCache.mjs); pass
 // cache: 'no-store' to always ask the server. A successful write clears that cache.
 export async function apiFetch(path, options = {}) {
-  if (typeof window === 'undefined' || !getToken()) return null;
+  if (typeof window === 'undefined') return null;
   const method = options.method || 'GET';
+  const words = carriesWords(method, path) ? wordsIn(path, options.body) : null;
+  if (!getToken()) {
+    if (words) wordsOnTheirWay(words, null); // sent as the page leaves for the sign-in page: read there and then
+    return null;
+  }
   if (options.cache !== 'no-store' && isCacheable(method, path)) {
     // Shared by every screen that asks, so no one caller's abort signal may cancel it.
     return cachedRead(`${getUserId() || ''} ${path}`, () => request(path, { ...options, signal: undefined }));
@@ -302,6 +312,8 @@ export async function apiFetch(path, options = {}) {
   const call = request(path, sent);
   // The request's own timeout ends with the headers. Twice that, for a retry after a 401, is the longest pages wait for it.
   const longest = 2 * (sent.timeoutMs || defaultTimeoutFor(path)) + 2000;
+  // Words the full screen has read already get only the word screen again: the soft list alone never overrules it.
+  if (words) wordsOnTheirWay(screened ? { ...words, light: false } : words, call);
   const { data, ok } = await (carriesWords(method, path) && !screened ? sendWords(call, longest) : call);
   if (ok && clearsCache(method, path)) clearApiCache();
   return data;
@@ -325,7 +337,10 @@ async function request(path, { reportFailure = false, quietLimit = false, withSt
           ...options,
           headers: { ...authHeaders(), ...options.headers }
         });
+      } else if (refreshed === null) {
+        throw new Error('the sign-in could not be renewed'); // no connection, not a sign-out: said as such below
       } else {
+        signInEnded(); // a crisis nobody has read yet: the sign-in page shows the reply
         clearAuth();
         window.location.href = '/';
         return { data: null, ok: false };
@@ -363,6 +378,8 @@ export function watchOtherTabs() {
     const signedOut = cleared || (event.key === 'authToken' && !event.newValue);
     const switched = event.key === 'userId' && Boolean(event.newValue) && event.newValue !== event.oldValue;
     if (!signedOut && !switched) return;
+    if (signedOut) signInEnded();
+    else signedInAgain();
     clearStudentData({ areas: ['session'] });
     if (signedOut) dropOwner();
     resetStudentMemory();
@@ -374,4 +391,4 @@ export function watchOtherTabs() {
 }
 
 // At load: the student data in this browser belongs to whoever is signed in, or it goes (lib/browserStore.mjs).
-if (typeof window !== 'undefined') { try { if (getToken()) ensureOwner(getUserId()); } catch { /* storage blocked */ } }
+if (typeof window !== 'undefined') { try { if (getToken()) { signedInAgain(); ensureOwner(getUserId()); } } catch { /* storage blocked */ } }
