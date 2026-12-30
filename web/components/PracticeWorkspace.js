@@ -283,6 +283,7 @@ export default function PracticeWorkspace() {
       drawings.current = {};
       try { localStorage.removeItem(drawingsKey(guideId)); } catch { /* storage blocked: nothing was saved */ }
       // An empty board, with nothing of the old set for Undo to bring back.
+      live.current = null;
       strokes.current = [];
       baseImage.current = null;
       setCanUndo(false);
