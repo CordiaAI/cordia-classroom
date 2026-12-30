@@ -129,6 +129,26 @@ class ConnectorTests(unittest.TestCase):
         forged = self.client.get(f"/calendar-feed/{USER}.{'0' * 32}.ics")
         self.assertEqual(forged.status_code, 404)
 
+    def test_links_from_before_the_key_change_are_refused_and_a_new_one_works(self):
+        import hashlib
+        import hmac
+        import os
+        from routers import connectors
+        from services import retain
+        with patch.dict(os.environ, {"RETAIN_SIGNING_KEY": "synthetic-secret"}):
+            grade = retain.sign_grade(USER, "guide", 1, 1.0)
+            old_key = hashlib.sha256(b"cordia-calendar-feed:synthetic-secret").digest()
+            old = USER + "." + hmac.new(old_key, USER.encode(), hashlib.sha256).hexdigest()[:32]
+            refused = self.client.get(f"/calendar-feed/{old}.ics")
+            self.assertEqual((refused.status_code, refused.json()), (404, {"detail": "Not found"}))
+            url = self.client.get("/connectors/apple_calendar/feed", headers=self.auth).json()["url"]
+            self.assertNotIn(old, url)
+            self.assertEqual(self.client.get("/" + url.split("/", 3)[3]).status_code, 200)
+            # The next change works the same way, and a written answer waiting for its grade keeps its signature.
+            with patch.object(connectors, "FEED_LINK_VERSION", connectors.FEED_LINK_VERSION + 1):
+                self.assertEqual(self.client.get("/" + url.split("/", 3)[3]).status_code, 404)
+                self.assertEqual(retain.verified_credit(USER, "guide", 1, 1.0, grade), 1.0)
+
     def test_imports_return_text_for_create(self):
         with patch("services.composio.account_for", return_value="ca_1"), patch("services.composio.run", return_value={"plain_text": "Osmosis is the movement of water.", "title": "Bio notes"}):
             body = self.client.post("/connectors/gdocs/import", headers=self.auth, json={"id": "doc1"}).json()

@@ -614,6 +614,7 @@ export default function ConnectorsSettings() {
               {uses(active)}
               {watchDates(active)}
               <div className="cn-actions">{actions(active)}</div>
+              {active.id === 'apple_calendar' && <p className="c-meta">Calendar stopped updating? Remove the old Cordia calendar from your calendar app, then subscribe again here.</p>}
               {tryIt(active.id, active.connected)}
               {active.id === 'apple_calendar' && feed && (
                 <div className="cn-feed">
