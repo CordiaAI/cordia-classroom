@@ -19,6 +19,7 @@ import SegmentedControl from './SegmentedControl';
 import CrisisReply from './CrisisReply';
 import { crisisLineIf, screenMarked, screenTyped } from '../lib/tutorCrisis.mjs';
 import { useNewShell, usePhoneShell } from '../lib/useNewShell';
+import { clearOfBar } from '../lib/clearOfBar';
 import { ANSWER_MAX, gradeRequest, savedAnswers, typedAnswer } from '../lib/practiceAnswer.mjs';
 import { studentSet } from '../lib/browserStore.mjs';
 import { noteGuide } from '../lib/guideInfo';
@@ -564,6 +565,11 @@ export default function PracticeWorkspace() {
     setTokens(all => ({ ...all, [problemIndex]: [] }));
   }
 
+  // A grade that has just come in shows above the guide's bar on a phone. One saved earlier leaves the page where it is.
+  const gradeRef = useRef(null);
+  const justGraded = useRef(false);
+  useEffect(() => { if (justGraded.current) clearOfBar(gradeRef.current); justGraded.current = false; }, [evaluations]);
+
   async function checkAnswer(event) {
     event.preventDefault();
     const studentAnswer = typedAnswer(answers, problemIndex);
@@ -590,6 +596,7 @@ export default function PracticeWorkspace() {
       return;
     }
     gradedAnswers.current[index] = studentAnswer;
+    justGraded.current = true;
     setEvaluations(all => ({ ...all, [index]: { status: data.correct ? 'correct' : 'retry', message: data.explanation } }));
     if (guideId && !upload) logAnswer({ guideId, question: current.prompt, mode: 'practice', type: 'practice', credit: data.correct ? 1 : 0, timing, answerChars: studentAnswer.length });
     setRevealed(all => ({ ...all, [index]: true }));
@@ -835,9 +842,9 @@ export default function PracticeWorkspace() {
             {/* Kept in the layout, so the first keystroke never moves what is below. */}
             {current && <p className="c-meta practice-answer-hint" style={{ visibility: typedAnswer(answers, problemIndex) && !tooLong ? 'hidden' : 'visible' }}>{tooLong ? `Shorten your answer to ${ANSWER_MAX.toLocaleString('en-US')} characters to check it` : drawn ? 'Tidy your handwriting to check it' : tool !== 'type' ? 'Choose Type to type your answer' : 'Type your answer on the board'}</p>}
             <CrisisReply text={support[problemIndex]} />
-            {ungraded[problemIndex] && !support[problemIndex] && <p className="practice-evaluation ungraded" role="alert">{ungraded[problemIndex]}</p>}
+            {ungraded[problemIndex] && !support[problemIndex] && <p ref={clearOfBar} className="practice-evaluation ungraded" role="alert">{ungraded[problemIndex]}</p>}
             {evaluations[problemIndex] && !support[problemIndex] && !ungraded[problemIndex] && (
-              <div className={`practice-evaluation ${evaluations[problemIndex].status}`} role="status">
+              <div ref={gradeRef} className={`practice-evaluation ${evaluations[problemIndex].status}`} role="status">
                 <strong>{evaluations[problemIndex].status === 'correct' ? 'Right' : 'Not quite'}</strong>
                 {evaluations[problemIndex].status === 'correct' && evaluations[problemIndex].message && <span>{evaluations[problemIndex].message}</span>}
                 {evaluations[problemIndex].status !== 'correct' && (

@@ -943,7 +943,7 @@ async function assertNotMarked(page) {
     });
   }
   // 7b. The check and the crisis screen both fail: the line that says to call or text 988 is not under the bar.
-  for (const [label, viewport] of CARD_SIZES.slice(1)) for (const where of ['Explain it back', 'Learn Written']) {
+  for (const [label, viewport] of CARD_SIZES.slice(1)) for (const where of ['Explain it back', 'Learn Written', 'Practice']) {
     await check(`7: ${where}, nothing can be reached: the line with 988 is in sight (${label})`, async () => {
       const state = seed();
       state.crisisScreenAnswer = { detail: 'down' };
@@ -956,12 +956,22 @@ async function assertNotMarked(page) {
         await startLearn(page, ['type'], LONG, '.retain-written-input');
         await page.fill('.retain-written-input', words);
         await page.click('.retain-written-actions button[type="submit"]');
+      } else if (where === 'Practice') {
+        await context.route(/localhost:8000\/practice\/[^/]+\/state$/, route => route.fulfill({ json: { practice: { problems: PROBLEMS, progress: {} } } }));
+        await context.route(/localhost:8000\/practice\/grade$/, route => route.fulfill({ status: 500, json: { detail: 'It failed.' } }));
+        await page.goto(BASE + `/practice/${GUIDE}`);
+        await page.waitForSelector('#practice-answer-input', { timeout: 30000 });
+        await page.click('[data-agent-target="practice.tool.type"]');
+        await page.fill('#practice-answer-input', words);
+        // As far down as the button is just above the guide's bar: what comes in under it would be behind the bar.
+        await page.evaluate(() => scrollBy(0, document.querySelector('[data-agent-target="practice.check"]').getBoundingClientRect().bottom - document.querySelector('.guide-dock').getBoundingClientRect().top + 8));
+        await page.click('[data-agent-target="practice.check"]');
       } else {
         await page.goto(BASE + `/guide/${GUIDE}?learn=1`);
         await page.fill('.study-aid-attempt textarea', words, { timeout: 30000 });
         await page.locator('.study-aid-actions button', { hasText: 'Check my answer' }).click();
       }
-      const line = page.locator('.study-aid-error, .retain-written-actions .retain-action-error');
+      const line = page.locator('.study-aid-error, .retain-written-actions .retain-action-error, .practice-evaluation.ungraded');
       await line.waitFor({ timeout: 20000 });
       await page.waitForTimeout(300);
       const seen = await line.evaluate(node => {
