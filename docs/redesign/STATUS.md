@@ -21,6 +21,7 @@ This is the current state. Where a later section disagrees, this one wins. "Done
 - **One Today page** (SB1 · P1-A · #470 · old draft #335): Takes the place of Dashboard, Your week and the Canvas page, and old links lead to it. The sidebar and class page parts are merged.
 - **Voice mode upgrades** (VOICE-UI · VOICE): The new look and the mute button are merged. Next, the agreed upgrades: speak while streaming, one-tap confirms, cursor in voice, crisis-safe voice, phone voice.
 - **⌘/ Cordia cursor everywhere** (AC1–3 · GL-DRAWER · #474): ⌘/ or a small glass button summons the cursor on any page and replaces the Tutor drawer and bubble completely.
+- **Match style to your wallpaper** (W2): "Match my photo" in Make it yours picks the accent from your own photo, offers three, and has Undo. The photo stays as it is and never leaves the device. A look changed in another tab or on another device is kept.
 - **Buttons, fields, menus and glass finish** (GLASS-FINISH · P1-B · P1-C · #466): One button, icon button and field; one main action per screen; One dialog, toast, empty state, date field and page header (empty state and date field are in #466); Glass circles on arrow buttons, no ring on click (FB2-3, FB2-4); "Study now" and "+ New" in accent-tinted glass; Subtle raised 3D icons and text on buttons; Dark "Clouds" tile matches what it draws (#466); No false "moved on in another tab" banner in Tutor chats (#466); Search box draws a second box inside itself.
 - **A real 3D skeleton and skull** (VIS-MODELS · VISUALS): Asking for a skeleton, a skull or one bone shows an accurate ready-made model: every bone is named, clickable and quizzable.
 - **Famous statues in 3D** (VIS-MODELS · VISUALS): Seven museum scans we're allowed to use, with a sourced fact on each detail. A nude statue says so before it opens, and shows only when a student asks for it or its topic.
@@ -173,7 +174,6 @@ Most of these need a signed-in test account to check.
 
 **Glass**
 
-- **Match style to your wallpaper** (W2 · low-medium): One button picks the accent and colors from your own wallpaper, kept readable.
 - **Glass system G0–G5** (GLASS): Finish the shared glass design tokens across the app: chips, tabs, cards, composer, guardrail.
 - **Largest text sizes** (BTN1-AX): Apple's 5 accessibility sizes, once the layout reflows at 2 to 3 times.
 

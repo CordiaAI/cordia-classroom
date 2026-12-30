@@ -67,7 +67,6 @@ export const AGENT_TARGETS = [
   { id: 'practice.size', file: 'components/PracticeWorkspace.js', what: 'Brush size' },
   { id: 'practice.save', file: 'components/PracticeWorkspace.js', what: 'Save drawing as PNG' },
   { id: 'practice.tidy', file: 'components/PracticeWorkspace.js', what: 'Tidy' },
-  { id: 'practice.typed', file: 'components/PracticeWorkspace.js', what: 'Typed work on the board' },
   { id: 'practice.answer', file: 'components/PracticeWorkspace.js', what: 'Your answer' },
   { id: 'practice.check', file: 'components/PracticeWorkspace.js', what: 'Check answer' },
   { id: 'practice.ask', file: 'components/PracticeWorkspace.js', what: 'Ask the Tutor after a miss' },

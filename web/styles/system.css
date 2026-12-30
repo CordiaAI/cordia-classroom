@@ -577,7 +577,6 @@ button.cordia-tutor-source:active { transform: var(--press); }
 .retain-slot { min-height: 44px; border-radius:var(--r-input); font:500 0.8125rem/1.5 var(--font-sans); }
 .practice-problem-panel, .practice-source-panel { padding: 20px; }
 .practice-board { border-radius:var(--r-card); border: 1px solid var(--line); background: var(--card); }
-.practice-answer label { font:600 0.9375rem/1.15 var(--font-sans); }
 .practice-source-panel header { margin-bottom: 8px; }
 .sn-index .sn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
 .sn-card-title { font:600 1.0625rem/1.15 var(--font-sans); color: var(--ink); }
