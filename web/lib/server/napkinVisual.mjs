@@ -19,6 +19,7 @@ import { bakeSvg, writeVisual } from './claudeVisual.mjs';
 import { createAiBudget, recordUsage } from './aiBudget.mjs';
 import { DARK_PALETTE } from '../visualPalette.mjs';
 import { DETAILED_UNITS, KINDS_2D, KINDS_ALL } from '../visualSpec.mjs';
+import { errorLabel } from './safeLog.mjs';
 
 export { DETAILED_UNITS };
 
@@ -177,13 +178,13 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
     return `${supabaseUrl}/storage/v1/object/public/${BUCKET}/${path}`;
   }
 
-  // Napkin's own words for a failure, logged so `vercel logs` shows why a visual failed.
+  // Napkin's own words for a failure. Only the status is logged: they can quote the text the visual is made from.
   async function napkinFailure(step, response) {
     let body = '';
     try { body = await response.text(); } catch { /* no body */ }
     let detail = body;
     try { detail = errorText(JSON.parse(body)); } catch { /* not JSON */ }
-    console.warn(`[visual] Napkin ${step} failed status=${response.status}`, String(body).slice(0, 500));
+    console.warn(`[visual] Napkin ${step} failed status=${response.status}`);
     return String(detail || `HTTP ${response.status}`).slice(0, 200);
   }
 
@@ -215,7 +216,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
         return /credit/i.test(detail) || response.status === 402 ? { fallback: 'no_credits' } : { fallback: 'napkin_error', detail };
       }
       const data = await response.json();
-      if (!data?.id) console.warn('[visual] Napkin create returned no id', JSON.stringify(data).slice(0, 300));
+      if (!data?.id) console.warn('[visual] Napkin create returned no id');
       return data?.id ? { id: data.id } : { fallback: 'napkin_error' };
     }
     return { fallback: 'rate_limited' };
@@ -228,12 +229,12 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
       if (!response.ok) { if (response.status >= 500) continue; return { fallback: 'napkin_error', detail: await napkinFailure('status', response) }; }
       const data = await response.json();
       if (data?.status === 'completed') {
-        if (!data.generated_files?.length) console.warn('[visual] Napkin finished with no files', id);
+        if (!data.generated_files?.length) console.warn('[visual] Napkin finished with no files');
         return data.generated_files?.length ? { files: data.generated_files } : { fallback: 'no_visuals' };
       }
       if (data?.status === 'failed' || data?.error) {
         const detail = errorText(data);
-        console.warn('[visual] Napkin request failed', id, detail);
+        console.warn('[visual] Napkin request failed');
         return { fallback: 'napkin_error', detail };
       }
     }
@@ -355,7 +356,7 @@ export function createVisualService({ env = process.env, fetch: fetchImpl = glob
         // Without the "visuals" bucket (migration not run) the drawing is still shown, inline.
         const url = await store(key, index, clean).catch(() => `data:image/svg+xml;base64,${Buffer.from(clean).toString('base64')}`);
         return { url, width: file.width || null, height: file.height || null };
-      } catch (error) { console.warn('[visual] Napkin file download error', error?.message); return null; /* skip this variation */ }
+      } catch (error) { console.warn('[visual] Napkin file download error', errorLabel(error)); return null; /* skip this variation */ }
     }));
     const visuals = saved.filter(Boolean);
     if (!visuals.length) return { httpStatus: 200, body: { status: 'fallback', reason: 'download_failed' } };

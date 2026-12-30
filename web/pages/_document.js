@@ -1,4 +1,5 @@
 import { Html, Head, Main, NextScript } from 'next/document';
+import { cspWatchScript } from '../lib/cspReport.mjs';
 import { bootScript } from '../lib/themeBoot.mjs';
 import { shellBootScript } from '../lib/newShell.mjs';
 import { pageDefault } from '../lib/server/newShell.mjs';
@@ -7,6 +8,8 @@ export default function Document() {
   return (
     <Html lang="en">
       <Head>
+        {/* First, so it hears a violation by anything below it. */}
+        <script dangerouslySetInnerHTML={{ __html: cspWatchScript() }} />
         <link rel="preload" href="/fonts/quicksand.ttf" as="font" type="font/ttf" crossOrigin="anonymous" />
         <link rel="preload" href="/fonts/newsreader.ttf" as="font" type="font/ttf" crossOrigin="anonymous" />
         <link rel="icon" href="/cordia-classroom.ico" type="image/x-icon" />

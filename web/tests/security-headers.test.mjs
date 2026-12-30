@@ -33,5 +33,7 @@ test('production policy only allows the app, the API, Supabase and the MediaPipe
   assert.ok(!csp['script-src'].includes("'unsafe-eval'"));
   assert.deepEqual(csp['object-src'], ["'none'"]);
   assert.deepEqual(csp['frame-ancestors'], ["'none'"]);
-  assert.deepEqual(csp['report-uri'], ['/api/csp-report']);
+  // The browser would send the page's full address there. lib/cspReport.mjs reports violations (log-privacy.test.mjs).
+  assert.equal(csp['report-uri'], undefined);
+  assert.equal(csp['report-to'], undefined);
 });

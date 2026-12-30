@@ -602,12 +602,14 @@ def _claude(client, feature: str, model: str, limit: int, *, messages: list, res
             message = stream.get_final_message()
         except Exception:
             if capped is not None and capped.is_set():
+                logger.warning("model deadline feature=%s cap=%.0fs", feature, cap)
                 raise ModelDeadline(f"{feature}: the call ran past {cap:.0f}s") from None
             raise
         finally:
             if capped is not None:
                 capped.cancel()
         if capped is not None and capped.is_set():  # closed at the deadline but ended quietly: a partial answer
+            logger.warning("model deadline feature=%s cap=%.0fs", feature, cap)
             raise ModelDeadline(f"{feature}: the call ran past {cap:.0f}s")
     text = "".join(block.text for block in message.content if getattr(block, "type", "") == "text").strip()
     if json_mode:

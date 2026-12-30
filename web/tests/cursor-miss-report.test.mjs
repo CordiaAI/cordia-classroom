@@ -26,7 +26,7 @@ test('fix8: /api/client-error logs a cursor miss as its own "Cursor miss" line, 
     const error = res();
     handler({ method: 'POST', body: { message: 'boom', page: '/x?y=1', source: 's', line: 3, stack: 'st', version: 'v1' } }, error);
     assert.equal(lines[1][0], 'Client error');
-    assert.equal(JSON.parse(lines[1][1]).message, 'boom');
+    assert.deepEqual(JSON.parse(lines[1][1]), { kind: 'Error', message: '(text left out)', page: 'other', source: 'page', line: 3, stack: '', version: 'v1' });
     const get = res();
     handler({ method: 'GET' }, get);
     assert.equal(get.code, 405);

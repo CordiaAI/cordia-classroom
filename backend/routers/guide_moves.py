@@ -37,7 +37,7 @@ def undo_move(guide_id: str, folder_id: Optional[str], authorization: str) -> di
         try:
             restored = _restore_share(supabase, user_id, guide_id, to_restore)
         except Exception:
-            logger.warning("Restoring a share after an undone move failed for guide %s", guide_id, exc_info=True)
+            logger.warning("Restoring a share after an undone move failed", exc_info=True)
     return {**answer, **restored}
 
 

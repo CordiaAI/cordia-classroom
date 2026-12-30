@@ -202,7 +202,7 @@ class TutorDeadlineMiddleware:
         record = request_watch.current_record()
         request_id = (scope.get("state") or {}).get("request_id") or (record.request_id if record else "-")
         logger.error("Tutor request passed the %.0fs cap request_id=%s method=%s path=%s: answering 504\n%s", cap,
-                     request_id, scope.get("method"), request_watch.safe(scope.get("path", "")),
+                     request_id, request_watch.method_of(scope), request_watch.route_template(scope),
                      "\n".join(request_watch.stack_lines(record)) if record else "  (no stack)")
         # Release off the event loop and off the (possibly exhausted) threadpool: a plain thread, waited on briefly.
         releaser = threading.Thread(target=release, args=(deadline,), name="tutor-release", daemon=True)

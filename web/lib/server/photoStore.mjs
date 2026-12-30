@@ -90,7 +90,7 @@ export function createPhotoStore(kind, { env = process.env, fetch: fetchImpl = f
     if (!signed?.ok) {
       const text = signed ? await signed.text().catch(() => '') : '';
       if (/bucket not found/i.test(text)) return NOT_SET_UP; // the migration hasn't run
-      console.error(`[${BUCKET}] sign upload failed`, signed?.status, text.slice(0, 300));
+      console.error(`[${BUCKET}] sign upload failed`, signed?.status);
       return { status: 502, body: { detail: "The photo didn't upload. Try again." } };
     }
     const data = await signed.json().catch(() => ({}));
