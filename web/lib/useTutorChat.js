@@ -862,7 +862,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     const words = { text: [item.question], pasted: pastedTextField(material?.kind === 'attachment' ? attachments : []).pasted_text, light: Boolean(item.screenFailed) };
     const result = await wordsOnTheirWay(words, send(item.question, { fromQueue: item }));
     // A crisis answered in the thread at a later try takes the place of the standing reply its first try brought up.
-    // A stream the student stopped (Stop) was delivered: it is not sent again.
+    // An answer cut off after some of it arrived (`interrupted`: the connection dropped, or a 504 mid-stream) was delivered: it is not sent again.
     if (result?.ok || result?.interrupted) { if (result.crisis) setRefused(current => nextRefused(current, { type: 'answered', asOf })); return { ok: true }; }
     // `screened` speaks for the queued words, not for what was pasted since; only a full chat's screen (send) read both.
     const unread = pastes.length > 0 && getUserId() === user && needsScreen(item.question, { ...result, screened: Boolean(result?.screened && result.full) });
