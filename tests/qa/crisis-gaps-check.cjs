@@ -12,7 +12,7 @@ const fs = require('fs');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
 const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
 
-const BASE = process.env.BASE || 'http://localhost:3109';
+const BASE = (process.env.BASE || 'http://localhost:3109').replace(/\/+$/, ''); // no trailing slash: the hold on the sign-in page below matches the origin exactly
 const OUT = process.env.OUT || path.join(__dirname, '../../.qa-out');
 const LIVE = 'd0000000-0000-4000-8000-000000000090';
 const CRISIS_TEXT = "I'm really glad you told me, and I'm sorry you're hurting. I'm not able to help with this the way a person "
