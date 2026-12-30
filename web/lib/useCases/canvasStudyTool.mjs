@@ -6,7 +6,7 @@ import { freeAllowance } from '../brand.mjs';
 
 export default {
   slug: 'canvas-study-tool',
-  updated: '2026-11-09',
+  updated: '2026-12-30',
   crumb: 'Canvas study tool',
   topic: 'AI Study Tool for Canvas',
   description: 'Connect Canvas to Cordia Classroom to bring in your classes, deadlines, grades and course files, and turn any course file into a study guide.',
@@ -67,6 +67,7 @@ export default {
         'What it reads: your profile (to check the token), your active courses and, for classes you bring in, the syllabus and modules, assignments with your submissions, assignment groups and grading scheme, your own enrollment (your current grade), announcements, files and module pages.',
         'The token is encrypted with AES-256-GCM before it is stored, in a table only the server can read. Cordia shows you only its last 4 characters.',
       ],
+      link: { href: '/guides/are-ai-tutors-safe-for-students', label: 'What to check before you give an AI tutor your class materials' },
     },
     {
       question: 'How often does it sync?',

@@ -7,7 +7,7 @@ import { EXTENSION_STORE_URL } from '../extension.js';
 
 export default {
   slug: 'install-extension',
-  updated: '2026-12-23',
+  updated: '2026-12-30',
   crumb: 'Chrome extension',
   topic: 'Chrome Extension for Study Guides',
   description: 'Add the Cordia Classroom Chrome extension and turn the course page, PDF or Google Doc you have open into a study guide with questions and flashcards.',
@@ -37,6 +37,7 @@ export default {
         'The extension also takes a picture of the visible tab. It is sent only when the page has under 400 characters of text, or when the page can\'t be read.',
         'It works on web pages: addresses that start with http or https.',
       ],
+      link: { href: '/guides/source-grounded-ai-tutoring', label: 'Why answers from your own material are easier to check' },
     },
     {
       question: 'How do I open it?',
@@ -57,7 +58,10 @@ export default {
         'Scripting, active tab and access to all sites (scripting, activeTab, <all_urls>): to read the page you ask it to read, the documents it embeds or links to, and the picture of the visible tab, on whatever site your course is on.',
         'Storage (storage): to keep you signed in between sessions.',
       ],
-      link: { href: '/privacy', label: 'Read the privacy policy' },
+      link: [
+        { href: '/privacy', label: 'Read the privacy policy' },
+        { href: '/guides/are-ai-tutors-safe-for-students', label: 'Is it safe to use AI tutors with your class materials?' },
+      ],
     },
     {
       question: 'Does it work on Canvas, Blackboard, Moodle and D2L?',

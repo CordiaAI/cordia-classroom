@@ -4,6 +4,8 @@
 //   description of 120–160 characters, a canonical equal to SITE_URL + path, JSON-LD that
 //   parses, FAQ JSON-LD text equal to the visible FAQ text, and none of the banned words
 //   ("unlimited", "CordiaClassroom", "SmartNotes") in the visible text of any public page;
+//   every URL in the served sitemap.xml: exactly the indexable pages, each on the site's HTTPS
+//   address, answering 200 without a redirect or a noindex, and naming itself as canonical;
 //   noindex pages (/login, /signup, /reset-password): 200 and a robots noindex tag;
 //   no public page sends an X-Robots-Tag header, and a sample of signed-in app routes sends
 //   "noindex, nofollow" and renders the matching robots meta tag;
@@ -16,10 +18,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BRAND_NAME, SITE_URL } from '../lib/brand.mjs';
-import { PUBLIC_PAGES, ROBOTS_NOINDEX } from '../lib/publicPages.mjs';
+import { INDEXABLE_PAGES, PUBLIC_PAGES, ROBOTS_NOINDEX } from '../lib/publicPages.mjs';
 import { GUIDES, PUBLISHED_GUIDES, guidePath } from '../lib/guides/index.mjs';
 import { BODIES } from '../lib/guides/bodies.mjs';
 import { parseGuide } from '../lib/guides/markdown.mjs';
+import { pageUrl } from '../lib/structuredData.mjs';
+import { sitemapUrls } from './indexnow.mjs';
 
 // Signed-in app routes that must stay out of search (any id works: the pages are static shells).
 export const APP_SAMPLES = ['/dashboard', '/library', '/guide/00000000-0000-4000-8000-000000000000', '/settings', '/learn/00000000-0000-4000-8000-000000000000'];
@@ -114,6 +118,7 @@ export function checkPage(page, html, status, robotsHeader = null) {
     if (!/noindex/.test(seen.robots)) problems.push('no robots noindex');
     return { problems, seen };
   }
+  if (/noindex/i.test(seen.robots)) problems.push(`robots ${seen.robots}`);
   if (seen.h1 !== 1) problems.push(`${seen.h1} H1s`);
   // A page with its own exact title (a comparison page) must show exactly that; every other page
   // must name the brand.
@@ -138,6 +143,18 @@ export function checkPage(page, html, status, robotsHeader = null) {
   const marked = (faq?.mainEntity || []).map(item => ({ question: item.name, answer: item.acceptedAnswer?.text }));
   if (JSON.stringify(visible) !== JSON.stringify(marked)) problems.push('FAQ JSON-LD differs from the visible FAQ');
   return { problems, seen, nodes };
+}
+
+// Problems with one sitemap URL, given what the server answered for its path without following
+// redirects. Independent of the page list, so a wrong entry can't vouch for itself.
+export function checkSitemapUrl(url, { status, html, robotsHeader = null }) {
+  const problems = [];
+  if (!url.startsWith(`${SITE_URL}/`)) problems.push(`not on ${SITE_URL}`);
+  if (status !== 200) problems.push(`status ${status}`);
+  const seen = readPage(html);
+  if (/noindex/i.test(`${robotsHeader || ''} ${seen.robots}`)) problems.push('noindex');
+  if (seen.canonical !== url) problems.push(`canonical ${seen.canonical}`);
+  return problems;
 }
 
 async function waitForServer(server) {
@@ -203,6 +220,18 @@ async function main() {
       const ok = response.status === 200 && (await response.text()).length > 0;
       if (!ok) failed++;
       console.log(`${ok ? 'ok  ' : 'FAIL'} ${file}  ${response.status}`);
+    }
+    // The sitemap as served: each URL is fetched, not assumed from the page list.
+    const listed = sitemapUrls(await (await fetch(BASE + '/sitemap.xml')).text());
+    const expected = INDEXABLE_PAGES.map(page => pageUrl(page.path));
+    const listOk = JSON.stringify(listed) === JSON.stringify(expected);
+    if (!listOk) failed++;
+    console.log(`${listOk ? 'ok  ' : 'FAIL'} sitemap lists ${listed.length} URLs (${expected.length} indexable pages)`);
+    for (const url of listed) {
+      const response = await fetch(BASE + new URL(url).pathname, { redirect: 'manual' });
+      const problems = checkSitemapUrl(url, { status: response.status, html: await response.text(), robotsHeader: response.headers.get('x-robots-tag') });
+      if (problems.length) failed++;
+      console.log(`${problems.length ? 'FAIL' : 'ok  '} sitemap ${url}${problems.length ? `  ${problems.join('; ')}` : ''}`);
     }
   } finally {
     server.kill();

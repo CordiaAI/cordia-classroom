@@ -6,7 +6,7 @@ import { INTERVALS } from '../spacedReview.mjs';
 
 export default {
   slug: 'ai-study-guide-generator',
-  updated: '2026-11-09',
+  updated: '2026-12-30',
   crumb: 'AI study guide generator',
   // Shared head (lib/publicPages.mjs): "<topic> | Cordia Classroom", 120–160 character description.
   topic: 'AI Study Guide Generator: Slides and PDFs',
@@ -67,6 +67,7 @@ export default {
         'Testable items include terms and their definitions, people and works, processes, causes and effects, comparisons, and assignment requirements. Every answer must be supported by your text, and references, citations and page navigation are skipped.',
         'Long files are split into sections of about 8,000 characters so each part is covered, and a part with nothing to study is skipped instead of guessed at. The guide is still written by AI, so check anything important against your course material.',
       ],
+      link: { href: '/guides/source-grounded-ai-tutoring', label: 'What source-grounded AI tutoring means, and how to check a tool' },
     },
     {
       question: 'How do I study it once it\'s made?',
@@ -77,6 +78,7 @@ export default {
         `Flashcards come back on a spaced schedule: ${listText(INTERVALS.map(String))} days.`,
         'Practice makes practice problems from the guide.',
       ],
+      link: { href: '/guides/ai-study-help-college', label: 'The complete guide to studying with AI in college' },
     },
     {
       question: 'Does it work with Canvas files and web pages?',
