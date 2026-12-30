@@ -2,7 +2,7 @@
 // reached: no connection, a server error, or a limit. The server's answer always wins; this runs only when there is none.
 //
 // The words and phrases are the server's own. crisisWords.gen.mjs is written by scripts/crisis_words.py from
-// backend/services/chat_titles.py (is_crisis) and backend/services/tutor_crisis.py (SOFT), and is never edited by hand. The
+// backend/services/chat_titles.py (is_crisis) and backend/services/tutor_crisis.py (SOFT_OWNER), and is never edited by hand. The
 // steps below are is_crisis's steps, in its order and with its names. tests/test_crisis_words_on_device.py fails when the
 // generated file is stale, and when this file and the server disagree on any of several thousand messages.
 import { WORDS } from './crisisWords.gen.mjs';
@@ -23,8 +23,10 @@ const RUN = /([\p{L}\p{Nl}\p{No}])\1+/giu;
 const CONTRACTION = whole("i'(ll|d)", 'giu');
 const ABBREVIATION = whole('k+m+s+|k+y+s', 'giu');
 const I_M = whole('(i) (m)', 'giu');
-const CRISIS = whole(WORDS.crisis, 'giu');
-const SOFT = new RegExp(`(?<![${W}'])(?:${anyI(WORDS.soft).replaceAll('\\s', `[${SPACE}\\n]`)})(?![${W}'])`, 'iu');
+// crisis and soft are already in JavaScript's terms (scripts/crisis_words.py to_js): every alphabet, every i. soft is the
+// owner's own soft phrases only: with no server there is no light check, and the server's wider tier only ever asks one.
+const CRISIS = new RegExp(`(?<![${W}])(?:${WORDS.crisis})(?![${W}])`, 'giu');
+const SOFT = new RegExp(`(?<![${W}'])(?:${WORDS.soft})(?![${W}'])`, 'iu');
 const OPENERS = new RegExp(WORDS.openers, 'gu');
 const SENTENCE_END = new RegExp(WORDS.sentenceEnd, 'gu');
 const CLAUSE_END = new RegExp(WORDS.clauseEnd, 'u');
