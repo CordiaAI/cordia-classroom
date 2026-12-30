@@ -11,7 +11,7 @@ const block = glass.slice(glass.indexOf("/* ---------- The student's own photo, 
 test('every bare text on the background is named', () => {
   for (const selector of ['.chat-home-top', '.chat-home-date', '.c-class-picker', '.chat-home-copy-stack', '.chat-home-pill', '.chat-home-note',
     '.guide-title-btn', '.guide-meta', '.c-section-title', '.c-btn--quiet', 'h1.c-title', '.cal-range', '.cal-tools-note', '.c-toggle',
-    '.today-line', '.settings-links > a', '.c-empty', '.lib-empty-group', '.bd-summary', '.bd-col']) {
+    '.today-line', '.settings-links > a', '.c-empty', '.lib-empty-group', '.dp-group-title', '.bd-summary', '.bd-col']) {
     assert.ok(block.includes(selector), `${selector} missing`);
   }
   assert.match(block, /background: var\(--glass-sheen\), var\(--photo-fill\) !important;[^}]*text-shadow: none;/);

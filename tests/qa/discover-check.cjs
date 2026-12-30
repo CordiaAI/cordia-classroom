@@ -224,7 +224,8 @@ async function main() {
     await page.keyboard.press('Space');
     await page.waitForSelector('.dp-loading');
     await page.waitForSelector('.dp-loading', { state: 'detached' });
-    expect(await page.evaluate(() => document.activeElement?.closest('.exg-check') !== null), 'focus should stay on the From my classrooms box');
+    expect(await page.evaluate(() => document.activeElement?.closest('.exg-mine') != null), 'focus should stay on the From my classrooms switch');
+    expect(await page.getByRole('switch', { name: 'From my classrooms' }).isChecked() === false, 'Space turned the switch off');
     expect(await page.locator('.exg-filters').count() === 1, 'the row is still there with nothing narrowing');
     await context.close();
   });
