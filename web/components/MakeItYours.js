@@ -261,7 +261,7 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
                 {upload.input}
                 {upload.live}
                 <p className="miy-note miy-own-note" role="alert">{upload.note}</p>
-                {settings.bg === OWN_BG && <OwnPanel settings={settings} upload={upload} liveCommit={liveCommit} />}
+                {settings.bg === OWN_BG && <OwnPanel settings={settings} upload={upload} liveCommit={liveCommit} commit={commit} radioProps={radioProps} onRadioKeys={event => onRadioKeys(event, setKeyed)} />}
               </div>
             </div>
 
@@ -444,6 +444,16 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         .miy-own-dim-label { font: 600 0.8125rem/1.25 var(--font-sans); color: var(--ink); }
         .miy-own-dim-value { font: 600 0.8125rem/1.25 var(--font-sans); color: var(--muted); font-variant-numeric: tabular-nums; }
         .miy-own-dim .c-slider .c-slider-body { padding-top: 18px; } /* the 28 px lens clears the label by 6 px */
+        /* Colours from the photo: the button, then up to three dots like the Accent row's, and Undo. */
+        .miy-match { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: 44px; }
+        .miy-match-dots { display: flex; }
+        .miy-match-picks { display: flex; align-items: center; gap: var(--space-3); animation: miy-dots-in 200ms var(--ease) both; }
+        @keyframes miy-dots-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+        /* Both labels share one cell, so the button keeps its width while it reads. */
+        .miy-match-label { display: grid; justify-items: center; }
+        .miy-match-label > span { grid-area: 1 / 1; }
+        .miy-match-label > [data-off] { visibility: hidden; }
+        .miy-match-note { flex-basis: 100%; margin: 0; }
         .miy-own-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 
         .miy-row > .miy-seg { justify-self: start; max-width: 100%; }
@@ -479,6 +489,7 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
           /* The preview is the phone's own shape, upright, beside its controls. */
           .miy-own-panel { grid-template-columns: auto minmax(0, 1fr); gap: 14px; max-width: none; }
           .miy-own-frame { width: auto; height: 200px; }
+          .miy-match-picks { flex-basis: 100%; }
           /* Nine 44px choices are wider than a phone: five and four, not eight and a lone custom colour. */
           .miy-dots { display: grid; grid-template-columns: repeat(5, 44px); }
           .miy-seg { max-width: 100%; }
@@ -489,6 +500,7 @@ function MakeItYoursSheet({ phase, onClose, onReset, toastRef }) {
         @media (prefers-reduced-motion: reduce) {
           .miy-scrim, .miy-sheet, .miy-scrim.is-closing, .miy-scrim.is-closing .miy-sheet { animation: none; }
           .miy-tile, .miy-dot-fill { transition: none; }
+          .miy-match-picks { animation: none; }
           .miy-own-spin { animation-duration: 0s, 2.4s; }
           .miy-tile:hover, .miy-tile:active, .miy-dot .miy-dot-fill { transform: none !important; }
         }

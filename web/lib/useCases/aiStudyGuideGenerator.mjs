@@ -27,7 +27,7 @@ export default {
     { src: '/use-cases/new-upload.webp', width: 1120, height: 828, alt: 'The New guide sheet in Cordia Classroom with a Choose files area listing PDF, DOCX, PPTX and Image, a Class menu and a Create button', caption: 'New › Upload: add your slides, PDFs or Word files.' },
     { src: '/use-cases/guide-outline.webp', width: 1600, height: 816, alt: 'A finished study guide called How Memory Works, open on its Outline, with Learn, Flashcards and Practice tabs and an Edit button', caption: 'The finished guide opens on its outline.' },
     { src: '/use-cases/flashcards.webp', width: 1600, height: 575, alt: 'A flashcard from the guide showing the term Retrieval practice, with Still learning and Know counts and a Flip button', caption: 'Flashcards made from the guide.' },
-    { src: '/use-cases/learn.webp', width: 1600, height: 775, alt: 'Learn for the guide, showing 0% ready, a test date field and the ways to learn: Choice, Type it, Fill the blank and Flashcards', caption: 'Learn: pick how you want to be asked.' },
+    { src: '/use-cases/learn.webp', width: 1600, height: 775, alt: 'Learn for the guide, showing 0% ready, a test date field and the ways to learn: Multiple choice, Written, Fill in the blank and Flashcards', caption: 'Learn: pick how you want to be asked.' },
   ],
   screenshotNote: "Screenshots show Cordia's built-in sample guide, How Memory Works.",
   sections: [
@@ -46,7 +46,7 @@ export default {
         'Photos and screenshots of notes are read the same way, one AI reading action each. iPhone photos (HEIC) upload as they are.',
         'Text files include notes, data and code, such as .md, .csv, .json or .py files.',
         'Older Word .doc and .rtf files: save them as .docx first.',
-        'Audio: a recorded lecture goes through Record, not Upload. Record it or upload the recording there, and once the lecture is written up, choose Make study guide.',
+        'Audio: a recorded lecture goes through Record, not Upload. Record it or upload the recording there, and once the lecture is written up, choose Make guide.',
         'Video files can\'t be uploaded yet.',
       ],
     },

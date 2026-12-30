@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import SpecVisual from './visuals/SpecVisual';
 import { Download, Layers, Maximize2, RefreshCw, Sparkles } from 'lucide-react';
 import { DETAILED_UNITS, KINDS_2D, cleanSpec } from '../lib/visualSpec.mjs';
+import { modelParts } from '../lib/modelExplorer.mjs';
 import ModelExplorer from './visuals/ModelExplorer';
 import { authOnlyHeaders, openUpgrade } from '../lib/api';
 import CrisisReply from './CrisisReply';
 import CordiaLoader from './CordiaLoader';
 import { crisisShown, whileScreening } from '../lib/crisisStay.mjs';
+import { cardAccount, crisisArrived } from '../lib/crisisCard.mjs';
 import { onStudentReset } from '../lib/browserStore.mjs';
 import { currentTheme } from './MermaidDiagram';
 
@@ -33,6 +35,7 @@ const REASONS = {
 
 // "3 atoms" for a molecule (its sticks and angle arc aren't parts a student counts), else "12 parts".
 function partCount(scene) {
+  if (scene.model) return `${modelParts(scene).length} parts`;
   const atoms = scene.objects.length && scene.objects.every(item => String(item.color).startsWith('el-'));
   const count = atoms ? scene.objects.length : scene.objects.length + scene.links.length;
   return `${count} ${atoms ? 'atom' : 'part'}${count === 1 ? '' : 's'}`;
@@ -115,10 +118,11 @@ export async function requestVisual({ text, context = '', theme = 'light', redra
     return { status: httpStatus || 200, data };
   };
   // The student's own words are screened by the server before it answers at all: no page opens until then, or once it says crisis.
+  const cardAt = cardAccount();
   const first = async () => {
     const response = await ask();
     if (request && !/ndjson/.test(response.headers.get('content-type') || '')) {
-      if ((await response.clone().json().catch(() => null))?.status === 'crisis') crisisShown();
+      if ((await response.clone().json().catch(() => null))?.status === 'crisis') { crisisShown(); crisisArrived(cardAt); }
     }
     return response;
   };
@@ -196,7 +200,7 @@ async function download(visual, format, name, drawn = '') {
 // onAsk(text): sends a message to the Tutor (the model explorer's Make flashcards, Quiz me, Model this part).
 // spec: a visual the server already built (the Tutor's progress share card, built from the student's own figures with no
 // model): shown as it is, with nothing to draw, regenerate or charge.
-export default function NapkinVisual({ text, context = '', request = '', detail = 'basic', allow3d = false, fallback, auto = false, onUse, useLabel = 'Use this', name = 'cordia-visual', onAsk = null, spec: given = null }) {
+export default function NapkinVisual({ text, context = '', request = '', detail = 'basic', allow3d = false, fallback, auto = false, onUse, useLabel = 'Use this', name = 'cordia-visual', onAsk = null, spec: given = null, onPhase = null }) {
   // The full-screen model explorer: null, or { part } (the part it opens on; '' for the parts list).
   const [explore, setExplore] = useState(null);
   const usage = useVisualUsage();
@@ -204,6 +208,8 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
   const built = given ? cleanSpec(given, KINDS_2D) : null;
   const [state, setState] = useState(() => (built ? { phase: 'ready', fixed: true, visuals: [{ key: 'card-0', spec: built, detail: 'basic' }], alt: built.alt, redraws: 0 } : { phase: 'idle' })); // idle | loading | ready | fallback | limit
   const [index, setIndex] = useState(0);
+  // Tells the page where the visual is (the Tutor shows its "Here's a visual" line only once it is drawn).
+  useEffect(() => { onPhase?.(state.phase); }, [state.phase]);
   const [used, setUsed] = useState(false);
   const disabled = usage?.enabled === false;
   const autoStarted = useRef('');
@@ -329,6 +335,7 @@ export default function NapkinVisual({ text, context = '', request = '', detail 
     : live?.kind ? 'Drawing the diagram…'
     : state.slow ? 'Still drawing. Detailed visuals can take a minute.'
     : state.redraw ? 'Drawing a new version…'
+    : context && onPhase ? `Making ${context}…`
     : allow3d ? 'Working out the best way to show this…' : 'Drawing your visual…';
   // A finished 3D model keeps the line (still, no pulse), so the model doesn't jump up when it's done.
   const readyModel = state.phase === 'ready' && visual?.spec?.kind === 'scene3d' ? visual.spec.scene : null;

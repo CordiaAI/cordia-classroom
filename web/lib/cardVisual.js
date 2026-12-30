@@ -4,6 +4,8 @@
 import { authHeaders } from './api';
 import { isCardImage } from './cardImageUrl.mjs';
 import { cardVisualAsk } from './cardPictures.mjs';
+import { cardAccount, crisisArrived } from './crisisCard.mjs';
+import { crisisShown } from './crisisStay.mjs';
 
 // Whether this account gets the button: only accounts on Claude's engine (VISUAL_CLAUDE_USERS, or everyone with
 // VISUAL_ENGINE=claude) with visuals set up. Asked once per signed-in account; a failed check is asked again next time.
@@ -27,10 +29,12 @@ export function cardVisualsOn() {
   return checked.answer;
 }
 
-// -> { image, dark, alt, left } or throws with a message for the student.
+// -> { image, dark, alt, left }, { crisis: the 988 reply } when what they typed to draw was a crisis message, or throws with a
+// message for the student.
 export async function makeCardVisual({ side, other, prompt, redraw = 0 }) {
   const ask = cardVisualAsk({ side, other, prompt });
   if (ask.text.length < 3) throw new Error('Write this side of the card first, or say what to draw.');
+  const asked = cardAccount();
   const response = await fetch('/api/visual', {
     method: 'POST',
     headers: authHeaders(),
@@ -39,6 +43,11 @@ export async function makeCardVisual({ side, other, prompt, redraw = 0 }) {
   const data = response ? await response.json().catch(() => ({})) : {};
   if (response?.status === 402) throw new Error("You've used this month's visuals.");
   if (!response?.ok) throw new Error(typeof data.detail === 'string' ? data.detail : "The visual couldn't be made. Try again.");
+  if (data.status === 'crisis' && data.reply) {
+    crisisShown();
+    crisisArrived(asked); // and it follows them if they closed the window (lib/crisisCard.mjs)
+    return { crisis: data.reply };
+  }
   const visual = data.status === 'ok' ? data.visuals?.[0] : null;
   if (!visual || !isCardImage(visual.url)) throw new Error("That one couldn't be drawn. Try again, or say what to draw.");
   return { image: visual.url, dark: isCardImage(visual.darkUrl) ? visual.darkUrl : '', alt: data.alt || '', left: data.left };

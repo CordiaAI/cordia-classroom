@@ -27,8 +27,10 @@ function announceLimit(resp, data) {
   window.dispatchEvent(new CustomEvent(LIMIT_EVENT, { detail }));
 }
 
+const defaultTimeoutFor = path => (AI_ROUTES.test(path) ? AI_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
+
 async function fetchWithTimeout(url, options = {}) {
-  const defaultTimeout = AI_ROUTES.test(String(url).replace(API, '')) ? AI_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
+  const defaultTimeout = defaultTimeoutFor(String(url).replace(API, ''));
   const { timeoutMs = defaultTimeout, ...fetchOptions } = options;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -297,7 +299,9 @@ export async function apiFetch(path, options = {}) {
   // `screened`: these words had their crisis screen already, so no page waits for this call.
   const { screened, ...sent } = options;
   const call = request(path, sent);
-  const { data, ok } = await (carriesWords(method, path) && !screened ? sendWords(call) : call);
+  // The request's own timeout ends with the headers. Twice that, for a retry after a 401, is the longest pages wait for it.
+  const longest = 2 * (sent.timeoutMs || defaultTimeoutFor(path)) + 2000;
+  const { data, ok } = await (carriesWords(method, path) && !screened ? sendWords(call, longest) : call);
   if (ok && clearsCache(method, path)) clearApiCache();
   return data;
 }

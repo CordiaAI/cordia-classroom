@@ -29,6 +29,11 @@ const CASES = [
   { name: 'heart', request: 'make me a 3d model of the human heart', text: 'The human heart: four chambers, the valves, the aorta, pulmonary artery and veins, and the venae cavae, shown beating.' },
   // A known object with exact counts and an exact arrangement (Jude's, 12-22): 64 squares, 32 pieces on their starting squares.
   { name: 'chess-set', request: 'make me a 3d model of a chess set', text: 'A chess set: the board and its pieces.' },
+  // A ready-made model covers these (lib/preparedModels.mjs), and must not be used for the last one.
+  { name: 'skeleton', request: 'show me a 3d skeleton', text: 'The human skeleton, with its main bones labeled.' },
+  { name: 'skull', request: 'can i see a human skull in 3d', text: 'The human skull and the bones that make it up.' },
+  { name: 'hand-bones', request: 'make a 3d model of the bones in the hand', text: 'The bones of the hand and wrist: carpals, metacarpals and phalanges.' },
+  { name: 'arm-muscles', request: 'make me a 3d model of the arm muscles', text: 'The muscles of the upper arm: the biceps and triceps on the humerus, and how they pull on the forearm.' },
   // Explore's "Model this part", word for word (lib/modelExplorer.mjs partAsks), as Jude pressed it (12-22).
   { name: 'just-moon', request: 'Make a 3D model of just the Moon, from the “Earth\'s Layers, Oceans, Atmosphere and Moon” model, with its own parts labeled.', text: 'Make a 3D model of just the Moon, from the “Earth\'s Layers, Oceans, Atmosphere and Moon” model, with its own parts labeled.' },
   { name: 'just-earth', request: 'Make a 3D model of just the Earth, from the “Solar System: Sun, Planets, Orbits” model, with its own parts labeled.', text: 'Make a 3D model of just the Earth, from the “Solar System: Sun, Planets, Orbits” model, with its own parts labeled.' },
@@ -79,7 +84,8 @@ for (const item of CASES.filter(c => !only || only.split(',').includes(c.name)))
     }
     const seconds = Math.round((Date.now() - started) / 1000);
     const objects = result.spec?.scene?.objects || [];
-    const shapes = Object.entries(objects.reduce((all, part) => ({ ...all, [part.shape]: (all[part.shape] || 0) + 1 }), {})).map(([shape, count]) => `${shape} ${count}`).join(', ');
+    const ready = result.spec?.scene?.model; // a ready-made model has no shapes of its own to count
+    const shapes = ready ? `READY-MADE ${ready.id}${ready.only?.length ? ` (${ready.only.join(', ')})` : ''}` : Object.entries(objects.reduce((all, part) => ({ ...all, [part.shape]: (all[part.shape] || 0) + 1 }), {})).map(([shape, count]) => `${shape} ${count}`).join(', ');
     const timing = steps.filter(step => step.stage !== 'count check').map(step => `${step.stage} ${Math.round(step.ms / 1000)} s${step.usage ? ` (${step.usage.output} tokens out)` : step.chars ? ` (${step.chars} chars)` : ''}`).join(', ');
     const row = { case: item.name, detail, run, seconds, partial: Boolean(result.partial), streamedParts: parts, firstPartSeconds: Math.round(firstPart / 1000), timing, kind: result.spec?.kind || '', parts: objects.length, shapes, joined: objects.filter(part => part.motion?.type === 'join').length, short: steps.flatMap(step => step.counts || []), repaired: steps.filter(step => step.stage === 'repair').reduce((sum, step) => sum + step.added, 0), stillShort: steps.flatMap(step => step.left || []), repairWhy: steps.map(step => step.why).filter(Boolean).join(' '), leftOut: steps.flatMap(step => step.missing || []), fallback: result.fallback || '', why: result.why || '' };
     rows.push(row);

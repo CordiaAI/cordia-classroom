@@ -31,7 +31,7 @@ export default {
   ],
   screenshots: [
     { src: '/use-cases/test-yourself.webp', width: 1520, height: 292, alt: 'The Test yourself section of Learn with three choices: Quiz (every idea, misses repeat), Timed test (a mock exam on the clock) and Match (pair them up in 60 seconds)', caption: 'Quizzes live in Learn, under Test yourself.' },
-    { src: '/use-cases/quiz-setup.webp', width: 1600, height: 875, alt: 'Quiz setup for the guide How Memory Works: question types Choice, Written, Fill in and Pairs, a question count with the recommended number, and Show if I\'m right set to After each question', caption: 'Pick the question types and how many questions.' },
+    { src: '/use-cases/quiz-setup.webp', width: 1600, height: 875, alt: 'Quiz setup for the guide How Memory Works: question types Multiple choice, Written, Fill in the blank and Matching, a question count with the recommended number, and Show if I\'m right set to After each question', caption: 'Pick the question types and how many questions.' },
   ],
   screenshotNote: "Screenshots show Cordia's built-in sample guide, How Memory Works, on a Free account (the locks mark paid types).",
   sections: [
@@ -45,13 +45,13 @@ export default {
     },
     {
       question: 'What question types are there?',
-      answer: `Choice and Written are free; Fill in and Pairs (matching) are paid, and the Free plan includes ${freeAllowance('retain_types')} quiz with them each month.`,
+      answer: `Multiple choice and Written are free; Fill in the blank and Matching are paid, and the Free plan includes ${freeAllowance('retain_types')} quiz with them each month.`,
       bullets: [
-        'Choice: pick the right answer from four.',
+        'Multiple choice: pick the right answer from four.',
         'Written: answer in your own words, and AI checks it against the guide\'s answer.',
-        'Fill in: type a short answer. Case, small typos, plurals and words like "the" are fine; numbers must be exact.',
-        'Pairs: match terms to their answers, a few at a time.',
-        'Each question gets the type that suits its answer: a term can be Fill in or Pairs, a one-sentence answer is Choice, and a longer explanation is Written.',
+        'Fill in the blank: type a short answer. Case, small typos, plurals and words like "the" are fine; numbers must be exact.',
+        'Matching: match terms to their answers, a few at a time.',
+        'Each question gets the type that suits its answer: a term can be Fill in the blank or Matching, a one-sentence answer is Multiple choice, and a longer explanation is Written.',
         'Timed test: a mock exam on the clock, with 30 seconds, 1 minute or 2 minutes per question and no answers until you hand it in.',
         'Match: pair each question with its answer before 60 seconds run out.',
       ],
@@ -83,7 +83,7 @@ export default {
   scenarios: [
     'A psychology student takes a 15-question quiz on each chapter guide the week before a midterm and retries the misses until they clear.',
     'A student with a timed final sets a timed test at 1 minute a question to practice working under the clock.',
-    'A Spanish student uses Pairs to drill vocabulary from a guide made from class handouts.',
+    'A Spanish student uses Matching to drill vocabulary from a guide made from class handouts.',
   ],
   faq: [
     {
@@ -92,7 +92,7 @@ export default {
     },
     {
       question: 'Can I retake a quiz?',
-      answer: 'Yes, as often as you like: Restart takes you back to the quiz setup. A quiz that uses Fill in or Pairs counts as one paid quiz each time. Your last 10 scores are listed under Past.',
+      answer: 'Yes, as often as you like: Restart takes you back to the quiz setup. A quiz that uses Fill in the blank or Matching counts as one paid quiz each time. Your last 10 scores are listed under Past.',
     },
     {
       question: 'Does it work for math or problem-solving?',

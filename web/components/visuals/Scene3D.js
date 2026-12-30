@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { prefersReducedMotion, visualPalette } from './palette';
 import { ELEMENTS } from '../../lib/molecule.mjs';
+import { modelContents } from '../../lib/preparedModels.mjs';
 import { CHECK_FRAMES, drawVerdict, paintedShare, tooManyLosses } from '../../lib/drawCheck.mjs';
+
+const SETTLE_FRAMES = 12; // drawn after a ready-made model's last change (frames, not time: a slow phone's frames are long)
+const FIND_MS = 400; // the view's turn to a part picked from the list
 
 // A spec color: a palette role (follows the theme) or an element's CPK color (el-O, el-H...).
 // Surface finishes (lib/visualSpec.mjs FINISHES). Satin is the default look of every part.
@@ -22,8 +26,9 @@ const colorOf = (role, palette) => palette[role] || ELEMENTS[String(role).slice(
 // writing it, `scene` grows: new parts are added to the same scene (each grows in) and the view
 // widens to fit them, so the model builds in front of the student.
 // onPart(name): a part's label or the part itself was clicked (the model explorer opens on it).
+// part: the part open in the explorer; a ready-made model (lib/preparedModels.mjs) lights it up, and turns to it when `find` is on.
 // fill: the model fills its box (the full-screen explorer) instead of keeping the card's shape.
-export default function Scene3D({ scene, label, theme, onPart = null, fill = false }) {
+export default function Scene3D({ scene, label, theme, onPart = null, part = '', find = false, fill = false }) {
   const host = useRef(null);
   const labelsRef = useRef(null);
   const api = useRef(null);
@@ -45,6 +50,12 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
   // must never show floating labels over nothing: the labels wait until pixels are seen, and a
   // blank frame turns into a plain note with the parts and a Try again button.
   const [blank, setBlank] = useState(false);
+  // A ready-made model's file: on its way, or it didn't come (its parts are listed, with Try again).
+  const [waiting, setWaiting] = useState(Boolean(scene?.model));
+  const [missing, setMissing] = useState(false);
+  const picked = useRef({ part, find });
+  picked.current = { part, find };
+  const readyKey = scene?.model ? JSON.stringify(scene.model) : '';
   const losses = useRef([]);
 
   useEffect(() => {
@@ -53,14 +64,20 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
     const near = new IntersectionObserver(([entry]) => setLive(entry.isIntersecting), { rootMargin: '400px 0px' });
     near.observe(node);
     return () => near.disconnect();
-  }, [failed, blank]);
+  }, [failed, blank, missing]);
 
   useEffect(() => {
-    if (!live || blank) return undefined;
+    if (!live || blank || missing) return undefined;
     let disposed = false;
     let cleanup = () => {};
-    Promise.all([import('three'), import('three/examples/jsm/controls/OrbitControls.js'), import('three/examples/jsm/environments/RoomEnvironment.js'), import('three/examples/jsm/geometries/RoundedBoxGeometry.js')]).then(([THREE, { OrbitControls }, { RoomEnvironment }, { RoundedBoxGeometry }]) => {
+    const contents = readyKey ? modelContents(latest.current.model) : null;
+    setWaiting(Boolean(contents));
+    // The file and its loader come only with a ready-made model; without them the parts are listed instead.
+    const file = contents ? import('./readyModel').then(async tools => ({ tools, root: await tools.loadReady(contents.model.file) }))
+      .catch(error => { console.error('[visual] ready-made model failed to load', error); return null; }) : null;
+    Promise.all([import('three'), import('three/examples/jsm/controls/OrbitControls.js'), import('three/examples/jsm/environments/RoomEnvironment.js'), import('three/examples/jsm/geometries/RoundedBoxGeometry.js'), file]).then(([THREE, { OrbitControls }, { RoomEnvironment }, { RoundedBoxGeometry }, given]) => {
       if (disposed || !host.current) return;
+      if (contents) { setWaiting(false); if (!given) { setMissing(true); return; } }
       const canvasHost = host.current;
       let renderer;
       try {
@@ -141,9 +158,11 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         const night = document.documentElement.getAttribute('data-theme') === 'dark';
         painted.forEach(({ material, role }) => { if (role !== 'surface') material.color.set(colorOf(role, now)); });
         sky.groundColor.set(night ? 0x1a1a1c : 0xd9dcd5);
-        sky.intensity = night ? 1.6 : 1.9;
-        sun.intensity = night ? 1.7 : 1.5;
+        // A ready-made model's shape is all in fine relief: less light from everywhere, more from one side, so bone reads as bone.
+        sky.intensity = contents ? 1 : night ? 1.6 : 1.9;
+        sun.intensity = contents ? 2.3 : night ? 1.7 : 1.5;
         renderer.toneMappingExposure = night ? 1.05 : 1.0;
+        if (contents) { tint(ready.byName.get(ready.lit)?.userData.worn); wake(); }
       };
       const geometryFor = ({ shape, size: [a = 1, b = a, c = a], points, closed, profile, outline, sides, turns, teeth, hole, cutaway, cap, surface }) => {
         switch (shape) {
@@ -505,6 +524,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       const view = { position: new THREE.Vector3(), target: new THREE.Vector3(), moving: false, distance: 1, shift: 0 };
       // The layers cut open together (two or more named, sharing a centre and a cut), outermost first, or null.
       const COLUMN_GAP = 14;
+      const PLATE_GAP = 22; // between a ready-made model and the names beside it (placePlate)
       const columnStack = () => {
         const stacks = new Map();
         cuts.forEach(cut => { if (cut.entry) stacks.set(cut.at + '|' + cut.cutaway, [...(stacks.get(cut.at + '|' + cut.cutaway) || []), cut]); });
@@ -571,6 +591,12 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         view.distance = reach / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.94; // the part spheres already overstate the size
         view.position.copy(center.clone().add(towards.multiplyScalar(view.distance)));
         view.target.copy(center);
+        if (ready) { // framed to its own outline: a standing skeleton fills the height, a hand the width
+          const { width } = canvas.getBoundingClientRect();
+          const widest = Math.max(0, ...tags.map(tag => tag.offsetWidth)) + PLATE_GAP;
+          view.distance = given.tools.roomFor(THREE, ready.meshes, center, towards, camera, Math.min(0.85, Math.max(0.6, 1 - (2 * widest) / (width || 1))));
+          view.position.copy(center.clone().add(towards.normalize().multiplyScalar(view.distance)));
+        }
         const framed = globeRoom(view.distance);
         if (framed > view.distance) {
           view.distance = framed;
@@ -592,9 +618,10 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         floor.position.set(center.x, bounds.min.y - 0.02, center.z);
         floor.scale.setScalar(reach * 4);
         sun.target.position.copy(center);
-        sun.position.copy(center).add(new THREE.Vector3(6, 10, 8).setLength(reach * 3));
+        sun.position.copy(center).add(new THREE.Vector3(...(ready ? [5, 13, 7] : [6, 10, 8])).setLength(reach * 3));
         Object.assign(sun.shadow.camera, { left: -reach * 1.5, right: reach * 1.5, top: reach * 1.5, bottom: -reach * 1.5, near: 0.1, far: reach * 6 });
         sun.shadow.camera.updateProjectionMatrix();
+        if (ready) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; } // it never moves: its shadow is drawn once
       };
       const addPoint = tag => {
         const point = new THREE.Object3D();
@@ -623,6 +650,153 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           item.mesh.scale.set(1, length / item.length, 1);
         }
       };
+      // A ready-made model: each part of its file is a mesh of its own, so it is clicked, named and lit like any part.
+      const ready = given ? { meshes: [], byName: new Map(), lit: '', over: '', quiet: 0, pose: '' } : null;
+      // A ready-made model is a hundred thousand triangles that mostly stand still: it is drawn again only for a moment after
+      // something changed, and until its names have settled, so a phone isn't kept busy by a still picture.
+      const wake = () => { if (ready) ready.quiet = 0; };
+      const resting = () => {
+        if (!ready || !check.drawn) return false;
+        const pose = [...camera.position, ...camera.quaternion, ...camera.projectionMatrix.elements].map(v => Number(v).toFixed(4)).join();
+        if (pose !== ready.pose) { ready.pose = pose; wake(); }
+        ready.quiet += 1;
+        return ready.quiet > SETTLE_FRAMES;
+      };
+      const nameReady = (part, weight, mesh = ready.byName.get(part)) => {
+        if (!mesh || labelled.some(entry => entry.text === part)) return;
+        const anchor = new THREE.Object3D();
+        mesh.geometry.boundingBox.getCenter(anchor.position);
+        mesh.add(anchor);
+        addTag({ object: anchor, text: part, offset: 0, weight });
+        const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); // the leader's end on the part
+        dot.setAttribute('r', '2.5');
+        leaders.appendChild(dot);
+        labelled[labelled.length - 1].dot = dot;
+      };
+      if (ready) {
+        const { root, tools } = given;
+        world.environmentIntensity = 0.3;
+        const shown = new Map(contents.parts.map(item => [item.node, item]));
+        const made = new Map();
+        root.updateMatrixWorld(true);
+        const found = [];
+        root.traverse(mesh => { if (mesh.isMesh && shown.has(mesh.name)) found.push(mesh); });
+        const own = new THREE.Box3();
+        found.forEach(mesh => own.expandByObject(mesh));
+        const size = own.getSize(new THREE.Vector3());
+        // Ten units along its longest side, whatever the file measures, standing at the middle.
+        const holder = new THREE.Group();
+        const scale = 10 / Math.max(size.x, size.y, size.z, 1e-6);
+        holder.scale.setScalar(scale);
+        holder.position.copy(own.getCenter(new THREE.Vector3())).multiplyScalar(-scale);
+        group.add(holder);
+        found.forEach(mesh => {
+          const item = shown.get(mesh.name);
+          const place = mesh.matrixWorld.clone(); // its own place, size and turn in the file
+          holder.add(mesh);
+          place.decompose(mesh.position, mesh.quaternion, mesh.scale);
+          mesh.material = tools.surfaceOf(THREE, palette, contents.model, item, mesh, made);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          mesh.geometry.computeBoundingBox();
+          mesh.userData.part = item.name;
+          ready.meshes.push(mesh);
+          ready.byName.set(item.name, mesh);
+        });
+        group.updateMatrixWorld(true);
+        contents.keys.forEach((item, i) => nameReady(item.name, 1000 - i));
+        // The other one of each pair is named instead when only it can be seen.
+        const other = { Left: 'Right', Right: 'Left' };
+        contents.keys.forEach((item, i) => nameReady(item.name.replace(/^(Left|Right)\b/, side => other[side]), 500 - i));
+        // A named point on a one-piece surface: a small marker, clicked like a part.
+        contents.spots.forEach((spot, i) => {
+          const marker = new THREE.Mesh(new THREE.SphereGeometry(0.07, 20, 14), paint(new THREE.MeshStandardMaterial({ color: color('c3'), roughness: 0.4 }), 'c3'));
+          marker.position.set(...spot.at).multiplyScalar(scale).add(holder.position);
+          marker.userData.part = spot.name;
+          marker.userData.marker = true;
+          group.add(marker);
+          marker.geometry.computeBoundingBox();
+          ready.byName.set(spot.name, marker);
+          nameReady(spot.name, 1000 - i, marker);
+        });
+        group.updateMatrixWorld(true);
+        const seen = [...new Set([...ready.meshes, ...ready.byName.values()])];
+        ready.eyes = { meshes: seen, ...tools.eyesOf(THREE, renderer, seen) };
+      }
+      // The part under the pointer is a shade brighter; the open one is in the drawing teal. A lit part inside others
+      // (the vomer, the sacrum behind the hips) shows through them: the rest thins out while it can't be seen otherwise.
+      const tint = worn => { const now = visualPalette(); worn?.color.set(now.c3).lerp(new THREE.Color(now.white), 0.12); };
+      const wear = (mesh, how) => {
+        if (!mesh) return;
+        wake();
+        mesh.userData.plain ??= mesh.material;
+        if (mesh.userData.worn) { mesh.userData.worn.dispose(); mesh.userData.worn = null; }
+        mesh.material = mesh.userData.plain;
+        if (!how) { mesh.userData.plain = undefined; return; }
+        const worn = mesh.userData.plain.clone();
+        if (how === 'lit') { tint(worn); worn.map = null; worn.transparent = false; worn.opacity = 1; worn.depthWrite = true; }
+        else worn.emissive?.set(palette.tan).multiplyScalar(0.28);
+        mesh.userData.worn = worn;
+        mesh.material = worn;
+      };
+      const thin = on => {
+        if (!ready || ready.thin === on) return;
+        ready.thin = on;
+        wake();
+        new Set(ready.meshes.map(mesh => mesh.userData.plain || mesh.material)).forEach(material => {
+          material.transparent = on;
+          material.opacity = on ? 0.16 : 1;
+          material.depthWrite = !on;
+          material.needsUpdate = true;
+        });
+      };
+      let flight = null; // the view on its way to a part: { from, to, start }
+      const find = mesh => {
+        const box = new THREE.Box3().setFromObject(mesh);
+        const middle = box.getCenter(new THREE.Vector3());
+        const reach = box.getSize(new THREE.Vector3()).length() / 2;
+        const distance = Math.min(view.distance, Math.max(reach / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2.4, view.distance * (ready.meshes.length > 60 ? 0.12 : 0.4))); // close enough to see it, far enough to see where it is
+        const now = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+        // The turn nearest the present one that shows the part best.
+        const tries = [0, 45, -45, 90, -90, 135, -135, 180].flatMap(turn => [now.phi, Math.PI * 0.36, Math.PI * 0.6].map(phi => {
+          const at = new THREE.Spherical(distance, phi, now.theta + toRad(turn));
+          const from = new THREE.PerspectiveCamera(camera.fov, 1, camera.near, camera.far);
+          from.position.setFromSpherical(at).add(middle);
+          from.lookAt(middle);
+          from.updateMatrixWorld();
+          return { at, from, cost: Math.abs(turn) / 300 + Math.abs(phi - now.phi) / 12 };
+        }));
+        const shares = ready.eyes.share(mesh, tries.map(({ from }) => from));
+        const best = tries.map((item, k) => ({ ...item, seen: shares[k] - item.cost })).reduce((a, b) => (b.seen > a.seen ? b : a));
+        flight = { start: performance.now(), from: { target: controls.target.clone(), at: now }, to: { target: middle, at: best.at } };
+        controls.autoRotate = false;
+        moved = true;
+        view.moving = false;
+        setMoved(true);
+      };
+      const fly = time => {
+        if (!flight) return;
+        const t = still ? 1 : Math.min(1, (time - flight.start) / FIND_MS);
+        const ease = t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2; // ease-in-out: it is already on screen
+        const { from, to } = flight;
+        controls.target.lerpVectors(from.target, to.target, ease);
+        const mix = (a, b) => a + (b - a) * ease;
+        camera.position.setFromSpherical(new THREE.Spherical(mix(from.at.radius, to.at.radius), mix(from.at.phi, to.at.phi), mix(from.at.theta, to.at.theta))).add(controls.target);
+        if (t >= 1) { flight = null; ready.look = true; }
+      };
+      const light = (name, go) => {
+        if (!ready) return;
+        wear(ready.byName.get(ready.over), '');
+        ready.over = '';
+        if (ready.lit !== name) wear(ready.byName.get(ready.lit), '');
+        ready.lit = name;
+        const mesh = ready.byName.get(name);
+        if (!mesh) { thin(false); return; }
+        wear(mesh, 'lit');
+        nameReady(name, -1); // named while it is open, whether or not it is one of the names shown from the start
+        tags.forEach(tag => tag.classList.toggle('is-active', tag.dataset.part === name));
+        if (go) find(mesh); else ready.look = true;
+      };
       const added = { objects: 0, links: 0, tags: 0 };
       let controls = null;
       let moved = false;
@@ -642,7 +816,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         const objects = next.objects.slice(added.objects);
         const links = next.links.slice(added.links);
         const points = (next.tags || []).slice(added.tags);
-        if (!objects.length && !links.length && !points.length) return false;
+        if (!objects.length && !links.length && !points.length && !(ready && !ready.framed)) return false;
+        if (ready) ready.framed = true;
         const made = [...objects.map(item => addObject(item)), ...links.map(link => addLink(link)), ...points.map(addPoint)].filter(Boolean);
         added.objects = next.objects.length;
         added.links = next.links.length;
@@ -653,6 +828,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         made.forEach(object => { if (!joins.some(join => join.mesh === object)) grow(object, animate); }); // a joined part's length is its ends'
         return true;
       };
+      if (ready) { const { width, height } = canvasHost.getBoundingClientRect(); if (width && height) camera.aspect = width / height; } // framed for this frame's shape from the start
       sync(latest.current, false);
       camera.position.copy(view.position);
       camera.lookAt(view.target);
@@ -661,12 +837,14 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       controls.target.copy(view.target);
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
-      controls.enablePan = false;
+      // A ready-made model is looked at up close: zoom goes to where the pointer or the pinch is.
+      controls.enablePan = Boolean(ready);
+      controls.zoomToCursor = Boolean(ready);
       // Zoom limits follow the model's size; while the view eases to a new size they also allow where the camera is now.
       const limits = () => {
         const now = camera.position.distanceTo(controls.target);
         const keep = view.moving || moved; // never snap a camera that is easing, or that the student placed
-        controls.minDistance = Math.min(view.distance * 0.35, keep ? now : Infinity);
+        controls.minDistance = Math.min(view.distance * (ready ? 0.06 : 0.35), keep ? now : Infinity);
         controls.maxDistance = Math.max(view.distance * 2.5, keep ? now : 0);
       };
       limits();
@@ -674,7 +852,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       controls.autoRotateSpeed = 0.8;
       controls.update();
       const home = { position: camera.position.clone(), target: controls.target.clone() };
-      controls.addEventListener('start', () => { controls.autoRotate = false; moved = true; view.moving = false; limits(); setMoved(true); });
+      controls.addEventListener('start', () => { wake(); flight = null; controls.autoRotate = false; moved = true; view.moving = false; limits(); setMoved(true); });
 
       const onKey = event => {
         const step = 0.12;
@@ -721,6 +899,23 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         const hit = hits.find(found => (found.object.material?.opacity ?? 1) >= 0.5) || hits[0];
         if (hit) partClick.current(hit.object.userData.part);
       };
+      // A mouse over a ready-made model shows which part a click would open.
+      let under = null;
+      const onHover = event => { if (event.pointerType === 'mouse') under = event.buttons ? null : { x: event.clientX, y: event.clientY }; };
+      const onLeave = () => { under = { x: -1e4, y: -1e4 }; };
+      const hover = () => {
+        if (!under || !ready || !partClick.current) return;
+        const box = canvas.getBoundingClientRect();
+        ray.setFromCamera(new THREE.Vector2(((under.x - box.left) / box.width) * 2 - 1, -((under.y - box.top) / box.height) * 2 + 1), camera);
+        under = null;
+        const name = ray.intersectObjects([...ready.byName.values()], false)[0]?.object.userData.part || '';
+        canvas.style.cursor = name ? 'pointer' : '';
+        if (name === ready.over) return;
+        if (ready.over !== ready.lit) wear(ready.byName.get(ready.over), '');
+        ready.over = name;
+        if (name && name !== ready.lit) wear(ready.byName.get(name), 'over');
+      };
+      if (ready) { canvas.addEventListener('pointermove', onHover); canvas.addEventListener('pointerleave', onLeave); }
       canvas.addEventListener('pointerdown', onDown);
       canvas.addEventListener('pointerup', onUp);
       canvas.addEventListener('pointercancel', onCancel);
@@ -875,7 +1070,157 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         }
         return handled;
       };
+      // A ready-made model is labelled like a plate in an anatomy book: names in a column down each side of it, on the side
+      // their part is on, in the order the parts stand, each with a line to a point of its part that can be seen.
+      const placePlate = () => {
+        const { width, height } = canvas.getBoundingClientRect();
+        const stamp = performance.now();
+        const onScreen = point => {
+          projected.copy(point).project(camera);
+          return [((projected.x + 1) / 2) * width, ((1 - projected.y) / 2) * height, projected.z];
+        };
+        const active = i => tags[i].classList.contains('is-active');
+        // What shows of each part, read again when the view, the frame or the open part has changed (at most every 150 ms).
+        const view = [...camera.matrixWorld.elements.map(v => v.toFixed(4)), Math.round(width), Math.round(height), ready.lit, ready.thin, labelled.length].join();
+        if (view !== ready.seen) wake(); // still to be read: not at rest yet
+        if (view !== ready.seen && stamp - (ready.seenAt || 0) > 150) {
+          ready.seen = view;
+          ready.seenAt = stamp;
+          const wide = Math.round(Math.min(320, width / 2));
+          const tall = Math.round((wide * height) / width);
+          const all = ready.eyes.see([camera], wide, tall);
+          const sums = new Map(); // part -> [points, x, y] it shows at
+          const add = (part, x, y) => { const sum = sums.get(part) || [0, 0, 0]; sum[0] += 1; sum[1] += x; sum[2] += y; sums.set(part, sum); };
+          const rim = Math.round((24 * wide) / width); // the frame's faded edge: nothing is named there
+          for (let y = rim; y < tall - rim; y += 1) for (let x = rim; x < wide - rim; x += 1) { const part = all(0, x, y); if (part >= 0) add(part, x, y); }
+          // The open part shows through the others when they are thinned out.
+          const lit = ready.thin ? ready.eyes.meshes.indexOf(ready.byName.get(ready.lit)) : -1;
+          const alone = lit >= 0 ? ready.eyes.see([camera], wide, tall, lit) : null;
+          if (alone) { sums.delete(lit); for (let y = 0; y < tall; y += 1) for (let x = 0; x < wide; x += 1) if (alone(0, x, y) === lit) add(lit, x, y); }
+          labelled.forEach((entry, i) => {
+            const mesh = entry.object.parent;
+            const part = ready.eyes.meshes.indexOf(mesh);
+            const at = part === lit ? alone : all;
+            const [count, sumX, sumY] = sums.get(part) || [0, 0, 0];
+            // A sliver seen through a gap (the back of the skull through the nose) is not named: it must show over some of
+            // the space it takes up on screen.
+            const { min, max } = mesh.geometry.boundingBox;
+            const [l, t, rt, b] = Array.from({ length: 8 }, (_, k) => onScreen(centre.set(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, k & 4 ? max.z : min.z).applyMatrix4(mesh.matrixWorld)))
+              .reduce(([x0, y0, x1, y1], [x, y]) => [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)], [width, height, 0, 0]);
+            const space = Math.max(0, Math.min(rt, width) - Math.max(l, 0)) * Math.max(0, Math.min(b, height) - Math.max(t, 0)) * (wide / width) ** 2;
+            entry.count = count;
+            entry.covered = count < (active(i) || mesh.userData.marker ? 1 : Math.max(8, space * 0.04));
+            if (entry.covered) return;
+            // The point it has stays while it can be seen, so the line's end doesn't wander as the model turns.
+            const [heldX, heldY] = onScreen(entry.object.getWorldPosition(centre));
+            if (entry.spot && heldY > 24 && heldY < height - 24 && at(0, Math.floor((heldX / width) * wide), Math.floor((heldY / height) * tall)) === part) return;
+            // Else the point of it nearest the middle of what shows.
+            let best = null;
+            for (let y = 0; y < tall; y += 1) for (let x = 0; x < wide; x += 1) {
+              if (at(0, x, y) !== part) continue;
+              const away = (x - sumX / count) ** 2 + (y - sumY / count) ** 2;
+              if (!best || away < best.away) best = { x, y, away };
+            }
+            ray.setFromCamera(new THREE.Vector2(((best.x + 0.5) / wide) * 2 - 1, 1 - ((best.y + 0.5) / tall) * 2), camera);
+            const hit = ray.intersectObject(mesh, false)[0];
+            if (!hit) { entry.covered = !entry.spot; return; }
+            entry.object.position.copy(mesh.worldToLocal(hit.point));
+            entry.spot = true;
+          });
+        }
+        const budget = Math.max(6, Math.min(16, Math.round((width * height) / 24000)));
+        // The model's own edges on screen: the columns stand just outside them, or at the frame's edges when it fills the frame.
+        let left = Infinity;
+        let right = -Infinity;
+        ready.meshes.forEach(mesh => {
+          const { min, max } = mesh.geometry.boundingBox;
+          for (let k = 0; k < 8; k += 1) {
+            const [x, , z] = onScreen(centre.set(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, k & 4 ? max.z : min.z).applyMatrix4(mesh.matrixWorld));
+            if (z < 1) { left = Math.min(left, x); right = Math.max(right, x); }
+          }
+        });
+        const middle = (Math.max(0, left) + Math.min(width, right)) / 2;
+        const edges = { [-1]: Math.max(6, left - PLATE_GAP), 1: Math.min(width - 6, right + PLATE_GAP) };
+        const pairs = new Set();
+        const shown = labelled.map((entry, i) => ({ entry, i, tag: tags[i] }))
+          .filter(item => {
+            const { entry, tag, i } = item;
+            if (!entry.spot || entry.covered || (entry.weight < 0 && !active(i))) return false;
+            [item.x, item.y] = onScreen(entry.object.getWorldPosition(centre));
+            tag.size ||= { w: tag.offsetWidth, h: tag.offsetHeight };
+            const side = Math.abs(item.x - middle) < 20 && entry.side ? entry.side : item.x < middle ? -1 : 1;
+            if (side !== entry.side) { entry.side = side; tag.at = null; } // changes column at once, never glides across the model
+            // A name that would lie over the point it names (a narrow frame) would seem to name what it covers.
+            const end = side < 0 ? Math.max(6 + tag.size.w, edges[-1]) : Math.min(width - 6 - tag.size.w, edges[1]);
+            return active(i) || (item.x - end) * -side >= 8;
+          })
+          .sort((p, q) => Number(active(q.i)) - Number(active(p.i)) || q.entry.weight - p.entry.weight)
+          // One of a pair is named, the left or the right one: the open one, else the first unless the other shows far better.
+          .filter(({ entry, i }, k, all) => {
+            const pair = entry.text.replace(/^(Left|Right) /, '');
+            const twin = all.find(item => item.i !== i && item.entry.text.replace(/^(Left|Right) /, '') === pair);
+            if (twin && !active(i) && twin.entry.count > entry.count * 1.6) return false;
+            return !pairs.has(pair) && pairs.add(pair);
+          })
+          .slice(0, budget);
+        const hint = host.current?.querySelector('.cv-3d-hint');
+        const boxes = [];
+        const placed = new Set();
+        [-1, 1].forEach(side => {
+          const column = shown.filter(item => item.entry.side === side).sort((p, q) => p.y - q.y);
+          if (!column.length) return;
+          const step = column[0].tag.size.h + 6;
+          const top = 8 + step / 2 + (side > 0 && moved ? 44 : 0); // under the button that puts the view back
+          const bottom = (side < 0 && hint?.offsetWidth ? hint.offsetTop : height) - 6 - step / 2;
+          const room = Math.max(1, Math.floor((bottom - top) / step) + 1);
+          while (column.length > room) column.splice(column.indexOf(column.reduce((a, b) => (a.entry.weight < b.entry.weight && !active(a.i) ? a : b))), 1);
+          // Each name as near its part's height as the ones above and below let it: halfway between pushing down and pushing up.
+          const down = [];
+          column.forEach((item, k) => { down[k] = Math.max(item.y, k ? down[k - 1] + step : top); });
+          const up = [];
+          for (let k = column.length - 1; k >= 0; k -= 1) up[k] = Math.min(column[k].y, k < column.length - 1 ? up[k + 1] - step : bottom);
+          const at = down.map((y, k) => (y + up[k]) / 2);
+          at.forEach((y, k) => { at[k] = Math.max(y, k ? at[k - 1] + step : top); });
+          for (let k = at.length - 1; k >= 0; k -= 1) at[k] = Math.min(at[k], k < at.length - 1 ? at[k + 1] - step : bottom);
+          const edge = edges[side];
+          // Two neighbours whose lines would cross trade places.
+          for (let pass = 0; pass < column.length; pass += 1) {
+            let traded = false;
+            for (let k = 1; k < column.length; k += 1) {
+              const [p, q] = [column[k - 1], column[k]];
+              const inner = side < 0 ? Math.min(p.x, q.x) : Math.max(p.x, q.x); // the nearer point: both lines are drawn there
+              const height = (item, y) => y + (item.y - y) * ((inner - edge) / ((item.x - edge) || 1));
+              if (height(p, at[k - 1]) > height(q, at[k]) + 0.5) { [column[k - 1], column[k]] = [q, p]; traded = true; }
+            }
+            if (!traded) break;
+          }
+          column.forEach((item, k) => {
+            const { w, h } = item.tag.size;
+            const x = side < 0 ? Math.max(6 + w / 2, edge - w / 2) : Math.min(width - 6 - w / 2, edge + w / 2);
+            const box = { left: x - w / 2, right: x + w / 2, top: at[k] - h / 2, bottom: at[k] + h / 2 };
+            if (boxes.some(other => box.left < other.right + 4 && box.right > other.left - 4 && box.top < other.bottom + 2 && box.bottom > other.top - 2)) return;
+            boxes.push(box);
+            placed.add(item.i);
+            const { tag, entry } = item;
+            const glide = still || !tag.at ? 1 : 0.25;
+            tag.at = tag.at ? [tag.at[0] + (x - tag.at[0]) * glide, tag.at[1] + (at[k] - tag.at[1]) * glide] : [x, at[k]];
+            if (Math.abs(x - tag.at[0]) + Math.abs(at[k] - tag.at[1]) > 0.5) wake(); // still gliding
+            tag.style.transform = `translate(-50%, -50%) translate(${tag.at[0]}px, ${tag.at[1]}px)`;
+            entry.leader.setAttribute('x1', item.x.toFixed(1)); entry.leader.setAttribute('y1', item.y.toFixed(1));
+            entry.leader.setAttribute('x2', (tag.at[0] - (side * w) / 2).toFixed(1)); entry.leader.setAttribute('y2', tag.at[1].toFixed(1));
+            entry.dot.setAttribute('cx', item.x.toFixed(1)); entry.dot.setAttribute('cy', item.y.toFixed(1));
+          });
+        });
+        labelled.forEach((entry, i) => {
+          const on = placed.has(i);
+          tags[i].style.opacity = entry.leader.style.opacity = entry.dot.style.opacity = on ? '1' : '0';
+          tags[i].style.pointerEvents = on ? '' : 'none';
+          if (!on) tags[i].at = null;
+        });
+      };
+
       const placeLabels = () => {
+        if (ready) { placePlate(); return; }
         const { width, height } = canvas.getBoundingClientRect();
         const toScreen = vector => [((vector.x + 1) / 2) * width, ((1 - vector.y) / 2) * height];
         // The drag hint in the bottom corner counts as taken, so no label covers it.
@@ -1044,10 +1389,17 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         const { width, height } = canvasHost.getBoundingClientRect();
         if (!width || !height) return;
         renderer.setSize(width, height, false);
+        wake();
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
         // A new frame width (a phone turned, a panel resized) needs its own shift, while the student hasn't moved the view.
-        if (!moved && controls) {
+        if (!moved && controls && ready) {
+          fit();
+          view.moving = true;
+          limits();
+          home.position.copy(view.position);
+          home.target.copy(view.target);
+        } else if (!moved && controls) {
           // Narrower (a phone turned upright): the view steps back as far as a globe's names and the column need, easing
           // there; the shift is worked out for that distance, and Reset comes back to it.
           const room = columnRoom(globeRoom(view.distance), view.position, view.target);
@@ -1155,7 +1507,15 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           camera.position.copy(controls.target.clone().add(spun.setLength(length)));
           if (Math.abs(length - view.distance) < 0.01 && controls.target.distanceTo(view.target) < 0.01) { view.moving = false; limits(); }
         }
+        fly(performance.now());
+        hover();
         controls.update();
+        if (ready?.look) { // the open part is hidden behind others from here: they thin out so it shows
+          ready.look = false;
+          const mesh = ready.byName.get(ready.lit);
+          thin(Boolean(mesh) && ready.eyes.share(mesh, [camera], 160)[0] < 0.2);
+        }
+        if (resting()) { frame = requestAnimationFrame(draw); return; }
         placeClips();
         renderer.render(world, camera);
         verify(); // same task as the render, so the drawing buffer is still readable
@@ -1173,6 +1533,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       api.current = {
         recolor,
         describe,
+        light,
         sync: next => {
           // The finished spec can turn the spin off, and its camera may have come after the parts.
           if (!moved) controls.autoRotate = next.spin && !still;
@@ -1185,6 +1546,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         },
         reset: () => {
           view.moving = false;
+          flight = null;
+          if (ready) ready.look = true;
           camera.position.copy(home.position);
           controls.target.copy(home.target);
           controls.autoRotate = latest.current.spin && !still;
@@ -1201,6 +1564,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       };
       // Parts that arrived while three.js was loading.
       api.current.sync(latest.current);
+      if (ready && picked.current.part) light(picked.current.part, picked.current.find);
 
       cleanup = () => {
         cancelAnimationFrame(frame);
@@ -1211,6 +1575,7 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
         canvas.removeEventListener('pointerup', onUp);
         canvas.removeEventListener('pointercancel', onCancel);
         canvas.removeEventListener('webglcontextlost', onLost);
+        if (ready) { ready.eyes.dispose(); canvas.removeEventListener('pointermove', onHover); canvas.removeEventListener('pointerleave', onLeave); }
         controls.dispose();
         tags.forEach(tag => tag.remove());
         leaders.remove();
@@ -1218,6 +1583,8 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
           object.geometry?.dispose();
           object.material?.map?.dispose();
           object.material?.dispose();
+          object.userData.plain?.map?.dispose(); // a lit part's own surface, set aside while it is lit
+          object.userData.plain?.dispose();
         });
         world.environment?.dispose();
         floor.geometry.dispose();
@@ -1230,11 +1597,12 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       };
     }).catch(error => { console.error('[visual] 3D scene failed', error); if (!disposed) setFailed(true); });
     return () => { disposed = true; cleanup(); setMoved(false); };
-  }, [live, build, blank]);
+  }, [live, build, blank, missing, readyKey]);
 
   useEffect(() => { api.current?.sync(scene); }, [scene]);
   useEffect(() => { api.current?.describe(label); }, [label]);
   useEffect(() => { api.current?.recolor(); }, [theme]);
+  useEffect(() => { api.current?.light(part, picked.current.find); }, [part]);
 
   if (failed) {
     return (
@@ -1243,16 +1611,16 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
       </div>
     );
   }
-  if (blank) {
-    const parts = [...new Set([...(scene?.objects || []), ...(scene?.links || []), ...(scene?.tags || [])]
+  if (blank || missing) {
+    const parts = [...new Set([...(modelContents(scene?.model)?.keys || []).map(item => ({ label: item.name })), ...(scene?.objects || []), ...(scene?.links || []), ...(scene?.tags || [])]
       .map(part => String(part.label || part.text || '').trim()).filter(Boolean))];
     return (
       <div className="cv-3d cv-3d--blank">
         <div className="cv-3d-blank">
-          <p className="cv-3d-blank-title">This 3D model couldn’t be drawn in this browser.</p>
+          <p className="cv-3d-blank-title">{missing ? 'This 3D model didn’t load.' : 'This 3D model couldn’t be drawn in this browser.'}</p>
           {label ? <p className="cv-note">{label}</p> : null}
           {parts.length ? <ul className="cv-3d-parts" aria-label="Parts of the model">{parts.map(part => <li key={part}>{part}</li>)}</ul> : null}
-          <button type="button" className="c-btn c-btn--sm" onClick={() => { losses.current = []; setBlank(false); setBuild(n => n + 1); }}>Try again</button>
+          <button type="button" className="c-btn c-btn--sm" onClick={() => { losses.current = []; setBlank(false); setMissing(false); setBuild(n => n + 1); }}>Try again</button>
         </div>
       </div>
     );
@@ -1260,8 +1628,9 @@ export default function Scene3D({ scene, label, theme, onPart = null, fill = fal
   return (
     // Explorable is a data attribute, not a class: the class list also holds is-drawn (set by the draw check), which a
     // className change when onPart arrives after a streamed build would wipe, hiding every label.
-    <div className={'cv-3d' + (fill ? ' cv-3d--fill' : '')} data-explorable={onPart ? '' : undefined} ref={host}>
+    <div className={'cv-3d' + (fill ? ' cv-3d--fill' : '')} data-explorable={onPart ? '' : undefined} data-ready={readyKey ? '' : undefined} ref={host}>
       <div className="cv-3d-labels" ref={labelsRef} aria-hidden="true" />
+      {waiting ? <p className="cv-3d-wait" role="status">Loading the model…</p> : null}
       <div className="cv-3d-hint" aria-hidden="true"><span className="is-mouse">Drag to turn · scroll to zoom</span><span className="is-touch">Drag to turn · pinch to zoom</span></div>
       <button type="button" className={'c-icon-btn c-icon-btn--sm cv-3d-reset' + (moved ? ' is-shown' : '')} aria-label="Reset view" title="Reset view" onClick={() => api.current?.reset()} tabIndex={moved ? 0 : -1}>
         <RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" />

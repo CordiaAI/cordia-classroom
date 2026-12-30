@@ -166,6 +166,33 @@ class TutorStyleTests(unittest.TestCase):
              patch("services.guidance.load_preference", return_value={}):
             self.assertEqual(guidance.style_instruction("student-1"), "")
 
+    @patch("services.guidance.get_supabase", return_value=MagicMock())
+    def test_each_stored_value_gives_its_own_instruction(self, _supabase):
+        asked = {
+            "visual": "asked for diagrams",
+            "aural": "talking things through",
+            "read_write": "step-by-step text",
+            "kinesthetic": "practice by doing",
+            "multimodal": "mix of formats",
+        }
+        self.assertEqual(set(asked), set(learning_styles.STYLES))
+        for stored, phrase in asked.items():
+            with patch("services.guidance.active_style", return_value=stored), \
+                 patch("services.guidance.load_preference", return_value={}):
+                instruction = guidance.style_instruction("student-1")
+            self.assertIn(phrase, instruction)
+            self.assertNotIn("own words differ", instruction)
+            self.assertNotIn("learning style", instruction.lower())
+        self.assertEqual(tutor_style_instruction("retired_value"), "")
+
+    @patch("services.guidance.get_supabase", return_value=MagicMock())
+    def test_typed_words_outrank_the_format_when_both_are_set(self, _supabase):
+        with patch("services.guidance.active_style", return_value="visual"), \
+             patch("services.guidance.load_preference", return_value={"explain_preference": "no diagrams"}):
+            instruction = guidance.style_instruction("student-1")
+        self.assertIn("no diagrams", instruction)
+        self.assertTrue(instruction.endswith("follow their own words."))
+
 
 if __name__ == "__main__":
     unittest.main()

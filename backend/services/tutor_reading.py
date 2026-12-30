@@ -129,7 +129,7 @@ def _private(row: dict, messages: list) -> bool:
         text = str(message.get("text"))
         if message.get("crisis") or text.strip() == tutor_crisis.CRISIS_TEXT.strip():
             return True
-        if message.get("role") == "user" and (chat_titles.is_crisis(text) or (after.get("role") != "ai" and tutor_crisis.soft_hit(text))):
+        if message.get("role") == "user" and (chat_titles.is_crisis(text) or (after.get("role") != "ai" and tutor_crisis.owner_soft_hit(text))):
             return True
     return False
 

@@ -91,6 +91,8 @@ test('a page waits for the call that carries the words, and its crisis reply cou
   await sendWords(Promise.resolve({ ok: true, data: { crisis: false } }));
   assert.equal(await mayLeave(crisisMark()), true);
   assert.equal(await sendWords(Promise.resolve(null)), null);
+  sendWords(new Promise(() => {}), 30); // starts to answer and never finishes
+  assert.equal(await mayLeave(crisisMark()), true, 'pages open again after the limit');
 });
 
 test('every server call that can answer with the crisis reply is one a page waits for', () => {
@@ -123,7 +125,7 @@ test('the known places that show a crisis reply say so, and the known openers as
   assert.match(read('lib/agentCursor.js'), /if \(!\(await mayLeave\(since\)\)\) return/);
   assert.match(read('lib/agentCursor.js'), /onCrisisShown\(\(\) => \{ stopCursor\('superseded'\)/);
   for (const file of ['components/StudyPlanActions.js', 'components/ClassExamCard.js', 'components/AssignmentSheet.js',  'pages/dashboard.js']) assert.match(read(file), /!\(await mayLeave\(since\)\)/, file);
-  assert.equal((read('lib/useVoiceMode.js').match(/heardStudent\(\)|holdTurn\(\)/g) || []).length, 4, 'talking ends a walk as soon as it is heard');
+  assert.equal((read('lib/useVoiceMode.js').match(/heardStudent\(\)|holdTurn\(\)/g) || []).length, 5, 'talking ends a walk as soon as it is heard, and so does End');
 });
 
 test('the chat home keeps its screen, and the words being typed, when its address becomes the chat', () => {
@@ -131,4 +133,12 @@ test('the chat home keeps its screen, and the words being typed, when its addres
   const rendering = home.slice(home.indexOf('const handoff = useRef(null)'), home.indexOf('const goTo = useCallback'));
   assert.match(rendering, /const own = handoff\.current === routeId;\n\s+setScreen\(/, 'nothing is cleared while rendering');
   assert.match(rendering, /useEffect\(\(\) => \{ handoff\.current = null; \}, \[screen\.id\]\);/);
+});
+
+test('a sheet that opens by itself after a long read asks first', () => {
+  for (const [file, opener] of [['CourseFiles.js', "openNewSheet('upload'"], ['ConnectorsSettings.js', "openNewSheet('paste'"]]) {
+    const source = readFileSync(new URL(`../components/${file}`, import.meta.url), 'utf8');
+    const before = source.slice(0, source.indexOf(opener));
+    assert.ok(before.lastIndexOf('await mayLeave(since)') > before.lastIndexOf('const since = crisisMark()') && before.includes('const since = crisisMark()'), file);
+  }
 });

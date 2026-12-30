@@ -117,10 +117,12 @@ class CanvasFileTextTests(unittest.TestCase):
         self.assertEqual(download.call_args.args[1:], ("student-1", 101, 77))
 
     def test_web_make_guide_uses_the_server_read(self):
-        with open(os.path.join(ROOT, "web", "components", "CanvasClasses.js"), encoding="utf-8") as source:
+        with open(os.path.join(ROOT, "web", "components", "CourseFiles.js"), encoding="utf-8") as source:
             text = source.read()
         self.assertIn("/files/${file.id}/text", text)
-        self.assertIn("openNewSheet('upload', { files: [await readFile(course.id, file)] })", text)
+        # What the server read is what the sheet gets, and never over a 988 reply that came up meanwhile (lib/crisisStay.mjs).
+        self.assertIn("const read = await readFile(course.id, file);", text)
+        self.assertIn("if (await mayLeave(since)) openNewSheet('upload', { files: [read] });", text)
 
 
 class QuizReadTests(unittest.TestCase):

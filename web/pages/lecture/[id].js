@@ -19,6 +19,7 @@ import { outlineHtml } from '../../lib/lectureOutline.mjs';
 import { collapseLoops } from '../../lib/lectureText.mjs';
 import { sayKept, toasts } from '../../lib/toasts';
 import { mayLeave } from '../../lib/crisisStay.mjs';
+import { classNameDisplay } from '../../lib/classLabel';
 
 const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true };
 const WHY = { exam: 'On the exam', mistake: 'Common mistake', emphasis: 'Stressed', requirement: 'Required' };
@@ -190,7 +191,7 @@ export default function LecturePage() {
             <Folder size={16} strokeWidth={1.75} aria-hidden="true" />
             <select className="c-select" value={lecture.folder_id || ''} onChange={event => patchLecture({ folder_id: event.target.value || null })} aria-label="Class">
               <option value="">No class</option>
-              {folders.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              {folders.map(item => <option key={item.id} value={item.id}>{classNameDisplay(item.name)}</option>)}
             </select>
           </label>
         )}
@@ -198,7 +199,7 @@ export default function LecturePage() {
         <button type="button" className="c-btn c-btn--secondary" onClick={askTutor}><MessageCircle {...ICON} />Ask</button>
         {lecture.guide_id
           ? <Link className="c-btn c-btn--primary" href={'/guide/' + lecture.guide_id}><BookOpen {...ICON} />Study guide</Link>
-          : <button type="button" className="c-btn c-btn--primary" onClick={makeGuide} disabled={making}><Sparkles {...ICON} />{making ? 'Building…' : 'Make study guide'}</button>}
+          : <button type="button" className="c-btn c-btn--primary" onClick={makeGuide} disabled={making}><Sparkles {...ICON} />{making ? 'Building…' : 'Make guide'}</button>}
       </div>
 
       {String(analysis.my_notes || '').trim() && (

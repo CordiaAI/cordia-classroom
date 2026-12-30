@@ -48,7 +48,7 @@ export default function SharedClassPage() {
     <div className="c-page cp">
       <header className="cp-head">
         <Link href="/library" className="c-icon-btn" aria-label="Back to Library"><ArrowLeft {...ICON} /></Link>
-        <h1 className="c-title cp-heading">{info ? <>{info.code}{info.name && <span> {info.name}</span>}</> : error ? 'Class' : ''}</h1>
+        <h1 className="c-title cp-heading">{info ? <>{info.code}{info.name && info.name !== info.code && <span> · {info.name}</span>}</> : error ? 'Class' : ''}</h1>
       </header>
       {error && (
         <div className="c-card cp-missing" role="alert">

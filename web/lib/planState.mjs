@@ -30,7 +30,7 @@ export const SETTINGS_TABS = ['account', 'tutor', 'plan', 'connectors'];
 // Old and informal names for a tab; every one opens the tab that now holds it.
 const TAB_ALIASES = { subscription: 'plan', billing: 'plan', plans: 'plan', profile: 'account', learning: 'tutor', study: 'tutor', appearance: 'account', canvas: 'connectors', connections: 'connectors' };
 
-// /settings?section=plan and /settings?tab=billing both open Plan & billing. Unknown names open Account.
+// /settings?section=plan and /settings?tab=billing both open Plan. Unknown names open Account.
 export function settingsTabFrom(query = {}) {
   const raw = query.section ?? query.tab;
   const name = String(Array.isArray(raw) ? raw[0] : raw || '').toLowerCase();

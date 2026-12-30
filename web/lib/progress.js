@@ -26,6 +26,12 @@ let saving = null; // the save on its way, for a sign-out to wait on
 let mergedFor = '';
 const RETRY_MS = [5000, 20000, 60000]; // a save that couldn't reach the account
 const listeners = new Set();
+// The look as it was before the changes here that the account doesn't have yet; null when it has them all.
+let lookBase = null;
+// A look another tab of this browser picked. That tab has already written it to the cache both share (lib/theme.js), maybe
+// a newer one since (a slider being dragged), so it is not written there again from here.
+let tabLook = null;
+export function lookFromTab() { return Boolean(tabLook) && state.look === tabLook; }
 
 // Signed out, or another account: the copy in memory is nobody's (lib/browserStore.mjs). A save still waiting for
 // the old account is dropped, and the next read loads the account signed in then.
@@ -36,12 +42,18 @@ onStudentReset(() => {
   loadedFor = '';
   readFor = '';
   mergedFor = '';
+  lookBase = null;
+  tabLook = null;
   publish();
 });
-// Another tab of this browser changed the sidebar or the photo: this tab shows it, and won't write its old one back.
+// Another tab of this browser changed the sidebar, the profile photo or the look: this tab shows it, and won't write its old one back.
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('storage', event => {
   if (!event.newValue || event.key !== localKey() || event.key !== loadedFor) return;
-  try { takeOwn(JSON.parse(event.newValue)); } catch { /* not ours to read */ }
+  try {
+    const before = state.look;
+    takeOwn(JSON.parse(event.newValue));
+    if (state.look !== before) tabLook = state.look;
+  } catch { /* not ours to read */ }
 });
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('cordia:auth-changed', () => { if (getUserId() && localKey() !== loadedFor) loadProgress(); });
 
@@ -59,22 +71,49 @@ function publish() {
   listeners.forEach(notify => notify(state));
 }
 
-// The profile photo ({ path } in the "avatars" bucket, lib/avatar.mjs) and what the student keeps in the sidebar
-// (lib/navItems.mjs) each carry the time they were last set (`set`), so another page's unrelated save can't bring an old
+// The profile photo ({ path } in the "avatars" bucket, lib/avatar.mjs), what the student keeps in the sidebar
+// (lib/navItems.mjs) and the "Make it yours" look (lib/themeSettings.mjs, one small object) each carry the time they were last set (`set`), so another page's unrelated save can't bring an old
 // one back: the copy set last wins, null included (a photo removed, a sidebar reset). Copies saved before `set` existed
-// go by which changed last, and a copy that never held one has no say.
-const OWN_TIME = ['avatar', 'nav'];
+// go by which changed last, and a copy that never held one has no say (nor one whose look is empty: a look is reset, never removed).
+const OWN_TIME = ['avatar', 'nav', 'look'];
+const holds = (copy, key) => Boolean(copy) && key in copy && (key !== 'look' || Boolean(copy.look));
 function own(a, b) {
   const out = {};
   const set = {};
   for (const key of OWN_TIME) {
-    const [first, second] = [a, b].map(copy => (copy && key in copy ? { value: copy[key] ?? null, set: copy.set?.[key] || 0, at: copy.at || 0 } : null));
+    const [first, second] = [a, b].map(copy => (holds(copy, key) ? { value: copy[key] ?? null, set: copy.set?.[key] || 0, at: copy.at || 0 } : null));
     if (!first && !second) continue;
     const last = !first || (second && (second.set - first.set || second.at - first.at) >= 0) ? second : first;
     out[key] = last.value;
     if (last.set) set[key] = last.set;
   }
   return Object.keys(set).length ? { ...out, set } : out;
+}
+
+// The look when it changed both here and on another device: each choice that only one side changed keeps that change,
+// and one that both changed goes to the side that set its look last. Values that only make sense together move together.
+// Compared by value with the keys in one order: the account hands an object back with its keys sorted.
+const sorted = value => (value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value ?? null);
+const sameValue = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+const LOOK_PARTS = [['accent', 'customAccent'], ['bg', 'wallpaper'], ['font'], ['size'], ['appearance'], ['glass'], ['look']];
+function joinLooks(base, mine, theirs, theirsLast) {
+  const out = { ...mine };
+  for (const part of LOOK_PARTS) {
+    const same = (a, b) => part.every(key => sameValue(a[key], b[key]));
+    if (same(mine, theirs) || same(theirs, base) || (!same(mine, base) && !theirsLast)) continue;
+    for (const key of part) out[key] = theirs[key] ?? null;
+  }
+  return out;
+}
+// The account's copy with its look joined to the changes made here, so taking either side's look keeps both.
+function withJoinedLook(server) {
+  if (!lookBase || !state.look || !server?.look) return server;
+  const theirs = server.set?.look || 0;
+  const mine = state.set?.look || 0;
+  const look = joinLooks(lookBase, state.look, server.look, theirs > mine);
+  // Later than either side it differs from, so that side's own copy doesn't count as newer than the two together.
+  const last = Math.max(theirs, mine) + (sameValue(look, server.look) && sameValue(look, state.look) ? 0 : 1);
+  return { ...server, look, set: { ...server.set, look: last } };
 }
 
 function takeOwn(copy) {
@@ -101,8 +140,6 @@ function merge(a, b) {
     wt: newer?.wt ?? null,
     theme: newer?.theme ?? a?.theme ?? b?.theme ?? null,
     ...own(a, b),
-    // The "Make it yours" settings (lib/themeSettings.mjs): one small object, from whichever copy changed last.
-    look: newer?.look ?? a?.look ?? b?.look ?? null,
     day1Status: a?.day1Status || b?.day1Status || null,
     done: union(a?.done, b?.done),
     used: union(a?.used, b?.used),
@@ -204,7 +241,7 @@ export async function loadProgress() {
   if (server) {
     // A choice made here that never reached the account (no connection, the page closed) is sent now.
     const unsent = OWN_TIME.some(name => (state.set?.[name] || 0) > (server.set?.[name] || 0));
-    state = merge(state, server);
+    state = merge(state, withJoinedLook(server));
     if (unsent && !saveTimer) saveSoon(key, 1500);
     studentSet('local', key, JSON.stringify(state));
   } else if (created || !state.look) {
@@ -218,6 +255,7 @@ export async function loadProgress() {
 export function updateProgress(change) {
   const patch = change(state);
   const at = Date.now();
+  if (patch.look && patch.look !== state.look && !lookBase) lookBase = state.look;
   const changed = OWN_TIME.filter(key => key in patch && patch[key] !== state[key]);
   state = { ...state, ...patch, at };
   // Always later than the choice it replaces, also when that one came from a device whose clock runs ahead.
@@ -242,19 +280,22 @@ function startSave(key, tries) {
 }
 
 // The account's copy is read first: until it has been, this page doesn't know what it would write over, and after that
-// another device may have changed the photo or the sidebar. If it can't be reached, the save waits and tries again.
+// another device may have changed the photo, the sidebar or the look. If it can't be reached, the save waits and tries again.
 async function save(key, tries = 0) {
   if (!key || localKey() !== key) return;
   const user = await remote('GET');
   if (localKey() !== key || loadedFor && loadedFor !== key) return;
   const server = user?.user_metadata?.cordia;
   if (user && server) {
-    if (mergedFor === key) takeOwn(server);
-    else { state = merge(state, server); publish(); }
+    const joined = withJoinedLook(server);
+    if (mergedFor === key) takeOwn(joined);
+    else { state = merge(state, joined); publish(); }
     studentSet('local', key, JSON.stringify(state));
   }
   if (user) mergedFor = key;
+  const sent = state.look;
   const saved = user && await remote('PUT', { data: { cordia: state } });
+  if (saved && lookBase && localKey() === key) lookBase = sameValue(state.look, sent) ? null : sent;
   if (!saved && !saveTimer && localKey() === key && tries < RETRY_MS.length) saveSoon(key, RETRY_MS[tries], tries + 1);
 }
 

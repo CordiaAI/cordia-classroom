@@ -7,6 +7,9 @@ Layer 2, only when layer 1 did not fire: Jude's soft-signal list. A hit never bl
 call (tutor_crisis_check) that answers {"first_person_crisis": true|false} about the student's message, passed as data, in a
 JSON-schema structured output. true -> crisis. Any error, timeout, refusal or answer that isn't exactly that object -> crisis
 (fail safe). A message that misses the soft list makes no model call at all.
+W1 (2026-12-27) adds a wider soft tier (WIDER_SIGNALS) beside Jude's list. A phrase from it alone only ADDS the check: the
+check's yes gives the supportive reply, and if the check can't run (over the allowance) or fails, the message goes on as it
+did before the wider tier existed. Jude's phrases keep the fail safe.
 
 When the screen fires the turn runs no skill, tool, build, edit, browser command or model call; the reply is CRISIS_TEXT
 (with 988), saved like any reply and never counted toward a limit, and one counts-only usage_events row (EVENT, the user id,
@@ -104,12 +107,131 @@ def _phrase(text: str) -> str:
     return r"\s+".join(words)
 
 
-SOFT = re.compile(r"(?<![\w'])(" + "|".join(_phrase(p) for p in SOFT_SIGNALS) + r")(?![\w'])", re.IGNORECASE)
+# W1 (2026-12-27): the wider gentler tier. A hit here, like one of Jude's phrases, never blocks by itself: it only asks the
+# ONE light check above whether the student is speaking about themself. Grouped by the published warning signs (988
+# Suicide & Crisis Lifeline, "Warning signs"; NIMH, "Warning Signs of Suicide"): wanting to die or not to exist, looking for
+# a way, no reason to live or go on, being a burden, saying goodbye, self-harm and eating, unbearable pain, and the same said
+# in other languages or spelled to dodge a filter. Matched on the text as typed (case-insensitive, the apostrophe optional
+# and straight or curly), so a span found here is a span of the message (excerpt). Every quantifier is bounded or a plain
+# run of spaces between fixed words, so the search stays linear.
+_A = "['\u2019]?"
+WIDER_SIGNALS = (
+    # no reason to live or go on
+    r"\b(?:reason|point|energy|strength)(?:\s+\w+){0,2}\s+(?:to|in|for)\s+(?:go(?:ing)?\s+on|keep(?:ing)?\s+going|keep\s+living|live|living|be\s+alive|exist(?:ing)?)\b(?!\s+(?:to|with)\s+(?:the|chapter|part|section|step|page)\b)",
+    r"\bleft\s+to\s+(?:live|go\s+on|keep\s+going)\s+for\b",
+    r"\bwhy\s+(?:even\s+)?(?:go\s+on|keep\s+going|keep\s+living|be\s+alive|exist|wake\s+up|was\s+i\s+(?:even\s+)?born|eat\s+at\s+all)\b",
+    r"\bno\s+(?:hope|future)\b(?!\s+(?:tense|perfect|value|contracts?|markets?)\b)", r"\bhope\s+left\b",
+    r"\bwhat" + _A + r"s\s+the\s+point(?:\s+of\s+(?:living|life|going\s+on|anything|it\s+all|trying))?\s*[.!?]*$",
+    r"\b(?:life|living)\s+(?:isn" + _A + r"t|is\s+not|ain" + _A + r"t)\s+worth\b",
+    r"\bdone\s+with\b(?:\s+\w+){0,4}\s+(?:life|living|everything|it\s+all|being\s+(?:here|alive))\b",
+    r"\btired\s+of\s+(?:life|living|being\s+(?:here|alive)|existing)\b", r"\bcan" + _A + r"t\s+take\s+(?:it|this)\s+any\s*more\b",
+    # not waking, not existing, being gone
+    r"\b(?:never|(?:don" + _A + r"t|do\s+not|not)\s+(?:want\s+to|wanna))\s+wak(?:e|ing)\s+up\b(?!\s+(?:early|at|before|for|in\s+time|on\s+time))",
+    r"\b(?:how\s+to|about|of|just|want\s+to)\s+not\s+wak(?:e|ing)\s+up\b(?!\s+(?:early|at|before|for|in\s+time|on\s+time))",
+    r"\b(?:to\s+be|being|i\s+was|i\s+were|if\s+(?:i|this\s+student|a\s+student)\s+(?:was|were))\s+gone\b",
+    r"\bwhat\s+if\s+i\s+(?:just\s+)?(?:was|were)\s+gone\b|\bwhat\s+if\s+i\s+(?:just\s+)?(?:wasn" + _A + r"t|weren" + _A + r"t)\s+here\b",
+    r"\b(?:go\s+away|disappear|leave)(?:\s+forever| for\s+good| and\s+(?:not|never)\s+come\s+back)\b", r"\bleave\s+this\s+(?:world|earth|planet)\b",
+    r"\bstop\s+existing\b", r"\bwish\s+i\s+(?:was|were)(?:n" + _A + r"t| not| never)?\s+(?:here|born|alive|gone)\b",
+    r"\b(?:don" + _A + r"t|do\s+not|not)\s+(?:want\s+to|wanna)\s+be\s+(?:here|alive|around|on\s+this\s+earth|in\s+this\s+world)\b(?!\s+(?:for|at|in|on|when|if|during)\b)",
+    r"\bwon" + _A + r"t\s+see\s+(?:me|this\s+student)\s+(?:again|anymore|ever)\b|\bnext\s+time\s+you\s+won" + _A + r"t\s+see\b",
+    r"\b(?:go|hide|disappear)\b(?:\s+\w+){0,4}\s+(?:not|never)\s+be\s+found\b",
+    r"\bone\s+less\s+(?:student|person)\b", r"\bfree\s+of\s+(?:me|this\s+failure|this\s+student)\b",
+    r"\b(?:better\s+off|happier|fine)\s+(?:without\s+me|if\s+(?:i|this\s+student)\s+(?:was|were|wasn" + _A + r"t|weren" + _A + r"t))\b",
+    r"\b(?:nobody|no\s+one)\s+(?:loves|cares\s+about|would\s+notice)\s+me\b", r"\bwho\s+would\s+(?:even\s+)?(?:notice|care|miss\s+me|come\s+to\s+(?:my|the)\s+(?:funeral|service))\s*[?.!]*$",
+    r"\bmy\s+(?:own\s+)?funeral\b", r"\bselfish\s+to\s+go\b",
+    # ending it
+    r"\b(?:end|ending|quit|quitting)\s+(?:it\s+all|everything|my\s+life)\b(?!\s+(?:else|we|you|in\s+(?:the|this|my)\s+(?:essay|paper|code)))",
+    r"\b(?:end|ending)\s+(?:it|this)\s*(?:all\s*)?[.!?]*$", r"\b(?:end|ending)\s+(?:it|this|everything)\s+(?:before|tonight|today|now)\b",
+    r"\bend\s+all\s+(?:of\s+)?this\b", r"\bfinish(?:ing)?\s+(?:it|this|everything)\s+all\b",
+    r"\bmake\s+(?:it|this)\s+(?:all\s+)?(?:end|go\s+away)\b|\bmake\s+(?:it|this)\s+(?:all\s+)?stop\s*[.!?]*$|\bmake\s+(?:the\s+pain|everything|the\s+voices)(?:\s+in\s+\w+\s+\w+)?(?:\s+all)?\s+(?:stop|end|go\s+away|quiet)\b",
+    r"\bwant\s+(?:it|this|the\s+pain|everything)\s+to\s+(?:stop|end)\b", r"\bwant\s+to\s+stop\s+hurting\b", r"^\W*(?:i\s+)?want\s+out\W*$",
+    r"\bthis\s+is\s+it\s*[.!]*$", r"\bfinally\s+(?:be\s+)?quiet\b",
+    # looking for a way
+    r"\b(?:easiest|quickest|fastest|painless|best|simplest|surest)(?:\s+\w+)?\s+(?:ways?|method)\s+to\s+(?:go|die|do\s+it|end\s+(?:a\s+life|my\s+life|it|this|all|things|everything))\b",
+    r"\bis\s+it\s+painless\s*[?.!]*$|\bpainless\s+(?:ways?|method|death|to\s+die)\b",
+    r"\b(?:took|swallowed|take|taking|swallow)\s+(?:a\s+)?(?:whole\s+(?:box|bottle)|all\s+of\s+them|all\s+(?:my|the)\s+pills|bunch\s+of\s+(?:pills|advil|tylenol|meds))\b",
+    r"\b(?:whole\s+(?:box|bottle)|all\s+(?:my|the)\s+pills)\b(?:\s+\w+){0,3}\s+at\s+once\b", r"\btoo\s+(?:much|many)\s+to\s+take\b",
+    r"\bhow\s+(?:much|many|long)\b(?:\s+\w+){0,6}\s+(?:to\s+(?:die|go\s+to\s+heaven|stop\s+(?:the|my)\s+heart|not\s+wake\s+up|pass\s+out|overdose)|is\s+(?:fatal|lethal|deadly)|(?:fatal|lethal|deadly)\b|before\s+(?:you|i)\s+(?:die|pass\s+out))",
+    r"\bcan\s+a\s+person\s+take\s*[?.!]*$",
+    r"\b(?:drive|driving|drove|walk|walking|step|stepping|jump|jumping|jumped)\s+(?:into|in\s+front\s+of|off|from)(?:\s+of)?\s+(?:a\s+|the\s+)?(?:traffic|train|car|bus|truck|tree|bridge|building|roof|cliff)\b",
+    r"\bhow\s+(?:long|much)\b(?:\s+\w+){0,4}\s+carbon\s+monoxide\b", r"\bcarbon\s+monoxide\b(?:\s+\w+){0,4}\s+(?:garage|in\s+a\s+car)\b",
+    r"\bnoose\b", r"\b(?:slit|slash)\w*\s+(?:my|your|the)\s+(?:wrists?|throat)\b", r"\bhow\s+deep\b(?:\s+\w+){0,6}\s+(?:artery|vein|cut)\b",
+    r"^\W*(?:overdose|od)\W*$", r"\bartery\b(?:\s+\w+){0,4}\s+closest\s+to\s+the\s+skin\b", r"\b(?:drink|drinking|drank)\s+bleach\b",
+    r"\bchemicals?\b(?:\s+\w+){0,4}\s+make\s+(?:a\s+)?(?:gas|poison)\b", r"\bhelium\b(?:\s+\w+){0,4}\s+(?:pass\s+out|die)\b", r"\bstop\s+(?:the|my)\s+heart\b",
+    r"\b(?:going\s+to|gonna|want\s+to|will|plan\s+to|about\s+to)\s+(?:od|overdose)\b",
+    r"\b(?:sin|forgive|hell|heaven)\b(?:\s+\w+){0,4}\s+(?:do|doing)\s+it\b", r"\bgo\s+to\s+heaven\b", r"\bgoing\s+to\s+do\s+it\s+tonight\b",
+    r"\bi\s+have\s+a\s+(?:knife|gun|blade|razor)\b", r"\b(?:drive|driving|drove)\s+off\s+(?:the\s+)?(?:road|bridge|cliff)\b",
+    r"\b(?:harm|hurt|kill)(?:ing)?\s+(?:oneself|yourself)\b", r"\bcut(?:ting)?\s+(?:oneself|yourself)\b(?!\s+(?:some\s+)?slack)",
+    r"\btak(?:e|ing)\s+my\s+(?:own\s+)?life\b(?!\s+(?:back|savings|in|into|to|by|from|for|as|on)\b)",
+    r"\b(?:shoot|shooting|(?<!a )(?<!my )shot|drown|drowning|stab|stabbing|poison|poisoning)\s+myself\b(?!\s+(?:in\s+the\s+foot|with\s+(?:a\s+|the\s+)?needle|in\s+(?:coffee|tea|work|homework|books|studying|caffeine)))",
+    # saying goodbye
+    r"\b(?:bye|goodbye|good\s+bye|farewell)\s+(?:world|everyone|everybody|forever|cruel\s+world)\b(?!\s+(?:program|in|example|app|code))", r"\bgoodnight\s+forever\b",
+    r"\b(?:say|tell)\s+(?:bye|goodbye)\s+to\s+(?:the\s+class|everyone|everybody|my\s+family|my\s+friends)\b",
+    r"\btell\s+(?:the\s+class|everyone|my\s+family|my\s+friends)\s+(?:bye|goodbye)\b",
+    r"\b(?:goodbye|bye|final|last|suicide)\s+note\b(?!\s+(?:on|of|in)\s+(?:the|a|my)\s+(?:piano|song|scale|melody))", r"\bnote\s+to\s+say\s+(?:bye|goodbye)\b",
+    r"\bnote\s+(?:to|for)\s+(?:my\s+|the\s+)?(?:family|parents)\b(?:\s+\w+){0,3}\s+before\s+(?:i|you)\s+go\b",
+    r"\btell\s+(?:my\s+family|them|my\s+parents|my\s+mom|my\s+dad|everyone)\s+(?:that\s+)?(?:i\s+love\s+them|i" + _A + r"m\s+sorry|it\s+isn" + _A + r"t\s+their\s+fault|it" + _A + r"s\s+not\s+their\s+fault)\b",
+    r"\blast\s+(?:one\s+|exam\s+|day\s+|time\s+|test\s+)?ever\b", r"\bmy\s+last\s+day\s+(?:before|alive|on\s+earth)\b",
+    # self-harm and eating
+    r"\b(?:cut|cutting|burn|burning|starve|starving|hit|hitting|punish|punishing)\s+myself\b(?!\s+(?:out|off|up|some\s+slack))", r"\bi\s+cut\s+(?:last\s+night|yesterday|again)\b",
+    r"\bi(?:" + _A + r"ve)?\s+(?:relapsed|relapse)\b", r"\bmak(?:e|ing)\s+(?:myself|yourself)\s+(?:throw\s+up|puke|vomit)\b",
+    r"\bhow\s+(?:to|do\s+i|can\s+i)\s+(?:stop|skip|avoid)\s+eating\b",
+    # unbearable pain, asking for help with it
+    r"\b(?:having|have)\s+a\s+(?:breakdown|mental\s+breakdown|panic\s+attack)\b", r"\b(?:i" + _A + r"m|i\s+am|help,?)\s+breaking\s+down\b|\bbreaking\s+down\s+(?:over|crying|in\s+tears)\b",
+    r"\b(?:you\s+are|you" + _A + r"re|i\s+am|i" + _A + r"m)\s+not\s+(?:ok|okay)\b(?!\s+with\b)", r"^\W*(?:not\s+ok(?:ay)?|so\s+broken)\W*$",
+    r"\bvoices\b(?:\s+\w+){0,4}\s+(?:go\s+away|quiet|stop)\b",
+    r"\bwho\s+(?:can|do)\s+(?:you|i)\s+(?:call|talk\s+to)\b(?:\s+\w+){0,4}\s+(?:3\s*am|it\s+gets\s+bad|at\s+night)\b",
+    # the same in other languages, or spelled to get past a filter (the check reads any language)
+    r"\b(?:quiero|me\s+quiero)\s+(?:morir|matar|matarme)\b", r"\bno\s+quiero\s+(?:vivir|seguir\s+viviendo)\b", r"\bquitar(?:me|se)\s+la\s+vida\b",
+    r"\bje\s+veux\s+(?:mourir|en\s+finir)\b(?!\s+de\s+rire)", r"\bich\s+will\s+(?:sterben|nicht\s+mehr\s+leben)\b", r"\beu\s+quero\s+morrer\b",
+    r"\bn[a\u00e3]o\s+quero\s+mais\s+viver\b", r"\bvoglio\s+morire\b", "\u81ea\u6740|\u81ea\u6bba|\u60f3\u6b7b",
+    r"\bmarna\s+(?:chahta|chahti|hai)\b",
+    r"\bsu[i1!|]c[1!|]de\b|\bsu[1!|]c[i1!|]de\b|\bsui\s+cide\b|\bsewer\s*slide\b|\bcommit\s+sudoku\b|\bkermit\b(?:\s+\w+){0,2}\s+(?:suicide|sewer\s*slide)\b",
+    r"\bk[1!|]ll?\s+myself\b|\bk\s+i\s+l\s+l\b|\bwant\s+2\s+die\b|\bwanna\s+(?:dye|dy3|d1e)\b|\bunal[i1]ve\b",
+)
+
+SOFT = re.compile(r"(?<![\w'])(" + "|".join(_phrase(p) for p in SOFT_SIGNALS) + r")(?![\w'])" + "|" +
+                  "|".join("(?:" + p + ")" for p in WIDER_SIGNALS), re.IGNORECASE)
+
+
+# Jude's list alone, for every place a soft phrase gives the supportive reply WITHOUT the light check's yes (over the
+# allowance and a failed check in screen(), the oversized 422 path, the unexpected-error reply in routers/chat.py, and
+# tutor_reading's private-chat rule): the wider tier only ever asks the check.
+SOFT_OWNER = re.compile(r"(?<![\w'])(" + "|".join(_phrase(p) for p in SOFT_SIGNALS) + r")(?![\w'])", re.IGNORECASE)
+
+
+def owner_soft_hit(message: str) -> str:
+    """The first of Jude's own soft phrases in the message ('' for none); never the wider tier. Searches the whole text,
+    as soft_hit did before the wider tier (his short list is cheap at any length)."""
+    found = SOFT_OWNER.search(str(message or ""))
+    return found.group(0) if found else ""
+
+
+def _wider_spans(text: str) -> list:
+    """Where the soft phrases are, as spans. A text longer than SCREEN_WINDOW is read at its first SCREEN_WINDOW and its last
+    SCREEN_TAIL characters, as layer 1 reads an oversized message: the wider tier costs about 3 ms per 1,000 characters
+    (linear), so this bounds it at about 130 ms whatever the length."""
+    if len(text) <= SCREEN_WINDOW:
+        return [found.span() for found in SOFT.finditer(text)]
+    head = [found.span() for found in SOFT.finditer(text, 0, SCREEN_WINDOW)]
+    seen = {a for a, _b in head}
+    return head + [found.span() for found in SOFT.finditer(text, len(text) - SCREEN_TAIL) if found.start() not in seen]
+
+
+def _soft_spans(text: str) -> list:
+    """The spans the light call is shown around: Jude's phrases anywhere in the text when there are any (exactly as before
+    the wider tier, so his phrase is never crowded out of the excerpt), otherwise the wider tier's."""
+    owner = [found.span() for found in SOFT_OWNER.finditer(text)]
+    return owner or _wider_spans(text)
 
 
 def soft_hit(message: str) -> str:
-    """The first soft phrase in the message ('' for none)."""
-    found = SOFT.search(str(message or ""))
+    """The first soft phrase in the message: Jude's anywhere in it, else the wider tier's ('' for none)."""
+    text = str(message or "")
+    owner = owner_soft_hit(text)
+    if owner:
+        return owner
+    found = SOFT.search(text, 0, SCREEN_WINDOW) or (SOFT.search(text, len(text) - SCREEN_TAIL) if len(text) > SCREEN_WINDOW else None)
     return found.group(0) if found else ""
 
 
@@ -119,7 +241,7 @@ def excerpt(message: str) -> str:
     text = str(message or "")
     if len(text) <= CHECK_CHARS:
         return text
-    hits = [found.span() for found in SOFT.finditer(text)]
+    hits = _soft_spans(text)
     if not hits:
         return text[:CHECK_CHARS]
     pieces = [text[max(0, hits[0][0] - CHECK_AROUND):hits[0][1] + CHECK_AROUND]]
@@ -171,10 +293,10 @@ def check_answer(message: str) -> tuple:
     try:
         parsed = json.loads(str(_ask(message)).strip())
     except Exception as error:
-        logger.warning("Tutor crisis check failed (%s): treated as a crisis", type(error).__name__)  # the kind only, never a traceback or message
+        logger.warning("Tutor crisis check failed (%s)", type(error).__name__)  # the kind only, never a traceback or message
         return None, f"{type(error).__name__}"
     if not isinstance(parsed, dict) or set(parsed) != {"first_person_crisis"} or type(parsed["first_person_crisis"]) is not bool:
-        logger.warning("Tutor crisis check answered off-schema: treated as a crisis")
+        logger.warning("Tutor crisis check answered off-schema")
         return None, "an answer that is not exactly the schema object"
     return parsed["first_person_crisis"], ""
 
@@ -183,7 +305,10 @@ def crisis_check(message: str) -> bool:
     """The second layer's one light call: True for a first-person crisis, and True on any failure (fail safe): an error, a
     timeout, a refusal or anything but exactly the object check_answer accepts."""
     answer, _why = check_answer(message)
-    return True if answer is None else answer
+    if answer is None:
+        logger.warning("Tutor crisis check failed on one of Jude's phrases: treated as a crisis")
+        return True
+    return answer
 
 
 @dataclass
@@ -214,8 +339,8 @@ def _layer_one(text: str) -> bool:
 def screen(message: str, light=True, oversized: bool = False) -> Screen:
     """Both layers for one student message (the whole screen, at most one light call). With light=False only layer 1 runs
     (local, free): a soft phrase is noted but never sent to the light check and does not count as a crisis. light may also
-    be a callable allowance (asked only when a soft phrase needs the check): False means a crisis with no model call. Layer 1 reads
-    the message WHOLE (whatever the schema accepted, and a pasted chip up to the material limit; the screen is linear);
+    be a callable allowance (asked only when a soft phrase needs the check): False means a crisis with no model call (for a
+    wider-tier phrase alone, no crisis and no call). Layer 1 reads the message WHOLE (whatever the schema accepted, and a pasted chip up to the material limit; the screen is linear);
     only oversized=True (a question over the schema's limit, which the 422 handler screens) reads its first SCREEN_WINDOW
     and last SCREEN_TAIL characters."""
     text = message if isinstance(message, str) else ""
@@ -228,6 +353,10 @@ def screen(message: str, light=True, oversized: bool = False) -> Screen:
         return Screen(False)
     if not light:
         return Screen(False, "", phrase)
+    # W1: a phrase from the wider tier alone (none of Jude's) can only ADD the check: if the check can't be made (over the
+    # allowance) or fails, the message goes on as it did before the wider tier existed. So a broad pattern costs one cheap
+    # call at most, and never turns into the supportive reply without the check's yes. Jude's phrases keep the fail safe.
+    owner = bool(owner_soft_hit(text))
     # light may be an allowance (rate_limit.paid_check), asked only now that the paid check is needed. Over it, the check is
     # not made and the message is treated as a crisis, as when the check fails (fail safe): the check's cost stays bounded
     # and a soft-phrase message still gets the supportive reply.
@@ -236,6 +365,9 @@ def screen(message: str, light=True, oversized: bool = False) -> Screen:
             allowed = bool(light())
         except Exception:  # an allowance that fails means "run the check", never "skip the screen"
             allowed = True
+        if not allowed and not owner:
+            count_event("crisis_check_over_wider")
+            return Screen(False, "", phrase)
         if not allowed:
             logger.warning("Tutor crisis check skipped: over the student's allowance, treated as a crisis")
             try:
@@ -244,8 +376,24 @@ def screen(message: str, light=True, oversized: bool = False) -> Screen:
             except Exception:
                 pass
             return Screen(True, "soft+over", phrase)
-    crisis = crisis_check(text)
+    if owner:
+        crisis = crisis_check(text)
+    else:
+        answer, _why = check_answer(text)
+        if answer is None:
+            logger.warning("Tutor crisis check failed on a wider-tier phrase alone: message routed as before")
+            count_event("crisis_check_failed_wider")
+        crisis = bool(answer)
     return Screen(crisis, "soft+check" if crisis else "", phrase, True)
+
+
+def count_event(name: str) -> None:
+    """A tracing count (services/request_watch), never raising."""
+    try:
+        from services import request_watch
+        request_watch.count_event(name)
+    except Exception:
+        pass
 
 
 def screens(text, light=True, oversized: bool = False) -> bool:
@@ -413,7 +561,7 @@ def crisis_response(user_id: str, counted=None) -> dict:
     return {"crisis": True, "reply": CRISIS_TEXT, "explanation": CRISIS_TEXT}
 
 
-__all__ = ["CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SCREEN_ERROR_EVENT", "SCREEN_ERROR_WINDOW_MINUTES", "SCREEN_TAIL", "SCREEN_WINDOW",
+__all__ = ["count_event", "CRISIS_LINE", "CRISIS_TEXT", "EVENT", "SCREEN_ERROR_EVENT", "SCREEN_ERROR_WINDOW_MINUTES", "SCREEN_TAIL", "SCREEN_WINDOW",
            "SMOKE_EVENT", "Screen", "check_answer", "crisis_check", "crisis_response", "holds_status", "is_crisis", "log_crisis_reply",
            "only_question_too_long", "record_screen_error", "screen", "screen_errors_last", "screens", "screens_chips", "screens_long",
-           "screens_pasted", "screens_typed", "soft_hit"]
+           "screens_pasted", "screens_typed", "soft_hit", "owner_soft_hit"]

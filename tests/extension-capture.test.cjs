@@ -40,7 +40,7 @@ async function main() {
     .replace('<script src="popup.js"></script>', ''));
   assert.equal(await panel.locator('.step').count(), 4);
   assert.deepEqual(await panel.locator('.step span').allTextContents(), ['Capture', 'Read', 'Focus', 'Create']);
-  assert.equal(await panel.locator('#make-guide').textContent(), 'Make study guide');
+  assert.equal(await panel.locator('#make-guide').textContent(), 'Make guide');
   assert.equal(await panel.locator('#save-guide').textContent(), 'Save to Classroom');
   assert.equal(await panel.locator('.context').count(), 0);
   assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);

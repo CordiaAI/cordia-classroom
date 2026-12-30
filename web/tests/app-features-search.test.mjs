@@ -18,7 +18,7 @@ test('pages and settings tabs are found by name and by synonym', () => {
   assert.ok(titles('microphone').includes('Record lecture'));
   assert.ok(titles('privacy').includes('Settings: Profile and privacy'));
   assert.ok(titles('first name').includes('Settings: Profile and privacy'));
-  assert.ok(titles('billing').includes('Settings: Plan & billing'));
+  assert.ok(titles('billing').includes('Settings: Plan'));
   assert.ok(titles('canvas').includes('Settings: Connectors'));
   assert.equal(featureRows('progress')[0].href, '/progress');
 });

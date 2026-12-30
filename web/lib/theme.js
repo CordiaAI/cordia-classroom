@@ -1,5 +1,5 @@
 import { getUserId } from './api';
-import { accountCreatedAt, getProgress, progressLoaded, progressRead, updateProgress } from './progress';
+import { accountCreatedAt, getProgress, lookFromTab, progressLoaded, progressRead, updateProgress } from './progress';
 import { DEFAULT_SETTINGS, accountSettings, applySettings, bootCache, defaultAppearance, defaultSettingsFor, resolveAppearance } from './themeSettings.mjs';
 import { KEEPS_SIZE, LOOK_KEY, isLightPath, lookKeyFor } from './themeBoot.mjs';
 import { deviceSet } from './browserStore.mjs';
@@ -112,10 +112,20 @@ export function isLightOnly(pathname) {
 
 let lastPath = '/';
 let watching = false;
-// Match device follows the device while the app is open.
+// The look changed somewhere else than in the open sheet (Undo, another tab, another device): the sheet shows it.
+export const LOOK_CHANGED_EVENT = 'cordia:make-it-yours-restored';
+const sayChanged = () => { if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent(LOOK_CHANGED_EVENT)); };
+// Match device follows the device while the app is open, and a look picked in another tab shows here too, so a change
+// made here starts from it.
 function watchDevice() {
   if (watching || typeof window === 'undefined' || !window.matchMedia) return;
   watching = true;
+  if (typeof window.addEventListener === 'function') window.addEventListener('storage', event => {
+    if (!event.newValue || event.key !== lookKeyFor(getUserId())) return;
+    holdTransitions();
+    applyTheme(lastPath);
+    sayChanged();
+  });
   try { window.matchMedia(DEVICE_DARK).addEventListener('change', () => applyTheme(lastPath)); } catch { /* no change events */ }
 }
 
@@ -298,12 +308,12 @@ function staleCache(settings) {
   return 'k' in raw || JSON.stringify(raw.v || {}) !== JSON.stringify(bootCache(settings, raw.w?.u || null, deviceStats(settings)).v);
 }
 export function syncThemeFromAccount() {
-  if (!progressLoaded()) return;
+  if (!progressLoaded() || lookFromTab()) return;
   const progress = getProgress();
   const created = accountCreatedAt();
   if (progress.look) {
     const saved = accountSettings(progress.look, created);
-    if (JSON.stringify(saved) !== JSON.stringify(lookSettings()) || staleCache(saved)) { cache(saved, Number(progress.at) || 0); applyTheme(lastPath); }
+    if (JSON.stringify(saved) !== JSON.stringify(lookSettings()) || staleCache(saved)) { cache(saved, Number(progress.at) || 0); applyTheme(lastPath); sayChanged(); }
     return;
   }
   if (!progressRead()) return;
