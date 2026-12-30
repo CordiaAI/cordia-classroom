@@ -2429,10 +2429,20 @@ def chat(body: ChatRequest, request: Request, authorization: str = Header(defaul
     except HTTPException as error:
         raise failed_sign_in(request, error)
     caller_ip.set(client_ip(request))  # for paid_check's per-address count inside _chat
-    if tutor_stream.wanted(request.headers.get("accept", ""), user_id, body.session_id) and not any(
-            tutor_crisis.soft_hit(text) for text in [body.question, *body.pasted_text]):
+    if _may_stream(body, request, user_id):
         return tutor_stream.answer(lambda: _turn(body, request, user_id, authorization), user_id, body.session_id)
     return _turn(body, request, user_id, authorization)
+
+
+def _may_stream(body: ChatRequest, request: Request, user_id: str) -> bool:
+    """Whether this answer may be sent as it is written: never for a message with a soft phrase, nor when that can't be told
+    (_chat screens the message either way). A crisis in the typed words is known first, so its reply never waits for the chips."""
+    try:
+        return tutor_stream.wanted(request.headers.get("accept", ""), user_id, body.session_id) and not (
+            tutor_crisis.is_crisis(body.question) or any(tutor_crisis.soft_hit(text) for text in [body.question, *body.pasted_text]))
+    except Exception as error:
+        logger.warning("Tutor answer not streamed: its words could not be read (%s)", type(error).__name__)
+        return False
 
 
 def _turn(body: ChatRequest, request: Request, user_id: str, authorization: str) -> ChatResponse:

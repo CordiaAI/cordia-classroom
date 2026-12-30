@@ -237,9 +237,9 @@ def local_stack(chat_delay: float = 0.0, status_delay: float = 0.0, crisis_delay
             "CORDIA_SMOKE_USER_ID": "smoke-user",
         }
     finally:
-        for thread in threading.enumerate():  # a crisis write still running must not land in the next stack's database
-            if thread.name in ("crisis-log", "crisis-save", "crisis-screen-error"):
-                thread.join(10)
+        for write in threading.enumerate():  # a crisis write still running must not land in the next stack's database
+            if write.name in ("crisis-log", "crisis-save", "crisis-screen-error"):
+                write.join(10)
         server.should_exit = True
         thread.join(10)
         fake.shutdown()

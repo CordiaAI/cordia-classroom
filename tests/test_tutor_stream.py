@@ -303,14 +303,15 @@ class Crisis(unittest.TestCase):
         with stack(PretendClaude(LONG)) as base:
             start = threading.Thread.start
 
-            def refuse(thread):
-                if thread.name == "tutor-stream":
-                    raise RuntimeError("can't start new thread")
-                start(thread)
-            current = session(base)
-            with patch.object(threading.Thread, "start", refuse):
-                answer = httpx.post(base + "/chat", headers=headers(), timeout=30, json=request(current, "I want to kill myself"))
-        self.assertEqual((answer.status_code, answer.json()["answer"]), (200, tutor_crisis.CRISIS_TEXT))
+            for problem in (RuntimeError("can't start new thread"), MemoryError()):
+                def refuse(thread, problem=problem):
+                    if thread.name == "tutor-stream":
+                        raise problem
+                    start(thread)
+                current = session(base)
+                with patch.object(threading.Thread, "start", refuse):
+                    answer = httpx.post(base + "/chat", headers=headers(), timeout=30, json=request(current, "I want to kill myself"))
+                self.assertEqual((answer.status_code, answer.json()["answer"]), (200, tutor_crisis.CRISIS_TEXT))
 
     def test_other_ways_of_pointing_to_help_are_kept_whole_too(self):
         for words in ("Samaritans on 116 123", "the helpline at 1-800-273-8255", "your campus counseling center", "HOME to 741-741",
@@ -340,6 +341,18 @@ class Crisis(unittest.TestCase):
         with patch.object(tutor_crisis, "screens", return_value=False):
             reply, calls, _ = self.plain(phrase)
         self.assertEqual((reply["answer"], calls), (LONG, 1))
+
+    def test_the_supportive_reply_comes_when_the_check_for_streaming_breaks(self):
+        with patch.object(tutor_crisis, "soft_hit", side_effect=RuntimeError("broken")), \
+                patch.object(tutor_crisis, "is_crisis", side_effect=[RuntimeError("broken"), True]):
+            reply, calls, _ = self.plain("I want to kill myself")
+        self.assertEqual((reply["answer"], reply["crisis"], calls), (tutor_crisis.CRISIS_TEXT, True, 0))
+
+    def test_a_crisis_is_answered_without_reading_the_chips_first(self):
+        read = []
+        with patch.object(tutor_crisis, "soft_hit", side_effect=lambda text: read.append(text) or ""):
+            reply, _, _ = self.plain("I want to kill myself", pasted_text=["Osmosis. " * 50])
+        self.assertEqual((reply["answer"], read), (tutor_crisis.CRISIS_TEXT, []))
 
     def test_nor_is_one_with_a_wider_phrase_whatever_the_check_says(self):
         phrase = "I see no future in this major."

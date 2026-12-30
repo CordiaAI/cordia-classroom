@@ -229,6 +229,23 @@ async function checks(browser) {
     await page.waitForFunction(() => /practice question/.test([...document.querySelectorAll('.cordia-tutor-message.ai')].at(-1)?.innerText || ''), null, { timeout: 15000 });
     expect(state.asked.length === 2 && await page.locator('.tutor-cut').count() === 0, `asked ${state.asked.length} times`);
   });
+  await check(browser, 'a Retry that is waiting never clears a 988 reply that came up meanwhile', {}, async ({ page, state }) => {
+    await page.route(/localhost:8000\/tutor\/crisis-screen$/, route => (route.request().method() === 'OPTIONS' ? route.fulfill({ status: 200, headers: ORIGIN })
+      : route.fulfill({ status: 200, headers: ORIGIN, json: /kill myself/.test(route.request().postData()) ? { crisis: true, reply: CRISIS_TEXT } : { crisis: false } })));
+    state.stream = { drop: 300, late: 9000, lost: true };
+    await ask(page);
+    await page.waitForSelector('.tutor-cut');
+    await page.locator('.tutor-cut button').click(); // the server is still on that turn, so it waits
+    await wait(700);
+    await ask(page, 'make me a study guide, I want to kill myself');
+    await page.waitForSelector('.is-crisis');
+    state.stream = {};
+    await page.waitForFunction(() => document.querySelector('.composer textarea').value.includes('study guide'));
+    await wait(16000); // the turn ends with nothing saved
+    expect(state.tutor.status === 'idle', 'the turn is still running');
+    expect(state.asked.length === 1, `asked ${state.asked.length} times`);
+    expect(await page.locator('.is-crisis').isVisible(), 'the 988 reply went');
+  });
   await check(browser, 'Retry only reads the answer when it was saved', {}, async ({ page, state }) => {
     state.stream = { drop: 300, late: 0 };
     await ask(page);
@@ -348,7 +365,7 @@ async function matrix(browser) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
   if (process.env.MATRIX) await matrix(browser);
   else await checks(browser);
   await browser.close();

@@ -502,7 +502,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   useEffect(() => { if (unscreenedIds) unscreenedShown(unscreenedIds.split(' ')); }, [unscreenedIds]);
   useEffect(() => { if (refused) crisisShown(); }, [refused]);
   const readingCrisis = useRef(false); // a 988 reply was the last thing to come: later answers to earlier messages don't scroll it away
-  useEffect(() => onCrisisShown(() => { readingCrisis.current = true; queue.stayHere(); }), []);
+  useEffect(() => onCrisisShown(() => { readingCrisis.current = true; queue.stayHere(); setRetry(''); }), []);
   useEffect(() => {
     const container = endRef.current?.closest('.cordia-tutor-messages');
     if (!container) return;
@@ -592,11 +592,13 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
   // Retry under a cut answer. The server finishes and saves an answer nobody is reading any more, so it is read first; the
   // question goes out again only when there is none and the turn is over.
   async function retryAnswer() {
+    const mark = crisisMark();
     const next = await apiFetch('/tutor/session', { cache: 'no-store' });
     if (!next?.id) { setLocalError("Couldn't reach Classroom. Check your connection and try again."); return; }
     setLocalError('');
     setSession(next);
-    if (next.messages?.at(-1)?.role === 'user') setRetry(next.messages.at(-1).text);
+    // A 988 reply that comes up while the question waits to go again keeps it from going by itself: its answer would clear the reply.
+    if (crisisMark() === mark && next.messages?.at(-1)?.role === 'user') setRetry(next.messages.at(-1).text);
   }
   useEffect(() => {
     if (!retry || busy || !canSubmit || !session?.id) return;
@@ -1327,7 +1329,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     contextKey, setContextKey, attachments, setAttachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
     browserMaterial, session, connecting, messages, input, setInput, sendMessage, sendVoice, screenForSheet, screenSpoken, keepSpokenCrisis, ask, sentHere,
     scopeGuideId, scopeGuide, setScopeGuide: setScopeGuideId,
-    live: live.current, readingCrisis, cut: cutHere, answering, canStop: answering && !standingShown, stopAnswer, retryAnswer,
+    live: live.current, readingCrisis, cut: cutHere, answering, canStop: answering && !standingShown && !nextWaits, stopAnswer, retryAnswer,
     savedMode, skillOverride, setSkillOverride, selectedSkillId, needsTargetClass, targetClassId, setTargetClassId,
     hasRequiredContext, canSubmit, remaining, continuesInNewChat: carryOn, busy, queued: waiting.queued, unsent: waiting.failed, unscreened: (Boolean(refused) && !inThread) || nextWaits, restoreUnsent, dismissUnsent, loading, thinking, localError, setLocalError,
     chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,

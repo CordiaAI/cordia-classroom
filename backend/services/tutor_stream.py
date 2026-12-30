@@ -219,7 +219,7 @@ def answer(run: Callable[[], object], user_id: str, session_id: str):
 
     try:
         threading.Thread(target=context.run, args=(turn,), name="tutor-stream", daemon=True).start()
-    except RuntimeError:  # no thread to be had: answered whole, right here (a crisis message above all)
+    except Exception:  # no thread to be had: answered whole, right here (a crisis message above all)
         logger.error("Tutor stream thread could not start: answering without streaming", exc_info=True)
         return run()
     first = live.events.get()
