@@ -68,7 +68,7 @@ test('head: the exact title, description and dates, and the page is indexed and 
   assert.equal(page.ogTitle, 'Best AI Study Platforms With Canvas Integration');
   assert.deepEqual([page.published, page.modified], ['2026-11-09', '2026-11-09']);
   assert.ok(INDEXABLE_PAGES.includes(entry));
-  assert.match(sitemapXml({ git: false, today: new Date('2026-11-09T12:00:00Z') }), /<loc>https:\/\/classroom\.cordiaai\.io\/best-ai-study-platforms-canvas-integration<\/loc><lastmod>2026-11-09<\/lastmod>/);
+  assert.match(sitemapXml(), /<loc>https:\/\/classroom\.cordiaai\.io\/best-ai-study-platforms-canvas-integration<\/loc><lastmod>2026-11-09<\/lastmod>/);
   const head = await read('../components/SeoHead.js');
   for (const tag of ['og:image:width', 'article:published_time', 'article:modified_time', 'twitter:card']) assert.ok(head.includes(`"${tag}"`), tag);
   assert.equal(parts.h1, 'Best AI Study Platforms With Canvas Integration');

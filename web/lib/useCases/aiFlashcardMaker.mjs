@@ -7,7 +7,7 @@ import { FADE_DAYS, LEVELS } from '../learnEngine.mjs';
 
 export default {
   slug: 'ai-flashcard-maker',
-  updated: '2026-11-09',
+  updated: '2026-12-30',
   crumb: 'AI flashcard maker',
   topic: 'AI Flashcard Maker from Your Notes',
   description: 'Cordia Classroom makes flashcards from your own slides, PDFs and notes, brings them back on a spaced schedule, and imports your Quizlet sets.',
@@ -45,6 +45,7 @@ export default {
         'Still learning (or 1, or a swipe left) sends the card to the back of the round, so you see it again before the round ends; when the round is over, a card you missed comes back the next day.',
         'Library shows how many cards are due, and Study now on a guide mixes due cards with Learn ideas, up to 30 cards a round.',
       ],
+      link: { href: '/guides/how-to-study-for-finals', label: 'How to space your review before finals' },
     },
     {
       question: 'Can I import a Quizlet set or write my own cards?',
@@ -71,6 +72,7 @@ export default {
         'With Learn\'s default ways of asking (Multiple choice, Fill in the blank and Written), new ideas start as choices and familiar ones are asked from memory, because recalling an answer sticks better for a test than recognising it. A right answer you marked as a guess doesn\'t move the idea up, and a miss drops it back to Learning.',
         `Mastered ideas come back after ${FADE_DAYS} days so they stay fresh, and if you add a test date, Learn paces you to master everything the day before. If you turn on only Choice, a right pick on a familiar idea masters it, and Learn tells you so.`,
       ],
+      link: { href: '/guides/ai-study-help-college', label: 'How active recall fits into studying with AI' },
     },
   ],
   scenarios: [

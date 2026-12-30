@@ -1,7 +1,6 @@
 // robots.txt, sitemap.xml and llms.txt, written into public/ at build time (next.config.js runs
 // this for `next build` and `next dev`) from lib/brand.mjs and the public page list. The files
 // are build output, so they're in .gitignore; change the sources, not the files.
-import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,19 +35,11 @@ export function robotsTxt() {
   ].join('\n');
 }
 
-// The date of the last commit that touched a page's source file; the build date without git.
-export function lastModified(file, { git = true, today = new Date() } = {}) {
-  if (git) {
-    try {
-      const date = execFileSync('git', ['log', '-1', '--format=%cs', '--', file], { cwd: WEB, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-      if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
-    } catch { /* no git here: fall back to the build date */ }
-  }
-  return today.toISOString().slice(0, 10);
-}
-
-export function sitemapXml(options) {
-  const urls = INDEXABLE_PAGES.map(page => `  <url><loc>${pageUrl(page.path)}</loc><lastmod>${lastModified(page.file, options)}</lastmod></url>`);
+// lastmod is each page's own recorded content date (`modified`, lib/publicPages.mjs), so a build or
+// an unrelated deploy never changes it. It never comes from git or the clock: the host builds from a
+// shallow clone, where every file looks as new as the latest commit.
+export function sitemapXml(pages = INDEXABLE_PAGES) {
+  const urls = pages.map(page => `  <url><loc>${pageUrl(page.path)}</loc>${page.modified ? `<lastmod>${page.modified}</lastmod>` : ''}</url>`);
   return ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">', ...urls, '</urlset>', ''].join('\n');
 }
 
