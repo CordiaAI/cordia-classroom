@@ -1132,6 +1132,27 @@ async function assertNotMarked(page) {
     await numbersClear(page);
     await context.close();
   });
+  for (const [width, height] of [[390, 400], [320, 340]]) for (const status of [500, 409, 402]) await check(`i: a message that can't be sent in a phone's class chat leaves the 988 numbers on the screen (${width}x${height}, ${status})`, async () => {
+    const state = seed();
+    const folder = state.folders[0].id;
+    const saved = 'c0000000-0000-4000-8000-0000000000af';
+    const then = new Date(Date.now() - 9e6).toISOString();
+    state.chats = [{ id: saved, guide_id: null, class_id: folder, title: 'Old chat', renamed: false, created_at: then, updated_at: then,
+      messages: [{ role: 'user', text: 'Old question' }, { role: 'ai', text: 'Long old answer. '.repeat(40) }, { role: 'user', text: TYPED }, { role: 'ai', text: CRISIS_TEXT, crisis: true }] }];
+    const { context, page } = await open(browser, state, { width, height });
+    let tried = 0;
+    await context.route(/localhost:8000\/chats\/[^/]+\/open/, route => { tried += 1; return route.fulfill({ status, json: { detail: status === 402 ? { code: 'limit_reached', message: 'Limit reached' } : 'no' } }); });
+    await page.goto(BASE + `/folder/${folder}?chat=${saved}`);
+    await numbersClear(page);
+    await page.fill(COMPOSER, 'What is a cell?');
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await until(() => tried, 'the chat to be opened');
+    if (status === 402) await page.click('text=Not now'); // the plan window, as on every page
+    await page.waitForTimeout(1500);
+    await numbersClear(page);
+    await context.close();
+  });
   for (const [width, height] of [[390, 440], [667, 375]]) await check(`i: another tab moves the chat on under a 988 reply while the student types: the numbers stay in view (${width}x${height})`, async () => {
     const state = seed();
     const { context, page } = await open(browser, state, { width, height });

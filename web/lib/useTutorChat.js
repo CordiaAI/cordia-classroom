@@ -527,6 +527,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
     // bubbles and its last words (on a phone, not the 988 line itself).
     const grew = messages.length !== lastLength.current;
     const landed = grew || lastLoading.current !== loading;
+    const ended = lastLoading.current && !loading;
     lastLength.current = messages.length;
     lastLoading.current = loading;
     const shownReply = [...container.querySelectorAll('[data-crisis="true"], .is-crisis')].at(-1); // .is-crisis: the standing one
@@ -535,9 +536,10 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
       container.scrollTo({ top: crisisTop(container, reply), behavior: 'smooth' });
       return;
     }
-    if (landed && !localError && !standingShown && messages.at(-1)?.role !== 'user' && !live.current.following) return; // scrolled up to read while the answer was written
-    // A message sent after a 988 reply failed: its words went back in the box, and the reply's numbers stay on the screen.
-    const failedUnder = localError && !loading ? underCrisis() : null;
+    // A message sent after a 988 reply failed (its page may say so itself, with no localError): its words went back in the box, and
+    // the reply's numbers stay on the screen.
+    const failedUnder = (localError || ended) && !loading ? underCrisis() : null;
+    if (failedUnder === null && landed && !localError && !standingShown && messages.at(-1)?.role !== 'user' && !live.current.following) return; // scrolled up to read while the answer was written
     container.scrollTo({ top: failedUnder ?? container.scrollHeight, behavior: 'smooth' });
   }, [messages.length, loading, chatsOpen, waiting.queued.length, waiting.failed.length, standingShown, localError]);
 
