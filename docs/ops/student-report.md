@@ -53,6 +53,8 @@ Confirmed team, demo, monitoring and test accounts are in none of them. Neither 
 
 ## Review the accounts
 
+**Before the first decision,** the pull request that records this change in `supabase/migrations/` must be live. It also tells students in Download my data that `account_reviews` exists and is left out, in wording the owner approves.
+
 Do this in the SQL editor. The result shows emails, so don't export or paste it anywhere.
 
 ```sql
