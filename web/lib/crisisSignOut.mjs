@@ -58,9 +58,10 @@ export function crisisAtSignIn(now = Date.now()) {
 }
 // Closed on the sign-in page: it stays closed.
 export const closeCrisisAtSignIn = () => storeRemove('session', KEY);
-// Someone is signed in, maybe another student: nothing of the last sign-in is shown to them or read again.
-export function signedInAgain() {
+// Someone is signed in, maybe another student: nothing of the last sign-in is shown to them or read again. `sameStudent`: a new
+// token for whoever is signed in already, so their words still on their way stay (each leaves when its call settles).
+export function signedInAgain({ sameStudent = false } = {}) {
   ended = false;
-  out.clear();
+  if (!sameStudent) out.clear();
   storeRemove('session', KEY);
 }

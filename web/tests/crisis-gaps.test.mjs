@@ -248,3 +248,19 @@ test('an Explain or Ask why press that waited for the Tutor never clears a 988 r
   assert.match(hook, /if \(detail\.send\) \{ pendingSend\.current = detail\.prompt; pressedAt\.current = \{ prompt: detail\.prompt, asOf: refusedSeq\.current \}; \}/);
   assert.match(hook, /const asOf = waited \? Math\.min\(waited\.asOf, refusedSeq\.current\) : refusedSeq\.current;/);
 });
+
+// A new token for the student already signed in (a phone code in settings) keeps their words still on their way: if the sign-in
+// then ends, the sign-in page still shows the reply. Another account signing in drops them.
+test('a new token for the same student keeps the words on their way; another account drops them', async () => {
+  for (const [sameStudent, shows] of [[true, true], [false, false]]) {
+    signedInAgain();
+    let settle;
+    const call = wordsOnTheirWay({ text: [CRISIS], pasted: [], light: true }, new Promise(resolve => { settle = resolve; }));
+    signedInAgain({ sameStudent });
+    signInEnded();
+    assert.equal(crisisAtSignIn(), shows);
+    settle('answer');
+    await call;
+  }
+  signedInAgain();
+});

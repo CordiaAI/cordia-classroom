@@ -77,6 +77,7 @@ function tokenIdentity(token = getToken()) {
 export function setToken(token, email, refreshToken, name = '') {
   clearApiCache();
   const identity = tokenIdentity(token);
+  const before = getToken() ? getUserId() : ''; // who was signed in until now, if anyone
   authSet('local', 'authToken', token);
   authSet('local', 'userEmail', email || identity.email || '');
   if (identity.userId) authSet('local', 'userId', identity.userId);
@@ -84,7 +85,8 @@ export function setToken(token, email, refreshToken, name = '') {
   if (resolvedName) authSet('local', 'userName', resolvedName);
   else localStorage.removeItem('userName');
   if (refreshToken) authSet('local', 'refreshToken', refreshToken);
-  signedInAgain();
+  // The same student getting a new token (a phone code in settings) keeps the words still on their way; another account does not.
+  signedInAgain({ sameStudent: Boolean(identity.userId) && identity.userId === before });
   // Another account's student data in this browser goes before anything of this one is read (lib/browserStore.mjs).
   ensureOwner(identity.userId || getUserId());
   notifyAuthChanged();
