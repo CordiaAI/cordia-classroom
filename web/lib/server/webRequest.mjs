@@ -1,5 +1,7 @@
 // Runs a web-standard handler (Request in, Response out) as a pages/api route, so the MCP SDK's
 // fetch-style handler can live in the pages router. Streams the response, which SSE needs.
+import { errorLabel } from './safeLog.mjs';
+
 const MAX_BODY = 4 * 1024 * 1024;
 
 async function readBody(req) {
@@ -27,10 +29,14 @@ export function toWebRequest(req, body) {
 export function webHandler(handle) {
   return async function route(req, res) {
     let response;
+    let received = false;
     try {
       const body = ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? undefined : await readBody(req);
+      received = true;
       response = await handle(toWebRequest(req, body));
     } catch (error) {
+      // A body that is too big or never arrives is the caller's doing, not a failure here.
+      if (received) console.error('[web-handler] request failed', errorLabel(error));
       res.statusCode = error.status || 500;
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ error: error.status === 413 ? 'Request body too large' : 'Server error' }));
