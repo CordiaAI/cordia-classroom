@@ -49,7 +49,7 @@ def user_tables():
     """table -> {column: 'cascade' | 'set null' | None (no foreign key to auth.users)}"""
     text = _sql()
     tables = {}
-    for match in re.finditer(r"create table (?:if not exists )?(?:public\.)?(\w+)\s*\((.*?)\n\)\s*;", text, re.S | re.I):
+    for match in re.finditer(r"create table (?:if not exists )?(?:(?:public|analytics)\.)?(\w+)\s*\((.*?)\n\)\s*;", text, re.S | re.I):
         name, body = match.groups()
         columns = tables.setdefault(name, {})
         for column in USER_COLUMNS:
