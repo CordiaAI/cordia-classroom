@@ -27,8 +27,9 @@ test('the bars and menus keep their frost at Clear glass, and are solid when tra
 
 test('a guide\'s bottom bar: finger-sized tabs on their own frost, outside the page, and room under every page for it', () => {
   // A 988 reply comes clear of it (tests/qa/crisis-reply-check.cjs taps its numbers on short phones).
-  assert.match(phone, /:has\(\.guide-dock\) \.crisis-reply \{ scroll-margin: [^;}]*var\(--dock-top\)/);
-  assert.match(read('components/CrisisReply.js'), /querySelector\('\.guide-dock'\)\) reply\.current\?\.scrollIntoView/);
+  assert.match(phone, /:has\(\.guide-dock\) :is\(\.crisis-reply, [^)]*\) \{ scroll-margin: [^;}]*var\(--dock-top\)/);
+  assert.match(read('components/CrisisReply.js'), /if \(text\) clearOfBar\(reply\.current\)/);
+  assert.match(read('lib/clearOfBar.js'), /querySelector\('\.guide-dock'\)\) node\.scrollIntoView/);
   const bar = read('components/GuideTabs.js');
   assert.match(bar, /return dock \? createPortal\(.*\{strip\}<\/>, document\.body\) : strip/);
   assert.match(phone, /\.guide-dock \.c-seg > :is\(a, button\) \{[^}]*min-width: 44px/);

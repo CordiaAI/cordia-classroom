@@ -920,6 +920,42 @@ async function assertNotMarked(page) {
       await context.close();
     });
   }
+  // 7b. The check and the crisis screen both fail: the line that says to call or text 988 is not under the bar.
+  for (const [label, viewport] of CARD_SIZES.slice(1)) for (const where of ['Explain it back', 'Learn Written']) {
+    await check(`7: ${where}, nothing can be reached: the line with 988 is in sight (${label})`, async () => {
+      const state = seed();
+      state.crisisScreenAnswer = { detail: 'down' };
+      const { context, page } = await open(browser, state, viewport);
+      await context.route(/localhost:8000\/learning-style/, route => route.fulfill({ json: { enabled: true, style: 'aural' } }));
+      await context.route(/localhost:8000\/study-aids$/, route => route.fulfill({ json: { mode: 'aural', script: 'Cells use ATP.', task: 'Explain it.' } }));
+      await context.route(/localhost:8000\/(study-aids\/check|quiz\/[^/]+\/grade)$/, route => route.fulfill({ status: 500, json: { detail: 'It failed.' } }));
+      const words = 'Cells use it for energy';
+      if (where === 'Learn Written') {
+        await startLearn(page, ['type'], LONG, '.retain-written-input');
+        await page.fill('.retain-written-input', words);
+        await page.click('.retain-written-actions button[type="submit"]');
+      } else {
+        await page.goto(BASE + `/guide/${GUIDE}?learn=1`);
+        await page.fill('.study-aid-attempt textarea', words, { timeout: 30000 });
+        await page.locator('.study-aid-actions button', { hasText: 'Check my answer' }).click();
+      }
+      const line = page.locator('.study-aid-error, .retain-written-actions .retain-action-error');
+      await line.waitFor({ timeout: 20000 });
+      await page.waitForTimeout(300);
+      const seen = await line.evaluate(node => {
+        const text = node.firstChild;
+        const at = text.data.indexOf('988');
+        const range = document.createRange();
+        range.setStart(text, Math.max(at, 0));
+        range.setEnd(text, Math.max(at, 0) + 3);
+        const box = range.getBoundingClientRect();
+        return { at, hit: node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)), top: Math.round(box.top) };
+      });
+      expect(seen.at >= 0, 'the line says 988');
+      expect(seen.hit, `988 is in sight: ${seen.top}`);
+      await context.close();
+    });
+  }
 
   for (const from of ['home', 'class']) await check(`g: a first message sent from the ${from} page fails while the student reads a 988 reply in Practice: they stay on it`, async () => {
     const state = seed();

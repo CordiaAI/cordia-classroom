@@ -10,6 +10,7 @@ import DictationLine from './DictationLine';
 import useDictation from '../lib/useDictation';
 import CrisisReply from './CrisisReply';
 import { crisisLineIf, screenMarked } from '../lib/tutorCrisis.mjs';
+import { clearOfBar } from '../lib/clearOfBar';
 
 const ATTEMPT_MAX = 2000; // what the answer box holds, typed or spoken
 
@@ -94,8 +95,10 @@ function CheckedAttempt({ guideId, number, mode, task, placeholder, allowSpeech 
     });
     const { reply, failed } = await screenMarked(apiFetch, data, attempt);
     setBusy(false);
-    if (reply) { setResult(last => ({ support: reply, turn: (last?.turn || 0) + 1 })); return; } // a new reply each time: it comes into view again
-    setResult(data?.verdict ? data : { error: crisisLineIf(failed, apiErrorMessage(data?.detail, 'Cordia could not check this right now.')) });
+    // turn: the same reply or line a second time is new too, and comes into view again.
+    const show = next => setResult(last => ({ ...next, turn: (last?.turn || 0) + 1 }));
+    if (reply) { show({ support: reply }); return; }
+    show(data?.verdict ? data : { error: crisisLineIf(failed, apiErrorMessage(data?.detail, 'Cordia could not check this right now.')) });
   }
 
   return (
@@ -112,7 +115,7 @@ function CheckedAttempt({ guideId, number, mode, task, placeholder, allowSpeech 
           <button type="button" className="btn-outline" onClick={() => setResult(null)}>Try again</button>
         )}
       </div>
-      {result?.error && <p className="study-aid-error" role="alert">{result.error}</p>}
+      {result?.error && <p key={result.turn} ref={clearOfBar} className="study-aid-error" role="alert">{result.error}</p>}
       {result?.support && <CrisisReply key={result.turn} text={result.support} />}
       {result?.verdict && (
         <p className={`study-aid-feedback ${result.verdict}`} role="status">

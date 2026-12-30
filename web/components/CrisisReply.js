@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import { crisisParts } from '../lib/tutorFormat.mjs';
 import { crisisShown } from '../lib/crisisStay.mjs';
+import { clearOfBar } from '../lib/clearOfBar';
 
 // The crisis reply (lib/tutorCrisis.mjs) with its numbers one tap away. The words are the server's, letter for letter: the
 // phrases it already uses open the phone or a text, and any other reply shows as it came.
@@ -23,10 +24,8 @@ export function CrisisText({ text }) {
 export default function CrisisReply({ text }) {
   // Nothing asked for before it takes the student away from it (lib/crisisStay.mjs).
   useEffect(() => { if (text) crisisShown(); }, [text]);
-  // On a phone a guide's tools lie over the end of the page: the reply comes clear of them, so its numbers can be tapped
-  // (scroll-margin in styles/phone.css).
   const reply = useRef(null);
-  useEffect(() => { if (text && document.querySelector('.guide-dock')) reply.current?.scrollIntoView({ block: 'nearest' }); }, [text]);
+  useEffect(() => { if (text) clearOfBar(reply.current); }, [text]); // its numbers can be tapped
   if (!text) return null;
   return (
     <div ref={reply} className="crisis-reply" role="status">
