@@ -204,7 +204,11 @@ export const LIBRARY_UNFILED_WAYS = ['library.misc', 'library.class-toggle:none'
 // A folded sidebar keeps its places and class icons (styles/system.css), so a fold changes no row here. An open
 // pane changes nothing either: the walk leaves the chat for the real page whatever the pane shows.
 export function resolvePath(destination, state = {}) {
-  const plan = resolveSteps(destination, state);
+  // A chat open on a class's page covers the class (its tabs, and on a phone the top bar with the menu): its own ← comes
+  // first, unless the walk starts in the sidebar, which shows beside it.
+  const classChat = state.pathname === '/folder/[id]' && Boolean(one(state.query?.chat));
+  const plan = resolveSteps(destination, classChat && state.guideTabs ? { ...state, phoneMenu: true } : state);
+  if (classChat && !plan.direct && !/^(sidebar|nav)\./.test(plan.steps[0]?.target || '')) plan.steps = [step('class.back', 'Closing the chat'), ...plan.steps];
   // Phones: the full-screen Tutor covers the tab bar and the page, so the walk first closes it with its own Close
   // (a real click on a registered target), then walks in the open (M1).
   if (!plan.direct && state.tutorOpen && (state.layout || 'shell') === 'phone') {

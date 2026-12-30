@@ -41,8 +41,8 @@ function shortDate(value) {
 // The one Class page: your own material, its Canvas files and grade, the sets classmates shared,
 // and your deadlines.
 // A class with a course code is the same thing as the shared class (folders.class_id).
-// Today's class page, kept as it is: it shows with the new shell's switch off and on phones (under
-// 768px). pages/folder/[id].js picks it or the redesigned page (components/ClassProject.js).
+// Today's class page, kept as it is: it shows with the new shell's switch off, at every width.
+// pages/folder/[id].js picks it or the redesigned page (components/ClassProject.js).
 export default function ClassPageLegacy() {
   const router = useRouter();
   const [view, chooseView] = useListView();

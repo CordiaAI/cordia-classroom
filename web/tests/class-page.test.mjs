@@ -119,14 +119,15 @@ test('Due soon: the next three deadlines not done yet; the grade is an estimate 
   assert.equal(gradeEstimate(null), null);
 });
 
-test('the page: one switch picks today\'s page or the project page, with no flash of either', async () => {
+test('the page: one switch picks today\'s page or the project page at every width, with no flash of either', async () => {
   const page = await source('pages/folder/[id].js');
-  assert.match(page, /const shell = useNewShell\(\);/);
+  assert.match(page, /const shell = useShellSwitch\(\);/);
   assert.match(page, /if \(shell === null\) return <LoadingArea/);
   assert.match(page, /shell \? <ClassProject \/> : <ClassPageLegacy \/>/);
   const layout = await source('components/Layout.js');
-  assert.match(layout, /Boolean\(shell && router\.pathname === '\/folder\/\[id\]'\)/);
+  assert.match(layout, /Boolean\(\(shell \|\| phone\) && router\.pathname === '\/folder\/\[id\]'\)/);
   const bubble = await source('components/TutorBubble.js');
+  assert.match(bubble, /const shell = useShellSwitch\(\);/);
   assert.match(bubble, /shell && router\.pathname === '\/folder\/\[id\]'/);
 });
 

@@ -123,6 +123,12 @@ export function usePhoneShell() {
   return useSyncExternalStore(subscribe, shellOnPhone, () => null);
 }
 
+// The switch itself, whatever the window's width: true or false in the browser, null while the server renders and the
+// page hydrates. For a page that is one page at every width (the class page), so turning a phone keeps it mounted.
+export function useShellSwitch() {
+  return useSyncExternalStore(subscribe, shellFlag, () => null);
+}
+
 // true or false in the browser; null while the server renders and while the page hydrates (the
 // server can't know who is signed in, so it renders today's navigation and the stylesheet hides
 // it for anyone on the new shell until this turns true, before the next paint).
