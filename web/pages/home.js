@@ -35,6 +35,7 @@ import Menu from '../components/Menu';
 import TutorMessages, { UnsentMessages, hasUnsent } from '../components/TutorMessages';
 import AssignmentSheet from '../components/AssignmentSheet';
 import { useStickToBottom } from '../lib/stickToBottom';
+import { NEVER_LEAVE, crisisMark } from '../lib/crisisStay.mjs';
 import { isCrisisReply } from '../lib/tutorFormat.mjs';
 import { showsStandingReply } from '../lib/tutorQueue.mjs';
 import { keepTutorChat, takeKeptTutorChat } from '../lib/tutorKept.mjs';
@@ -157,11 +158,12 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
   // Something another tab did (a 404 or 409): one plain line above the composer with the way
   // forward, and the list looked at again. The typed text stays where it is. When the conversation
   // moved on, the chat is read again first, so carrying on opens it properly (lib/chats.js openChat).
+  // `since`: crisisMark() as the message that failed was sent. `sent`: one did, and no 988 reply came up after it.
   const reload = useRef(null);
-  const report = useCallback(result => {
+  const report = useCallback((result, since = NEVER_LEAVE) => {
     const reason = result.reason;
     if (!STALE.includes(reason)) { if (reason !== 'limit') showChatMessage(result.message); return; }
-    const show = () => { if (alive.current) setNotice({ reason, text: result.message || MESSAGES[reason] }); };
+    const show = () => { if (alive.current) setNotice({ reason, text: result.message || MESSAGES[reason], sent: crisisMark() === since }); };
     if (reason === 'missing') invalidateFolders();
     loadChats({ fresh: true });
     if (reason === 'moved' && chatRef.current?.id) reload.current(chatRef.current.id, { again: true }).then(done => { if (done === 'ok') show(); });
@@ -169,14 +171,14 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
   }, []);
 
   // A new chat for the first message (from the home, or after this chat was deleted elsewhere).
-  async function startNew({ session, material, question }) {
+  async function startNew({ session, material, question, since }) {
     // The scope the picker shows: a guide goes alone (the server files the chat in its class), else the class. "All classes" (no
     // class and no guide in the picker) files the chat under no class, whatever guide was last opened (H1/H1b): `unfiled`.
     const result = await startChat({ session, guideId: material?.kind === 'guide' ? material.id : null, classId: tutor.scopeGuideId ? null : classId || null, unfiled: !classId && !tutor.scopeGuideId });
     if (!alive.current) return { ok: false };
     if (!result.ok) {
       const stale = STALE.includes(result.reason);
-      if (stale) report(result);
+      if (stale) report(result, since);
       return { ok: false, message: stale || result.reason === 'limit' ? '' : result.message };
     }
     createdHere.current = true;
@@ -191,12 +193,12 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
   }
 
   // A saved chat carries on: it becomes the Tutor's conversation first (lib/chats.js openChat).
-  async function openSaved({ session }) {
+  async function openSaved({ session, since }) {
     const from = chatRef.current.id;
     const result = await openChat(from, { session });
     if (!alive.current) return { ok: false };
     if (!result.ok) {
-      report(result);
+      report(result, since);
       return { ok: false, message: [...STALE, 'limit'].includes(result.reason) ? '' : result.message };
     }
     setChat({ ...result.chat, from });
@@ -205,9 +207,9 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
     return { session: result.session };
   }
 
-  const onSendFailed = useCallback(({ status, detail }) => {
+  const onSendFailed = useCallback(({ status, detail, since }) => {
     const reason = outcome({ httpStatus: status, detail });
-    if (STALE.includes(reason)) { report({ reason, message: MESSAGES[reason] }); return; }
+    if (STALE.includes(reason)) { report({ reason, message: MESSAGES[reason] }, since); return; }
     // The first message from the home didn't go through (a plan limit, or no connection): the page
     // goes back to the home it was, the same move in reverse, with the question still in the box.
     if (createdHere.current) {
@@ -568,9 +570,8 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
       )}
     </>
   );
-  // Their words are back in the box: a message sent after the reply failed, and the notice says why, so it is what they see next.
-  const failedAfter = Boolean(notice) && stripsInThread && !standing && Boolean(tutor.input?.trim());
-  useEffect(() => { if (failedAfter) noticeRef.current?.scrollIntoView({ block: 'nearest' }); }, [notice]);
+  // A message sent after the reply failed: the notice says why, so it is what they see next. Any other notice leaves the numbers in view.
+  useEffect(() => { if (notice?.sent && stripsInThread && !standing) noticeRef.current?.scrollIntoView({ block: 'nearest' }); }, [notice]);
   useCrisisInView(Boolean(threadElement) && messages.length > 0, chat?.id);
   const pageReady = routeId ? phase !== 'loading' : loaded;
 

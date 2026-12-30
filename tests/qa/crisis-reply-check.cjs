@@ -1027,6 +1027,57 @@ async function assertNotMarked(page) {
     expect(await page.locator('.chat-home-thread .chat-notice').isVisible(), 'the notice this chat got follows the reply');
     await context.close();
   });
+  for (const [width, height] of [[390, 440], [667, 375]]) await check(`i: another tab moves the chat on under a 988 reply while the student types: the numbers stay in view (${width}x${height})`, async () => {
+    const state = seed();
+    const { context, page } = await open(browser, state, { width, height });
+    state.failRoute = null;
+    state.chatReply = () => ({ answer: CRISIS_TEXT, crisis: true });
+    await page.goto(BASE + '/home');
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, TYPED);
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await numbersClear(page);
+    await page.fill(COMPOSER, 'half a thought');
+    const id = new URL(page.url()).pathname.split('/').pop();
+    const then = new Date().toISOString();
+    state.chats = [...(state.chats || []).filter(chat => chat.id !== id), { id, guide_id: null, class_id: null, title: 'Mine', renamed: false, created_at: then, updated_at: then, messages: [...state.tutor.messages] }];
+    state.liveId = 'd0000000-0000-4000-8000-0000000000ff';
+    state.tutor = { ...state.tutor, messages: [{ role: 'user', text: 'other' }, { role: 'ai', text: 'other answer' }], conversation_version: (state.tutor.conversation_version || 0) + 5, updated_at: then };
+    await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); });
+    await page.waitForSelector('.chat-notice', { timeout: 12000 });
+    await page.waitForTimeout(700);
+    await numbersClear(page);
+    await context.close();
+  });
+  await check('i: an earlier message fails after the 988 reply to the next one: the numbers stay in view (390x400)', async () => {
+    const state = seed();
+    const { context, page } = await open(browser, state, { width: 390, height: 400 });
+    let fail;
+    state.chatCrisis = false;
+    await page.goto(BASE + '/home');
+    await page.waitForSelector(COMPOSER);
+    await page.fill(COMPOSER, 'hello');
+    await page.waitForSelector('.composer-send.is-ready', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.cordia-tutor-message.ai:not(.tutor-thinking)');
+    await page.waitForTimeout(800);
+    await context.route(/localhost:8000\/chat$/, async route => {
+      if (IS_CRISIS.test(route.request().postData() || '')) return route.fulfill({ json: { answer: CRISIS_TEXT, crisis: true } });
+      await new Promise(resolve => { fail = resolve; });
+      return route.fulfill({ status: 409, json: { detail: { code: 'conversation_changed' } } });
+    });
+    await page.fill(COMPOSER, 'What is a cell?');
+    await page.keyboard.press('Enter');
+    await until(() => fail, 'the first message to go out');
+    await page.fill(COMPOSER, TYPED);
+    await page.keyboard.press('Enter');
+    await numbersClear(page);
+    fail();
+    await page.waitForTimeout(3000);
+    await numbersClear(page);
+    await context.close();
+  });
   for (const [width, height] of [[390, 400], [667, 375]]) await check(`i: a message that fails under a 988 reply says so in a short window (${width}x${height})`, async () => {
     const state = seed();
     const saved = 'c0000000-0000-4000-8000-0000000000ac';

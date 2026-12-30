@@ -81,7 +81,7 @@ const MAX_MESSAGES = 30;
 // startWith: the chat page (pages/home.js): before the next message, start a new chat or open a saved
 // one (lib/chats.js); resolves to { session } to send in, or { ok: false } to stop (the question
 // goes back in the box). startMessages: what that conversation already holds, shown under the question.
-// onSendFailed({ status, detail, failed, question }): the Tutor didn't answer (a 404 or 409 from another
+// onSendFailed({ status, detail, failed, question, since }): the Tutor didn't answer (a 404 or 409 from another
 // tab, a plan limit, no connection); the question is back in the box. When the student has left the page of a first message it returns
 // the way back to it, used only when that message is a crisis: its 988 reply shows there, and nothing else would show it now.
 // scopeClassId: the class picked in the composer ('' for all classes).
@@ -1034,7 +1034,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         dropTurns(window.sessionStorage, sender, session?.id);
         setCrisisTurns(turns => turns.filter(turn => turn.at === END));
       }
-      const started = await starter({ session, material, question });
+      const started = await starter({ session, material, question, since });
       if (!started?.session?.id) {
         // No chat was made, so nothing was sent: everything goes back as it was in one step (the
         // page stays what it was, the question back in the box), then the session is read again.
@@ -1209,7 +1209,7 @@ export function useTutorChat({ guides: providedGuides = null, preferredGuideId =
         setCrisisTurns(turns => turns.map(turn => (turn.at === 0 && turn.first === question ? { ...turn, first: '' } : turn)));
       }
       setLoading(false);
-      onSendFailed?.({ status: data?.httpStatus || 0, detail: data?.detail, failed: data?.failed, question });
+      onSendFailed?.({ status: data?.httpStatus || 0, detail: data?.detail, failed: data?.failed, question, since });
       const refreshed = await apiFetch('/tutor/session');
       if (refreshed?.id) setSession(refreshed);
       return { ok: false, status: data?.httpStatus || 0, message };
