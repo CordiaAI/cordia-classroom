@@ -21,7 +21,7 @@ const contentSecurityPolicy = [
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
-  'report-uri /api/csp-report',
+  // No report-uri: the browser would send the page's full address. lib/cspReport.mjs reports violations instead.
 ].join('; ');
 
 // Cordia Assistant (texting) is its own Next.js app with basePath /assistant, deployed as its own
@@ -68,7 +68,7 @@ const nextConfig = {
       // Classroom's own pages only: the Assistant's pages load different resources.
       source: '/((?!assistant(?:/|$)).*)',
       headers: [
-        // Enforced since 2026-10-22; violations still log via /api/csp-report.
+        // Enforced since 2026-10-22; violations still log via /api/csp-report (lib/cspReport.mjs).
         { key: 'Content-Security-Policy', value: contentSecurityPolicy },
       ],
     }, {

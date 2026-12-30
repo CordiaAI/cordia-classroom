@@ -9,6 +9,7 @@ import { KINDS_2D, KINDS_ALL, MAX_PARTS, bodyUnder, cleanSpec, copyAt, facing, s
 import { checkVisual, factCheck } from './visualCheck.mjs';
 import { LIGHT_PALETTE } from '../visualPalette.mjs';
 import { partialReader, readPartial } from '../visualStream.mjs';
+import { reasonLabel } from './safeLog.mjs';
 
 export { LIGHT_PALETTE };
 
@@ -410,7 +411,7 @@ export async function writeVisual({ text, context = '', request = '', detail = '
 
   const first = await attempt(provider, { ...ask, kinds: allowed, timeoutMs });
   if (!first.spec) {
-    console.warn('[visual] Claude visual failed:', first.why);
+    console.warn('[visual] Claude visual failed:', reasonLabel(first.why));
     if (!canRetry()) return first;
     // A mistake the check can name (a molecule missing a hydrogen) is fixed in the same kind; any other
     // failed 3D model becomes a flat diagram, which builds far more reliably.
@@ -418,7 +419,7 @@ export async function writeVisual({ text, context = '', request = '', detail = '
     const flat = !keep3d && allowed.includes('scene3d') ? (allowed.length === 1 ? [...KINDS_2D] : allowed.filter(kind => kind !== 'scene3d')) : allowed;
     onEvent?.({ type: 'retry', flat: !keep3d && allowed.includes('scene3d'), fix: keep3d });
     const second = await attempt(provider, { ...ask, kinds: flat.length ? flat : allowed, fix: first.problem ? [first.problem] : [], timeoutMs: Math.min(timeoutMs, left() - 5000) });
-    if (!second.spec) { console.warn('[visual] Claude visual failed again:', second.why); return second; }
+    if (!second.spec) { console.warn('[visual] Claude visual failed again:', reasonLabel(second.why)); return second; }
     return { spec: checkVisual(second.spec).spec, ...(second.partial ? { partial: true } : {}) };
   }
   const checked = checkVisual(first.spec);
@@ -431,9 +432,9 @@ export async function writeVisual({ text, context = '', request = '', detail = '
     problems = facts.problems;
   }
   if (!problems.length || !canRetry()) return { spec: checked.spec };
-  console.warn('[visual] check found:', problems.join(' | '));
+  console.warn('[visual] check found problems:', problems.length);
   const second = await attempt(provider, { ...ask, kinds: allowed, fix: problems, timeoutMs: Math.min(timeoutMs, left() - 5000) });
-  if (!second.spec) { console.warn('[visual] fix attempt failed:', second.why); return { spec: checked.spec }; }
+  if (!second.spec) { console.warn('[visual] fix attempt failed:', reasonLabel(second.why)); return { spec: checked.spec }; }
   return { spec: checkVisual(second.spec).spec, ...(second.partial ? { partial: true } : {}) };
 }
 
@@ -455,7 +456,7 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
     // A globe's sizes and surface are the app's, and a ready-made model is shown as it is: its plan is only what to show, with nothing for a model check to catch.
     const problems = spare() > 15000 && !plan.globe && !plan.model ? await timed('plan check', () => checkPlan({ plan, request, text, env, fetchImpl, signal, timeoutMs: Math.min(10000, spare()) })) : own;
     if (problems.length) {
-      console.warn('[visual] plan check found:', problems.join(' | '));
+      console.warn('[visual] plan check found problems:', problems.length);
       const again = spare() > 30000 ? await timed('plan again', () => planVisual(provider, { ...ask, kinds: allowed, fix: problems, timeoutMs: Math.min(35000, spare()) })) : null;
       if (again) plan = again;
     }
@@ -476,10 +477,10 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
     trace?.({ stage: 'count check', ms: 0, counts: short, ...(missing.length ? { missing: missing.map(part => part.name) } : {}) });
     // Entries left out are only reported: a part drawn for one would land on top of an unnamed piece that already is it
     // (the saved chess, jet and engine runs drew their pieces unnamed under one name each).
-    if (missing.length) console.warn('[visual] left out of the plan:', missing.map(part => part.name).join(' | '));
+    if (missing.length) console.warn('[visual] parts left out of the plan:', missing.length);
     // Sets built short get their missing copies, in a short time limit of their own, never past the route's.
     if (short.length && !built.partial && left() > 15000 && !signal?.aborted) {
-      console.warn('[visual] built short of the plan:', short.join(' | '));
+      console.warn('[visual] sets built short of the plan:', short.length);
       const began = now();
       const repaired = await repairShort({ provider, plan, spec, room: MAX_PARTS - built.spec.scene.objects.length, timeoutMs: Math.min(25000, left() - 5000), fetchImpl, signal });
       const copies = repaired.copies;
@@ -489,12 +490,12 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
         const { objects, links, tags, camera, spin } = built.spec.scene;
         onEvent?.({ type: 'part', title: built.spec.title, objects: [...objects, ...copies], links, tags: tags || [], camera, spin });
       }
-      if (repaired.why) console.warn('[visual] repair added nothing:', repaired.why);
+      if (repaired.why) console.warn('[visual] repair added nothing:', reasonLabel(repaired.why));
       trace?.({ stage: 'repair', ms: now() - began, added: copies.length, left: countProblems(plan, spec), ...(repaired.why ? { why: repaired.why } : {}) });
     }
     return { spec, ...(built.partial ? { partial: true } : {}) };
   }
-  console.warn('[visual] Claude visual failed:', built.why);
+  console.warn('[visual] Claude visual failed:', reasonLabel(built.why));
   if (!canRetry()) return built;
   // A molecule with a mistake (a missing hydrogen) is refused whole, before any of it is shown, so it
   // is built again in 3D with the mistake named.
@@ -502,13 +503,13 @@ async function planned({ provider, ask, allowed, env, left, canRetry, timeoutMs 
     onEvent?.({ type: 'retry', flat: false, fix: true });
     const fixed = await attempt(provider, { ...ask, kinds, plan, detailed: true, effort, fix: [built.problem], timeoutMs: Math.min(timeoutMs, left() - 5000) });
     if (fixed.spec) return { spec: checkVisual(fixed.spec).spec, ...(fixed.partial ? { partial: true } : {}) };
-    console.warn('[visual] fix attempt failed:', fixed.why);
+    console.warn('[visual] fix attempt failed:', reasonLabel(fixed.why));
     if (!canRetry()) return fixed;
   }
   // Otherwise only a build that failed outright is tried again; a 3D model becomes a flat diagram, which builds far more reliably.
   const flat = kinds.includes('scene3d') ? [...KINDS_2D] : kinds;
   onEvent?.({ type: 'retry', flat: kinds.includes('scene3d'), fix: false });
   const second = await attempt(provider, { ...ask, kinds: flat, timeoutMs: Math.min(timeoutMs, left() - 5000) });
-  if (!second.spec) { console.warn('[visual] Claude visual failed again:', second.why); return second; }
+  if (!second.spec) { console.warn('[visual] Claude visual failed again:', reasonLabel(second.why)); return second; }
   return { spec: checkVisual(second.spec).spec };
 }

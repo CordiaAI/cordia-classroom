@@ -3,6 +3,7 @@
 // the browser in any form. The caller is identified by the Classroom API (GET /auth/me, which checks
 // the access token with Supabase Auth), never by an id or email the browser sends.
 import { isConnectedAppToken } from './connectedApps.mjs';
+import { errorLabel } from './safeLog.mjs';
 
 const VERIFY_TIMEOUT_MS = 5000;
 const NO = (status = 401) => ({ status, newShell: false });
@@ -82,7 +83,7 @@ export function createShellRoute(options = {}) {
       const { status, newShell } = await shellSwitch.decide(req.headers?.authorization || '');
       return res.status(status).json({ newShell: newShell === true });
     } catch (error) {
-      console.error('[new-shell]', error?.message || error);
+      console.error('[new-shell]', errorLabel(error));
       return res.status(503).json({ newShell: false });
     }
   };

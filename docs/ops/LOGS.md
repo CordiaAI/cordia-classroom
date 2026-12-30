@@ -47,8 +47,27 @@ Request still running request_id=3f9a1c07d2be method=POST path=/chat age=93.1s
   thread 140213: <file>:<line> in <function> ... (frames only, never local variables)
 Requests in flight=3 threadpool=2/40
 Tutor request passed the 60s cap request_id=3f9a1c07d2be method=POST path=/chat: answering 504
-Unhandled request error request_id=3f9a1c07d2be method=GET path=/x   (followed by the traceback)
+Unhandled request error request_id=3f9a1c07d2be method=GET path=/guides/{guide_id}   (followed by the traceback)
+Request served request_id=3f9a1c07d2be method=GET path=/guides/{guide_id} status=200 duration_ms=41
 ```
+
+**What is never in the log** (C-01B, `services/log_scrub.py`, checked by `tests/test_log_privacy.py`):
+
+- **An address.** `path=` is the route as the code writes it (`/guides/{guide_id}`), or `unmatched` when no route
+  fits. The web server's own access log is off (`--no-access-log`), and so are the HTTP client's line per database query
+  and Stripe's line per request. `Request served` replaces the access log: one line for each request that gets no end
+  line, except the health check and CORS preflights.
+- **An error's message.** A database, parser or model error can quote what a student typed. The log has its class, its
+  status or code (`APIError code=23505`), and the traceback with files, lines and functions. This covers background threads too.
+- **Ids, emails, IP addresses, tokens and links.** The filter replaces them (`[id]`, `[email]`, `[ip]`, `[billing-id]`,
+  `[redacted]`). It is the backstop: it can't recognise a name or a title, so a log call logs a count or a status, and
+  passes an exception as itself: `logger.warning("It failed: %s", error)`, never `f"{error}"` or `str(error)`.
+
+To look into one account's billing problem, start from Stripe or the database: the log no longer names the account. The
+time and the `request_id` tie the lines of one request together.
+
+In the browser, `web/lib/errorPrivacy.mjs` and `web/lib/cspReport.mjs` clean a report before it is sent, and
+`web/lib/server/reportPrivacy.mjs` cleans it again before Vercel's log gets it. A new page goes in that file's `PAGE_ROUTES`.
 
 **The end line** is written once when a request finishes. A `Request start` with no `Request end` for the same id is a
 request that never finished (the `still running` lines then show where it is stuck).

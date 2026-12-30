@@ -27,4 +27,6 @@ USER app
 
 EXPOSE 8080
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--timeout-graceful-shutdown", "20"]
+# No access log: it records raw addresses (search words, calendar links). services/request_watch.py logs every request
+# by its route template instead.
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--timeout-graceful-shutdown", "20", "--no-access-log"]

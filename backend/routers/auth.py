@@ -78,7 +78,7 @@ def _display_name(user) -> str:
         )
         return (profiles.data[0].get("name") or "") if profiles.data else ""
     except Exception as error:
-        logger.warning("Could not load display name for %s: %s", user.id, type(error).__name__)
+        logger.warning("Could not load a display name: %s", type(error).__name__)
         return ""
 
 
@@ -289,7 +289,7 @@ def _erase_account(user_id: str) -> None:
     _remove_card_images(supabase, user_id, "feedback-attachments")  # screenshots sent with feedback
     delete_customer_for_deletion(user_id)  # irreversible, so last. A failure here (Stripe) comes after the data above is already erased, so the account is NOT intact; retrying is safe (every step is idempotent)
     supabase.auth.admin.delete_user(user_id)
-    logger.info("Account deleted: %s", user_id)
+    logger.info("Account deleted")
 
 
 # Age (social plan, Stage 9) ------------------------------------------------------------------------

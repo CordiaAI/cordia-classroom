@@ -4,6 +4,7 @@
 // Answers { stored: false } until the guide_visuals table exists; the browser keeps them meanwhile.
 import { createGuideVisualsService } from '../../lib/server/guideVisuals.mjs';
 import { withAppTokensOnly } from '../../lib/server/connectedApps.mjs';
+import { errorLabel } from '../../lib/server/safeLog.mjs';
 
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -21,7 +22,7 @@ async function handler(req, res) {
     }
     return res.status(result.httpStatus).json(result.body);
   } catch (error) {
-    console.error('[guide-visuals]', error?.message || error);
+    console.error('[guide-visuals]', errorLabel(error));
     return res.status(200).json({ stored: false });
   }
 }

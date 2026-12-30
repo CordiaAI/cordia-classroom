@@ -20,6 +20,13 @@ short window, see docs/ops/LOGS.md):
       Request end request_id=... method=POST path=/chat status=200 duration_ms=34512 model_ms=33901 model_calls=3 server_ms=611 db_calls=14 db_ms=980
     (see "The end line" below; model calls are timed from services.llm_calls.chat through model_call()).
 
+  * one line for every other request (C-01B: uvicorn's access log is off, because it records raw addresses):
+      Request served request_id=... method=GET path=/guides/{guide_id} status=200 duration_ms=41
+    (all but the health check at / and CORS preflights).
+
+path= is always the ROUTE TEMPLATE (route_template), never the address: an address can hold a guide's id, a username or
+a private calendar link. One that matches no route is "unmatched", because it can hold anything.
+
 The end line (O2). Written exactly once per request, for: every request that got a start line (all POSTs, /chat,
 /tutor/status), any request that ends 5xx, and a Tutor read (/chat*, /chats*, /tutor/*; the polls) only when it takes
 3 s or more or fails with a 5xx. It says how the request ended:
@@ -125,6 +132,49 @@ def safe(text: str) -> str:
     return "".join(c if " " <= c != "\x7f" else "\\x%02x" % ord(c) for c in str(text))
 
 
+UNMATCHED = "unmatched"
+_METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+
+
+def method_of(scope) -> str:
+    """The request's method for a log line. A client can send any word there, so an unknown one is not repeated."""
+    method = scope.get("method")
+    return method if method in _METHODS else "OTHER"
+
+
+def _leaf_routes(routes):
+    for route in routes:
+        inner = getattr(route, "original_router", None)  # FastAPI keeps an included router as one nested entry
+        if inner is not None:
+            yield from _leaf_routes(inner.routes)
+        else:
+            yield route
+
+
+def route_template(scope) -> str:
+    """The route a request is for as it is written in the code ("/guides/{guide_id}"), or UNMATCHED. This is the only
+    form of an address that may be logged. Worked out before routing, so the start line has it too, and kept on the
+    request. The first route that takes the method wins, as in the router; else one that takes only the path (a 405)."""
+    state = scope.setdefault("state", {})
+    if "route_template" in state:
+        return state["route_template"]
+    template = UNMATCHED
+    try:
+        for route in _leaf_routes(scope["app"].routes):
+            regex = getattr(route, "path_regex", None)
+            if regex is None or not regex.match(scope.get("path", "")):
+                continue
+            if not getattr(route, "methods", None) or scope.get("method") in route.methods:
+                template = route.path_format
+                break
+            if template == UNMATCHED:
+                template = route.path_format
+    except Exception:  # never fail a request over its log line
+        template = UNMATCHED
+    state["route_template"] = template
+    return template
+
+
 def _wanted(method: str, path: str) -> bool:
     return method == "POST" or path in ("/chat", "/tutor/status")
 
@@ -199,10 +249,13 @@ def _finish(record: _Request, status: Optional[int], error: str = "") -> None:
     duration_ms = round((now - record.started) * 1000)
     model_ms = min(round(model_s * 1000), duration_ms)  # a union of intervals inside the request: never more
     if not _end_wanted(record.method, record.path, status, duration_ms):
+        if record.path != "/" and record.method != "OPTIONS":
+            logger.info("Request served request_id=%s method=%s path=%s status=%d duration_ms=%d", record.request_id,
+                        record.method, record.path, status, duration_ms)
         return
     record.end_logged = True
     logger.info("Request end request_id=%s method=%s path=%s status=%d duration_ms=%d model_ms=%d model_calls=%d "
-                "server_ms=%d db_calls=%d db_ms=%d%s", record.request_id, safe(record.method), record.path, status,
+                "server_ms=%d db_calls=%d db_ms=%d%s", record.request_id, record.method, record.path, status,
                 duration_ms, model_ms, calls, duration_ms - model_ms, db_calls, db_ms, f" error={safe(error)}" if error else "")
 
 
@@ -248,7 +301,7 @@ class RequestWatchMiddleware:
             _limiter = anyio.to_thread.current_default_thread_limiter()  # one per event loop; cheap
         except Exception:
             pass
-        method, path = scope.get("method", ""), safe(scope.get("path", ""))
+        method, path = method_of(scope), route_template(scope)
         headers = dict(scope.get("headers") or [])
         # The id the client sees (X-Request-ID, set by main.py's middleware from scope["state"]) is made here so the
         # start line, the slow-request report and the failure line all carry the same one.
