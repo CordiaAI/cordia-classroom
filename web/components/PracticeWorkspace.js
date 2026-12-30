@@ -239,6 +239,9 @@ export default function PracticeWorkspace() {
   const sourceTitle = upload?.title || guide?.title || 'Study material';
   const sourceText = readableText(upload?.content || guide?.study_guide || guide?.notes);
   const current = problems[problemIndex];
+  // What is on screen now, for an answer from the server that comes back after the student has moved on.
+  const showing = useRef({});
+  showing.current = { problems, problemIndex };
   // Each answer is timed from when the problem shows (or from the last check of it).
   const answerClock = useRef(null);
   useEffect(() => { answerClock.current = answerTimer(() => performance.now(), document.hidden); }, [problemIndex, problems]);
@@ -474,6 +477,11 @@ export default function PracticeWorkspace() {
     const canvas = canvasRef.current;
     if (!canvas || !drawings.current[problemIndex]) return;
     const index = problemIndex;
+    endStroke();
+    // What the picture holds. Lines drawn from here on are not in it, and stay.
+    const lines = strokes.current;
+    const read = lines.length;
+    const drawing = drawings.current[index];
     setTidying(true);
     setError('');
     const flat = document.createElement('canvas');
@@ -489,19 +497,26 @@ export default function PracticeWorkspace() {
       body: JSON.stringify({ image: flat.toDataURL('image/png') }),
     });
     setTidying(false);
+    if (showing.current.problems !== problems) return; // a new set came meanwhile
     if (typeof data?.text !== 'string') {
       setError(apiErrorMessage(data?.detail, 'Cordia could not read this drawing.'));
       return;
     }
     if (!data.text) return;
     setAnswers(all => ({ ...all, [index]: [all[index], data.text].filter(Boolean).join('\n') }));
-    strokes.current = [];
+    if (strokes.current !== lines) { // they have left the problem since: the board on screen is left alone
+      if (drawings.current[index] !== drawing) return; // with lines added before they left: the drawing stays whole
+      delete drawings.current[index];
+      saveDrawings();
+      if (showing.current.problemIndex === index) { baseImage.current = null; redraw(); } // and are back on it
+      return;
+    }
+    strokes.current = lines.slice(read);
     baseImage.current = null;
-    setCanUndo(false);
+    setCanUndo(strokes.current.length > 0);
     redraw();
-    delete drawings.current[index];
-    saveDrawings();
-    setTool('type');
+    saveSnapshot();
+    if (!strokes.current.length && !live.current) setTool('type');
   }
 
   function beginTokenDrag(event, token) {
@@ -549,13 +564,16 @@ export default function PracticeWorkspace() {
       setSupport(all => ({ ...all, [index]: reply }));
       return;
     }
+    const renewed = showing.current.problems !== problems; // a new set came meanwhile: this grade is not for it
     if (typeof data?.correct !== 'boolean') {
+      if (renewed && !failed) return;
       setEvaluations(all => ({ ...all, [index]: { status: 'retry', message: crisisLineIf(failed, apiErrorMessage(data?.detail, 'Cordia could not check this answer. Please try again.')) } }));
       return;
     }
+    if (guideId && !upload) logAnswer({ guideId, question: current.prompt, mode: 'practice', type: 'practice', credit: data.correct ? 1 : 0, timing, answerChars: studentAnswer.length });
+    if (renewed) return;
     gradedAnswers.current[index] = studentAnswer;
     setEvaluations(all => ({ ...all, [index]: { status: data.correct ? 'correct' : 'retry', message: data.explanation } }));
-    if (guideId && !upload) logAnswer({ guideId, question: current.prompt, mode: 'practice', type: 'practice', credit: data.correct ? 1 : 0, timing, answerChars: studentAnswer.length });
     setRevealed(all => ({ ...all, [index]: true }));
     // The Tutor posts its reply to a missed answer; open it so the student sees it.
     if (!data.correct) window.dispatchEvent(new CustomEvent('cordia:tutor-prompt', { detail: { guideId, refresh: true } }));
