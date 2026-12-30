@@ -75,6 +75,10 @@ const HOSTS = [
   ['blackboard.com', 'school_system', 'blackboard'],
   ['moodlecloud.com', 'school_system', 'moodle'],
   ['brightspace.com', 'school_system', 'brightspace'],
+  ['mail.google.com', 'other_referral', 'email'],
+  ['outlook.live.com', 'other_referral', 'email'],
+  ['outlook.office.com', 'other_referral', 'email'],
+  ['mail.yahoo.com', 'other_referral', 'email'],
   ['producthunt.com', 'other_referral', 'producthunt'],
   ['cordiaai.io', 'cordia_site', null],
   ['cordiacode.com', 'cordia_site', null],
@@ -85,6 +89,7 @@ const GOOGLE_SEARCH = /^(www\.)?google\.([a-z]{2,3}|com?\.[a-z]{2})$/;
 // A school's own address for its learning system: canvas.school.edu, moodle.school.edu.
 const SCHOOL_HOST = /^(canvas|blackboard|moodle|brightspace)\.[a-z0-9.-]+$/;
 const ANDROID_APPS = {
+  'com.google.android.gm': ['other_referral', 'email'],
   'com.google.android.googlequicksearchbox': ['organic_search', 'google'],
   'com.google.android.youtube': ['social', 'youtube'],
   'com.instagram.android': ['social', 'instagram'],
@@ -92,7 +97,8 @@ const ANDROID_APPS = {
   'com.linkedin.android': ['social', 'linkedin'],
 };
 // Signing in is a step on the way, never where someone came from.
-const SIGN_IN_HOSTS = ['accounts.google.com', 'accounts.youtube.com', 'appleid.apple.com', 'login.microsoftonline.com', 'supabase.co'];
+const SIGN_IN_HOSTS = ['accounts.google.com', 'accounts.youtube.com', 'appleid.apple.com', 'login.microsoftonline.com', 'login.live.com', 'supabase.co'];
+const GOOGLE_SIGN_IN = /^accounts\.google\.([a-z]{2,3}|com?\.[a-z]{2})$/;  // accounts.google.co.uk and the rest
 
 // utm_source values that count, by name. A host in HOSTS counts as well (utm_source=chatgpt.com).
 const TAGS = {
@@ -156,7 +162,8 @@ export function touchFrom({ href, referrer = '' }) {
   if (SHARED_LANDINGS.includes(landing)) return touch(landing, null, landing);
   let from = parse(referrer);
   if (from && !/^(https?|android-app):$/.test(from.protocol)) from = null;
-  if (from && SIGN_IN_HOSTS.some(host => onHost(from.hostname.toLowerCase(), host))) return null;
+  const host = from?.hostname.toLowerCase() || '';
+  if (GOOGLE_SIGN_IN.test(host) || SIGN_IN_HOSTS.some(domain => onHost(host, domain))) return null;
   if (from && from.host === page.host) from = null;
   const query = page.searchParams;
   const tagged = fromTag(query.get('utm_source'));

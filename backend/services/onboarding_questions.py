@@ -32,8 +32,8 @@ QUESTIONS: dict[str, tuple[int, str, tuple[str, ...]]] = {
     # About-you screen: how the student heard about Cordia (required there)
     "heard_from": (1, "choice", ("tiktok", "instagram", "reddit", "x", "linkedin", "friend", "professor_class",
                                  "discord", "other",
-                                 # Added 2026-12-30. Still version 1: every earlier answer keeps its meaning, and a page
-                                 # and a server deployed minutes apart accept each other's answers.
+                                 # Added 2026-12-30. Still version 1: every earlier answer keeps its meaning. Until
+                                 # the server has these three, it turns them down and the screen moves on.
                                  "google_search", "ai_assistant", "group_chat")),
     # About-you screen: for "Help me remember" hooks after a miss
     "memory_style": (2, "multi", ("funny", "link", "rhyme", "picture", "letters")),

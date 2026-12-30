@@ -37,6 +37,6 @@ from new_users n left join public.user_profiles p on p.id = n.id;
 How to read it:
 
 - **Coverage is `known` divided by `signups`.** `direct_or_unknown` means the browser noted the visit but nothing said where it came from. It is not a source that was found.
-- **`known` and `direct_or_unknown` both at 0 while `finished_age_step` is above 0:** check that `openapi.json` lists `acquisition`, that `ACQUISITION_TRACKING` is on in Fly, and `cd backend && fly logs` for "First-touch attribution not saved".
+- **`known` and `direct_or_unknown` both at 0 while `finished_age_step` is above 0:** check that `openapi.json` lists `acquisition`, that `ACQUISITION_TRACKING` is on in Fly, and `cd backend && fly logs` for "Acquisition labels not saved".
 - **Don't expect 100%.** The note is sent only at the age step, and only from a browser that kept one: an app that opens links in its own browser, a private window or a second device loses it.
 - **Never save an account id here.** Add test accounts to the exclusion in the SQL editor instead.

@@ -33,7 +33,7 @@ test('every channel is recognised from the referring site', () => {
     'https://someschool.instructure.com/': ['school_system', 'canvas'], 'https://moodle.someschool.edu/': ['school_system', 'moodle'],
     'https://classroom.google.com/': ['school_system', 'google_classroom'],
     'https://cordiaai.io/': ['cordia_site', null],
-    'https://mail.google.com/': ['other_referral', null], 'https://blog.example/post?student=jane': ['other_referral', null],
+    'https://mail.google.com/': ['other_referral', 'email'], 'https://blog.example/post?student=jane': ['other_referral', null],
     '': ['direct_or_unknown', null], 'not a url': ['direct_or_unknown', null], [`${SITE}/pricing`]: ['direct_or_unknown', null],
   };
   for (const [referrer, expected] of Object.entries(cases)) assert.deepEqual(labels('/', referrer), expected, referrer || '(none)');
@@ -85,7 +85,7 @@ test('the first known channel stays first, and the latest known one is kept besi
 });
 
 test('signing in never becomes the source, and never changes one', () => {
-  for (const host of ['accounts.google.com', 'xyz.supabase.co', 'appleid.apple.com']) {
+  for (const host of ['accounts.google.com', 'accounts.google.co.uk', 'accounts.google.de', 'login.live.com', 'xyz.supabase.co', 'appleid.apple.com']) {
     const storage = memory();
     assert.equal(recordTouch({ href: `${SITE}/`, referrer: `https://${host}/`, storage, now: NOW }), null, host);
     assert.equal(storage.data.size, 0, 'no made-up "direct" either');
