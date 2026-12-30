@@ -8,7 +8,7 @@ import { BRAND_NAME, ENTITY_LINE, FREE_PLAN_TEXT, PLANS, SAME_AS, SITE_URL, SUPP
 import { INDEXABLE_PAGES, PUBLIC_PAGES, ROBOTS_NOINDEX, isAppRoute, pageTitle } from '../lib/publicPages.mjs';
 import { createRequire } from 'node:module';
 import { faqPage, graphJson, homeGraph, ids, pageGraph } from '../lib/structuredData.mjs';
-import { ANSWER_ENGINES, lastModified, llmsTxt, robotsTxt, sitemapXml } from '../scripts/crawlFiles.mjs';
+import { ANSWER_ENGINES, llmsTxt, robotsTxt, sitemapXml } from '../scripts/crawlFiles.mjs';
 import { BANNED, checkPage, decode, readPage, stripTags, visibleText } from '../scripts/seoCheck.mjs';
 
 const FORBIDDEN = [/unlimited/i, /\$29/, /per semester/i, /pro trial/i];
@@ -86,12 +86,10 @@ test('robots.txt names the answer engines, disallows only /api/ and points to th
   assert.match(robots, /^Sitemap: https:\/\/classroom\.cordiaai\.io\/sitemap\.xml$/m);
 });
 
-test('sitemap lists only indexable pages, dated by their last commit or the build date', () => {
+test('sitemap lists only indexable pages (their dates: sitemap.test.mjs)', () => {
   const xml = sitemapXml();
   for (const page of INDEXABLE_PAGES) assert.ok(xml.includes(`<loc>${SITE_URL}${page.path === '/' ? '/' : page.path}</loc>`), page.path);
   assert.doesNotMatch(xml, /\/login<|\/signup<|\/reset-password</);
-  assert.match(lastModified('pages/pricing.js'), /^\d{4}-\d{2}-\d{2}$/);
-  assert.equal(lastModified('pages/pricing.js', { git: false, today: new Date('2026-01-02T10:00:00Z') }), '2026-01-02');
 });
 
 test('llms.txt: facts only, from the brand module', () => {

@@ -3,6 +3,11 @@
 // SEO check (scripts/seoCheck.mjs). Titles render as "<topic> | Cordia Classroom" and must stay
 // unique; descriptions are 120–160 characters. `index: false` pages get noindex and stay out of
 // the sitemap.
+//
+// `modified` is the day the page's content last changed in a way a reader or crawler would care
+// about (main text, structured data or links), never a restyle, a rename of a button or a deploy.
+// It is the sitemap's lastmod and the page's dateModified. A page with no recorded date leaves it
+// out, and its sitemap entry has no lastmod: Google ignores the dates of a site whose dates are wrong.
 import { BRAND_NAME, PLANS, planByKey } from './brand.mjs';
 import { USE_CASES, useCasePath } from './useCases/index.mjs';
 import { AUTHOR, PUBLISHED_GUIDES, guidePath } from './guides/index.mjs';
@@ -43,6 +48,8 @@ export const PUBLIC_PAGES = [
   // guides are listed here. Drafts aren't, so they get the app noindex rule and no sitemap entry.
   {
     path: '/guides', file: 'pages/guides/index.js', index: PUBLISHED_GUIDES.length > 0, crumb: 'Guides',
+    // The list last changed when its newest guide was published.
+    modified: PUBLISHED_GUIDES.map(guide => guide.datePublished).sort().at(-1),
     topic: 'Study Guides and How-Tos',
     description: 'Guides from Cordia Classroom on studying for college exams: planning backward from the test, active recall, spaced review and using AI with your own notes.',
   },
@@ -63,6 +70,7 @@ export const PUBLIC_PAGES = [
   },
   {
     path: '/honor-code', file: 'pages/honor-code.js', index: true, crumb: 'Honor Code',
+    modified: '2026-12-19', // the date the page shows; tests/sitemap.test.mjs keeps them equal
     topic: 'Honor Code and Academic Integrity',
     description: 'How to use Cordia Classroom with academic integrity: it is a study aid, never for live exams or for handing in its output as your own original work.',
   },
@@ -73,11 +81,13 @@ export const PUBLIC_PAGES = [
   },
   {
     path: '/privacy', file: 'pages/privacy.js', index: true, crumb: 'Privacy Policy',
+    modified: '2026-12-23', // the date the page shows
     topic: 'Privacy Policy',
     description: 'How Cordia Classroom collects, uses, shares and protects your data, including the Chrome extension, Canvas, connected AI apps and your privacy rights.',
   },
   {
     path: '/terms', file: 'pages/terms.js', index: true, crumb: 'Terms of Service',
+    modified: '2026-11-08', // the date the page shows
     topic: 'Terms of Service',
     description: 'The terms for using Cordia Classroom: eligibility, acceptable use, class sharing, lecture recording, Canvas, AI-generated content, plans and billing.',
   },

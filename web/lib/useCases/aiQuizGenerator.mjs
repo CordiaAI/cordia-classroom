@@ -13,7 +13,7 @@ const words = { 2: 'two', 3: 'three', 5: 'five' };
 
 export default {
   slug: 'ai-quiz-generator',
-  updated: '2026-11-08',
+  updated: '2026-12-30',
   crumb: 'AI quiz generator',
   topic: 'AI Quiz Generator from Your Notes',
   description: 'Make practice quizzes, timed tests and matching games from your own course notes with Cordia Classroom. Missed questions come back until you get them.',
@@ -70,7 +70,10 @@ export default {
       paragraphs: [
         'In a 2006 study in Psychological Science, Henry Roediger and Jeffrey Karpicke had students either restudy prose passages or take recall tests on them. On a test five minutes later the restudy group recalled more, but on tests two days and one week later the students who had been tested retained substantially more, even though restudying made students more confident they would remember.',
       ],
-      link: { href: 'https://doi.org/10.1111/j.1467-9280.2006.01693.x', label: 'Roediger and Karpicke (2006), "Test-Enhanced Learning", Psychological Science 17(3), 249–255' },
+      link: [
+        { href: 'https://doi.org/10.1111/j.1467-9280.2006.01693.x', label: 'Roediger and Karpicke (2006), "Test-Enhanced Learning", Psychological Science 17(3), 249–255' },
+        { href: '/guides/how-to-study-for-finals', label: 'How to study for finals by testing yourself' },
+      ],
     },
     {
       question: 'What is "Check yourself" on a new guide?',
