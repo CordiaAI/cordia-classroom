@@ -127,7 +127,7 @@ export default function SetPage() {
 
         {!guide && (
           <div className="c-card sets-empty" role="status">
-            <h1 className="c-section-title">{result?.missing ? "This guide isn't available" : "Couldn't load this guide"}</h1>
+            <h1 className="c-section-title">{result?.missing ? 'This guide isn’t available' : 'Couldn’t load this guide'}</h1>
             <p className="c-meta">{result?.missing ? 'The link may be wrong, or the guide may be private now.' : 'Check your connection and try again.'}{canSignIn ? ' If a classmate shared it with you, sign in to check.' : ''}</p>
             <div className="sets-actions">
               {/* The same for every guide that can't be shown, so it never says whether one exists. */}
