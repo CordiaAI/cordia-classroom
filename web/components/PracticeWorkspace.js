@@ -84,6 +84,9 @@ export default function PracticeWorkspace() {
   // The supportive reply to an answer that was a crisis message (not saved with the progress; not a grade). While it
   // shows, the problem's earlier grade and its answer are hidden and can't be reported.
   const [support, setSupport] = useState({});
+  // What to say about an answer nobody graded (a limit, an error, no connection), with the 988 line when the crisis screen
+  // could not be reached either. Not a grade: never saved, reported or counted, and an earlier real grade stays as it was.
+  const [ungraded, setUngraded] = useState({});
   // The answer each grade was given for: Report sends that, never what has been typed in the box since.
   const gradedAnswers = useRef({});
   const [grading, setGrading] = useState(false);
@@ -277,6 +280,7 @@ export default function PracticeWorkspace() {
       setRevealed({});
       setEvaluations({});
       setSupport({});
+      setUngraded({});
       gradedAnswers.current = {};
       setTokens({});
       setReported({});
@@ -538,6 +542,7 @@ export default function PracticeWorkspace() {
     answerClock.current = answerTimer(() => performance.now(), document.hidden);
     setGrading(true);
     setSupport(all => ({ ...all, [index]: '' }));
+    setUngraded(all => ({ ...all, [index]: '' }));
     const data = await apiFetch('/practice/grade', {
       method: 'POST',
       body: JSON.stringify(gradeRequest(current, studentAnswer)),
@@ -550,7 +555,7 @@ export default function PracticeWorkspace() {
       return;
     }
     if (typeof data?.correct !== 'boolean') {
-      setEvaluations(all => ({ ...all, [index]: { status: 'retry', message: crisisLineIf(failed, apiErrorMessage(data?.detail, 'Cordia could not check this answer. Please try again.')) } }));
+      setUngraded(all => ({ ...all, [index]: crisisLineIf(failed, apiErrorMessage(data?.detail, 'Cordia could not check this answer. Please try again.')) }));
       return;
     }
     gradedAnswers.current[index] = studentAnswer;
@@ -563,7 +568,7 @@ export default function PracticeWorkspace() {
 
   async function reportGrade() {
     const evaluation = evaluations[problemIndex];
-    if (!current || !evaluation || reported[problemIndex] || support[problemIndex]) return;
+    if (!current || !evaluation || reported[problemIndex] || ungraded[problemIndex] || support[problemIndex]) return;
     const index = problemIndex;
     // The answer that was graded. A grade restored from saved progress has none here, so the box is screened first
     // (POST /tutor/crisis-screen): a report never carries a crisis message.
@@ -799,7 +804,8 @@ export default function PracticeWorkspace() {
             {/* Kept in the layout, so the first keystroke never moves what is below. */}
             {current && <p className="c-meta practice-answer-hint" style={{ visibility: typedAnswer(answers, problemIndex) && !tooLong ? 'hidden' : 'visible' }}>{tooLong ? `Shorten your answer to ${ANSWER_MAX.toLocaleString('en-US')} characters to check it` : drawn ? 'Tidy your handwriting to check it' : tool !== 'type' ? 'Choose Type to type your answer' : 'Type your answer on the board'}</p>}
             <CrisisReply text={support[problemIndex]} />
-            {evaluations[problemIndex] && !support[problemIndex] && (
+            {ungraded[problemIndex] && !support[problemIndex] && <p className="practice-evaluation ungraded" role="alert">{ungraded[problemIndex]}</p>}
+            {evaluations[problemIndex] && !support[problemIndex] && !ungraded[problemIndex] && (
               <div className={`practice-evaluation ${evaluations[problemIndex].status}`} role="status">
                 <strong>{evaluations[problemIndex].status === 'correct' ? 'Right' : 'Not quite'}</strong>
                 {evaluations[problemIndex].status === 'correct' && evaluations[problemIndex].message && <span>{evaluations[problemIndex].message}</span>}
