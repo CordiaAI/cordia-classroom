@@ -884,6 +884,9 @@ html.is-restyling :not(.miy-sheet, .miy-sheet *), html.is-restyling :not(.miy-sh
 .crisis-reply p { margin: 0; font: 500 1.0625rem/1.55 var(--font-sans); }
 /* Its numbers are links; on this tighter line each one's tap area stops where the next line's starts. */
 .crisis-reply .tutor-crisis-link::after { inset: -0.15em -4px; }
+/* With a Close button (the sign-in page), the words keep clear of it. */
+.crisis-reply:has(> .c-icon-btn) { padding-right: 60px; }
+.crisis-reply > .c-icon-btn { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; }
 @media (prefers-reduced-motion: reduce) { .crisis-reply { animation: none; } }
 
 /* A minimized lecture recording: the sheet stays mounted (so it keeps recording) but hidden, and a

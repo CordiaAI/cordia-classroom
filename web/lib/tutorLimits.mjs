@@ -37,13 +37,15 @@ export function pastedTitle(attached = []) {
 // /extract-file-text), and the student's own message still sends with it. When it can't be attached right now (a file is
 // still being read, or the most files are already attached) the paste is held back and `say` tells the student why:
 // their words in the box are never lost, and nothing over the limit lands in it.
-export function takeLongPaste({ event, value = '', attachments = [], extracting = false, maxAttachments = 5, attach, say }) {
+// `heldBack(text, problem)` gets a paste that was not taken: nothing else will read it, so it is screened for a crisis.
+export function takeLongPaste({ event, value = '', attachments = [], extracting = false, maxAttachments = 5, attach, say, heldBack = () => {} }) {
   const pasted = event?.clipboardData?.getData?.('text/plain') || '';
   const box = event?.currentTarget;
   if (!pasteBecomesFile({ value, start: box?.selectionStart, end: box?.selectionEnd, pasted })) return false;
   event.preventDefault();
-  if (extracting) { say('Wait for the file to finish reading, then paste again.'); return true; }
-  if (attachments.length >= maxAttachments) { say(`The Tutor can hold up to ${maxAttachments} files at a time. Remove one, then paste again.`); return true; }
+  const problem = extracting ? 'Wait for the file to finish reading, then paste again.'
+    : attachments.length >= maxAttachments ? `The Tutor can hold up to ${maxAttachments} files at a time. Remove one, then paste again.` : '';
+  if (problem) { say(problem); heldBack(pasted, problem); return true; }
   const title = pastedTitle(attachments);
   attach(new File([pasted], `${title}.txt`, { type: 'text/plain' }), title);
   return true;

@@ -78,6 +78,7 @@ export const STORE_KEYS = [
   { name: 'cordiaMatchBest', area: 'local', kind: 'account', what: 'Match race best per guide, per account (kept across sign-out; Jude round 6)' },
   { name: 'blocksBest', area: 'local', kind: 'account', what: 'Block game best score, per account (kept across sign-out; Jude round 6)' },
   // ---- device: how this device looks and behaves ----
+  { name: 'cordiaCrisisSignedOut', area: 'session', kind: 'device', what: 'When the sign-in ended under a crisis message, so the sign-in page shows the 988 reply for 10 minutes. A time only, no words and no account; lib/crisisSignOut.mjs writes it, signing in clears it' },
   { name: 'theme', area: 'local', kind: 'device', what: 'Light or dark (old key, still written)' },
   { name: 'cordiaLook', area: 'local', kind: 'device', what: 'Make it yours look cache (lib/theme.js clears it on sign-out, as before)' },
   { name: 'cordiaSide', area: 'local', kind: 'device', what: 'Sidebar folded or open' },

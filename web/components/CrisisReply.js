@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { X } from 'lucide-react';
 import AcademicInfinityMark from './AcademicInfinityMark';
 import { crisisParts } from '../lib/tutorFormat.mjs';
 import { crisisShown } from '../lib/crisisStay.mjs';
@@ -20,7 +21,8 @@ export function CrisisText({ text }) {
 // typed cards ask POST /tutor/crisis-screen). It reads as a message from the Tutor (DESIGN-SPEC 4.3: the 32px glass
 // mark, then 17/1.55 text), never as a wrong answer: no red, no "Not quite", no grade. The text is the server's
 // (lib/tutorCrisis.mjs crisisReply); this component only shows it. Styles: .crisis-reply in styles/system.css.
-export default function CrisisReply({ text }) {
+// onClose: only the sign-in page gives it a Close button (someone else may be next at a shared computer).
+export default function CrisisReply({ text, onClose }) {
   // Nothing asked for before it takes the student away from it (lib/crisisStay.mjs).
   useEffect(() => { if (text) crisisShown(); }, [text]);
   if (!text) return null;
@@ -28,6 +30,7 @@ export default function CrisisReply({ text }) {
     <div className="crisis-reply" role="status">
       <span className="cordia-tutor-avatar" aria-hidden="true"><AcademicInfinityMark title="" /></span>
       <CrisisText text={text} />
+      {onClose && <button type="button" className="c-icon-btn" aria-label="Close" onClick={onClose}><X size={20} strokeWidth={1.75} aria-hidden="true" /></button>}
     </div>
   );
 }
