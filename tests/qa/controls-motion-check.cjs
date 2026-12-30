@@ -2,7 +2,7 @@
 // finger work, and that reduced motion turns it off (web/lib/physics, web/styles/controls-motion.css).
 //   BASE=http://localhost:3201 CHROME=... ONLY=menu node tests/qa/controls-motion-check.cjs (a production build)
 const { chromium } = require('playwright');
-const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
+const { holdDelete, install, createState, TOKEN, USER } = require('./mock-api.cjs');
 
 const BASE = process.env.BASE || 'http://localhost:3201';
 const only = new RegExp(process.env.ONLY || '.');
@@ -13,11 +13,12 @@ const LECTURE = {
   segments: ['Mitochondria make ATP.', 'Glycolysis happens in the cytosol.', 'The Krebs cycle makes carriers.'].map((text, i) => ({ start_ms: i * 60000, text })),
 };
 
-async function open(browser, path, { reduced = false, phone = false, wait } = {}) {
+async function open(browser, path, { reduced = false, phone = false, wait, lectures } = {}) {
   const context = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 }, hasTouch: phone, isMobile: phone, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const state = createState(true);
   await install(context, state);
   await context.route(/\/api\/lectures\/get/, route => route.fulfill({ json: { lecture: LECTURE, todos: [] } }));
+  if (lectures) await context.route(/\/api\/lectures\/list/, route => route.fulfill({ json: { enabled: true, lectures } }));
   await context.addInitScript(([token, user]) => {
     localStorage.setItem('authToken', token); localStorage.setItem('userId', user); localStorage.setItem('refreshToken', 'r');
     localStorage.setItem('cordiaShell', JSON.stringify({ user, on: true }));
@@ -47,7 +48,211 @@ const middle = async locator => { const box = await locator.boundingBox(); retur
 
 const settled = (page, selector) => page.waitForFunction(s => !document.querySelector(s)?.closest('[data-moving]') && !document.querySelector(s)?.querySelector('[data-moving]'), selector);
 
+// The question for one guide, from its row's ⋯.
+const askDelete = async (browser, options) => {
+  const page = await open(browser, '/library', { ...options, wait: '.library [data-row]' });
+  await page.locator(`.library [data-row="guide:${GUIDE}"] [aria-haspopup="menu"]`).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.waitForSelector('.hold-btn'); await page.waitForTimeout(500);
+  page.row = () => page.locator(`.library [data-row="guide:${GUIDE}"]`).count();
+  page.words = () => page.innerText('.hold-btn-words >> nth=0');
+  return page;
+};
+const flat = page => page.waitForFunction(() => !document.querySelector('.del-item').style.visibility && document.querySelector('.del-paper').style.visibility !== 'visible');
+
 const CASES = {
+  'delete: no click or double click deletes; let go early the row crumples back and pops; held, it goes, and Undo brings it back': async browser => {
+    const page = await askDelete(browser);
+    ok(await page.evaluate(() => document.activeElement.textContent) === 'Cancel', 'the safe button has the focus');
+    const [x, y] = await middle(page.locator('.hold-btn'));
+    await page.mouse.dblclick(x, y); await page.waitForTimeout(500); await page.mouse.click(x, y);
+    await page.waitForTimeout(300);
+    ok(await page.words() === 'Keep holding' && await page.row() === 1, 'three clicks only say to keep holding');
+    await page.waitForTimeout(3000); ok(await page.words() === 'Hold to delete', 'and then it stops saying it');
+    await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(600);
+    ok(await page.$eval('.del-paper', el => el.style.visibility === 'visible') && await page.$eval('.del-item', el => el.style.visibility === 'hidden'), 'the paper stands in for the row while it is held');
+    await page.mouse.up(); await flat(page);
+    ok(await page.words() === 'Hold to delete' && await page.row() === 1, 'let go early, it is back');
+    await page.mouse.down(); await page.waitForTimeout(400); await page.mouse.move(x, y - 90); await page.mouse.up(); await flat(page);
+    ok(await page.row() === 1, 'sliding off keeps it');
+    await page.mouse.move(x, y); await page.mouse.down(); await page.waitForSelector('.hold-btn', { state: 'detached' }); await page.mouse.up();
+    ok(await page.row() === 0, 'held to the end, it goes');
+    await page.waitForSelector('.c-toast-host [data-toast="undo"][data-ready]');
+    await page.click('.c-toast-host [data-toast="undo"] button'); await page.waitForTimeout(400);
+    ok(await page.row() === 1 && page.state.guides.some(guide => guide.id === GUIDE), 'Undo brings it back');
+    return page;
+  },
+  'delete by keyboard: Escape and Enter on Cancel keep it, Tab then Enter deletes, and focus goes to Undo': async browser => {
+    const page = await askDelete(browser);
+    await page.keyboard.press('Escape'); await page.waitForSelector('.hold-btn', { state: 'detached' });
+    ok(await page.evaluate(() => document.activeElement.getAttribute('aria-haspopup')) === 'menu', 'focus is back on the row');
+    const again = async () => { await page.keyboard.press('Enter'); await page.waitForSelector('[role=menuitem]'); await page.keyboard.press('End'); await page.keyboard.press('Enter'); await page.waitForSelector('.hold-btn'); };
+    await again(); await page.keyboard.press('Enter'); await page.waitForSelector('.hold-btn', { state: 'detached' });
+    ok(await page.row() === 1, 'a second Enter lands on Cancel');
+    await again(); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await page.waitForSelector('.hold-btn', { state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.closest('[data-toast="undo"]'));
+    ok(await page.row() === 0, 'gone');
+    return page;
+  },
+  'delete with a finger is held the same way; with reduced motion it is one plain press': async browser => {
+    const phone = await askDelete(browser, { phone: true });
+    await phone.tap('.hold-btn'); await phone.waitForTimeout(200);
+    ok(await phone.words() === 'Keep holding' && await phone.row() === 1, 'a tap only says to keep holding');
+    const [x, y] = await middle(phone.locator('.hold-btn'));
+    const touch = await phone.context().newCDPSession(phone);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await phone.waitForSelector('.hold-btn', { state: 'detached' });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); ok(await phone.row() === 0, 'held, it goes');
+    await phone.context().close();
+    const page = await askDelete(browser, { reduced: true });
+    const [cx, cy] = await middle(page.locator('.hold-btn'));
+    ok(await page.words() === 'Delete', 'reduced motion: the button is not called a hold');
+    await page.mouse.click(cx, cy); await page.waitForTimeout(60);
+    ok(await page.$eval('.del-paper', el => el.style.visibility !== 'visible'), 'nothing crumples');
+    await page.waitForSelector('.hold-btn', { state: 'detached' }); ok(await page.row() === 0, 'one press does it');
+    return page;
+  },
+  'delete in the Tutor panel: a past chat, and the guide it offers to delete; the panel stays open': async browser => {
+    const page = await open(browser, '/library', { wait: '.library' });
+    const state = page.state;
+    state.chats = [{ id: 'c9', title: 'Why the heart beats faster', guide_id: null, messages: [{ role: 'user', text: 'Why?' }], updated_at: new Date().toISOString() }];
+    await page.route(/:8000\/tutor\/chats\/c9$/, route => { if (route.request().method() === 'DELETE') state.chats = []; return route.fulfill({ json: { chats: state.chats }, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } }); });
+    state.chatReply = () => ({ answer: 'Press the button to delete it.', confirm: { kind: 'delete_guide', guide_id: GUIDE, title: state.guides.find(guide => guide.id === GUIDE).title } });
+    await page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
+    const isOpen = () => page.$eval('#cordia-tutor-drawer', el => !el.inert);
+    await page.fill('#cordia-tutor-drawer .cordia-tutor textarea', 'Delete this guide');
+    await page.click('#cordia-tutor-drawer .cordia-tutor-send');
+    await page.click('#cordia-tutor-drawer .cordia-tutor-confirm');
+    if (process.env.SHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOTS}/delete-in-tutor.png` }); }
+    await holdDelete(page);
+    await page.waitForSelector(`[data-row="guide:${GUIDE}"]`, { state: 'detached' });
+    ok(!state.guides.some(guide => guide.id === GUIDE), 'the guide is gone');
+    ok(await isOpen(), 'the panel stays open');
+    await page.click('#cordia-tutor-drawer .tutor-past-chats');
+    await page.click('#cordia-tutor-drawer .tutor-chat-delete[aria-label*="heart"]'); await holdDelete(page);
+    await page.waitForSelector('.tutor-chat-delete[aria-label*="heart"]', { state: 'detached' });
+    ok(await isOpen(), 'and again');
+    return page;
+  },
+  'delete in the Tutor, for good: its button does not come back with a refresh or a reload, nor for a guide deleted elsewhere': async browser => {
+    const page = await open(browser, '/library', { wait: '.library' });
+    const state = page.state;
+    const other = state.guides.find(guide => guide.id !== GUIDE);
+    const OTHER = other.id;
+    const offer = id => { state.chatReply = () => ({ answer: "Delete it? This can't be undone.", confirm: { kind: 'delete_guide', guide_id: id, title: 'The guide' } }); };
+    const ask = async () => { await page.fill('#cordia-tutor-drawer .cordia-tutor textarea', 'Delete this guide'); await page.click('#cordia-tutor-drawer .cordia-tutor-send'); };
+    const button = page.locator('#cordia-tutor-drawer .cordia-tutor-confirm');
+    const said = count => page.waitForFunction(n => [...document.querySelectorAll('#cordia-tutor-drawer .cordia-tutor-message')].filter(el => /Deleted The guide\./.test(el.textContent)).length === n, count);
+    const toggle = () => page.evaluate(() => window.dispatchEvent(new Event('cordia:tutor-toggle')));
+    await toggle();
+    offer(GUIDE); await ask(); await button.click(); await holdDelete(page);
+    await said(1); ok(!await button.count(), 'gone once the guide is');
+    state.tutor = { ...state.tutor, updated_at: new Date(Date.now() + 1000).toISOString(), conversation_version: state.tutor.conversation_version + 1 }; // the server's copy still has the button
+    await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); });
+    await page.waitForTimeout(3500); ok(!await button.count(), 'a refresh does not bring it back');
+    const reload = async () => { await page.reload(); await page.waitForSelector('.library'); if (await page.$eval('#cordia-tutor-drawer', el => el.inert)) await toggle(); await page.waitForSelector('#cordia-tutor-drawer .cordia-tutor-message.user'); };
+    await reload(); await said(1); ok(!await button.count(), 'nor does a reload');
+    offer(OTHER); await ask(); await button.waitFor();
+    await reload(); await button.waitFor(); // still there, so still offered
+    state.guides = state.guides.filter(guide => guide.id !== OTHER); // deleted on another device
+    await reload(); await said(1); ok(!await button.count(), 'nor for a guide deleted elsewhere');
+    state.guides.push(other); await page.evaluate(() => window.dispatchEvent(new Event('cordia:guides-changed'))); // restored
+    await button.waitFor();
+    return page;
+  },
+  'delete that fails: a lecture stays on its page and in its class, a visual comes back to its outline, and each says so': async browser => {
+    const LOST = route => route.abort();
+    const REFUSED = route => route.fulfill({ status: 502, json: { detail: "That lecture wasn't deleted. Try again." } });
+    // Asks, holds, and reads everything the page says until the problem is up.
+    const tried = async (page, ask) => {
+      await page.evaluate(() => { window.saw = false; window.look = new MutationObserver(() => { if (/\bDeleted\b/.test(document.body.innerText)) window.saw = true; }); window.look.observe(document.body, { subtree: true, childList: true, characterData: true }); });
+      await ask(); await holdDelete(page);
+      await page.waitForFunction(() => [...document.querySelectorAll('[role=alert]')].some(el => /wasn.t deleted/.test(el.textContent)));
+      ok(!await page.evaluate(() => { window.look.disconnect(); return window.saw; }), 'it never says Deleted');
+    };
+    const fromMenu = (page, button) => async () => { await page.locator(button).click(); await page.getByRole('menuitem', { name: 'Delete' }).click(); };
+    for (const answer of [LOST, REFUSED]) {
+      const page = await open(browser, '/lecture/l1', { wait: '[aria-label="Lecture actions"]' });
+      await page.route(/\/api\/lectures\/delete/, answer);
+      await tried(page, fromMenu(page, '[aria-label="Lecture actions"]'));
+      await page.waitForTimeout(300); ok(new URL(page.url()).pathname === '/lecture/l1', 'the lecture stays open');
+      await page.unroute(/\/api\/lectures\/delete/); await page.route(/\/api\/lectures\/delete/, route => route.fulfill({ json: { deleted: true } }));
+      await fromMenu(page, '[aria-label="Lecture actions"]')(); await holdDelete(page);
+      await page.waitForURL(/\/library/);
+      await page.context().close();
+    }
+    const inClass = await open(browser, '/folder/f0000000-0000-4000-8000-000000000001', { wait: '.cls-page, #cls-panel', lectures: [{ ...LECTURE, folder_id: 'f0000000-0000-4000-8000-000000000001' }] });
+    const row = inClass.locator('[data-row="lecture:l1"]');
+    if (!await row.count()) await inClass.getByRole('tab', { name: /Files|Materials|Notes|Library|Guides/ }).first().click();
+    await inClass.route(/\/api\/lectures\/delete/, LOST);
+    await tried(inClass, fromMenu(inClass, '[data-row="lecture:l1"] [aria-haspopup="menu"]'));
+    ok(await row.count() === 1, 'the lecture stays in its class');
+    await inClass.context().close();
+    const page = await open(browser, '/library', { wait: '.library' });
+    await page.route(/\/api\/guide-visuals/, route => (route.request().method() === 'DELETE' ? route.fulfill({ status: 502, json: { detail: "That visual wasn't deleted. Try again." } })
+      : route.fulfill({ json: { stored: true, visuals: ['One', 'Two'].map((alt, i) => ({ id: `v${i}`, anchor: '', url: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240"/>'), alt })) } })));
+    await page.goto(`${BASE}/guide/${GUIDE}`); await page.waitForSelector('.oe-side-item');
+    const drawn = () => page.$$eval('.oe-side-item img', all => all.map(img => img.alt).join());
+    const before = await drawn();
+    await tried(page, () => page.locator('.oe-side-item [aria-label="Delete visual"]').first().click());
+    await page.waitForTimeout(100); ok(before && await drawn() === before, `back where it was: ${before} / ${await drawn()}`);
+    return page;
+  },
+  'delete that fails: a recording this device could not read is not called deleted': async browser => {
+    const page = await open(browser, '/library', { wait: '.library' });
+    await page.evaluate(owner => new Promise((done, fail) => {
+      const request = indexedDB.open('cordia-lectures', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('chunks', { keyPath: 'key' });
+      request.onerror = fail;
+      request.onsuccess = () => {
+        const tx = request.result.transaction('chunks', 'readwrite');
+        tx.objectStore('chunks').put({ key: 'text:r1', kind: 'text', recordingId: 'r1', owner, savedAt: Date.now() - 600000, segments: [{ seq: 0, start_ms: 0, text: 'Cells make ATP.' }], notes: '', folderId: '', source: 'recording', durationMs: 60000, startedAt: Date.now() - 600000 });
+        tx.oncomplete = () => { request.result.close(); done(); };
+      };
+    }), USER);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('cordia:new', { detail: { mode: 'record' } })));
+    const item = page.locator('.rec-saved li'); await item.waitFor();
+    const drop = () => page.click('.rec-saved button:has-text("Delete")');
+    await drop(); await page.waitForSelector('.del-sheet button:focus');
+    await page.evaluate(() => { const store = IDBObjectStore.prototype; const real = store.getAll; store.getAll = function once() { store.getAll = real; throw new Error('unreadable'); }; });
+    await holdDelete(page);
+    await page.waitForFunction(() => /couldn.t be deleted/.test(document.querySelector('.rec-saved-said').textContent)); ok(await item.count() === 1, 'it is still listed');
+    await drop(); await holdDelete(page); await item.waitFor({ state: 'detached' });
+    return page;
+  },
+  'delete, asked twenty times over: a 3D picture on the page keeps its context, and it works without WebGL too': async browser => {
+    const page = await open(browser, '/library', { wait: '.library' });
+    await page.evaluate(() => { const canvas = document.createElement('canvas'); window.other = canvas.getContext('webgl'); });
+    const menu = page.locator(`.library [data-row="guide:${GUIDE}"] [aria-haspopup]`).first();
+    const ask = async () => { await menu.click(); await page.click('[role=menuitem]:has-text("Delete")'); await page.waitForSelector('.del-sheet button:focus'); };
+    for (let i = 0; i < 20; i += 1) {
+      await ask();
+      const [x, y] = await middle(page.locator('.hold-btn'));
+      await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(40); await page.mouse.up();
+      await page.keyboard.press('Escape'); await page.waitForSelector('.hold-btn', { state: 'detached' });
+    }
+    ok(!await page.evaluate(() => window.other.isContextLost()), 'the other picture is still drawn');
+    await page.evaluate(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+    await ask(); await holdDelete(page);
+    ok(await page.locator(`.library [data-row="guide:${GUIDE}"]`).count() === 0, 'and without WebGL');
+    return page;
+  },
+  'delete, then a reload the moment it says Deleting: it is deleted; a finger with no size only gets Keep holding': async browser => {
+    const page = await askDelete(browser);
+    // The browser's own call: what is sent while a page closes is not reported here, nor answered by the pretend server.
+    await page.evaluate(() => { const real = window.fetch; window.fetch = (url, options = {}) => { if (options.method === 'DELETE') localStorage.setItem('qaSent', `${localStorage.getItem('qaSent') || ''}${options.keepalive ? 'kept' : 'cut'} `); return real(url, options); }; });
+    const sent = () => page.evaluate(() => localStorage.getItem('qaSent') || '');
+    const [x, y] = await middle(page.locator('.hold-btn'));
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, radiusX: 0, radiusY: 0 }] });
+    await page.waitForTimeout(60); await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(1600); ok(await page.row() === 1 && !await sent() && await page.locator('.hold-btn').count() === 1, 'the tap deletes nothing');
+    await page.mouse.move(x, y); await page.mouse.down();
+    await page.waitForFunction(() => document.querySelector('.hold-btn-words')?.textContent === 'Deleting…');
+    await page.reload(); await page.mouse.up();
+    ok(await sent() === 'kept ', `sent once, and not cut off by the reload: ${await sent()}`);
+    return page;
+  },
   'toggle: stretches, lands squashed, ends exactly in place, and turns round when pressed again': async browser => {
     const page = await editSidebar(browser);
     const row = '.es-row[data-key="calendar"]';

@@ -3,7 +3,7 @@ import { setSheetScopeClass } from '../lib/sheetClass.mjs';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { CalendarCheck, FileText, FolderInput, GraduationCap, Layers, MessagesSquare, PenLine, SquarePen, Trash2 } from 'lucide-react';
+import { CalendarCheck, FileText, FolderInput, GraduationCap, Layers, MessageCircle, MessagesSquare, PenLine, SquarePen, Trash2 } from 'lucide-react';
 import { PhoneMenuButton } from '../components/PhoneMenu';
 import { useRequireAuth } from '../lib/auth';
 import { useCachedPage } from '../lib/pageCache';
@@ -32,6 +32,7 @@ import Composer, { buildGuideFrom } from '../components/Composer';
 import ClassPicker from '../components/ClassPicker';
 import HomeHero from '../components/HomeHero';
 import Menu from '../components/Menu';
+import { useDeleteDialog } from '../components/DeleteDialog';
 import TutorMessages, { UnsentMessages, hasUnsent } from '../components/TutorMessages';
 import AssignmentSheet from '../components/AssignmentSheet';
 import { useStickToBottom } from '../lib/stickToBottom';
@@ -471,8 +472,9 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
     }
   }
 
-  // Delete: the chat leaves the list at once with Undo in a toast (components/ChatToast.js); this
+  // Delete, once it has been asked: the chat leaves the list at once with Undo in a toast (components/ChatToast.js); this
   // page goes to the home, whose composer takes focus.
+  const [askDelete, deleteDialog] = useDeleteDialog();
   async function removeChat() {
     const result = await deleteChat(chat.id);
     if (!alive.current) return;
@@ -493,7 +495,7 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
         ...classes.map(item => ({ key: String(item.id), label: item.code, meta: item.name !== item.code ? item.name : undefined, icon: dot(item.tone), current: String(chipId || '') === String(item.id), onSelect: () => moveTo(String(item.id)) })),
       ],
     },
-    { key: 'delete', label: 'Delete', icon: Trash2, danger: true, onSelect: removeChat },
+    { key: 'delete', label: 'Delete', icon: Trash2, danger: true, onSelect: () => askDelete({ title: 'Delete this chat?', item: { icon: MessageCircle, name: title }, onConfirm: removeChat }) },
   ];
 
   // "Reload the chat" on the page for a chat that is gone: the button says it is working, and says so
@@ -669,6 +671,7 @@ function ChatScreen({ routeId, goTo, progress, phone }) {
 
         <p className="chat-home-note">The Tutor answers from your class material. Check anything that matters before you rely on it.</p>
         {planning && <AssignmentSheet item={planning} onClose={() => setPlanning(null)} />}
+        {deleteDialog}
       </div>
     </LoadGate>
     </div>

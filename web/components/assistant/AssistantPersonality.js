@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { Download, Drama, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import BodyPortal from '../BodyPortal';
+import { useDeleteDialog } from '../DeleteDialog';
 import { assistantApi } from '../../lib/assistant';
 import { SurveyStep } from './AssistantSetup';
 
@@ -116,6 +117,7 @@ export default function AssistantPersonality({ view, catalog, save, reload, toas
   const [instructions, setInstructions] = useState(identity.custom_instructions);
   const [sliders, setSliders] = useState(view.style.sliders);
   const [preview, setPreview] = useState({ text: '', busy: true });
+  const [askDelete, deleteDialog] = useDeleteDialog();
   const [pending, setPending] = useState(null); // a preset waiting on its opt-in
   const [draft, setDraft] = useState(null);
   const [draftError, setDraftError] = useState('');
@@ -311,7 +313,8 @@ export default function AssistantPersonality({ view, catalog, save, reload, toas
       </div>
 
       {pending && <OptInSheet kind={pending.opt_in} busy={busy} onConfirm={confirmPreset} onClose={() => setPending(null)} />}
-      {draft && <PersonaSheet draft={draft} onChange={setDraft} onSave={saveDraft} onDelete={deleteDraft} onClose={() => setDraft(null)} busy={busy} error={draftError} />}
+      {deleteDialog}
+      {draft && <PersonaSheet draft={draft} onChange={setDraft} onSave={saveDraft} onDelete={() => askDelete({ title: 'Delete this personality?', item: { icon: Drama, name: draft.name || 'Personality' }, message: "This can't be undone.", onConfirm: deleteDraft })} onClose={() => setDraft(null)} busy={busy} error={draftError} />}
     </div>
   );
 }

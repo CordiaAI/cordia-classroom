@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, Heading2, List, ListIndentIncrease, Mic, Pencil, Undo2 } from 'lucide-react';
+import { Check, Heading2, ImageIcon, List, ListIndentIncrease, Mic, Pencil, Undo2 } from 'lucide-react';
+import { useDeleteDialog } from './DeleteDialog';
 import { apiFetch } from '../lib/api';
 import { domToOutline, nestPoints, outlineToHtml, unnestPoints } from '../lib/outlineDoc';
 import { prefersReducedMotion } from '../lib/motion';
@@ -26,6 +27,7 @@ const UNDO_LIMIT = 50;
 // find: { question, answer } to bring the line that covers it into view and light it for a moment.
 // tools: extra toolbar buttons from the page (Regenerate outline on a guide with material).
 export default function OutlineEditor({ guide, version = 0, find = null, onSaved, onAction, tools = null, placeholder = 'Type your notes…', readTools = null, narrow = false }) {
+  const [askDelete, deleteDialog] = useDeleteDialog();
   const pageRef = useRef(null);
   const gutterRef = useRef(null);
   const saved = useRef(guide.notes || '');
@@ -403,13 +405,14 @@ export default function OutlineEditor({ guide, version = 0, find = null, onSaved
             <div key={item.key} data-anchor={item.anchor || ''} className="oe-side-item">
               {item.pending
                 ? <PendingVisual pending={item.pending} title={guide.title} onCancel={() => setPending(null)} onKeep={async visual => { setPending(null); await visuals.keep(visual); }} />
-                : <KeptVisual visual={item.visual} onRemove={visuals.remove} onMove={moveBy} onDragStart={startMove} onResize={(visual, width) => visuals.update(visual, { width })} />}
+                : <KeptVisual visual={item.visual} onRemove={visual => askDelete({ title: 'Delete this visual?', item: { icon: ImageIcon, name: visual.alt || 'Visual' }, message: "This can't be undone.", onConfirm: () => visuals.remove(visual) })} onMove={moveBy} onDragStart={startMove} onResize={(visual, width) => visuals.update(visual, { width })} />}
             </div>
           ))}
         </aside>
       )}
       {/* Not while writing: selecting there is for Heading, Bullet and Detail, and the menu would sit over them. */}
       <OutlineSelectMenu selection={editing ? null : selection} rootRef={pageRef} onAction={onMenu} onDismiss={dismissSelection} />
+      {deleteDialog}
       <style jsx>{`
         .oe { position: relative; display: grid; gap: 12px 28px; align-items: start; }
         /* The Edit / formatting bar spans the outline and its visuals, so Edit and Done sit at the far right. */

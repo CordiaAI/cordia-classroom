@@ -80,3 +80,31 @@
 .c-carried-card { position: absolute; top: 0; left: 0; will-change: transform; }
 .c-carried-face { overflow: hidden; background: linear-gradient(170deg, var(--lifted-top), var(--lifted-foot)); }
 .c-carried-face > * { margin: 0 !important; background: none !important; box-shadow: none !important; opacity: 1 !important; transform: none !important; }
+
+/* ---------- Hold to delete (components/DeleteDialog.js) ----------
+   The row is drawn as a sheet of paper on .del-paper while it moves (lib/physics/paper.mjs), so it is opaque here too. */
+.del-sheet { width: min(400px, 100%); display: grid; gap: 16px; }
+.del-stage { position: relative; display: grid; gap: 16px; }
+.del-item {
+  display: flex; align-items: center; gap: 12px; min-width: 0; height: 56px; padding: 0 16px; border-radius: 14px;
+  background: var(--crumple); box-shadow: inset 0 1px 0 var(--crumple-edge), 0 2px 6px rgba(var(--cast-rgb), 0.1);
+}
+.del-item svg { flex: none; color: var(--olive-ink); }
+.del-item b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 var(--fs-15, 0.9375rem)/1.3 var(--font-sans); color: var(--ink); }
+.del-item small { flex: none; margin-left: auto; font: 600 0.8125rem/1.3 var(--font-sans); color: var(--muted-strong); }
+.del-paper { position: absolute; z-index: 1; visibility: hidden; pointer-events: none; filter: drop-shadow(0 calc(1px + var(--lift, 0) * 7px) calc(2px + var(--lift, 0) * 7px) rgba(var(--cast-rgb), calc(0.12 + var(--lift, 0) * 0.16))); }
+.del-message { margin: 0; }
+.del-row { display: flex; gap: 8px; }
+.del-row > :first-child { flex: none; min-width: 6rem; }
+.hold-btn {
+  position: relative; z-index: 2; flex: 1; min-width: 0; height: 48px; padding: 0; border: 0; border-radius: var(--r-pill); overflow: hidden; cursor: pointer;
+  color: var(--error); background: var(--glass-sheen), linear-gradient(var(--state-wrong-fill), var(--state-wrong-fill)), var(--glass-control);
+  box-shadow: var(--gl-btn-shadow), var(--gl-btn-rim);
+  touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.hold-btn[aria-disabled='true'] { cursor: default; }
+.hold-btn-face { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.hold-btn-words { font: 700 0.9375rem/1.2 var(--font-sans); white-space: nowrap; }
+.hold-btn-bin { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.hold-btn [data-lid] { transform-box: view-box; transform-origin: 20.5px 6px; }
+.hold-btn-red { position: absolute; inset: 0; clip-path: inset(0 100% 0 0); color: var(--on-error); background: linear-gradient(180deg, color-mix(in srgb, white 22%, transparent), transparent 45%), rgb(var(--tint-danger-rgb)); }

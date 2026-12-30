@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { BookOpenCheck, CalendarClock, ListChecks, MessageCircle, X } from 'lucide-react';
 import BodyPortal from './BodyPortal';
+import { useDeleteDialog } from './DeleteDialog';
 import DoneCheck from './DoneCheck';
 import DraftLink from './DraftLink';
 import RepoLink from './RepoLink';
@@ -30,6 +31,8 @@ export default function AssignmentSheet({ item, onClose }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [showRubric, setShowRubric] = useState(false);
+  const [askDelete, deleteDialog] = useDeleteDialog();
+  const sheetRef = useRef(null);
   const plan = data?.plan;
 
   useEffect(() => {
@@ -53,7 +56,10 @@ export default function AssignmentSheet({ item, onClose }) {
   const schedule = () => run('schedule', () => schedulePlan(item.id), result => scheduleNotice(result, {
     where: "before it's due", covered: 'Your study time already covers this.',
   }));
-  const startOver = () => run('reset', async () => ((await removePlan(item.id))?.ok ? { plan: null } : null));
+  const startOver = async () => {
+    await run('reset', async () => ((await removePlan(item.id))?.ok ? { plan: null } : null));
+    sheetRef.current?.focus(); // its button is gone
+  };
   const router = useRouter();
   // Exams: gather the class's material into one review set, then learn it paced to the exam date.
   async function reviewSet() {
@@ -73,7 +79,7 @@ export default function AssignmentSheet({ item, onClose }) {
   return (
     <BodyPortal>
       <div className="c-scrim" onClick={onClose}>
-        <div className="c-sheet as-sheet" role="dialog" aria-modal="true" aria-labelledby="as-title" onClick={event => event.stopPropagation()}>
+        <div ref={sheetRef} tabIndex={-1} className="c-sheet as-sheet" role="dialog" aria-modal="true" aria-labelledby="as-title" onClick={event => event.stopPropagation()}>
           <div className="c-sheet-head">
             <div className="as-head">
               <h2 id="as-title" className="c-section-title">{deadlineTitle(item)}</h2>
@@ -128,7 +134,7 @@ export default function AssignmentSheet({ item, onClose }) {
                   </button>
                 )}
                 <Link href={tutorHref} className="c-btn c-btn--secondary"><MessageCircle {...ICON} />Ask Tutor</Link>
-                <button type="button" className="c-btn c-btn--quiet" onClick={startOver} disabled={Boolean(busy)}>Start over</button>
+                <button type="button" className="c-btn c-btn--quiet" onClick={() => askDelete({ title: 'Start over?', item: { icon: ListChecks, name: deadlineTitle(item) }, message: "The steps and their study time go. This can't be undone.", verb: 'start over', doing: 'Clearing…', onConfirm: startOver })} disabled={Boolean(busy)}>Start over</button>
               </div>
             </>
           )}
@@ -154,6 +160,7 @@ export default function AssignmentSheet({ item, onClose }) {
           {error && <p className="cn-error" role="alert">{error}</p>}
         </div>
       </div>
+      {deleteDialog}
       <style jsx>{`
         .as-sheet { width: min(560px, 100%); display: grid; gap: 16px; }
         .as-sheet .c-sheet-head { margin-bottom: 0; align-items: flex-start; }

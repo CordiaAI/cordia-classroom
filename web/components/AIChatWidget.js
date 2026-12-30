@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { BookOpen, Layers, ListTree, MessageCircle, MessagesSquare, Paperclip, PencilRuler, Plus, Trash2, X as CloseIcon, ArrowUp } from 'lucide-react';
-import ConfirmDialog from './ConfirmDialog';
+import { useDeleteDialog } from './DeleteDialog';
 import TutorSelect from './TutorSelect';
 import CordiaLoader from './CordiaLoader';
 import DictationLine from './DictationLine';
@@ -15,6 +15,7 @@ import { MAX_ATTACHMENTS, useTutorChat } from '../lib/useTutorChat';
 // resumeChatId: the full Tutor page opens that saved chat instead (the sidebar's Recent chats).
 export default function AIChatWidget(props) {
   const tutor = useTutorChat(props);
+  const [askDelete, deleteDialog] = useDeleteDialog();
   const boxRef = useRef(null);
   const touchedRef = useRef(false); // the student has been in the box, so its caret is theirs
   const {
@@ -22,7 +23,7 @@ export default function AIChatWidget(props) {
     contextKey, setContextKey, attachments, combinedAttachments, removeAttachment, attachFiles, pasteLongText, extracting, attachDropActive,
     browserMaterial, session, connecting, messages, input, setInput, sendMessage, setSkillOverride, selectedSkillId,
     needsTargetClass, targetClassId, setTargetClassId, hasRequiredContext, canSubmit, remaining, continuesInNewChat, busy,
-    chatsOpen, setChatsOpen, savedChats, chatsError, deletingChat, setDeletingChat, deleteSavedChat, startChat,
+    chatsOpen, setChatsOpen, savedChats, chatsError, deleteSavedChat, startChat,
     Recognition, listening, interim, dictationError, toggleMic,
   } = tutor;
 
@@ -89,7 +90,7 @@ export default function AIChatWidget(props) {
                     <span className="tutor-chat-row-title">{chat.title || 'Tutor chat'}</span>
                     <span className="c-meta">{guides.find(item => item.id === chat.guide_id)?.title || 'General'} · {new Date(chat.updated_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
                   </button>
-                  <button type="button" className="c-icon-btn tutor-chat-delete" aria-label={`Delete “${chat.title || 'Tutor chat'}”`} onClick={() => setDeletingChat(chat)} disabled={busy}>
+                  <button type="button" className="c-icon-btn tutor-chat-delete" aria-label={`Delete “${chat.title || 'Tutor chat'}”`} onClick={() => askDelete({ title: 'Delete this chat?', item: { icon: MessageCircle, name: chat.title || 'Tutor chat' }, message: "This can't be undone.", onConfirm: () => deleteSavedChat(chat) })} disabled={busy}>
                     <Trash2 size={18} strokeWidth={1.75} aria-hidden="true" />
                   </button>
                 </li>
@@ -97,14 +98,7 @@ export default function AIChatWidget(props) {
             </ul>
           )}
           {chatsError && <p className="cordia-tutor-message error" role="alert">{chatsError}</p>}
-          {deletingChat && (
-            <ConfirmDialog
-              title="Delete this chat?"
-              message={`“${deletingChat.title || 'Tutor chat'}” will be deleted for good. This can't be undone.`}
-              onConfirm={() => deleteSavedChat(deletingChat)}
-              onCancel={() => setDeletingChat(null)}
-            />
-          )}
+          {deleteDialog}
         </div>
       ) : (
       <div className="cordia-tutor-messages" aria-live="polite">

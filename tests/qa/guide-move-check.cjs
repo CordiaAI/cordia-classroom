@@ -6,7 +6,7 @@
 // The first visit to a page in `next dev` compiles it, so the waits below are generous.
 const path = require('path');
 const { chromium } = require(path.join(__dirname, '../../node_modules/playwright'));
-const { install, createState, TOKEN, USER } = require('./mock-api.cjs');
+const { holdDelete, install, createState, TOKEN, USER } = require('./mock-api.cjs');
 
 const BASE = process.env.BASE || 'http://localhost:3125';
 const FILM = 'f0000000-0000-4000-8000-000000000002';
@@ -111,6 +111,7 @@ async function deleteFromMenu(page, title) {
   await clearOfToasts(page, title);
   await page.getByRole('button', { name: `More for ${title}` }).first().click();
   await page.getByRole('menuitem', { name: 'Delete' }).click({ timeout: 3000 });
+  await holdDelete(page, { keys: true });
 }
 
 async function main() {
@@ -210,6 +211,7 @@ async function main() {
     await page.waitForFunction(() => /Moved to/.test(document.body.innerText), null, { timeout: 5000 });
     await page.getByRole('button', { name: 'More for Cell Biology Basics' }).first().click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await holdDelete(page);
     // Undo must be there within a moment, not after the "Moved to" message runs out (2.5 seconds); the message
     // may still show, but above Undo.
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 700 });
@@ -224,6 +226,7 @@ async function main() {
     await openAt(page, '/library', 'Cell Biology Basics');
     await page.getByRole('button', { name: 'More for Cell Biology Basics' }).first().click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await holdDelete(page);
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 2000 });
     await page.locator(".c-toast").getByText("That guide wasn't deleted: Classroom ran into a problem. Try again.").waitFor({ timeout: 9000 });
     await page.waitForSelector('text=Cell Biology Basics');
@@ -281,6 +284,7 @@ async function main() {
     await openAt(page, '/library', 'Supply chains');
     await page.getByRole('button', { name: 'More for Cell Biology Basics' }).first().click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await holdDelete(page);
     await page.getByRole('button', { name: 'Undo' }).waitFor({ timeout: 700 });
     await moveFromMenu(page, 'Supply chains', 'FILM 201');
     await page.waitForFunction(() => /Moved to/.test(document.body.innerText), null, { timeout: 5000 });
@@ -497,6 +501,7 @@ async function main() {
       await page.waitForSelector('.c-menu.is-floating [role="menuitem"]');
       await page.keyboard.press('End'); // Delete is the last item
       await page.keyboard.press('Enter');
+      await holdDelete(page, { keys: true });
     };
     const rowsBefore = await page.$$eval('.library [data-row]', rows => rows.map(row => row.dataset.row));
     const at = rowsBefore.indexOf('guide:' + CELL);
@@ -542,7 +547,7 @@ async function main() {
     await openAt(page, `/folder/${MGT}`, 'Supply chains');
     await page.getByRole('button', { name: 'Class actions' }).click();
     await page.getByRole('menuitem', { name: /Delete class/ }).click();
-    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await holdDelete(page);
     await page.waitForURL(/\/library/, { timeout: 8000 });
     await page.locator(".c-toast").getByText(/was deleted, but you are still in its shared class: Classroom ran into a problem\./).waitFor({ timeout: 5000 });
     expect(!state.folders.some(folder => folder.id === MGT), 'the class folder is still on the server');

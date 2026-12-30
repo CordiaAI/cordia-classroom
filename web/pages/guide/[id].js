@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { goBack, isToolOf } from '../../lib/navBack.mjs';
 import {
-  ArchiveRestore, ArrowLeft, Brain, Copy, Download, ExternalLink, FileText, FolderInput, GraduationCap, Layers, NotebookText, PencilRuler, Pencil, Play, Printer, RefreshCw, Stethoscope, SquarePen, Trash2, X,
+  ArchiveRestore, ArrowLeft, Brain, Copy, Download, ExternalLink, FileText, FolderInput, GraduationCap, Layers, NotebookText, PencilRuler, Pencil, Play, Printer, RefreshCw, Stethoscope, SquarePen, Trash2, X, BookOpen,
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch, authHeaders } from '../../lib/api';
 import { useRequireAuth } from '../../lib/auth';
@@ -30,7 +30,7 @@ import Menu from '../../components/Menu';
 import LiquidIcon from '../../components/LiquidIcon';
 import ClassChip from '../../components/ClassChip';
 import VisibilityChip from '../../components/VisibilityChip';
-import ConfirmDialog from '../../components/ConfirmDialog';
+import { useDeleteDialog } from '../../components/DeleteDialog';
 import AddToClassroom from '../../components/AddToClassroom';
 import { CLASSROOMS_ON } from '../../lib/featureFlags';
 import PrintQuizSheet from '../../components/PrintQuizSheet';
@@ -168,7 +168,7 @@ export default function GuidePage() {
   const [opening, setOpening] = useState(''); // the study tab waiting on cards from the notes
   const studySetAsked = useRef('');
   const [studySetError, setStudySetError] = useState('');
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [askDelete, deleteDialog] = useDeleteDialog();
   // Toasts go through the app's one host (lib/toasts.js): messages, the outline's Undo, and the Undo of a move that
   // made this guide private. The page keeps no toast state, so an Undo outlives it (it still works in Library).
   const [printing, setPrinting] = useState(false);
@@ -409,7 +409,6 @@ export default function GuidePage() {
   }
 
   async function deleteGuide() {
-    setConfirmDelete(false);
     // A guide moved in from an old note (pages/smartnotes.js) takes that note with it, or the note
     // would show in Library again and come back as a new guide when opened.
     const noteId = String(guide?.source_type || '').startsWith('note:') ? guide.source_type.slice(5) : '';
@@ -617,7 +616,7 @@ export default function GuidePage() {
                 onSelect: () => restoreSet(backup),
               })),
             }] : []),
-            { label: 'Delete', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => setConfirmDelete(true) },
+            { label: 'Delete', icon: Trash2, danger: true, wait: 'wait.delete', onSelect: () => askDelete({ title: 'Delete this guide?', item: { icon: BookOpen, name: guide.title }, message: "This can't be undone.", onConfirm: deleteGuide }) },
           ]}
         />
         <Link href={'/session?guideId=' + id} className="c-btn c-btn--primary guide-study-now" data-agent-target="guide.study-now"><Play size={20} strokeWidth={1.75} aria-hidden="true" />Study now</Link>
@@ -738,7 +737,7 @@ export default function GuidePage() {
           onClose={() => setSharingToRoom(false)}
           onAdded={room => { setSharingToRoom(false); setGuide(current => ({ ...current, visibility: current.visibility === 'private' || !current.visibility ? 'classroom' : current.visibility })); toasts.say(`Added to ${room?.name || 'the classroom'}`); }} />
       )}
-      {confirmDelete && <ConfirmDialog title={`Delete ${guide.title}?`} onConfirm={deleteGuide} onCancel={() => setConfirmDelete(false)} />}
+      {deleteDialog}
 
       <style jsx>{`
         .guide { gap: 16px; }

@@ -5,7 +5,7 @@ import { GUIDES_CHANGED } from '../lib/duplicates';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import {
-  ArrowUp, ArrowUpDown, ArrowUpRight, AudioLines, BookOpen, ChevronDown, FileText, FolderInput, FolderPlus, ImageIcon, Layers, Mic, NotebookPen, Pencil, PencilRuler, Plus, Search, Star, Target, Trash2, X,
+  ArrowUp, ArrowUpDown, ArrowUpRight, AudioLines, BookOpen, ChevronDown, FileText, FolderInput, FolderPlus, ImageIcon, Layers, Mic, NotebookPen, Pencil, PencilRuler, Plus, Search, Star, Target, Trash2, X, Folder,
 } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '../lib/api';
 import { useRequireAuth } from '../lib/auth';
@@ -19,7 +19,7 @@ import LiquidIcon from '../components/LiquidIcon';
 import ProgressButton from '../components/ProgressButton';
 import { carryRow } from '../lib/physics/carry.mjs';
 import Menu from '../components/Menu';
-import ConfirmDialog from '../components/ConfirmDialog';
+import { useDeleteDialog } from '../components/DeleteDialog';
 import AddClass from '../components/AddClass';
 import LectureList from '../components/LectureList';
 import { openNewSheet } from '../lib/newSheet';
@@ -110,7 +110,7 @@ export default function LibraryPage() {
   const [miscOpen, setMiscOpen] = useState(false); // card view: the Miscellaneous card's items showing
   const gate = useLoadGate(!loading || Boolean(loadError));
   // Toasts go through the app's one host (lib/toasts.js): a message, a failure, an Undo. This page keeps no toast state.
-  const [confirm, setConfirm] = useState(null);
+  const [askDelete, deleteDialog] = useDeleteDialog();
   // Rows (classes that open in place) or cards (a card per class with its cover; items as tiles).
   const [view, chooseView] = useListView();
   const [coverFor, setCoverFor] = useState(null); // the folder whose cover is being changed
@@ -137,7 +137,7 @@ export default function LibraryPage() {
     onFailed: () => loadData({ quiet: true }),
   });
 
-  // Delete with Undo, from a row's ⋯: the row goes at once and focus goes to the host's Undo button, so the keyboard
+  // Delete with Undo, from a row's ⋯, once it has been asked: the row goes at once and focus goes to the host's Undo button, so the keyboard
   // reaches it inside its window. A newer Undo anywhere sends this one and the became-final line names it. When the
   // Undo leaves with focus on it: Undo brings focus back to the row that came back; its window ending, to the row
   // after the deleted one, never the page's top.
@@ -145,8 +145,12 @@ export default function LibraryPage() {
     const key = item.kind + ':' + item.id;
     const row = document.querySelector(`.library [data-row="${CSS.escape(key)}"]`);
     const next = [row?.nextElementSibling, row?.previousElementSibling].find(element => element?.dataset?.row)?.dataset.row || '';
-    remove({ ...payload, row: key, next }, {
-      focusAfter: why => (why === 'undone' ? rowFocus(key) : rowFocus(next) || document.querySelector('.library .lib-row [aria-haspopup="menu"], .library .lib-row a')),
+    askDelete({
+      title: `Delete this ${item.kind}?`,
+      item: { icon: item.kind === 'note' ? NotebookPen : BookOpen, name: item.title },
+      onConfirm: () => remove({ ...payload, row: key, next }, {
+        focusAfter: why => (why === 'undone' ? rowFocus(key) : rowFocus(next) || document.querySelector('.library .lib-row [aria-haspopup="menu"], .library .lib-row a')),
+      }),
     });
   }
 
@@ -203,7 +207,7 @@ export default function LibraryPage() {
     const id = String(router.query.delete || '');
     if (loading || !id) return;
     const note = notes.find(item => item.id === id);
-    if (note) remove({ id, title: note.title, path: '/smart_notes/' + id });
+    if (note) deleteRow({ ...note, kind: 'note' }, { id, title: note.title, path: '/smart_notes/' + id });
     router.replace('/library?filter=notes', undefined, { shallow: true });
   }, [loading, router.query.delete]);
 
@@ -299,11 +303,12 @@ export default function LibraryPage() {
   }
 
   function deleteClass(folder) {
-    setConfirm({
-      title: `Delete ${folder.name}?`,
+    askDelete({
+      title: 'Delete this class?',
+      item: { icon: Folder, name: folder.name },
+      message: "This can't be undone.",
       onConfirm: async () => {
         const result = await removeClass(folder, { source: 'library' });
-        setConfirm(null);
         if (!result.ok) toasts.problem(result.message);
         loadData({ quiet: true });
       },
@@ -641,7 +646,7 @@ export default function LibraryPage() {
         <ClassCoverSheet folder={coverFor} titles={classTitles(coverFor.id)} onClose={() => setCoverFor(null)}
           onSaved={folder => { setFolders(current => current.map(item => (item.id === folder.id ? { ...item, ...folder } : item))); setCoverFor(null); toasts.say('Cover saved'); }} />
       )}
-      {confirm && <ConfirmDialog title={confirm.title} confirmLabel="Delete" onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}
+      {deleteDialog}
 
       <style jsx global>{`
         .library > *, .library .c-page-head, .lib-head-actions { min-width: 0; max-width: 100%; }

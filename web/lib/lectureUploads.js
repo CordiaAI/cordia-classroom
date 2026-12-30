@@ -109,7 +109,8 @@ export async function deleteRecording(recordingId, owner) {
   try {
     done.add(recordingId);
     await textWrites;
-    const mine = ((await readAll()) || []).filter(item => item && !isClaimRecord(item) && item.owner === owner && item.recordingId === recordingId);
+    const all = await withStore('readonly', store => store.getAll()); // not readAll: a failed read is not an empty one
+    const mine = (all || []).filter(item => item && !isClaimRecord(item) && item.owner === owner && item.recordingId === recordingId);
     await withStore('readwrite', store => { mine.forEach(item => store.delete(item.key)); });
   } catch { done.delete(recordingId); return false; } finally { release(); } // still here: its words are kept again
   announce();

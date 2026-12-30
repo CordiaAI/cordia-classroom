@@ -22,6 +22,7 @@ export async function assistantApi(path, { method = 'GET', json } = {}) {
         ...(json === undefined ? {} : { 'Content-Type': 'application/json' }),
       },
       body: json === undefined ? undefined : JSON.stringify(json),
+      keepalive: method === 'DELETE' || Boolean(json?.delete), // a delete is still sent when the page closes
     });
     const data = await response.json().catch(() => ({}));
     return { ok: response.ok, status: response.status, data };

@@ -301,7 +301,7 @@ const seconds = text => text.split(':').reduce((sum, part) => sum * 60 + Number(
     await page.locator('[data-recordings-prompt="signin"]').waitFor({ timeout: 35000 }); // offered once, by itself
     await page.click('[data-recordings-prompt] button:has-text("Later")');
     await page.click('.rec-saved button:has-text("Delete")');
-    await page.click('.rec-saved button:has-text("Keep")');
+    await page.click('.del-sheet button:has-text("Cancel")');
     state.mode = 'ok';
     await page.click('.rec-saved button:has-text("Upload now")');
     await page.locator('.rec-saved button:has-text("Open lecture")').waitFor({ timeout: 20000 });
