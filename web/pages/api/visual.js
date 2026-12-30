@@ -11,6 +11,7 @@ import { keepAlive } from '../../lib/server/keepAlive.mjs';
 import { createVisualService } from '../../lib/server/napkinVisual.mjs';
 import { screenRequest } from '../../lib/server/visualScreen.mjs';
 import { withAppTokensOnly } from '../../lib/server/connectedApps.mjs';
+import { errorLabel } from '../../lib/server/safeLog.mjs';
 
 // Room for one more try when Claude's first answer can't be used (lib/server/claudeVisual.mjs).
 export const config = { maxDuration: 150 };
@@ -47,7 +48,7 @@ async function handler(req, res) {
     }
     return res.status(result.httpStatus).json(result.body);
   } catch (error) {
-    console.error('[visual]', error?.message || error);
+    console.error('[visual]', errorLabel(error));
     return res.status(200).json({ status: 'fallback', reason: 'server_error' });
   }
 }
@@ -70,7 +71,7 @@ async function streamed(res, service, ask) {
     if (!open) return res.status(result.httpStatus).json(result.body);
     line({ type: 'done', httpStatus: result.httpStatus, ...result.body });
   } catch (error) {
-    console.error('[visual]', error?.message || error);
+    console.error('[visual]', errorLabel(error));
     if (!open) return res.status(200).json({ status: 'fallback', reason: 'server_error' });
     line({ type: 'done', httpStatus: 200, status: 'fallback', reason: 'server_error' });
   }

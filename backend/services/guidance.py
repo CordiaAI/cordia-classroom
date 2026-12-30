@@ -17,7 +17,7 @@ def learning_guidance(user_id: str) -> str:
     try:
         return learning_profile_for_user(user_id)["generation_guidance"]
     except Exception:
-        logger.warning("Learning guidance unavailable for user %s", user_id[:8], exc_info=True)
+        logger.warning("Learning guidance unavailable", exc_info=True)
         return ""
 
 
@@ -32,5 +32,5 @@ def style_instruction(user_id: str) -> str:
         both = "Where their own words differ from that format, follow their own words." if chosen and words else ""
         return "\n".join(filter(None, [chosen, words, both]))
     except Exception:
-        logger.warning("Tutor style unavailable for user %s", user_id[:8], exc_info=True)
+        logger.warning("Tutor style unavailable", exc_info=True)
         return ""

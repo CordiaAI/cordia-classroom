@@ -588,8 +588,8 @@ def grade_written_answer(question: str, reference: str, student_answer: str) -> 
             if credit == 1.0 and len(note.split()) > 12:
                 note = ""  # a right answer gets one short line; the verdict alone beats a paragraph
             return {"credit": credit, "explanation": note}
-        logger.warning("retain_grade: no usable verdict (try %s of %s, stop=%s, reply=%r)", attempt, GRADE_TRIES,
-                       getattr(choice, "stop_reason", None) or choice.finish_reason, raw[:160])
+        logger.warning("retain_grade: no usable verdict (try %s of %s, stop=%s, reply_chars=%d)", attempt, GRADE_TRIES,
+                       getattr(choice, "stop_reason", None) or choice.finish_reason, len(raw))
     return {}
 
 

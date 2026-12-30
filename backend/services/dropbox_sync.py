@@ -149,7 +149,7 @@ def sync_folders(user_id: str, only: Optional[str] = None) -> dict:
             try:
                 text = file_text(acct, user_id, path, item.get("name") or "")
             except HTTPException as error:
-                log.info("dropbox file skipped: %s", error.detail)
+                log.info("dropbox file skipped: %s", error)
                 continue
             if library_import.upsert_source(
                     user_id, ref=f"dropbox:{path}", connector="dropbox", title=item.get("name") or "Dropbox file",

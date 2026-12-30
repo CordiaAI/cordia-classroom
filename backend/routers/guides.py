@@ -421,7 +421,7 @@ def _follow_ideas(db, user_id: str, guide_id: str, update: dict) -> dict:
         return out
     except Exception:
         # The edit itself still saves; progress just stays where it was, as before Stage 4.
-        logger.warning("Following ideas through an edit failed for guide %s", guide_id, exc_info=True)
+        logger.warning("Following ideas through an edit failed", exc_info=True)
         return {}
 
 
@@ -785,7 +785,7 @@ def move_guide(guide_id: str, request: MoveGuideRequest, authorization: str):
     try:
         unshared_from = _stop_sharing_with_old_class(supabase, user_id, guide_id, request.folder_id)
     except Exception:
-        logger.warning("Stopping a share after a move failed for guide %s", guide_id, exc_info=True)
+        logger.warning("Stopping a share after a move failed", exc_info=True)
     if unshared_from:
         answer["unshared_from"] = unshared_from
     return answer

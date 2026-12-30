@@ -124,7 +124,7 @@ def _save_relay_links(feedback_id: str, paths: list[str]) -> None:
         if links:
             get_supabase().table("feedback").update({"relay_links": links}).eq("id", feedback_id).execute()
     except Exception as error:
-        log.warning("feedback relay links not saved: %s", str(error)[:200])
+        log.warning("feedback relay links not saved: %s", error)
 
 
 # A burst of feedback starts at most two runs: one right away, and one when the minute is up for
@@ -152,7 +152,7 @@ def _fire_wake(url: str, token: str, text: str) -> bool:
             return True
         log.warning("feedback relay wake failed: HTTP %s", response.status_code)
     except Exception as error:
-        log.warning("feedback relay wake failed: %s", str(error)[:200])
+        log.warning("feedback relay wake failed: %s", error)
     return False
 
 
@@ -208,7 +208,7 @@ def _wake_claude(feedback_id: str, category: str) -> None:
     except Exception as error:
         with _wake_lock:
             _wake_pending = False
-        log.warning("feedback relay wake not started: %s", str(error)[:200])
+        log.warning("feedback relay wake not started: %s", error)
 
 
 def _require_reviewer(authorization: str) -> str:
@@ -244,7 +244,7 @@ def submit_feedback(request: FeedbackRequest, authorization: str = Header(defaul
             result = save({**payload, "attachments": attachments})
         except Exception as error:
             # The attachments column isn't there until its migration runs: keep the feedback anyway.
-            log.warning("feedback saved without attachments: %s", str(error)[:200])
+            log.warning("feedback saved without attachments: %s", error)
             result = save(payload)
     else:
         result = save(payload)
@@ -305,7 +305,7 @@ def _with_links(item: dict) -> dict:
         try:
             links = _signed_links(paths, 3600)
         except Exception as error:
-            log.warning("feedback attachment links failed: %s", str(error)[:200])
+            log.warning("feedback attachment links failed: %s", error)
     return {**item, "attachment_urls": links}
 
 

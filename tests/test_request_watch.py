@@ -86,7 +86,8 @@ class UnhandledExceptionTests(WatchCase):
     def test_the_failure_line_and_the_start_line_share_the_id(self):
         with self.assertLogs("request_watch", "INFO") as logs:
             response = self.client.post("/_o1/post")
-        self.assertIn("request_id=" + response.headers["x-request-id"], logs.output[0])
+        # A request an earlier test left hanging may log its own line here too.
+        self.assertTrue(any("Request start request_id=" + response.headers["x-request-id"] in line for line in logs.output))
 
 
 class StartLineTests(WatchCase):
@@ -195,7 +196,8 @@ class LogHygieneTests(WatchCase):
             self.client.post("/_o1/post%0AFORGED")
         self.assertEqual(len(logs.output), 2)  # the start line and the end line (O2), neither of them split by the newline
         for line in logs.output:
-            self.assertIn("\\x0aFORGED", line)
+            self.assertIn("path=unmatched", line)  # no route: the address is not repeated at all (C-01B)
+            self.assertNotIn("FORGED", line)
             self.assertNotIn("\n", line)
 
 

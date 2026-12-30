@@ -106,7 +106,7 @@ def _verify_locally(token: str):
     try:
         signing_key = client.get_signing_key_from_jwt(token)
     except jwt.PyJWKClientError as e:
-        logger.warning(f"Signing keys unavailable, verifying with Supabase: {e}")
+        logger.warning("Signing keys unavailable, verifying with Supabase: %s", e)
         return None
     claims = jwt.decode(
         token,
@@ -158,7 +158,7 @@ def get_user_id(authorization: str) -> str:
     except jwt.ExpiredSignatureError:  # PyJWT checks the signature before the expiry, so this token was really ours
         raise TokenExpired()
     except jwt.InvalidTokenError as e:
-        logger.info(f"Rejected token: {e}")
+        logger.info("Rejected token: %s", e)
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     if user_id:
         current_user_id.set(user_id)

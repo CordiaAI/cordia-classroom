@@ -41,11 +41,11 @@ class RetryOnceTransport(httpx.BaseTransport):
         try:
             return self.inner.handle_request(request)
         except _RETRY_ANY as exc:
-            logger.warning(f"Supabase connection failed ({exc}); retrying {request.method} once")
+            logger.warning("Supabase connection failed (%s); retrying %s once", exc, request.method)
         except _RETRY_IDEMPOTENT as exc:
             if request.method not in _IDEMPOTENT_METHODS:
                 raise
-            logger.warning(f"Supabase connection dropped ({exc}); retrying {request.method} once")
+            logger.warning("Supabase connection dropped (%s); retrying %s once", exc, request.method)
         return self.inner.handle_request(request)
 
     def close(self) -> None:

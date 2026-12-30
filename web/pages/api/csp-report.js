@@ -1,22 +1,19 @@
-// Logs browser Content-Security-Policy violation reports so they show up in Vercel runtime logs.
+import { cspLine } from '../../lib/server/reportPrivacy.mjs';
+
+// Logs browser Content-Security-Policy violation reports so they show up in Vercel runtime logs: the rule,
+// the blocked site, the route pattern and the place in our own code (lib/server/reportPrivacy.mjs).
 export default function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).end();
   }
-  // Browsers send application/csp-report, which Next leaves as a raw string.
+  // lib/cspReport.mjs sends JSON. A page opened before the policy lost its report-uri sends application/csp-report,
+  // which Next leaves as a raw string.
   let body = req.body;
   if (typeof body === 'string') {
     try { body = JSON.parse(body); } catch { body = {}; }
   }
-  const report = body?.['csp-report'] || {};
-  console.warn('CSP violation', JSON.stringify({
-    directive: report['effective-directive'] || report['violated-directive'],
-    blocked: report['blocked-uri'],
-    page: (report['document-uri'] || '').split('?')[0],
-    source: report['source-file'],
-    line: report['line-number'],
-  }));
+  console.warn('CSP violation', JSON.stringify(cspLine(body)));
   return res.status(204).end();
 }
 

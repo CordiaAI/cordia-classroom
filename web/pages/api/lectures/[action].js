@@ -14,6 +14,7 @@
 import { MAX_CHUNK_BYTES, MAX_TURN_BYTES, createLectureService } from '../../../lib/server/lectures.mjs';
 import { createLectureLibrary } from '../../../lib/server/lectureLibrary.mjs';
 import { withAppTokensOnly } from '../../../lib/server/connectedApps.mjs';
+import { errorLabel } from '../../../lib/server/safeLog.mjs';
 
 const LIBRARY_GET = { list: 'list', get: 'get', todos: 'todos' };
 const LIBRARY_POST = { save: 'save', update: 'update', delete: 'remove', merge: 'merge', todo: 'todo', analyze: 'analyze' };
@@ -78,7 +79,7 @@ async function handler(req, res) {
     for (const [name, value] of Object.entries(result.headers || {})) res.setHeader(name, value);
     return res.status(result.status).json(result.body);
   } catch (error) {
-    console.error('[lectures]', action, error?.message || error);
+    console.error('[lectures]', action, errorLabel(error));
     return res.status(502).json({ detail: "Couldn't reach transcription. It will be retried." });
   }
 }

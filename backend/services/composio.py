@@ -66,7 +66,7 @@ def _request(method: str, path: str, **kwargs):
     try:
         response = requests.request(method, API + path, headers=_headers(), timeout=20, **kwargs)
     except requests.RequestException as error:
-        log.warning("composio %s %s failed: %s", method, path, error)
+        log.warning("composio %s failed: %s", method, error)
         raise HTTPException(status_code=502, detail="Couldn't reach the app. Try again in a minute.") from error
     return response
 
@@ -98,7 +98,7 @@ def _auth_config(connector: str) -> str:
             "auth_config": {"type": "use_composio_managed_auth", "name": f"Cordia {toolkit}"},
         })
         if not created.ok:
-            log.warning("composio auth config failed %s %s %s", toolkit, created.status_code, created.text[:300])
+            log.warning("composio auth config failed %s %s", toolkit, created.status_code)
             raise HTTPException(status_code=503, detail="This connection isn't set up yet. Try again later.")
         body = _json(created) or {}
         found = (body.get("auth_config") or {}).get("id") or body.get("id")
@@ -114,7 +114,7 @@ def active_accounts(user_id: str) -> dict[str, str]:
         return {}
     response = _request("GET", "/connected_accounts", params={"user_ids": user_id, "statuses": "ACTIVE", "limit": 100})
     if not response.ok:
-        log.warning("composio accounts failed %s %s", response.status_code, response.text[:300])
+        log.warning("composio accounts failed %s", response.status_code)
         return {}
     by_toolkit = {toolkit: connector for connector, toolkit in TOOLKITS.items()}
     found = {}
@@ -144,7 +144,7 @@ def start_link(user_id: str, connector: str, callback_url: str) -> str:
     })
     url = (_json(response) or {}).get("redirect_url") if response.ok else None
     if not url:
-        log.warning("composio link failed %s %s", response.status_code, response.text[:300])
+        log.warning("composio link failed %s", response.status_code)
         raise HTTPException(status_code=502, detail="Couldn't start the connection. Try again in a minute.")
     return url
 
@@ -165,7 +165,7 @@ def disconnect_all(user_id: str) -> int:
     for _ in range(5):  # 100 at a time
         response = _request("GET", "/connected_accounts", params={"user_ids": user_id, "limit": 100})
         if not response.ok:
-            log.warning("composio accounts failed %s %s", response.status_code, response.text[:300])
+            log.warning("composio accounts failed %s", response.status_code)
             break
         # Only this student's accounts, whatever the filter did.
         items = [item for item in (_json(response) or {}).get("items", []) if item.get("user_id") == user_id and item.get("id") not in seen]
@@ -201,7 +201,7 @@ def run(account_id: str, user_id: str, slug: str, arguments: dict) -> dict:
             raise HTTPException(status_code=429, detail="The app is busy. Try again in a minute.")
         raise HTTPException(status_code=502, detail="The app didn't respond. Try again in a minute.")
     if not response.ok or body.get("successful") is False:
-        log.warning("composio %s failed %s %s", slug, response.status_code, str(body.get("error"))[:300])
+        log.warning("composio %s failed %s", slug, response.status_code)
         # The app itself said "slow down" (HTTP 429, or its error says so): a caller that can wait may try once more.
         if response.status_code == 429 or _SLOW_DOWN.search(str(body.get("error"))):
             raise HTTPException(status_code=429, detail="The app is busy. Try again in a minute.")

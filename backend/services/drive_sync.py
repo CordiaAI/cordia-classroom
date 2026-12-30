@@ -111,7 +111,7 @@ def sync_folders(user_id: str, only: Optional[str] = None) -> dict:
             try:
                 text = _drive_text(acct, user_id, item["id"])
             except HTTPException as error:
-                log.info("drive file skipped: %s", error.detail)
+                log.info("drive file skipped: %s", error)
                 continue
             if library_import.upsert_source(
                     user_id, ref=f"gdrive:{item['id']}", connector="gdrive", title=item.get("name") or "Drive file", text=text,

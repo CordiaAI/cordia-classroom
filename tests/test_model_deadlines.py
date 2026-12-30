@@ -204,7 +204,7 @@ class QueuedStudySets(unittest.TestCase):
 
 class Answers(unittest.TestCase):
     def run_handler(self, handler, error):
-        request = SimpleNamespace(state=SimpleNamespace(request_id="r1"), url=SimpleNamespace(path="/chat"))
+        request = SimpleNamespace(scope={"path": "/x"}, state=SimpleNamespace(request_id="r1"), url=SimpleNamespace(path="/chat"))
         return asyncio.run(handler(request, error))
 
     def test_busy_is_a_503_with_retry_after(self):

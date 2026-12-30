@@ -79,7 +79,11 @@ def _usable_link_name(text: str) -> str:
 
 
 class CanvasError(Exception):
-    """A Canvas request failed. Messages never contain the token."""
+    """A Canvas request failed. Messages never contain the token. status_code is Canvas's own, for the log."""
+
+    def __init__(self, message: str = "", status_code: Optional[int] = None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class CanvasForbiddenRequest(CanvasError):
@@ -219,7 +223,7 @@ def _fetch_file_host(url: str, hops: int = 2) -> requests.Response:
             raise CanvasError("Canvas could not send this file.")
         return _fetch_file_host(urljoin(url, response.headers.get("location", "")), hops - 1)
     if not response.ok:
-        raise CanvasError(f"Canvas returned {response.status_code} for the file.")
+        raise CanvasError(f"Canvas returned {response.status_code} for the file.", response.status_code)
     return response
 
 
@@ -357,7 +361,7 @@ class CanvasClient:
                 # Canvas also answers 401 when a working token may not see one page; only a bad
                 # token means disconnecting.
                 if "not authorized to perform" in (response.text or "").lower():
-                    raise CanvasDenied(f"Canvas denied {endpoint.name} (401).")
+                    raise CanvasDenied(f"Canvas denied {endpoint.name} (401).", 401)
                 raise CanvasUnauthorized("Canvas rejected the token.")
             if response.status_code == 403 and "rate limit" in (response.text or "").lower() and attempt < 3:
                 self._sleep(2 ** attempt)
@@ -374,9 +378,9 @@ class CanvasClient:
                     raise CanvasForbiddenRequest("Canvas redirected to another host.")
                 return self._get(target.path, parse_qsl(target.query, keep_blank_values=True), stream=stream, file_download=file_download)
             if response.status_code in (403, 404):
-                raise CanvasDenied(f"Canvas denied {endpoint.name} ({response.status_code}).")
+                raise CanvasDenied(f"Canvas denied {endpoint.name} ({response.status_code}).", response.status_code)
             if not response.ok:
-                raise CanvasError(f"Canvas returned {response.status_code} for {endpoint.name}.")
+                raise CanvasError(f"Canvas returned {response.status_code} for {endpoint.name}.", response.status_code)
             return response
         raise CanvasError("Canvas is busy. Try again soon.")
 
