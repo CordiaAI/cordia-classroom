@@ -332,6 +332,9 @@ check('audit log: one metadata row per tool call, nothing else', audit.length >=
   && audit.some(row => row.tool_name === 'record_answer' && row.status === 'ok') && audit.some(row => row.tool_name === 'add_flashcards' && row.status === 'error' && row.error_code === 'not_found'), JSON.stringify(audit.slice(0, 3)));
 const auditRead = await fetch(`${API}/rest/v1/mcp_tool_calls?select=*`, { headers: headers(refreshed.access_token) });
 check('REST mcp_tool_calls: the token cannot read the audit log', refused(auditRead.status) || (await auditRead.clone().text()) === '[]', String(auditRead.status));
+// The database counts per clock minute, so calls on both sides of a new minute never reach the limit. Start with room to spare.
+const minuteLeft = 60_000 - (Date.now() % 60_000);
+if (minuteLeft < 20_000) await sleep(minuteLeft + 500);
 let allowed = 0;
 for (let i = 0; i < 31; i += 1) {
   const take = await fetch(`${API}/rest/v1/rpc/mcp_take_call`, { method: 'POST', headers: { ...headers(refreshed.access_token), 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'write' }) });
