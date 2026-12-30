@@ -14,6 +14,9 @@ from unittest.mock import MagicMock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
+import anthropic  # noqa: E402
+import httpx2  # noqa: E402  (the HTTP library the Anthropic SDK runs on)
+
 import main  # noqa: E402
 from services import llm_calls, tutor_crisis  # noqa: E402
 
@@ -135,6 +138,46 @@ class ClaudeDeadline(unittest.TestCase):
         stream.get_final_message.return_value = message
         with patch("services.models.ANTHROPIC", True), patch.object(llm_calls._watchdog, "watch", side_effect=AssertionError("timed")):
             llm_calls.chat(claude_client(stream), tutor_crisis.FEATURE, **tutor_crisis.check_request("x"))
+
+
+def sdk_client(requests):
+    """The real Anthropic SDK over a pretend network: what it refuses to send fails here as it does in production."""
+    def answer(request):
+        requests.append(request)
+        events = [
+            {"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant", "model": "claude", "content": [],
+                                                  "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}},
+            {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "hello"}},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 1}},
+            {"type": "message_stop"},
+        ]
+        body = "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events)
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+    return anthropic.Anthropic(api_key="test", max_retries=0, http_client=httpx2.Client(transport=httpx2.MockTransport(answer)))
+
+
+class ClaudeRequest(unittest.TestCase):
+    """The deadline handed to the real SDK. With httpx.Timeout it refused every call, so no guide, quiz or grading ran,
+    and the stand-in clients above never noticed."""
+    def call(self, feature, **kwargs):
+        requests = []
+        with patch("services.models.ANTHROPIC", True), patch.object(llm_calls, "log_usage"):
+            reply = llm_calls.chat(sdk_client(requests), feature, messages=[{"role": "user", "content": "q"}], **kwargs)
+        self.assertEqual(reply.choices[0].message.content, "hello")
+        self.assertEqual(len(requests), 1)
+        return requests[0].extensions["timeout"]
+
+    def test_every_role_reaches_claude_with_its_deadline(self):
+        for feature in ("study_guide", "practice_grade", "handwriting"):  # build, light, vision
+            with self.subTest(feature=feature):
+                timeout = self.call(feature)
+                self.assertEqual(timeout["read"], min(llm_calls.deadline_for(feature), 120.0))
+                self.assertEqual(timeout["connect"], 10.0)
+
+    def test_a_calls_own_timeout_reaches_claude(self):
+        self.assertEqual(self.call("tutor_status", timeout=7)["read"], 7)
 
 
 class QueuedStudySets(unittest.TestCase):
