@@ -1,5 +1,5 @@
 // Practice has one answer box: what is typed on the board enables Check and is what gets graded, and handwriting that
-// Tidy reads goes into the same box. Desktop and phone, light and dark.
+// Tidy reads goes into the same box. Undo after Clear work brings all of it back. Desktop and phone, light and dark.
 // Run the app first:  cd web && npx next build --webpack && npx next start -p 3125
 //   BASE=http://localhost:3125 node tests/qa/practice-answer-check.cjs   (SHOTS=dir saves screenshots, CHROME=path picks a browser)
 const fs = require('fs');
@@ -31,6 +31,7 @@ async function run(browser, theme, width) {
     if (url.endsWith('/grade')) { graded.push(route.request().postDataJSON()); return route.fulfill({ headers, json: { correct: true, explanation: 'Right.' } }); }
     return route.fulfill({ headers, json: method === 'GET' ? { practice: { problems: PROBLEMS, progress: {} } } : { saved: true } });
   });
+  await context.route(/:8000\/practice$/, route => route.fulfill(route.request().method() === 'OPTIONS' ? { status: 204, headers } : { headers, json: { problems: PROBLEMS } }));
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', error => problems.push(error.message));
@@ -89,6 +90,46 @@ async function run(browser, theme, width) {
   await check.click();
   await page.locator('.practice-evaluation').waitFor({ timeout: 10000 });
   say(graded.at(-1)?.student_answer === 'dr/dt = 1 over 50 pi', `${label}: tidied handwriting is what gets graded`);
+
+  // Clear work empties the board, and one Undo brings all of it back: what was typed, the symbols and the drawing.
+  const tap = name => page.locator(`[data-agent-target="practice.${name}"]`).click();
+  const ink = () => canvas.evaluate(node => new Uint32Array(node.getContext('2d').getImageData(0, 0, node.width, node.height).data.buffer).filter(Boolean).length);
+  const board = async () => ({ text: await box.inputValue(), symbols: await page.locator('.practice-token').count(), ink: await ink() });
+  // A drawing drawn again has a few edge pixels more or fewer.
+  const same = (a, b) => a.text === b.text && a.symbols === b.symbols && Math.abs(a.ink - b.ink) <= b.ink * 0.05;
+  await tap('next');
+  await tap('tool.type');
+  await box.fill('my typed work');
+  const more = page.locator('[data-agent-target="practice.more"]');
+  if (await more.count()) await more.click();
+  await tap('symbol:0');
+  if (await more.count()) await page.keyboard.press('Escape');
+  await tap('tool.draw');
+  await canvas.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  const now = await canvas.boundingBox();
+  await page.mouse.move(now.x + 30, now.y + 160);
+  await page.mouse.down();
+  await page.mouse.move(now.x + 160, now.y + 190, { steps: 8 });
+  await page.mouse.up();
+  const full = await board();
+  await tap('clear');
+  const bare = await board();
+  say(full.text && full.symbols === 1 && full.ink > 0 && same(bare, { text: '', symbols: 0, ink: 0 }), `${label}: Clear work empties the board ${JSON.stringify([full, bare])}`);
+  await tap('clear'); // nothing left to clear: not a step of its own
+  await tap('undo');
+  say(same(await board(), full), `${label}: Undo brings it all back ${JSON.stringify(await board())}`);
+  await tap('undo');
+  say(same(await board(), { ...full, ink: 0 }), `${label}: the next Undo takes the drawing only`);
+  await tap('clear');
+  await tap('tool.type');
+  await box.fill('written since');
+  await tap('undo');
+  say(await box.inputValue() === 'my typed work\nwritten since', `${label}: with only typed work too, and what was written since stays`);
+  await tap('clear');
+  await page.locator('button', { hasText: 'Regenerate' }).first().click();
+  await page.waitForFunction(() => /^1 \/ 10$/.test(document.querySelector('.practice-problem-heading .c-meta')?.textContent?.trim() || ''));
+  say(await page.locator('[data-agent-target="practice.undo"]').isDisabled() && same(await board(), { text: '', symbols: 0, ink: 0 }), `${label}: a new set starts empty, with nothing to undo`);
 
   await page.waitForTimeout(1000);
   const after = await height();

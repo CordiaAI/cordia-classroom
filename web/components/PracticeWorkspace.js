@@ -282,6 +282,11 @@ export default function PracticeWorkspace() {
       setReported({});
       drawings.current = {};
       try { localStorage.removeItem(drawingsKey(guideId)); } catch { /* storage blocked: nothing was saved */ }
+      // An empty board, with nothing of the old set for Undo to bring back.
+      strokes.current = [];
+      baseImage.current = null;
+      setCanUndo(false);
+      redraw();
     } else {
       setError(apiErrorMessage(data?.detail, 'Cordia could not create the practice set.'));
     }
@@ -369,11 +374,11 @@ export default function PracticeWorkspace() {
     saveSnapshot();
   }
 
-  // Clearing is a step too, so Undo brings the drawing back.
-  function clearDrawing() {
+  // Clearing is a step too, so Undo brings the drawing back, and with it whatever else was cleared (typed: clearWork).
+  function clearDrawing(typed = null) {
     endStroke();
-    if (!visibleStrokes().showBase && !visibleStrokes().list.length) return;
-    strokes.current.push({ tool: 'clear' });
+    if (!typed && !visibleStrokes().showBase && !visibleStrokes().list.length) return;
+    strokes.current.push({ tool: 'clear', typed });
     redraw();
     setCanUndo(true);
     saveSnapshot();
@@ -381,7 +386,11 @@ export default function PracticeWorkspace() {
 
   function undo() {
     if (live.current || !strokes.current.length) return;
-    strokes.current.pop();
+    const { typed } = strokes.current.pop();
+    if (typed) { // what was written since stays, after it
+      setAnswers(all => ({ ...all, [problemIndex]: [typed.answer, all[problemIndex]].filter(Boolean).join('\n') }));
+      setTokens(all => ({ ...all, [problemIndex]: [...typed.tokens, ...(all[problemIndex] || [])] }));
+    }
     redraw();
     setCanUndo(strokes.current.length > 0);
     saveSnapshot();
@@ -513,7 +522,8 @@ export default function PracticeWorkspace() {
   }
 
   function clearWork() {
-    clearDrawing();
+    const answer = answers[problemIndex] || '';
+    clearDrawing(answer || currentTokens.length ? { answer, tokens: currentTokens } : null);
     setAnswers(all => ({ ...all, [problemIndex]: '' }));
     setTokens(all => ({ ...all, [problemIndex]: [] }));
   }
@@ -724,7 +734,7 @@ export default function PracticeWorkspace() {
               <AirDraw
                 boardRef={boardRef}
                 pen={pen}
-                stroke={{ start: startStroke, move: extendStroke, end: endStroke, clear: clearDrawing }}
+                stroke={{ start: startStroke, move: extendStroke, end: endStroke, clear: () => clearDrawing() }}
                 showPreview={showCamera}
                 onStarted={() => setHandReady(true)}
                 onError={message => { setHandError(message); setHandOn(false); setHandReady(false); }}
