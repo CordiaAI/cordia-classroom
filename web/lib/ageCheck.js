@@ -1,6 +1,6 @@
 import { apiFetch, clearAuth, getToken } from './api';
 import { AGE_BLOCK_KEY, PENDING_AGE_KEY } from './age.mjs';
-import { firstTouchForSignup } from './attribution.mjs';
+import { acquisitionForSignup, clearTouches } from './attribution.mjs';
 import { authSet } from './browserStore.mjs';
 import { endNewSheet } from './newSheet';
 
@@ -29,8 +29,8 @@ export function rememberAge(year, month) {
 }
 
 // Sends the waiting answer once there's a session. Returns 'saved' | 'under_13' | 'none' | 'failed'.
-// This is the one call every new account makes after sign-up, so it also carries the first-touch
-// attribution (lib/attribution.mjs) when this browser kept one.
+// This is the one call every new account makes after sign-up, so it also carries where the
+// student came from (lib/attribution.mjs) when this browser kept it.
 export async function sendAge(answer = null) {
   let body = answer;
   if (!body) {
@@ -38,7 +38,7 @@ export async function sendAge(answer = null) {
   }
   if (!body || !getToken()) return 'none';
   let acquisition = null;
-  try { acquisition = firstTouchForSignup({ storage: window.localStorage }); } catch { /* storage blocked */ }
+  try { acquisition = acquisitionForSignup({ storage: window.localStorage }); } catch { /* storage blocked */ }
   if (acquisition) body = { ...body, acquisition };
   const data = await apiFetch('/auth/age', { method: 'POST', reportFailure: true, body: JSON.stringify(body) });
   if (data?.detail === 'under_13') {
@@ -51,6 +51,8 @@ export async function sendAge(answer = null) {
   // Saved, already saved, or the server can't keep it yet: nothing more to ask this browser.
   if (data?.saved || /already saved|isn.t available yet/i.test(String(data?.detail || ''))) {
     write(PENDING_AGE_KEY, null);
+    // Only a new account used it: a student who already had one leaves it for whoever signs up here next.
+    if (data?.saved) { try { clearTouches(window.localStorage); } catch { /* storage blocked */ } }
     return 'saved';
   }
   return 'failed';

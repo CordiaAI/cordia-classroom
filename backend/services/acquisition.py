@@ -1,93 +1,119 @@
-"""First-touch attribution saved with sign-up (web/lib/attribution.mjs sends it with POST /auth/age).
+"""Where a new student came from, saved once with sign-up (web/lib/attribution.mjs sends it with POST /auth/age).
 
-Where a new student first came from: the public page they landed on, the referring host, campaign
-tags, a ?ref= code, Cordia's own ?from= value and the AI assistant that sent them, if any. No personal data.
+Fixed labels only: the channel and source name of the first and the latest known landing, the page each landed on and
+the day of the first. The browser makes the labels; this file checks every one against the lists below and drops the
+whole note when a channel isn't one of them, so nothing typed into a link, no guide id, invite token, address or
+referring site's name can reach the database, whatever a client sends. web/tests/ai-attribution.test.mjs fails when
+these lists and the browser's differ.
 
-Only the keys below are kept (anything else is dropped), each with a type and a length cap, and the
-whole object is capped again in the database. The write needs user_profiles.acquisition
-(migration 20261129120000_user_profiles_acquisition.sql), so it stays off until
-ACQUISITION_TRACKING is turned on after that migration is applied. A first touch is never
-overwritten, and a failed write never fails sign-up.
+`direct_or_unknown` is an honest "we don't know": reports count it apart from the known channels.
+
+Saving needs user_profiles.acquisition (migration 20261129120000_user_profiles_acquisition.sql) and ACQUISITION_TRACKING.
+A saved note is never overwritten, and a failed write never fails sign-up.
 """
-import json
 import logging
 import os
-from datetime import date
-from typing import Literal, Optional
-
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from datetime import date, datetime, timedelta, timezone
+from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-AI_ENGINES = ("chatgpt", "perplexity", "gemini", "copilot", "claude", "bing_chat")
-MAX_BYTES = 2048  # the same cap as the column's check constraint
+VERSION = 2
+UNKNOWN = "direct_or_unknown"
+KEPT_DAYS = 30  # FIRST_TOUCH_DAYS in the browser
+
+CHANNELS = {
+    "shared_guide": (),
+    "classroom_invite": (),
+    "paid": ("google", "bing", "instagram", "facebook", "tiktok", "reddit", "linkedin", "x", "youtube"),
+    "chrome_web_store": ("chrome_web_store",),
+    "ai_assistant": ("chatgpt", "perplexity", "gemini", "copilot", "claude", "grok", "meta_ai"),
+    "organic_search": ("google", "bing", "duckduckgo", "yahoo", "ecosia", "brave", "startpage", "baidu", "yandex"),
+    "social": ("instagram", "facebook", "tiktok", "reddit", "linkedin", "x", "youtube", "discord", "groupme", "snapchat",
+               "threads", "whatsapp", "pinterest"),
+    "school_system": ("canvas", "blackboard", "moodle", "brightspace", "google_classroom"),
+    "cordia_site": (),
+    "other_referral": ("email", "newsletter", "flyer", "producthunt"),
+    UNKNOWN: (),
+}
+SHARED = ("shared_guide", "classroom_invite")
+# The public pages (web/lib/publicPages.mjs), plus the two shared kinds. Add a new public page here too.
+LANDINGS = (
+    *SHARED,
+    "/",
+    "/pricing",
+    "/mission",
+    "/ai-study-guide-generator",
+    "/canvas-study-tool",
+    "/ai-quiz-generator",
+    "/ai-flashcard-maker",
+    "/install-extension",
+    "/best-ai-study-platforms-canvas-integration",
+    "/guides",
+    "/guides/ai-study-help-college",
+    "/guides/how-to-study-for-finals",
+    "/guides/source-grounded-ai-tutoring",
+    "/guides/are-ai-tutors-safe-for-students",
+    "/connect/claude",
+    "/instructors",
+    "/honor-code",
+    "/copyright",
+    "/privacy",
+    "/terms",
+    "/login",
+    "/signup",
+)
 
 
 def enabled() -> bool:
-    """Saving first-touch attribution (needs migration 20261129120000; off until it's applied)."""
+    """Saving where a student came from (needs migration 20261129120000)."""
     return os.getenv("ACQUISITION_TRACKING", "").strip().lower() in ("1", "true", "yes", "on")
 
 
-class Acquisition(BaseModel):
-    """The allowlisted first-touch fields. Unknown keys are ignored, not stored."""
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-
-    landing_path: Optional[str] = Field(default=None, max_length=200, pattern=r"^/[A-Za-z0-9/_\-.]*$")
-    referrer_host: Optional[str] = Field(default=None, max_length=255, pattern=r"^[a-z0-9.\-]+$")
-    utm_source: Optional[str] = Field(default=None, max_length=100)
-    utm_medium: Optional[str] = Field(default=None, max_length=100)
-    utm_campaign: Optional[str] = Field(default=None, max_length=100)
-    # A ?ref= code: a short slug (lowercased), never free text such as an email.
-    ref: Optional[str] = Field(default=None, max_length=64, pattern=r"^[a-z0-9_-]{1,64}$")
-    # Cordia's own ?from= value (use-case pages link to /signup?from=<slug>).
-    from_: Optional[str] = Field(default=None, alias="from", max_length=64, pattern=r"^[a-z0-9-]+$")
-    ai_engine: Optional[Literal[AI_ENGINES]] = None
-    first_seen: Optional[date] = None
-
-    @field_validator("ref", mode="before")
-    @classmethod
-    def _lowercase_ref(cls, value):
-        return value.lower() if isinstance(value, str) else value
-
-    def stored(self) -> Optional[dict]:
-        """The JSON to keep: set fields only, campaign tags without control characters; None if empty."""
-        data = self.model_dump(by_alias=True, exclude_none=True, mode="json")
-        for key in ("utm_source", "utm_medium", "utm_campaign"):
-            if key in data:
-                data[key] = "".join(ch for ch in data[key] if ch.isprintable()) or None
-        data = {key: value for key, value in data.items() if value}
-        return data or None
+def _label(value, allowed) -> Optional[str]:
+    return value if isinstance(value, str) and value in allowed else None
 
 
-FIELDS = ("landing_path", "referrer_host", "utm_source", "utm_medium", "utm_campaign", "ref", "from", "ai_engine", "first_seen")
-
-
-def parse(raw) -> Optional[Acquisition]:
-    """The valid allowlisted fields of whatever the browser sent; a bad field is dropped on its own,
-    so attribution can never make sign-up fail."""
-    if not isinstance(raw, dict):
+def _touch(raw: dict, which: str) -> Optional[dict]:
+    """The channel, source and landing of one touch ("first" or "signup"); None when the channel isn't one of ours or
+    contradicts its landing (a shared guide is always a shared-guide landing, and the other way round)."""
+    channel = _label(raw.get(f"{which}_channel"), CHANNELS)
+    if not channel:
         return None
-    kept = {}
-    for key in FIELDS:
-        if key not in raw:
-            continue
-        try:
-            Acquisition.model_validate({key: raw[key]})
-        except ValidationError:
-            continue
-        kept[key] = raw[key]
-    return Acquisition.model_validate(kept) if kept else None
+    landing = _label(raw.get(f"{which}_landing"), LANDINGS)
+    if (channel in SHARED or landing in SHARED) and channel != landing:
+        return None
+    return {f"{which}_channel": channel, f"{which}_source": _label(raw.get(f"{which}_source"), CHANNELS[channel]),
+            f"{which}_landing": landing}
+
+
+def _day(value, today: date) -> Optional[str]:
+    """The first landing's day, when it's one the browser could still hold (a day of slack for time zones)."""
+    try:
+        day = date.fromisoformat(value) if isinstance(value, str) and len(value) == 10 else None
+    except ValueError:
+        return None
+    return day.isoformat() if day and today - timedelta(days=KEPT_DAYS + 1) <= day <= today + timedelta(days=1) else None
+
+
+def parse(raw, today: Optional[date] = None) -> Optional[dict]:
+    """The note as stored, or None. A note from a page loaded before the labels (version 1: a referring host, campaign
+    text) is not read: the browser turns a kept one into labels as soon as the new page loads."""
+    if not isinstance(raw, dict) or raw.get("v") != VERSION:
+        return None
+    first, signup = _touch(raw, "first"), _touch(raw, "signup")
+    if not first or not signup or (signup["signup_channel"] == UNKNOWN and first["first_channel"] != UNKNOWN):
+        return None
+    note = {**first, **signup, "first_seen": _day(raw.get("first_seen"), today or datetime.now(timezone.utc).date())}
+    return {"v": VERSION, **{key: value for key, value in note.items() if value}}
 
 
 def save(supabase, user_id: str, raw) -> bool:
-    """Keeps the first touch on the student's profile once. True if a row was written."""
+    """Keeps the note on the student's profile once. True if a row was written."""
     if not enabled():
         return False
-    acquisition = parse(raw)
-    if not acquisition:
-        return False
-    data = acquisition.stored()
-    if not data or len(json.dumps(data).encode()) > MAX_BYTES:
+    data = parse(raw)
+    if not data:
         return False
     try:
         result = (
@@ -97,5 +123,5 @@ def save(supabase, user_id: str, raw) -> bool:
         return bool(result.data)
     except Exception:
         # Before the migration (or any other write problem): sign-up carries on without it.
-        logger.warning("First-touch attribution not saved", exc_info=True)
+        logger.warning("Acquisition labels not saved", exc_info=True)
         return False

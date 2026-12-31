@@ -18,8 +18,8 @@ import { useRouter } from 'next/router';
 import { syncServerCopies } from '../lib/serverSync';
 import { showConnectedAppSets } from '../lib/guideJobs';
 import { routeTitle } from '../lib/pageTitle';
-import { ROBOTS_NOINDEX, isAppRoute, publicPage } from '../lib/publicPages.mjs';
-import { recordFirstTouch } from '../lib/attribution.mjs';
+import { ROBOTS_NOINDEX, isAppRoute } from '../lib/publicPages.mjs';
+import { landingFor, recordTouch } from '../lib/attribution.mjs';
 import { USE_CASES, useCasePath } from '../lib/useCases/index.mjs';
 import { COMPARISONS, comparisonPath } from '../lib/comparisons/index.mjs';
 import { useState, useEffect } from 'react';
@@ -89,11 +89,14 @@ export default function App({ Component, pageProps }) {
       await Promise.all([napkin.loadVisualUsage(), whatsNew.loadWhatsNew()]);
     };
   }, []);
-  // First-touch attribution (lib/attribution.mjs): a signed-out visitor's first landing on a public
-  // page, kept in this browser and sent once with sign-up. Once per page load, from the real URL.
+  // Where a signed-out visitor came from (lib/attribution.mjs): fixed labels for their landing on a public page, a
+  // shared guide or an invite, kept in this browser and sent once with sign-up. Once per page load, from the real URL.
   useEffect(() => {
-    if (getToken() || !publicPage(window.location.pathname)) return;
-    try { recordFirstTouch({ href: window.location.href, referrer: document.referrer, storage: window.localStorage }); } catch { /* storage blocked */ }
+    if (getToken() || !landingFor(window.location.pathname)) return;
+    try {
+      const navigation = performance.getEntriesByType('navigation')[0]?.type;
+      recordTouch({ href: window.location.href, referrer: document.referrer, storage: window.localStorage, navigation });
+    } catch { /* storage blocked */ }
   }, []);
 
   // Start proactive token refresh if already logged in; the account's saved theme wins over the cache.
