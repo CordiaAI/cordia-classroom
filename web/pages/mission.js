@@ -42,7 +42,7 @@ export default function MissionPage() {
     <div className="fade-in mission-page" style={{ width: 'min(var(--page-max), 100%)', margin: '0 auto' }}>
       <h1 style={{ marginBottom: 4 }}>Features and mission</h1>
       <p style={{ color: 'var(--text-muted)', fontSize: 15, marginBottom: 28, lineHeight: 1.5 }}>
-        Cordia Classroom was built by a college student, for college students. Our mission is to make studying smarter, faster, and more accessible for every student — regardless of major or learning style.
+        Cordia Classroom was built by a college student, for college students. Our mission is to make studying smarter, faster, and more accessible for every student, whatever their major.
       </p>
 
       <div id="features" style={{ display: 'flex', flexDirection: 'column', gap: 16, scrollMarginTop: 80 }}>

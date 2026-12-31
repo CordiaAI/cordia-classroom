@@ -6,7 +6,7 @@ import { freeAllowance } from '../brand.mjs';
 
 export default {
   slug: 'canvas-study-tool',
-  updated: '2026-12-30',
+  updated: '2026-12-31',
   crumb: 'Canvas study tool',
   topic: 'AI Study Tool for Canvas',
   description: 'Connect Canvas to Cordia Classroom to bring in your classes, deadlines, grades and course files, and turn any course file into a study guide.',
@@ -37,6 +37,17 @@ export default {
         'Course files: choose Make guide next to any file except a video, and Cordia reads it and opens it as a new study guide. Files can be up to 50 MB.',
         'Module auto-import: turn on Bring module files into Library for a class, and its module files and pages go into that class\'s Library folder, up to 10 new ones each time it checks.',
       ],
+    },
+    {
+      question: 'Can Cordia plan my studying around my exam dates?',
+      answer: 'Yes. With Canvas connected, Cordia can put review sessions on your calendar in the week before an exam, and Learn paces a study guide to any test date you add.',
+      bullets: [
+        'Open the exam on your Cordia calendar, choose Break it down, then Schedule study time. For everything due in the next 7 days at once, use Plan my week.',
+        'Cordia looks for time 7, 5, 3, 2 and 1 days before the exam. The sessions get shorter as it gets closer, from 60 minutes to 25, and days already past are skipped.',
+        'Sessions fit between 9 AM and 10 PM, around study time already on your Cordia calendar and, if you connect Google Calendar, your events there. A day without enough free time gets no session.',
+        'In Learn, add a test date to a study guide and it shows how many ideas to master each day to be ready the day before. This works without Canvas.',
+      ],
+      link: { href: '/guides/how-to-study-for-finals', label: 'How to plan backward from an exam date' },
     },
     {
       question: 'How do I turn a Canvas page into a study guide?',
