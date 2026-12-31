@@ -62,7 +62,7 @@ async function panel(background) {
     elements.get('tutor-send').disabled = false;
     await elements.get('tutor-form').handlers.submit[0]({ preventDefault() {} });
   };
-  return { sent, added, ask, askMessages: () => sent.filter(message => message.action === 'askTutor') };
+  return { sent, added, ask, elements, askMessages: () => sent.filter(message => message.action === 'askTutor') };
 }
 
 const SIGNED_IN = { validateClassroomAuth: { authenticated: true, userEmail: 's@example.edu' }, billingStatus: { success: true, features: {} } };
@@ -141,4 +141,26 @@ test('EX1: a general question from a new tab goes to POST /chat with the questio
   assert.match(body, /content: message\.content,/, 'the background passes the (possibly empty) content through');
   assert.doesNotMatch(body, /skill/, 'and adds no skill');
   assert.doesNotMatch(body, /if \(!message\.content/, 'and never refuses an empty page');
+});
+
+// Out of guides: the sheet opens before anything is captured, and says what is true for the student's own plan.
+async function outOfGuides(plan, limit) {
+  const p = await panel({ ...SIGNED_IN, billingStatus: { success: true, plan, resets_at: '2027-02-01T00:00:00+00:00', features: { guide: { used: limit, limit, remaining: 0 } } } });
+  await p.elements.get('make-guide').handlers.click[0]();
+  assert.ok(!p.sent.some(message => message.action === 'captureScreen'), 'nothing is captured');
+  return { button: p.elements.get('make-guide').textContent, title: p.elements.get('upgrade-title').textContent, body: p.elements.get('upgrade-body').textContent };
+}
+
+test('a paid student out of guides sees their own limit, never the Free plan message', async () => {
+  const { button, title, body } = await outOfGuides('classroom_plus', 15);
+  assert.equal(button, 'No guides left this month');
+  assert.doesNotMatch(title, /free/i);
+  assert.match(body, /all 15 study guides this month\. It resets Feb 1\./, 'midnight UTC on the 1st is the 1st in every time zone');
+});
+
+test('a Free student out of guides sees the Free limit and the plans', async () => {
+  const { button, title, body } = await outOfGuides('free', 3);
+  assert.equal(button, 'Upgrade to Pro to make more guides');
+  assert.match(title, /3 free study guides/);
+  assert.match(body, /15 study guides and 300 Cordia Tutor replies.*100 and 1,000.*resets Feb 1\./);
 });
