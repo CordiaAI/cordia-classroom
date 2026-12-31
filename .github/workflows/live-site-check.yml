@@ -1,0 +1,29 @@
+name: Live site check
+
+# Reads the live public pages once a day the way a search engine does (web/scripts/liveCheck.mjs):
+# each page answers, keeps its title, description, canonical and index rule, and links to nothing
+# broken. The release checks test a build; this tests what visitors and crawlers really get.
+# Signed-out requests only: no secrets, no AI calls, nothing written.
+# A failed scheduled run is emailed by GitHub to the account that last changed the cron line.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 14 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-site-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: node web/scripts/liveCheck.mjs

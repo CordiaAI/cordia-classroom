@@ -115,13 +115,14 @@ export const INDEXABLE_PAGES = PUBLIC_PAGES.filter(page => page.index);
 
 // Everything outside PUBLIC_PAGES is the signed-in app and stays out of search: an
 // X-Robots-Tag header (next.config.js) and a robots meta tag (pages/_app.js). These keep their
-// own rules: shared guides and invites set noindex themselves, profiles and Discover are left as
-// they are for now, and /assistant/* is the separate Assistant app.
+// own rules: shared guides and invites set noindex themselves, profiles are left as they are for
+// now, and /assistant/* is the separate Assistant app. Discover (/explore) needs an account, so a
+// crawler only ever saw an empty page there.
 const OWN_RULES = ['/sets/', '/join/', '/u/', '/assistant/'];
 export const ROBOTS_NOINDEX = 'noindex, nofollow';
 
 // For a Next.js route pattern ("/guide/[id]") or a path.
-export const isAppRoute = pathname => !publicPage(pathname) && pathname !== '/explore' && !OWN_RULES.some(prefix => pathname.startsWith(prefix));
+export const isAppRoute = pathname => !publicPage(pathname) && !OWN_RULES.some(prefix => pathname.startsWith(prefix));
 
 // The next.config.js `source` for the header: every path except the public pages, the routes
 // with their own rules, Next's assets and files with an extension (robots.txt, images, fonts).
@@ -130,7 +131,6 @@ export function appRouteSource() {
   const skip = [
     '$',
     ...PUBLIC_PAGES.filter(page => page.path !== '/').map(page => `${escapeRegex(page.path.slice(1))}/?$`),
-    'explore/?$',
     ...OWN_RULES.map(prefix => escapeRegex(prefix.slice(1))),
     '_next/',
     '.*\\.[A-Za-z0-9]+$',

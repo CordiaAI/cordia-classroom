@@ -26,7 +26,7 @@ import { pageUrl } from '../lib/structuredData.mjs';
 import { sitemapUrls } from './indexnow.mjs';
 
 // Signed-in app routes that must stay out of search (any id works: the pages are static shells).
-export const APP_SAMPLES = ['/dashboard', '/library', '/guide/00000000-0000-4000-8000-000000000000', '/settings', '/learn/00000000-0000-4000-8000-000000000000'];
+export const APP_SAMPLES = ['/dashboard', '/library', '/guide/00000000-0000-4000-8000-000000000000', '/settings', '/learn/00000000-0000-4000-8000-000000000000', '/explore'];
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..');
 
