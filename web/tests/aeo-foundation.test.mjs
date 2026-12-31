@@ -157,13 +157,13 @@ test('every route outside the public pages is noindex, except routes with their 
     assert.ok(!noindex(page.path), page.path);
     assert.ok(!isAppRoute(page.path), page.path);
   }
-  for (const path of ['/dashboard', '/library', '/guide/abc', '/settings', '/settings/privacy', '/learn/abc', '/assistant', '/404', '/oauth/consent', '/auth/callback']) {
+  for (const path of ['/dashboard', '/library', '/guide/abc', '/settings', '/settings/privacy', '/learn/abc', '/assistant', '/404', '/oauth/consent', '/auth/callback', '/explore']) {
     assert.ok(noindex(path), path);
   }
-  for (const route of ['/dashboard', '/guide/[id]', '/learn/[guideId]', '/settings', '/404', '/assistant']) assert.ok(isAppRoute(route), route);
-  // Shared guides and invites set their own noindex; profiles, Discover and the Assistant app are unchanged.
-  for (const path of ['/sets/abc', '/join/abc', '/u/someone', '/explore', '/assistant/privacy']) assert.ok(!noindex(path), path);
-  for (const route of ['/sets/[id]', '/join/[token]', '/u/[username]', '/explore']) assert.ok(!isAppRoute(route), route);
+  for (const route of ['/dashboard', '/guide/[id]', '/learn/[guideId]', '/settings', '/404', '/assistant', '/explore']) assert.ok(isAppRoute(route), route);
+  // Shared guides and invites set their own noindex; profiles and the Assistant app are unchanged.
+  for (const path of ['/sets/abc', '/join/abc', '/u/someone', '/assistant/privacy']) assert.ok(!noindex(path), path);
+  for (const route of ['/sets/[id]', '/join/[token]', '/u/[username]']) assert.ok(!isAppRoute(route), route);
   // Files keep serving without the header: the crawl files, images and Next's assets.
   for (const path of ['/robots.txt', '/sitemap.xml', '/llms.txt', '/og-image.png', '/_next/static/chunks/a.js']) assert.ok(!noindex(path), path);
 });
