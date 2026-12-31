@@ -38,7 +38,7 @@ function runtime(message) {
 
 function showUpgrade(limit = {}) {
   const pro = limit.plan === 'classroom_plus';
-  const resets = limit.resets_at ? new Date(limit.resets_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+  const resets = limit.resets_at ? new Date(limit.resets_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }) : ''; // limits reset at midnight UTC on the 1st
   upgradeTitle.textContent = pro ? "You've reached this month's fair-use limit" : LIMIT_TITLES[limit.feature] || limit.message || 'Upgrade Cordia Classroom';
   upgradeBody.textContent = pro
     ? `${limit.message || ''}${resets ? ` It resets ${resets}.` : ''}`.trim()
@@ -49,12 +49,11 @@ function showUpgrade(limit = {}) {
 
 async function refreshPlan() {
   const plan = await runtime({ action: 'billingStatus' });
-  state.guidesLeft = plan?.success ? plan.features?.guide?.remaining : null;
-  if (state.guidesLeft === 0) {
-    makeButton.textContent = 'Upgrade to Pro to make more guides';
-  } else {
-    makeButton.textContent = 'Make guide';
-  }
+  const guide = plan?.success ? plan.features?.guide : null;
+  state.guidesLeft = guide ? guide.remaining : null;
+  // The same shape as the server's 402, so a paid student is never told they are on the free plan.
+  state.guideLimit = { feature: 'guide', plan: plan?.plan, resets_at: plan?.resets_at, message: `You've used all ${guide?.limit} study guides this month.` };
+  makeButton.textContent = state.guidesLeft !== 0 ? 'Make guide' : plan.plan === 'classroom_plus' ? 'No guides left this month' : 'Upgrade to Pro to make more guides';
 }
 
 function storage(keys) {
@@ -179,7 +178,7 @@ async function generate() {
 async function makeStudyGuide() {
   if (!state.authenticated) return initAuth();
   // Out of free guides: show the upgrade before spending the student's time on capture.
-  if (state.guidesLeft === 0) return showUpgrade({ feature: 'guide' });
+  if (state.guidesLeft === 0) return showUpgrade(state.guideLimit);
   makeButton.disabled = true;
   saveBubble.hidden = true;
   saveBubble.classList.remove('saved');

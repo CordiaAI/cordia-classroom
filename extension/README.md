@@ -25,7 +25,7 @@ Click **Make guide**. Four steps light up as it works:
 3. **Focus** – keeps the material worth studying.
 4. **Create** – writes the study guide.
 
-The guide shows in the panel. Click **Save to Classroom** to keep it; the tab then opens the saved guide. If Chrome can't switch tabs, an **Open guide** link appears instead.
+The guide shows in the panel and saves to your Library by itself. Click **Open guide** to open it in a new tab. If saving fails, **Save to Classroom** tries again.
 
 ### What gets read, in order
 
@@ -70,6 +70,7 @@ See the main [README](../README.md) for the rest of the project.
 
 ## Versions
 
+- **2.1.7** – A paid student who runs out of guides sees their own limit, not the Free plan's message, and the reset date reads the same in every time zone.
 - **2.1.7** also adds the quiz and exam page check (`examGuard.js`). No version bump: 2.1.7 has not been released yet.
 - **2.1.7** – A page that can't be read no longer blocks a Tutor message: the question is sent with no page, so the server's crisis screen (the 988 reply) always sees it.
 - **2.1.7** also carries (from main, since 2.1.6) the Tutor reply fix in `tutor-chat.js`: a `> ` at the start of a list item or numbered step shows as a note instead of a literal `>`.

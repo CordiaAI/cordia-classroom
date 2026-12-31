@@ -21,7 +21,7 @@ A study platform for college students: classes, guides (Outline / Learn / Flashc
 - **Backend:** FastAPI on Fly, app `autostudy-ai`, 2 machines, Python 3.13 image.
 - **Web:** Next.js (`web/`) on Vercel, deployed on every merge to `main`.
 - **Database and storage:** Supabase project `xoolkofwihjasrvjpbrs`.
-- **Extension:** `extension/` (MV3). Store version 2.1.6; 2.1.7 is built, not published (Jude holds it for the cursor release, 2.2.0).
+- **Extension:** `extension/` (MV3). Store version 2.1.0 (checked 2026-12-31); 2.1.7 is being prepared as its own release, separate from the cursor release (2.2.0), and is not published. The store zip is `extension/` without `README.md` and `store-listing.md`.
 - **Logs:** Fly → `cordia-log-shipper` → Axiom dataset `cordia-backend-logs` (30 days). Every request logs start and end lines with `duration_ms`, `model_ms`, `server_ms`; errors log a full traceback.
 - **Roadmap (the single source of truth, and the running list of everything Jude has asked for):** the Roadmap board, mirrored at the top of `STATUS.md`. There is no other live list. **Update both after every merge.** Nothing Jude asked for may be missing from it.
 - **Reference screenshots:** `LIKE-…`, `HATE-…` and `BUG-…` images in the project (things Jude likes, hates, and bugs). Check them before any visual work.
@@ -65,4 +65,4 @@ A study platform for college students: classes, guides (Outline / Learn / Flashc
 ## State
 The Roadmap is the current state. The history up to 2026-12-16 is in CORDIA-CONTEXT.md. The short version: the crisis screen, TU2 Tutor with S1 class scope, the TU4a cursor (#337 verified live), the redesign for everyone, H1–H3, H2b, L1, P2, MD1, O1/O2/D1, R1a/b/e, V3/V5/V9/F3, V8d (the backfill of old titles was dropped on 2026-12-18), and PRs 343–363 are live.
 
-**Decisions waiting on Jude:** publishing extension 2.1.7 (held as of 2026-12-18) and repo visibility (deferred). The voice-mode decisions, the feedback checks and the dropped V8d backfill are recorded in `docs/redesign/STATUS.md`.
+**Decisions waiting on Jude:** publishing extension 2.1.7 (to be prepared, not published, as of 2026-12-31) and repo visibility (deferred). The voice-mode decisions, the feedback checks and the dropped V8d backfill are recorded in `docs/redesign/STATUS.md`.
