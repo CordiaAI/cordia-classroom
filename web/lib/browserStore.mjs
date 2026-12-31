@@ -69,6 +69,7 @@ export const STORE_KEYS = [
   { name: 'cordiaFirstGuideDismissed', area: 'local', kind: 'student', what: 'Dashboard: the first-guide card dismissed, per account' },
   { name: 'cordiaGotIt', area: 'local', kind: 'student', what: 'Guide: the questions marked Got it, by a hash of the question, per account' },
   { name: 'cordiaNclexSeen', area: 'local', kind: 'student', what: 'Guide: the NCLEX note seen, per account' },
+  { name: 'cordiaShareOffered', area: 'local', kind: 'student', what: 'Guide: the last guide "Share with your class" was offered on, and when, per account (components/ShareSuggestion.js)' },
   { name: 'cordiaUsernameAsked', area: 'session', kind: 'student', what: 'The username prompt was shown this session' },
   { name: 'cordiaCanvasReminder', area: 'session', kind: 'student', what: 'The Canvas reminder was shown this session' },
   { name: 'cordiaWhatsNewCard', area: 'session', kind: 'student', what: 'The What\'s new card shown this session' },

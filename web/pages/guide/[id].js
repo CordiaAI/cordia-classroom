@@ -29,6 +29,7 @@ import { classLabel } from '../../lib/classLabel';
 import Menu from '../../components/Menu';
 import LiquidIcon from '../../components/LiquidIcon';
 import ClassChip from '../../components/ClassChip';
+import ShareSuggestion from '../../components/ShareSuggestion';
 import VisibilityChip from '../../components/VisibilityChip';
 import { useDeleteDialog } from '../../components/DeleteDialog';
 import AddToClassroom from '../../components/AddToClassroom';
@@ -515,6 +516,8 @@ export default function GuidePage() {
   const cardCount = guide.flashcards?.length || 0;
   // Printing and refreshing answer choices both work from the guide's questions and answers.
   const hasQuestions = pairs.length >= 2;
+  // A copy of someone else's guide stays private.
+  const isCopy = Boolean(sharing?.linked || guide.linked_set_id || guide.forked_from_guide_id);
   // A guide with no material is the student's own notes until they make cards and a quiz from it.
   const hasMaterial = Boolean(String(guide.study_guide || '').trim());
   const sourceTitle = guide.source_title || (guide.source_url ? 'Source' : '');
@@ -648,11 +651,22 @@ export default function GuidePage() {
         <VisibilityChip
           guide={guide}
           course={sharing?.class || null}
-          copy={Boolean(sharing?.linked || guide.linked_set_id || guide.forked_from_guide_id)}
+          copy={isCopy}
           onChange={onVisibility}
           onToast={toasts.say}
         />
       </div>
+
+      {/* After the guide's own work is done and nothing else is asking: its sharing state is known, the outline is
+          written, there are questions, and no NCLEX note is up. */}
+      <ShareSuggestion
+        guide={guide}
+        course={sharing?.class || null}
+        copy={isCopy}
+        ready={Boolean(sharing) && !nclexNew && hasQuestions && !practiceOnly && !outlinePending && !making}
+        onChange={onVisibility}
+        onToast={toasts.say}
+      />
 
       {nclexNew && (
         <div className="guide-nclex" role="status">

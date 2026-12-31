@@ -27,3 +27,18 @@ export function savedMeta(item) {
   const updated = Number(item.version || 1) > Number(item.pinned_version || 1) ? 'Updated since you saved it' : '';
   return [who, `${count} ${count === 1 ? 'question' : 'questions'}`, updated].filter(Boolean).join(' · ');
 }
+
+// "Share with your class" on a guide the student has just made (components/ShareSuggestion.js). It only ever offers:
+// nothing is shared until they press its button. Kept rare on purpose: a private guide of their own, made in the
+// last day, with questions to study; one guide a week; and never again once they close it.
+//   shown: { guide, at, done } the last guide it was offered on, in this browser; done: they answered it there
+const DAY = 86400000;
+export const SHARE_TIP = 'share-class'; // in the account's dismissed tips, so closing it holds on every device
+export function offersShare({ guide, course, copy, ready, dismissed, shown, now = Date.now() }) {
+  if (!guide?.id || !ready || dismissed || copy) return false;
+  if ((guide.visibility || 'private') !== 'private' || (guide.review_status || 'ok') !== 'ok' || course?.sharing_blocked) return false;
+  const age = now - Date.parse(guide.created_at || '');
+  if (!(age < DAY)) return false;
+  if (shown?.guide === guide.id) return !shown.done;
+  return !shown?.at || now - shown.at >= 7 * DAY;
+}
