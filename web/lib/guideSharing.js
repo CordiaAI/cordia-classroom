@@ -62,6 +62,21 @@ export async function loadVisibilityReview() {
   return typeof data?.count === 'number' ? data.count : 0;
 }
 
+// Copies text that is only right to hand out once `ready` resolves to it (a link, after the server has shared the
+// guide). Call it inside the click: Safari refuses a copy that starts after a request, so the copy starts now and
+// waits. A rejected `ready` copies nothing. Resolves to whether the text was copied.
+export async function copyWhenReady(ready) {
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+    const blob = ready.then(text => new Blob([text], { type: 'text/plain' }));
+    blob.catch(() => {}); // not shared: the write below fails with it
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+      return true;
+    } catch { /* an older browser wants the text itself: below */ }
+  }
+  try { return await copyText(await ready); } catch { return false; }
+}
+
 export async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);

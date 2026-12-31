@@ -216,6 +216,7 @@ export const WAIT_TARGETS = [
   { id: 'wait.delete.confirm', file: 'components/ConfirmDialog.js', what: "A dialog's confirm button (Disconnect, …; Hold to delete in components/DeleteDialog.js)" },
   { id: 'wait.connect:canvas', file: 'components/CanvasConnectSheet.js', what: "Canvas connect sheet: the final Connect (also Settings › Connectors' Canvas Connect and Reconnect)" },
   { id: 'wait.share.publish', file: 'components/PublishSheet.js', what: 'Agree and publish / Agree and share' },
+  { id: 'wait.share.suggest', file: 'components/ShareSuggestion.js', what: 'Share with your class, on a new guide: Share by link' },
 ];
 export const WAIT_TARGET_PATTERNS = [
   { pattern: 'wait.connect:<connector>', file: 'components/ConnectorsSettings.js', source: "'wait.connect:' + connector.id", what: 'Settings › Connectors: Connect or Subscribe (starts an OAuth consent); wait.connect:canvas for Canvas' },
