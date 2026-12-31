@@ -1277,10 +1277,10 @@ body:has(.app-shell .guide-strip) .rec-pill { top: 84px; }
 .item-grid > * > svg:first-child { box-sizing: content-box; width: 20px; height: 20px; padding: 8px; border-radius: 50%; background: var(--olive-tint); color: var(--olive-ink); }
 
 /* ---------- Brand name (components/BrandName.js): the "cordia" wordmark image ----------
-   The wordmark's letters sit low in the file (the leaf above the i fills the top), so it is nudged up to
+   The wordmark's letters sit low in the file (the d's stem fills the top), so it is nudged up to
    centre its letters on the mark beside it. */
 .c-brandname { display: inline-flex; align-items: center; white-space: nowrap; line-height: 1; }
-.c-brandname-mark { display: block; height: 1.02em; width: auto; transform: translateY(-.12em); }
+.c-brandname-mark { display: block; height: 1.02em; width: auto; transform: translateY(-.14em); }
 [data-theme='dark'] .c-brandname-mark { filter: brightness(0) invert(1); opacity: .92; }
 .c-side-brand .c-brandname { font-size: 1.0625rem; }
 @media (max-width: 767px) {
