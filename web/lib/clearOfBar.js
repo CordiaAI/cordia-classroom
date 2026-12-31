@@ -4,3 +4,8 @@
 export function clearOfBar(node) {
   if (node && document.querySelector('.guide-dock')) node.scrollIntoView({ block: 'nearest' });
 }
+
+// The line to call 988 on an answer nobody could check: also on a computer, where it can come in below the window.
+export function showLine(node) {
+  node?.scrollIntoView({ block: 'nearest' });
+}

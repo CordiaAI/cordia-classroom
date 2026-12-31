@@ -344,7 +344,11 @@ test('Practice hides an earlier grade while the reply shows, and a report never 
   const practice = readFileSync(new URL('../components/PracticeWorkspace.js', import.meta.url), 'utf8');
   assert.match(practice, /\{evaluations\[problemIndex\] && !support\[problemIndex\] && !ungraded\[problemIndex\] && \(/);
   // An answer nobody graded: its message (with the 988 line when the screen could not be reached) shows, and is no grade.
-  assert.match(practice, /setUngraded\(all => \(\{ \.\.\.all, \[place\]: crisisLineIf\(failed, /);
+  assert.match(practice, /const line = crisisLineIf\(failed, /);
+  assert.match(practice, /setUngraded\(all => \(\{ \.\.\.all, \[index\]: line \}\)\)/);
+  // And on the problem in view, when the student has moved on.
+  assert.match(practice, /if \(failed && \(renewed \|\| place !== index\)\) setLate\(all => \(\{ \.\.\.all, \[place\]: line \}\)\)/);
+  assert.match(practice, /\{late\[problemIndex\] && !support\[problemIndex\] && [^{]*<p [^>]*role="alert">\{late\[problemIndex\]\}<\/p>\}/);
   assert.match(practice, /\{ungraded\[problemIndex\] && !support\[problemIndex\] && <p [^>]*role="alert">\{ungraded\[problemIndex\]\}<\/p>\}/);
   assert.doesNotMatch(practice.slice(practice.indexOf('const progressNow'), practice.indexOf('const progressNow') + 120), /ungraded/, 'not saved');
   assert.match(practice, /\{revealed\[problemIndex\] && !support\[problemIndex\] && \(/);

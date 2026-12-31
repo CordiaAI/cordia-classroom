@@ -19,7 +19,7 @@ import SegmentedControl from './SegmentedControl';
 import CrisisReply from './CrisisReply';
 import { crisisLineIf, screenMarked, screenTyped } from '../lib/tutorCrisis.mjs';
 import { useNewShell, usePhoneShell } from '../lib/useNewShell';
-import { clearOfBar } from '../lib/clearOfBar';
+import { clearOfBar, showLine } from '../lib/clearOfBar';
 import { ANSWER_MAX, gradeRequest, savedAnswers, typedAnswer } from '../lib/practiceAnswer.mjs';
 import { studentSet } from '../lib/browserStore.mjs';
 import { noteGuide } from '../lib/guideInfo';
@@ -105,6 +105,8 @@ export default function PracticeWorkspace() {
   // What to say about an answer nobody graded (a limit, an error, no connection), with the 988 line when the crisis screen
   // could not be reached either. Not a grade: never saved, reported or counted, and an earlier real grade stays as it was.
   const [ungraded, setUngraded] = useState({});
+  // The same line for an answer to another problem, shown on the one the student had moved to.
+  const [late, setLate] = useState({});
   // The answer each grade was given for: Report sends that, never what has been typed in the box since.
   const gradedAnswers = useRef({});
   const [grading, setGrading] = useState(false);
@@ -305,6 +307,7 @@ export default function PracticeWorkspace() {
       setEvaluations({});
       setSupport({});
       setUngraded({});
+      setLate({});
       gradedAnswers.current = {};
       setTokens({});
       setReported({});
@@ -595,6 +598,7 @@ export default function PracticeWorkspace() {
     setGrading(true);
     setSupport(all => ({ ...all, [index]: '' }));
     setUngraded(all => ({ ...all, [index]: '' }));
+    setLate(all => ({ ...all, [index]: '' }));
     const data = await apiFetch('/practice/grade', {
       method: 'POST',
       body: JSON.stringify(gradeRequest(current, studentAnswer)),
@@ -608,10 +612,11 @@ export default function PracticeWorkspace() {
     }
     const renewed = showing.current.problems !== problems; // a new set came meanwhile: this grade is not for it
     if (typeof data?.correct !== 'boolean') {
-      if (renewed && !failed) return;
-      // The 988 line goes where the student is looking: the new set opened on another problem than the one checked.
-      const place = renewed ? showing.current.problemIndex : index;
-      setUngraded(all => ({ ...all, [place]: crisisLineIf(failed, apiErrorMessage(data?.detail, 'Cordia could not check this answer. Please try again.')) }));
+      const line = crisisLineIf(failed, apiErrorMessage(data?.detail, 'Cordia could not check this answer. Please try again.'));
+      if (!renewed) setUngraded(all => ({ ...all, [index]: line }));
+      // The 988 line also goes where the student is looking now: another problem, or a new set.
+      const place = showing.current.problemIndex;
+      if (failed && (renewed || place !== index)) setLate(all => ({ ...all, [place]: line }));
       return;
     }
     if (guideId && !upload) logAnswer({ guideId, question: current.prompt, mode: 'practice', type: 'practice', credit: data.correct ? 1 : 0, timing, answerChars: studentAnswer.length });
@@ -862,7 +867,8 @@ export default function PracticeWorkspace() {
             {/* Kept in the layout, so the first keystroke never moves what is below. */}
             {current && <p className="c-meta practice-answer-hint" style={{ visibility: typedAnswer(answers, problemIndex) && !tooLong ? 'hidden' : 'visible' }}>{tooLong ? `Shorten your answer to ${ANSWER_MAX.toLocaleString('en-US')} characters to check it` : drawn ? 'Tidy your handwriting to check it' : tool !== 'type' ? 'Choose Type to type your answer' : 'Type your answer on the board'}</p>}
             <CrisisReply text={support[problemIndex]} />
-            {ungraded[problemIndex] && !support[problemIndex] && <p ref={clearOfBar} className="practice-evaluation ungraded" role="alert">{ungraded[problemIndex]}</p>}
+            {ungraded[problemIndex] && !support[problemIndex] && <p ref={showLine} className="practice-evaluation ungraded" role="alert">{ungraded[problemIndex]}</p>}
+            {late[problemIndex] && !support[problemIndex] && late[problemIndex] !== ungraded[problemIndex] && <p key={`late-${problemIndex}`} ref={showLine} className="practice-evaluation ungraded" role="alert">{late[problemIndex]}</p>}
             {evaluations[problemIndex] && !support[problemIndex] && !ungraded[problemIndex] && (
               <div ref={gradeRef} className={`practice-evaluation ${evaluations[problemIndex].status}`} role="status">
                 <strong>{evaluations[problemIndex].status === 'correct' ? 'Right' : 'Not quite'}</strong>
