@@ -91,7 +91,7 @@
 .agent-cursor-caption { animation: agent-caption-in 150ms var(--ease) both; }
 @keyframes agent-caption-in { from { opacity: 0; } to { opacity: 1; } }
 /* Cordia's mark in the caption's own ink (a mask of the logo), so it keeps the caption's contrast on every accent. */
-.agent-cursor-mark { flex: none; width: 18px; height: 14px; background: currentColor; -webkit-mask: url('/academic-butterfly-open-book.png') center / contain no-repeat; mask: url('/academic-butterfly-open-book.png') center / contain no-repeat; animation: agent-breathe 1.2s ease-in-out infinite alternate; }
+.agent-cursor-mark { flex: none; width: 18px; height: 14px; background: currentColor; -webkit-mask: url('/cordia-mark-small.png') center / contain no-repeat; mask: url('/cordia-mark-small.png') center / contain no-repeat; animation: agent-breathe 1.2s ease-in-out infinite alternate; }
 @keyframes agent-breathe { from { opacity: 0.4; } to { opacity: 1; } }
 
 /* The click: an accent ring spreads from the tip over 300ms. */
