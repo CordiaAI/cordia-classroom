@@ -474,12 +474,17 @@ def _notion_material(account: str, user_id: str, name: str, found: dict, search_
 
 # ---- Apple Calendar: a subscribed feed of deadlines ----
 
+# Raising this cancels every calendar link given out so far and nothing else: grades and sign-in have keys of their own.
+# Students then subscribe again in Settings > Connectors. Version 1 had no number in its key.
+FEED_LINK_VERSION = 2
+
+
 def _feed_key() -> bytes:
     secret = (os.getenv("RETAIN_SIGNING_KEY") or os.getenv("SUPABASE_JWT_SECRET")
               or os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_KEY") or "")
     if not secret:
         raise HTTPException(status_code=503, detail="Calendar feeds aren't set up yet.")
-    return hashlib.sha256(("cordia-calendar-feed:" + secret).encode()).digest()
+    return hashlib.sha256((f"cordia-calendar-feed:v{FEED_LINK_VERSION}:" + secret).encode()).digest()
 
 
 def _feed_token(user_id: str) -> str:
@@ -513,7 +518,7 @@ def _ics_uri(value: str) -> str:
 def calendar_feed(token: str, request: Request):
     """Public, unguessable: the token is the student's id signed with a server key."""
     user_id, _, _ = token.partition(".")
-    if not is_uuid(user_id) or not hmac.compare_digest(token, _feed_token(user_id)):
+    if not is_uuid(user_id) or not hmac.compare_digest(token.encode(), _feed_token(user_id).encode()):
         raise HTTPException(status_code=404, detail="Not found")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Cordia Classroom//Deadlines//EN",

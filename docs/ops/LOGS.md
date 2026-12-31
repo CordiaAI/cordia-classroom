@@ -63,6 +63,10 @@ Request served request_id=3f9a1c07d2be method=GET path=/guides/{guide_id} status
   `[redacted]`). It is the backstop: it can't recognise a name or a title, so a log call logs a count or a status, and
   passes an exception as itself: `logger.warning("It failed: %s", error)`, never `f"{error}"` or `str(error)`.
 
+If a calendar link ever does reach a log, raise `FEED_LINK_VERSION` in `routers/connectors.py`: every link given out so far
+stops working at the next deploy, and students subscribe again in Settings > Connectors. Don't change a server secret for it.
+The old links work until "Deploy backend" succeeds, and again if that deploy is rolled back.
+
 To look into one account's billing problem, start from Stripe or the database: the log no longer names the account. The
 time and the `request_id` tie the lines of one request together.
 
