@@ -7,10 +7,10 @@ import { FADE_DAYS, LEVELS } from '../learnEngine.mjs';
 
 export default {
   slug: 'ai-flashcard-maker',
-  updated: '2026-12-30',
+  updated: '2026-12-31',
   crumb: 'AI flashcard maker',
   topic: 'AI Flashcard Maker from Your Notes',
-  description: 'Cordia Classroom makes flashcards from your own slides, PDFs and notes, brings them back on a spaced schedule, and imports your Quizlet sets.',
+  description: 'Cordia Classroom makes flashcards from your own PowerPoint slides, PDFs and notes, brings them back on a spaced schedule, and imports your Quizlet sets.',
   footerLabel: 'Flashcards from your material',
   h1: 'Make flashcards from your own course material with Cordia Classroom',
   lede: [
@@ -35,6 +35,17 @@ export default {
       paragraphs: [
         'There is no fixed number of cards: a longer guide has more questions, so it has more cards. Cards are made with the guide whether you start in Cordia, in the Chrome extension or from a recorded lecture, and a guide that starts as notes gets its cards the first time you open them.',
       ],
+    },
+    {
+      question: 'How do I turn PowerPoint slides into flashcards?',
+      answer: 'Choose New, then Upload, add the .pptx or .ppt file, and choose Create. Cordia writes a study guide from the slides and makes a flashcard from each of its questions.',
+      bullets: [
+        'From a .pptx file, Cordia reads the text, tables and speaker notes on each slide.',
+        'Words inside a picture aren\'t read from a PowerPoint file. Upload a screenshot of that slide as well: each image is read as one AI reading action.',
+        'You can upload up to 5 files at once, so a week of lectures can become one guide and one set of cards.',
+        'Slides that only open on a web page, such as in Canvas, can be captured with the Chrome extension.',
+      ],
+      link: { href: '/ai-study-guide-generator', label: 'What else you can upload, and what the guide includes' },
     },
     {
       question: 'How does spaced review work in Cordia?',

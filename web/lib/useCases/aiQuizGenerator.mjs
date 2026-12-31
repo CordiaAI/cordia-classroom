@@ -13,7 +13,7 @@ const words = { 2: 'two', 3: 'three', 5: 'five' };
 
 export default {
   slug: 'ai-quiz-generator',
-  updated: '2026-12-30',
+  updated: '2026-12-31',
   crumb: 'AI quiz generator',
   topic: 'AI Quiz Generator from Your Notes',
   description: 'Make practice quizzes, timed tests and matching games from your own course notes with Cordia Classroom. Missed questions come back until you get them.',
@@ -42,6 +42,17 @@ export default {
         `A short guide is quizzed on everything; a longer one starts at about half its questions, ${MIN_RECOMMENDED} to ${MAX_RECOMMENDED}, and you can choose up to ${MAX_QUESTIONS}. Questions are picked at random and shuffled. Each wrong choice must be clearly false for its question, never a rewording of the right answer.`,
       ],
       link: { href: '/best-ai-study-platforms-canvas-integration', label: 'AI study platforms compared' },
+    },
+    {
+      question: 'How do I turn a lecture into a practice test?',
+      answer: 'Make a study guide from the lecture\'s slides, PDF or recording, open Learn on it, and choose Timed test under Test yourself. The test asks every question in the guide once, in a shuffled order, against one clock.',
+      bullets: [
+        'Set the pace at 30 seconds, 1 minute or 2 minutes a question. At 1 minute each, a guide with 40 questions gives you 40 minutes.',
+        'Answers are marked when you hand the test in, unless you choose to see each one as you go.',
+        'What you miss drops back to Learning, so Learn\'s next rounds bring it up again.',
+        'The questions come from your material, not from your instructor\'s exam, so use the test to find what you can\'t recall yet.',
+      ],
+      link: { href: '/ai-study-guide-generator', label: 'How to turn slides and PDFs into a study guide' },
     },
     {
       question: 'What question types are there?',
