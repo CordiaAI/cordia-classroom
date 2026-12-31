@@ -1,5 +1,6 @@
 import { formatPhone } from './phone.mjs';
 import { LOOK_KEY } from './themeBoot.mjs';
+import { forgetShared, rememberShared } from './returnTo.mjs';
 import { authSet, clearStudentData, dropOwner, ensureOwner, resetStudentMemory } from './browserStore.mjs';
 import { clearTurns } from './tutorCrisis.mjs';
 import { carriesWords, sendWords } from './crisisStay.mjs';
@@ -122,6 +123,7 @@ export function clearAuth() {
   // the menus, Settings, an expired token (apiFetch below), and another tab's (watchOtherTabs).
   clearStudentData();
   dropOwner();
+  forgetShared(); // the next student here is never sent to this one's guide or invite
   // Crisis replies kept in a chat hold the student's own words: gone with the sign-in (lib/tutorCrisis.mjs).
   try { clearTurns(sessionStorage); } catch { /* storage blocked */ }
   notifyAuthChanged();
@@ -320,9 +322,12 @@ export async function apiFetch(path, options = {}) {
   return data;
 }
 
+let endedAccount = []; // the id and email whose sign-in ended on this page; gone with the page load that follows
+
 // One request with the 401 refresh; resolves to { data, ok } (ok: the server answered 2xx).
 // live: the Tutor's answer may come as it is written (lib/tutorStream.mjs); the resolved data is the same as without it.
 async function request(path, { reportFailure = false, quietLimit = false, withStatus = false, quiet = false, live = null, ...options } = {}) {
+  const asker = getUserId() ? [getUserId(), getUserEmail()] : []; // read now: another tab may sign out before the answer
   try {
     if (live) options.headers = { Accept: STREAM_ACCEPT, ...options.headers };
     let resp = await fetchWithTimeout(API + path, {
@@ -342,7 +347,9 @@ async function request(path, { reportFailure = false, quietLimit = false, withSt
         throw new Error('the sign-in could not be renewed'); // no connection, not a sign-out: said as such below
       } else {
         signInEnded(); // a crisis nobody has read yet: the sign-in page shows the reply
+        if (asker.length) endedAccount = asker; // a request sent after the first one ended here has none
         clearAuth();
+        rememberShared(window.location.pathname, Date.now(), endedAccount); // on a shared guide or invite: back to it after signing in again
         window.location.href = '/';
         return { data: null, ok: false };
       }
@@ -382,7 +389,7 @@ export function watchOtherTabs() {
     if (signedOut) signInEnded();
     else signedInAgain();
     clearStudentData({ areas: ['session'] });
-    if (signedOut) dropOwner();
+    if (signedOut) { dropOwner(); forgetShared(); }
     resetStudentMemory();
     if (signedOut || !getToken()) window.location.assign('/');
     else window.location.reload();

@@ -5,7 +5,7 @@ import { clearAuth, getToken, tryRefreshToken } from '../lib/api';
 import CrisisReply from '../components/CrisisReply';
 import { closeCrisisAtSignIn, crisisAtSignIn } from '../lib/crisisSignOut.mjs';
 import { CRISIS_TEXT } from '../lib/tutorCrisis.mjs';
-import { rememberReturnTo, takeReturnTo } from '../lib/returnTo.mjs';
+import { rememberReturnTo, takeReturnTo, takeShared } from '../lib/returnTo.mjs';
 import PublicPage from '../components/PublicPage';
 import AuthCard from '../components/AuthCard';
 import { ENTITY_LINE } from '../lib/brand.mjs';
@@ -54,6 +54,9 @@ export function Landing({ mode = 'signin', path = '/' }) {
     const back = rememberReturnTo(new URLSearchParams(window.location.search).get('next'));
     if (!getToken()) return;
     if (!back) {
+      // Signed in meanwhile in another tab: on to the shared guide or invite they came from, if any.
+      const shared = takeShared();
+      if (shared) { window.location.replace(shared); return; }
       // The chat home with the new shell on (lib/newShell.mjs), the Dashboard otherwise.
       landingRoute().then(route => router.push(route));
       return;

@@ -104,6 +104,7 @@ export const STORE_KEYS = [
   { name: 'userName', area: 'local', kind: 'auth', what: 'Signed-in name' },
   { name: 'cordiaDataOwner', area: 'both', kind: 'auth', what: 'Which account this browser\'s student data belongs to (ensureOwner)' },
   { name: 'cordiaReturnTo', area: 'session', kind: 'auth', what: 'Where to go after signing in (survives Google\'s redirect)' },
+  { name: 'cordiaSharedReturn', area: 'both', kind: 'auth', what: 'The shared guide or classroom invite a signed-out visitor opened, to come back to once after signing in: { path, until, who }, who short hashes of the account id and email once known. Good for 24 hours in the tab; for 1 hour in the browser, only when an email was sent, then deleted on the next signed-out page. Gone at sign-out; lib/returnTo.mjs' },
   { name: 'cordiaInstructorPending', area: 'session', kind: 'auth', what: 'Instructor sign-up in progress (school, email) before the account exists' },
   { name: 'cordiaAgeBlock', area: 'local', kind: 'auth', what: 'Under 13: this browser stays blocked' },
   { name: 'cordiaPendingAge', area: 'local', kind: 'auth', what: 'Birth month and year typed before the account exists, sent once' },

@@ -17,6 +17,7 @@ import { VISIBILITY_LABELS, copyGuide, guideLink, loadPublicGuide, saveForLater 
 import { outlineLine } from '../../lib/guideVisibility.mjs';
 import { CLASSROOMS_ON, PER_VIEWER_PROGRESS } from '../../lib/featureFlags';
 import AddToClassroom from '../../components/AddToClassroom';
+import { forgetShared, rememberShared, safeSharedPath } from '../../lib/returnTo.mjs';
 import { sayKept, toasts } from '../../lib/toasts';
 import { crisisMark, mayLeave } from '../../lib/crisisStay.mjs';
 
@@ -50,6 +51,13 @@ export default function SetPage() {
 
   const gate = useLoadGate(Boolean(result));
   const guide = result?.guide;
+  const path = `/sets/${id}`;
+  // Signing up or in from here, by any button on the page, comes back to this guide (lib/returnTo.mjs).
+  const opened = guide?.id;
+  useEffect(() => {
+    if (signedIn) { if (getToken()) forgetShared(); } // not when the sign-in ended meanwhile: lib/api.js has just kept this page
+    else if (opened) rememberShared(path);
+  }, [signedIn, opened, path]);
 
   async function toggleSave() {
     setBusy('save');
@@ -106,6 +114,7 @@ export default function SetPage() {
     ]),
   ] : [];
   const VisIcon = VISIBILITY_ICONS[guide?.visibility] || Lock;
+  const canSignIn = Boolean(!signedIn && result?.missing && safeSharedPath(path));
   const held = guide?.is_owner && (guide.review_status || 'ok') !== 'ok';
   const body = (
     <Reveal phase={gate}>
@@ -118,9 +127,13 @@ export default function SetPage() {
 
         {!guide && (
           <div className="c-card sets-empty" role="status">
-            <h1 className="c-section-title">{result?.missing ? "This guide isn't available" : "Couldn't load this guide"}</h1>
-            <p className="c-meta">{result?.missing ? 'The link may be wrong, or the guide may be private now.' : 'Check your connection and try again.'}</p>
-            <Link href={signedIn ? '/library' : '/'} className="c-btn c-btn--secondary">{signedIn ? 'Go to Library' : 'Go to Cordia'}</Link>
+            <h1 className="c-section-title">{result?.missing ? 'This guide isn’t available' : 'Couldn’t load this guide'}</h1>
+            <p className="c-meta">{result?.missing ? 'The link may be wrong, or the guide may be private now.' : 'Check your connection and try again.'}{canSignIn ? ' If a classmate shared it with you, sign in to check.' : ''}</p>
+            <div className="sets-actions">
+              {/* The same for every guide that can't be shown, so it never says whether one exists. */}
+              {canSignIn && <Link href="/login" className="c-btn c-btn--primary" onClick={() => rememberShared(path)}>Sign in</Link>}
+              <Link href={signedIn ? '/library' : '/'} className="c-btn c-btn--secondary">{signedIn ? 'Go to Library' : 'Go to Cordia'}</Link>
+            </div>
           </div>
         )}
 

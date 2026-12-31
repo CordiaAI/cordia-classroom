@@ -15,6 +15,7 @@ import * as crisisSignOutModule from '../lib/crisisSignOut.mjs';
 import * as tutorCrisisModule from '../lib/tutorCrisis.mjs';
 import * as tutorStreamModule from '../lib/tutorStream.mjs';
 import * as photoFrostModule from '../lib/photoFrost.mjs';
+import * as returnToModule from '../lib/returnTo.mjs';
 
 const { DEFAULT_SETTINGS } = settingsModule;
 
@@ -72,7 +73,7 @@ async function browser({ users = {}, store = new Map(), modules = {}, photo = ()
   const react = { useEffect() {}, useState: initial => [initial, () => {}] };
   const supabase = { SUPABASE_URL: 'https://example.invalid', SUPABASE_PUBLISHABLE_KEY: 'publishable' };
   const progress = await load('progress.js', { './browserStore.mjs': browserStore, react, './api': api, './supabase': supabase });
-  const apiModule = await load('api.js', { './browserStore.mjs': browserStore, './phone.mjs': phone, './themeBoot.mjs': bootModule, './apiCache.mjs': apiCacheModule, './tutorCrisis.mjs': tutorCrisisModule, './tutorStream.mjs': tutorStreamModule, './crisisStay.mjs': crisisStayModule, './crisisSignOut.mjs': crisisSignOutModule });
+  const apiModule = await load('api.js', { './browserStore.mjs': browserStore, './phone.mjs': phone, './themeBoot.mjs': bootModule, './returnTo.mjs': returnToModule, './apiCache.mjs': apiCacheModule, './tutorCrisis.mjs': tutorCrisisModule, './tutorStream.mjs': tutorStreamModule, './crisisStay.mjs': crisisStayModule, './crisisSignOut.mjs': crisisSignOutModule });
   const theme = await load('theme.js', {
     './browserStore.mjs': browserStore,
     './useCases/index.mjs': { USE_CASES: [], useCasePath: page => `/${page.slug}` },

@@ -12,7 +12,9 @@ import { studentSet } from '../lib/browserStore.mjs';
 
 const ASKED = 'cordiaUsernameAsked';
 // Study screens and the first-run walkthrough come first; the question waits for a calm page.
-const QUIET = ['/session', '/flashcards/study', '/quiz/[guideId]', '/nclex/[guideId]', '/practice/[guideId]', '/learn/[guideId]', '/play/[guideId]', '/settings/privacy', '/u/[username]'];
+const QUIET = ['/session', '/flashcards/study', '/quiz/[guideId]', '/nclex/[guideId]', '/practice/[guideId]', '/learn/[guideId]', '/play/[guideId]', '/settings/privacy', '/u/[username]',
+  // A shared guide or an invite: often a new student's first page. Asked on the next one instead.
+  '/sets/[id]', '/join/[token]'];
 
 // Once per sign-in (per browser session), a student without a username is asked to pick one.
 // "Not now" asks again next time. Nothing shows when the server can't answer.
