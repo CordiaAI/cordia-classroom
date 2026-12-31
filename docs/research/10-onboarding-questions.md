@@ -173,7 +173,7 @@ That is 5 questions plus the behavioural check and the plan. Q4 can replace Q5 f
 - Scenario items (Q3, Q4, Q11, Q13) are Cordia-designed and **unvalidated**; validate them against behaviour and Canvas grades before relying on them.
 - Licensing for BFI-2-XS, MSLQ, WTAS and TAI-5 was not fully confirmed; the Mini-IPIP is the only instrument here with a clear public-domain status.
 - Churn evidence comes from MOOCs and an SMS learning platform, not from Cordia's own population; it is correlational.
-- With 77 users, Cordia cannot yet learn "what works" per individual from grades. Canvas grades are few per term and confounded by course difficulty, so the feedback loop needs heavy pooling across students and should be framed as suggestions.
+- With a small user base, Cordia cannot yet learn "what works" per individual from grades. Canvas grades are few per term and confounded by course difficulty, so the feedback loop needs heavy pooling across students and should be framed as suggestions.
 
 ## What Cordia Should Do
 

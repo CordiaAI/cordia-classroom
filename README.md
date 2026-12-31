@@ -1,132 +1,58 @@
 # Cordia Classroom
 
-A Chrome side-panel extension and Classroom web app that share one Cordia Tutor session for capturing and learning from student-approved educational content.
+Cordia Classroom is an AI study app for college students that turns course material (slides, PDFs, lectures and Canvas pages) into study guides, flashcards and practice tests.
 
-## Overview
+**Website:** [classroom.cordiaai.io](https://classroom.cordiaai.io) · **Chrome extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/cordiaclassroom/eddmfjcnfjfbaknmeccjbjdgpeipjbaf) · **Support:** support@cordiaai.io
 
-Cordia Classroom captures content from learning platforms, online textbooks, PDFs, slideshows, and webpages, then turns it into organized study materials.
+Cordia Classroom is made by [CordiaAI](https://cordiaai.io).
 
-## Features
+## What it does
 
-### Core Functionality
+- **Study guides:** an outline, questions and answers, and flashcards, written from the material a student adds.
+- **Learn, flashcards and quizzes:** spaced flashcard review, and multiple choice, written, fill in the blank and matching questions.
+- **Practice:** practice problems, plus NCLEX-style questions from a nursing student's own material.
+- **Cordia Tutor:** answers questions, looks to the student's own material first, and never searches the web.
+- **Lectures:** records a lecture and writes it up as outline notes.
+- **Canvas:** reads classes, deadlines, grades and course files with an access token (read-only), or deadlines from a Canvas calendar feed.
+- **Claude:** a [connector](https://classroom.cordiaai.io/connect/claude) lets Claude search a student's notes and quiz them from their flashcards.
 
-| Feature | Description | AI Usage |
-|---------|-------------|----------|
-| **Smart Notes** | AI extracts key information, filtering out navigation and irrelevant content | GPT-4o identifies important concepts, definitions, and facts |
-| **Study Guide** | Generates comprehensive Q&A study guides | GPT-4o creates varied question types (definition, explanation, application, comparison) with detailed answers |
-| **Flashcards** | Creates flashcard-style question/answer pairs for quick review | GPT-4o generates concise Q&A pairs optimized for memorization |
-| **Chat Assistant** | Interactive Q&A using captured content as knowledge base | GPT-4o answers questions in 3 modes: short, detailed, or with examples |
+### What students can add
 
-### Slideshow Detection & Extraction
+- PDF, PowerPoint (.pptx), Word (.docx), text and Markdown files, and photos of notes
+- Pasted text, web page links and recorded lectures
+- YouTube videos, with the Chrome extension
+- The page open in Chrome, including Canvas, Blackboard, Moodle and D2L Brightspace pages and Google Docs, Slides and Sheets
 
-Cordia Classroom automatically detects and extracts content from slideshows:
+The extension does not read quiz or exam pages.
 
-| Platform | Detection | Extraction |
-|----------|-----------|------------|
-| **Canvas LMS** | Native slideshow modules | Full text extraction from all slides |
-| **Google Slides** | Embedded iframes | Detects embed, prompts to open directly |
-| **PowerPoint Online** | OneDrive/SharePoint embeds | Detects embed, extracts surrounding content |
-| **PowerPoint Files** | .pptx download links | Downloads and parses slide content |
-| **Prezi** | Embedded presentations | Detects embed URL |
-| **Generic Slideshows** | CSS class detection (.slides, .carousel) | Extracts visible slide content |
+## Plans
 
-### Content Sources Supported
+The Free plan includes 3 study guides a month. Pro is $4.99 a month and Academic Weapon is $9.99 a month. New accounts can try Academic Weapon free for 7 days with no card. Current limits are on the [pricing page](https://classroom.cordiaai.io/pricing).
 
-- **LMS Pages**: Canvas, Blackboard, Moodle, D2L Brightspace
-- **Slideshows**: Google Slides, PowerPoint (online & .pptx files), Prezi, native LMS slideshows
-- **Documents**: Embedded PDFs, text-based content
-- **Rich Content**: Image alt-text, structured educational content
+## How it is built
 
-## Architecture
+| Part | What it is | Where |
+|---|---|---|
+| Web app | Next.js on Vercel | `web/` |
+| Backend | FastAPI on Fly.io | `backend/` |
+| Chrome extension | Manifest V3 side panel | `extension/` |
+| Database, sign-in and files | Supabase | `supabase/` |
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                      Chrome Extension                            │
-├─────────────────────────────────────────────────────────────────┤
-│  Side panel UI       │  content.js          │  background.js    │
-│  - Side-panel UI     │  - Slideshow detect  │  - API calls      │
-│  - Display results   │  - PDF extraction    │  - Message router │
-│  - Chat interface    │  - LMS content grab  │                   │
-│  - Flashcard view    │  - PPTX detection    │                   │
-└─────────────────────────────────────────────────────────────────┘
-                                │
-                                ▼ Authenticated HTTP
-┌─────────────────────────────────────────────────────────────────┐
-│                      FastAPI Backend                             │
-├─────────────────────────────────────────────────────────────────┤
-│  /ingest             │  /generate                               │
-│  - Review sections   │  - AI notes and study guides             │
-│  - Detect slideshow  │  - AI flashcards                         │
-│  - Return metadata   │                                          │
-├─────────────────────────────────────────────────────────────────┤
-│  /chat               │  Text Processing     │  Tutor session    │
-│  - Shared skills     │  - LMS filtering     │  - One writer     │
-│  - Context-aware     │  - Smart chunking    │  - Action evidence│
-└─────────────────────────────────────────────────────────────────┘
-                                │
-                                ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                      OpenAI GPT-4o                               │
-│  - Intelligent note extraction (identifies exam-worthy content) │
-│  - Study guide generation (varied question types)               │
-│  - Flashcard creation (memorization-optimized)                  │
-│  - Contextual Q&A (short/detailed/example modes)                │
-│  - Slideshow summarization                                      │
-└─────────────────────────────────────────────────────────────────┘
-```
+Captured material is cleaned first, then written into guides:
 
+1. The extension or an upload supplies the page or file.
+2. `backend/services/text_processing.py` removes navigation and other page clutter and splits the text into sections.
+3. `backend/services/llm.py` writes the outline, questions and answers from that text.
 
-### Chat Modes
+### AI models
 
-- **short**: Brief, direct answers (1-2 sentences)
-- **detailed**: Step-by-step explanations with full context
-- **example**: Concrete, real-world examples to illustrate concepts
+Anthropic's Claude writes study guides, questions and Tutor replies, and reads images. Whisper transcribes lectures. Groq and OpenAI are backups for writing when Claude is not configured. Model choices live in `backend/services/models.py` and `web/lib/server/aiProvider.mjs`.
 
-## How AI is Used
+## More documentation
 
-| Feature | AI Role | Why AI? |
-|---------|---------|---------|
-| **Notes** | Identifies key concepts, definitions, and exam-worthy facts | Human-like understanding of what's important to study |
-| **Study Guide** | Generates varied question types with detailed answers | Creates questions that test understanding, not just memorization |
-| **Flashcards** | Creates concise Q&A pairs for quick review | Optimizes content for memorization and recall |
-| **Chat** | Answers questions using captured content as context | Provides personalized explanations based on the material |
-| **Slideshow Summary** | Synthesizes slide content into coherent notes | Connects information across slides into study-ready format |
-
-## Configuration
-
-### Text Processing
-
-The content filter in `services/text_processing.py` automatically removes:
-
-- LMS navigation (Dashboard, Inbox, Calendar, Modules, etc.)
-- UI elements (buttons, menus, breadcrumbs)
-- Video player controls
-- Generic web elements (cookies, privacy policy, etc.)
-
-Supports: Canvas, Blackboard, Moodle, D2L Brightspace
-
-### AI Parameters
-
-In `services/llm.py`:
-
-| Parameter | Value | Purpose |
-|-----------|-------|---------|
-| `model` | gpt-4o | Best quality for educational content |
-| `temperature` | 0.3-0.5 | Balanced accuracy with some variety |
-| `max_tokens` | 150-2048 | Varies by feature (notes vs study guide) |
-
-## Roadmap
-
-- [x] AI-powered note extraction
-- [x] Study guide generation with varied question types
-- [x] Flashcard generation
-- [x] Slideshow detection (Canvas, Google Slides, PowerPoint)
-- [ ] Export format
-- [ ] Spaced repetition scheduling
-- [x] Persistent storage (Supabase Postgres)
-- [x] User accounts and saved study sets
-- [ ] Video transcript extraction (YouTube, Panopto)
-- [ ] OCR for scanned PDFs
+- [Chrome extension](extension/README.md)
+- [How work ships](docs/CORDIA-HANDOFF.md)
+- [Claude connector setup](docs/mcp/SETUP.md)
 
 ## License
 

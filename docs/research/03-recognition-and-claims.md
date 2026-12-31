@@ -1,6 +1,6 @@
 # How Cordia Classroom Can Earn Credible Recognition: Exam Bodies, Edtech Certifications, Evidence, and Claims (November 2026)
 
-The most realistic recognition path for Cordia right now is not an official exam-body partnership. It is a cheap, stackable set of design and privacy credentials, followed by a small, honestly reported efficacy study. In order, that means a published logic model and research basis, the Digital Promise Research-Based Design (ESSA Tier 4) certification at $650, a free Common Sense Privacy evaluation, a completed HECVAT 4 (free), and a pre-registered study run with a University of South Alabama faculty partner. With about 77 accounts, 8 weekly actives and steep day-1 drop-off, retention is the bottleneck for both evidence and recognition. No credential will fix it, and no rigorous study can run until it improves.
+The most realistic recognition path for Cordia right now is not an official exam-body partnership. It is a cheap, stackable set of design and privacy credentials, followed by a small, honestly reported efficacy study. In order, that means a published logic model and research basis, the Digital Promise Research-Based Design (ESSA Tier 4) certification at $650, a free Common Sense Privacy evaluation, a completed HECVAT 4 (free), and a pre-registered study run with a University of South Alabama faculty partner. Retention is the bottleneck for both evidence and recognition. No credential will fix it, and no rigorous study can run until it improves.
 
 ## TL;DR
 
@@ -70,7 +70,7 @@ The most realistic recognition path for Cordia right now is not an official exam
   - **Direct-to-student** (UWorld, Archer).
   - **Donor or department subsidy**: Washburn raised gifts to give seniors $60 toward UWorld's $199 price, plus a $20 group discount.
   
-  Cordia's $29 per semester is an order of magnitude below ATI's fee. That makes it an easy add-on or subsidy, not a replacement.
+  Cordia's monthly price ($4.99 for Pro, $9.99 for Academic Weapon) is far below ATI's fee. That makes it an easy add-on or subsidy, not a replacement.
 - **LMS integration.** Instructure's partner program has a **free tier**. Free-tier partners "are not permitted to access or use the API" and must pay for API access; paid fees are "specified in the applicable Order Form" and not public. Discovery in the Canvas Apps page runs through the EdCo Partner Portal, and Instructure tells vendors to "Upgrade to LTI 1.3." Partners must hold ISO 27001, SOC 2 Type II, or pass Instructure's security assessment. AI products in the Instructure Marketplace fall under an AI addendum that bans training on Instructure data and requires 72-hour AI-incident reporting. **Implication:** Cordia's current student-token Canvas access is a different channel from an institutional LTI 1.3 integration. Institutional adoption will eventually require LTI 1.3 and a security credential.
 - **How competitors entered.** These patterns come from sources above:
   - Princeton Review bought NCSBN's own course.
@@ -143,7 +143,7 @@ Last on the list: exam-body endorsements. For NCLEX, none exists to obtain.
 
 **Months 8–12 (Sep–Dec 2027): Publish and pilot.**
 - Publish study results whatever they show, as a preprint and a conference poster (nursing education or learning sciences).
-- Offer a semester pilot to one nursing program or academic success office. Use the $29 per semester price with department or donor subsidy (Washburn model), positioned as a complement to ATI, not a replacement.
+- Offer a semester pilot to one nursing program or academic success office. Use the standard monthly price with department or donor subsidy (Washburn model), positioned as a complement to ATI, not a replacement.
 - With pilot data linked to course grades and prior-GPA controls, scope a Tier 3 correlational analysis, in-house with the PI or via an LXD-style look-back ($15K+).
 - Decide on LSAT (LSAC $38 per seat license) or GRE, MCAT and CPA expansion only after NCLEX traction.
 
@@ -187,5 +187,5 @@ Relevance to Cordia: AI-accuracy claims ("zero hallucination"), professional-sub
 7. **Build an in-product experiment harness:** randomize items to conditions, schedule delayed quizzes, export de-identified data. Use it for both research and A/B testing (FSRS vs. Leitner).
 8. **Make the NCLEX features trademark-safe now.** Rename to "NCLEX®-style practice," add an NCSBN non-affiliation footer, and add a content-provenance rule that rejects pasted "recalled exam" material. Align item tagging to the published NCSBN 2026 RN Test Plan categories (descriptive use only).
 9. **Join the Instructure partner program at the free tier** and plan LTI 1.3. Before applying for paid API access, budget for SOC 2 or Instructure's security assessment.
-10. **Position for nursing programs as an ATI complement:** $29 per semester, department or donor-subsidized cohort pilots, and reporting to faculty on student engagement. Defer licensed-content exams; when ready, LSAT is the only one with public, per-seat licensing ($38 per student).
+10. **Position for nursing programs as an ATI complement:** the standard monthly price, department or donor-subsidized cohort pilots, and reporting to faculty on student engagement. Defer licensed-content exams; when ready, LSAT is the only one with public, per-seat licensing ($38 per student).
 11. **Adopt a claims-review checklist** before any marketing copy ships. For each claim: what evidence, from which study, at what stage? Keep the substantiation file the FTC orders require.

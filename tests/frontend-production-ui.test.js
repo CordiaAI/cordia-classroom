@@ -60,7 +60,7 @@ assert.match(authCard, /var\(--google-blue\)/);
 assert.match(publicPage, /classroom-clouds\.webp/);
 assert.match(authCard, /Continue with Google/);
 assert.match(login, /<h1 className="landing-title">Cordia Classroom<\/h1>/);
-assert.match(login, /Tutor reminds you through phone messages/);
+assert.match(login, /Records lectures into full outlines/); // the feature list; phone reminders are kept out in web/tests/use-case-pages.test.mjs
 // Raw provider errors never reach the student.
 assert.match(authCard, /export function authMessage/);
 assert.doesNotMatch(authCard, /setError\(authError\?\.message/);

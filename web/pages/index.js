@@ -17,7 +17,6 @@ const FEATURES = [
   { text: 'Turns slides and PDFs into study guides', href: '/ai-study-guide-generator' },
   { text: 'Generates math practice' },
   { text: 'Makes practice quizzes from your notes', href: '/ai-quiz-generator' },
-  { text: 'Tutor reminds you through phone messages' },
   { text: 'Records lectures into full outlines' },
   { text: 'Makes flashcards with spaced review', href: '/ai-flashcard-maker' },
   { text: 'Captures slides from Canvas, Blackboard and Moodle', href: '/install-extension' },

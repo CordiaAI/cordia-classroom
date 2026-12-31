@@ -1,11 +1,11 @@
 # Cordia Classroom: What Drives Day-1, Day-7 and Day-30 Retention in Study Apps, and How to Onboard and Personalize for It
 
-Cordia's retention problem right now is activation, not personalization. 37 of 77 accounts never made a study guide, and reading sessions outnumber quiz sessions roughly 38 to 1 (716 vs 19). The evidence most strongly supports one move: get every new student to a first *recall* win on their own course material, tied to a real exam date, inside the first session. Then use a small number of relevant, forgiving reminders to bring them back. Heavy personalization, editable dashboards and streak pressure come after that, and the research on them is weaker than their popularity suggests.
+Cordia's retention problem right now is activation, not personalization. Many new accounts never make a study guide, and students read far more often than they quiz themselves. The evidence most strongly supports one move: get every new student to a first *recall* win on their own course material, tied to a real exam date, inside the first session. Then use a small number of relevant, forgiving reminders to bring them back. Heavy personalization, editable dashboards and streak pressure come after that, and the research on them is weaker than their popularity suggests.
 
 ## TL;DR
-- **Benchmarks.** Education is one of the weakest retention categories. Cross-vendor 2024–2026 data puts mobile education D1 at about 18–28%, D7 at about 9–18% and D30 at about 2–8%, depending on methodology. Amplitude's 2025 Product Benchmark Report says a 7% day-7 return rate is already top-quartile across 2,600+ companies. Cordia's own early cohort (34 of 71 active users came back on a second day) is not the problem. The problem is the 37 accounts that never reached a study guide.
+- **Benchmarks.** Education is one of the weakest retention categories. Cross-vendor 2024–2026 data puts mobile education D1 at about 18–28%, D7 at about 9–18% and D30 at about 2–8%, depending on methodology. Amplitude's 2025 Product Benchmark Report says a 7% day-7 return rate is already top-quartile across 2,600+ companies. For Cordia, the bigger problem is new accounts that never reach a study guide.
 - **What works.** Fast time-to-value (value before signup walls), a short goal-oriented setup feeding an immediate "made for you" artifact, and forgiving streak mechanics (freezes, repair) have moderate evidence from Duolingo A/B tests and lab studies. Learning-style questionnaires, choice-heavy dashboards and high-volume texting do not. At-scale SMS nudge studies in education mostly found null effects. Course-specific, two-way texting from a trusted source did raise grades in a Georgia State RCT.
-- **Testing at Cordia's volume.** At about 40 signups a month, a classic A/B test on D30 retention is not feasible: detecting a 10-point lift from a 25% baseline needs about 650 users. Use a leading-indicator primary metric (first-session recall activation, then D7 return), test only large swings, analyze with Bayesian probability-of-improvement plus a 10–20% long-run holdout, and pair every test with 5–8 student interviews.
+- **Testing at Cordia's volume.** At a small signup volume, a classic A/B test on D30 retention is not feasible: detecting a 10-point lift from a 25% baseline needs about 650 users. Use a leading-indicator primary metric (first-session recall activation, then D7 return), test only large swings, analyze with Bayesian probability-of-improvement plus a 10–20% long-run holdout, and pair every test with 5–8 student interviews.
 
 ## 1. Key Findings with Evidence Ratings
 
@@ -31,7 +31,7 @@ Amplitude's 2025 report found that "69% of top day seven performers were also to
 ### 1.3 Time-to-first-value: value before walls
 - Duolingo lets people do a lesson before creating an account. In a First Round Review interview, Gina Gotthilf, Duolingo's VP of Growth, said "simply moving the sign-up screen back a few steps led to about a 20% increase in DAUs" (that first test predated her tenure). She also said later optimization of the hard and soft walls "yielded an 8.2% increase in DAUs."
 - The common "first value in under 60 seconds" target comes from vendor blogs, not studies. The principle is sound but the number is a heuristic.
-- **What the first value moment should be for Cordia:** the student answers a recall question from *their own* uploaded material, gets it right or gets useful feedback, and sees it placed against *their* exam date. Reading a generated guide feels useful, but reading is recognition, not recall. Cordia's usage (716 reading sessions vs 19 quiz and 10 flashcard sessions) shows students are stopping at the passive step.
+- **What the first value moment should be for Cordia:** the student answers a recall question from *their own* uploaded material, gets it right or gets useful feedback, and sees it placed against *their* exam date. Reading a generated guide feels useful, but reading is recognition, not recall. Cordia's usage shows students stopping at the passive step.
 
 **Evidence: moderate** for value-before-signup (Duolingo A/B tests, one company). **Weak** for specific second-count targets.
 
@@ -107,14 +107,14 @@ No peer-reviewed evidence was found that consumer study apps can learn *individu
 ### 3.2 Sample-size math (two-sided α=0.05, power 0.80, two arms)
 Formula: n per arm ≈ (1.96 + 0.84)² × [p₁(1−p₁) + p₂(1−p₂)] / (p₂ − p₁)².
 
-| Metric and baseline | Lift to detect | n per arm | Total | At ~40 signups/mo | At 500 signups/mo |
+| Metric and baseline | Lift to detect | n per arm | Total | At 40 signups/mo (example) | At 500 signups/mo |
 |---|---|---|---|---|---|
 | Recall activation 30% → 50% | +20 pts | ~90 | ~180 | ~4.5 months | ~2 weeks |
 | D7 return 25% → 40% | +15 pts | ~150 | ~300 | ~7.5 months | ~3 weeks (+7 days to observe) |
 | D7 return 25% → 35% | +10 pts | ~325 | ~650 | >1 year | ~6 weeks |
 | D30 return 10% → 15% | +5 pts | ~690 | ~1,380 | not feasible | ~3 months (+30 days) |
 
-**Interpretation:** at current volume, only large effects on a fast metric are detectable. That favors bold, whole-flow redesigns over button tweaks.
+**Interpretation:** at low volume, only large effects on a fast metric are detectable. That favors bold, whole-flow redesigns over button tweaks.
 
 ### 3.3 Recommended design
 1. **Randomize at signup, 50/50, stratified** by acquisition source and by whether the student connects Canvas (strata fixed before treatment). Stratification is the practical variance-reduction tool for brand-new users.
@@ -122,7 +122,7 @@ Formula: n per arm ≈ (1.96 + 0.84)² × [p₁(1−p₁) + p₂(1−p₂)] / (p
 3. **Bayesian analysis with a decision rule fixed in advance.** Beta-Binomial on the primary metric. Ship if P(B > A) ≥ 90% and expected loss is under 1 percentage point. Stop for futility if P(B > A) < 20% after the planned n. Do not peek repeatedly at frequentist p-values. If you do want early looks, pre-register 2–3 group-sequential checkpoints.
 4. **Duration:** fix it in calendar terms (at least 2 full weeks, covering both weekend and weekday signups and avoiding a single exam week). Continue until the planned n is reached or 8 weeks pass, whichever comes first, then decide on the posterior.
 5. **Long-run holdout:** keep 10–20% of new users on the old flow for one academic term to check that the leading-indicator win shows up in D30 and in grades. This is the only honest test of the "made for you" claim at Cordia's scale.
-6. **Qualitative research in parallel (and instead of A/B tests when n is under about 100 a month):** 5–8 moderated sessions per iteration with real students uploading real slides, plus a one-question exit survey for non-activators ("What stopped you from trying the questions?"). The 37 accounts that never made a guide are the highest-value interview pool.
+6. **Qualitative research in parallel (and instead of A/B tests when n is under about 100 a month):** 5–8 moderated sessions per iteration with real students uploading real slides, plus a one-question exit survey for non-activators ("What stopped you from trying the questions?"). Accounts that never made a guide are the highest-value interview pool.
 
 ### 3.4 First three experiments, in order
 1. **Onboarding v2 (section 2) vs current.** Primary: recall activation. Big swing, detectable.
@@ -134,7 +134,7 @@ Formula: n per arm ≈ (1.96 + 0.84)² × [p₁(1−p₁) + p₂(1−p₂)] / (p
 - Most onboarding A/B evidence (Duolingo, Adapty) is first-party or vendor-published, with unknown sample sizes and selective reporting.
 - The education SMS literature studies administrative tasks (FAFSA, enrollment) and one course chatbot. Transfer to a consumer study app is plausible but unproven.
 - Customization and IKEA-effect studies measure valuation and satisfaction, not retention.
-- Cordia's own numbers come from about 77 accounts. Every rate has a wide confidence interval: for example, 34 of 71 is 48% with a 95% interval of roughly 36–60%.
+- Cordia's own numbers come from a small early group, so every rate has a wide confidence interval.
 - No study was found showing apps can learn individual-level "what works for you" from Canvas grades. Present this as exploratory.
 
 ## What Cordia Should Do

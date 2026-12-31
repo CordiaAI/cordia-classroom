@@ -95,12 +95,12 @@ Brainscape is the only mainstream app built around confidence, and it uses the 1
 
 ### Pricing context for Cordia
 
-| | Cordia Pro | Quizlet Plus | Brainscape Pro | Knowt Ultra | StudyFetch | RemNote Pro |
+| | Cordia Pro / Academic Weapon | Quizlet Plus | Brainscape Pro | Knowt Ultra | StudyFetch | RemNote Pro |
 |---|---|---|---|---|---|---|
-| Monthly | $9.99 | $7.99 | $19.99 | $24.99 | ~$19.99 | $10 |
-| Longer term | $29/semester | $35.99/yr | $59.94/semester | $149.99/yr | ~$96/yr | $96/yr |
+| Monthly | $4.99 / $9.99 | $7.99 | $19.99 | $24.99 | ~$19.99 | $10 |
+| Longer term | None | $35.99/yr | $59.94/semester | $149.99/yr | ~$96/yr | $96/yr |
 
-Cordia's $29 semester plan undercuts Brainscape's semester plan by half and Knowt's annual plan on a per-term basis. Quizlet's annual plan is cheaper per month (about $18 per semester-equivalent), so Cordia must justify the premium with plans and outcomes, not flashcards. The real price competitor is $0 ChatGPT, Claude and Gemini.
+Cordia's prices were updated here on December 30, 2026; the other prices are as first researched. Four months of Pro costs $19.96, about a third of Brainscape's semester plan. Quizlet's annual plan is cheaper per month than either Cordia plan (about $3), so Cordia must justify the premium with plans and outcomes, not flashcards. The real price competitor is $0 ChatGPT, Claude and Gemini.
 
 ### Popular beliefs the evidence doesn't support
 
@@ -177,7 +177,7 @@ Cordia's $29 semester plan undercuts Brainscape's semester plan by half and Know
 
 - Keep the no-card 7-day trial. Text a reminder 48 hours before any paid renewal.
 - Offer one-tap cancel in the app and by SMS ("reply CANCEL").
-- Make the $29 semester plan non-renewing by default, with a renewal prompt at term end.
+- If Cordia ever adds a semester plan (it has none now), make it non-renewing by default, with a renewal prompt at term end.
 - Market these explicitly against the billing complaints dominating StudyFetch and Quizlet reviews.
 
 ## Caveats

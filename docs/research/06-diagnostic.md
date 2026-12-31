@@ -37,7 +37,7 @@ Cordia should ship a short adaptive check of about 15 questions (10 minimum, 20 
 - In variable-length CD-CAT, Sun et al. (2020) found calibration error inflated posterior certainty, so tests stopped too early and classification accuracy fell.
 - A 2026 *Journal of Intelligence* study found that difficulty predicted from item text (RMSE about 1.08 logits) feeds error into ability estimates without being reflected in the reported precision. Confidence intervals end up covering the true value less often than they claim.
 - Nájera et al. (2026), studying small-scale CD-CAT, found that "calibration-free methods also perform satisfactorily but exhibit reliability overestimation with low-quality items."
-- **Popular belief not supported:** "Adaptive testing cuts test length in half" assumes a calibrated item bank. Cordia has 77 users and items that are regenerated for each guide, so it cannot calibrate items. Its stopping rules must not trust model-reported standard errors.
+- **Popular belief not supported:** "Adaptive testing cuts test length in half" assumes a calibrated item bank. Cordia has a small user base and items that are regenerated for each guide, so it cannot calibrate items. Its stopping rules must not trust model-reported standard errors.
 
 **AI-estimated difficulty helps somewhat but is no substitute for calibration.** *Moderate, emerging evidence.*
 - A 2026 arXiv study found LLM difficulty estimates had "moderate-to-strong rank-order agreement" with empirical difficulty. The authors call this "an emerging methodological direction rather than… a finished solution."
@@ -239,10 +239,10 @@ Rules for the low-score screen:
 
 **Early stop:** "Your map is rough for now. We'll fill it in as you study — no need to take another test."
 
-### E. Guardrails and experiments (given 77 users and heavy drop-off)
+### E. Guardrails and experiments (given a small user base)
 
 1. **Make the diagnostic skippable**, with "Just start studying" equally prominent. If skipped, start everyone as Not started and fold diagnostic-style first-try questions into Learn round 1, so the map fills in passively.
-2. **A/B test** 15 vs 8 questions vs skip. Primary metric: day-2 return rate. Secondary metrics: share of students who start Learn, and accuracy on the first retrieval round. With only about 77 users, results will be underpowered at first. Treat early results as directional and keep the test running as sign-ups grow.
+2. **A/B test** 15 vs 8 questions vs skip. Primary metric: day-2 return rate. Secondary metrics: share of students who start Learn, and accuracy on the first retrieval round. With a small user base, results will be underpowered at first. Treat early results as directional and keep the test running as sign-ups grow.
 3. **Log everything** (item, concept, format, confidence, latency, later Learn outcomes). This lets Cordia replace the heuristic guess/slip and inference weights with fitted values, and eventually lets the contextual bandit choose the next probe.
 4. **Don't add** learning-styles questions or "your brain grows" banners. Nothing in the evidence reviewed here supports them, and they add friction.
 

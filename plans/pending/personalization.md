@@ -266,7 +266,7 @@ Files to touch: `web/lib/walkthrough.js`, `web/components/{Walkthrough,AboutYou,
     is a deterministic hash of the student and experiment ids (simple randomisation); the stratum
     (sign-in method, Canvas yes/no) is stored and the report splits by it. Assignment starts only when
     `ONBOARDING_EXPERIMENT=on`, set when v2's screens ship, so no one is labelled v2 before it exists.
-  - The primary metric is recall activation (0.4). With ~37 signups a month the results are
+  - The primary metric is recall activation (0.4). At the current signup volume the results are
     directional: the report shows both rates with intervals and makes no ship/no-ship call. Report
     09's guardrail is shown alongside: SMS STOP rate (pause a variant above ~5% a week).
 - Verification command: `py:test`. Production read: arm counts per day.
@@ -880,7 +880,7 @@ and ships with an RLS test.
 
 | Decision | Chosen option | Why |
 | --- | --- | --- |
-| Order | Instrumentation → Onboarding v2 → FSRS → Plans → Layouts → Editing → Outcome loop → Exam paths (Q1: yes) | Activation is the problem (37/77 never made a guide); measure first |
+| Order | Instrumentation → Onboarding v2 → FSRS → Plans → Layouts → Editing → Outcome loop → Exam paths (Q1: yes) | Activation is the problem (many accounts never make a guide); measure first |
 | FSRS location (Q9) | ts-fsrs in one shared package used by the web app, MCP server and Assistant | Owner: a single copy; answers keep going through the Supabase RPCs |
 | FSRS version (Q2) | Exact ts-fsrs pin ≥2 weeks old; FSRS-6 with default weights set explicitly; not FSRS-7 | Owner |
 | Existing progress (Q3) | Seed an estimated start state from the Leitner box / Learn level | Owner: yes |

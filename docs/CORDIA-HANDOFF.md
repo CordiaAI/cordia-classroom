@@ -9,7 +9,7 @@ When two docs disagree, the higher one wins:
 3. NORTH-STAR.md (the goal and the quality bar)
 4. GLASS.md (the design system)
 5. CORDIA-CONTEXT.md (history, decisions, the reasons behind them)
-6. Cordia-Classroom-Brief.md (2026-10-29): product background only. **Its section 23 working rules are out of date** (no "never push to main", no manual `fly deploy`, no Haiku-only Tutor). This file's rules replace them.
+6. Cordia-Classroom-Brief.md (2026-10-29; pricing and brand facts corrected 2026-12-30): product background only. **Its section 23 working rules are out of date** (no "never push to main", no manual `fly deploy`, no Haiku-only Tutor). This file's rules replace them.
 
 If a doc is silent or unclear, ask Jude. Don't guess on anything he'll see.
 

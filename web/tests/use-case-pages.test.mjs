@@ -138,3 +138,8 @@ test('the home page feature list links every use-case page', async () => {
   for (const page of USE_CASES) assert.ok(home.includes(`href: '${useCasePath(page)}'`), `${page.slug} isn't linked from the home page`);
   assert.match(home, /tabIndex=\{-1\}/); // the ticker is aria-hidden, so its links stay out of the tab order
 });
+
+test('the home page does not claim that the Tutor sends phone reminders', async () => {
+  const home = await readFile(new URL('pages/index.js', web), 'utf8');
+  assert.doesNotMatch(home, /phone message|text message|\bSMS\b|texts you/i);
+});
