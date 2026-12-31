@@ -108,6 +108,7 @@ EXCLUDED = {
     "canvas_calendar_connections": "your private calendar feed link: a secret we never send back to a browser",
     "assistant_link_codes": "one-time codes for linking the Cordia Assistant, deleted when used or expired",
     "app_admins": "staff roles; not held for students",
+    "account_reviews": "whether an account is a real student or one of Cordia's own test accounts, for private totals; no activity or content",
     "mcp_rate_counters": "request counters that keep a connected app within its limits; no content, reset every minute",
     "mcp_answer_receipts": "30-day receipts that stop a recorded answer being counted twice; the answers themselves are in learning_events",
     "social_rate_events": "counters that limit follow and friend requests; no content",

@@ -1,4 +1,4 @@
-"""The private student report (supabase/pending/student_report.sql) on a real, throwaway Postgres.
+"""The private student report (supabase/migrations/20261231184000_student_report.sql) on a real, throwaway Postgres.
 
 Every account here is made up. Checks who can read it, what counts as studying, when a window has ended, that a kept
 day never changes, and that the undo script removes only what the migration made. Runs where Postgres's server programs
@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "supabase" / "pending" / "student_report.sql"
-UNDO = ROOT / "supabase" / "pending" / "student_report_rollback.sql"
+MIGRATION = ROOT / "supabase" / "migrations" / "20261231184000_student_report.sql"
+UNDO = ROOT / "supabase" / "oneoff" / "20261231184000_student_report_undo.sql"
 BINARIES = sorted(glob.glob("/usr/lib/postgresql/*/bin/initdb"))
 
 BASE = """
